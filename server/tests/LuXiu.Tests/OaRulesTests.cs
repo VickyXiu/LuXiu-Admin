@@ -1,0 +1,59 @@
+using System.Text.Json;
+using LuXiu.Application;
+using LuXiu.Core;
+using Xunit;
+
+public sealed class OaRulesTests
+{
+    [Theory]
+    [InlineData("https://hooks.example.org/events", true)]
+    [InlineData("http://hooks.example.org/events", false)]
+    [InlineData("https://localhost/api", false)]
+    [InlineData("https://a.localhost./api", false)]
+    [InlineData("https://127.0.0.1/api", false)]
+    [InlineData("https://[::1]/api", false)]
+    [InlineData("https://[::ffff:127.0.0.1]/api", false)]
+    [InlineData("https://10.0.0.2/api", false)]
+    [InlineData("https://169.254.169.254/", false)]
+    [InlineData("https://internal/api", false)]
+    [InlineData("https://user@hooks.example.org/events", false)]
+    [InlineData("https://hooks.example.org/#fragment", false)]
+    [InlineData("https://hooks.example.org/?query=field", false)]
+    [InlineData("https://hooks.example.org/\r\n", false)]
+    public void CallbacksRequireAnUnambiguousPublicHttpsAddress(string url, bool allowed) =>
+        Assert.Equal(allowed, OaHooks.ValidUrl(url));
+
+    [Theory]
+    [InlineData("[11,\"11\"]")]
+    [InlineData("[0]")]
+    [InlineData("[-1]")]
+    [InlineData("[true]")]
+    [InlineData("[null]")]
+    [InlineData("[{}]")]
+    [InlineData("[\" 11\"]")]
+    [InlineData("1.5")]
+    public void FormPeopleRejectInvalidIdsAndDuplicateUsersRegardlessOfRepresentation(string json)
+    {
+        var value = JsonSerializer.Deserialize<JsonElement>(json);
+        var fault = Assert.Throws<Fault>(() => OaForm.UserIds(value));
+        Assert.Equal(ErrorCodes.OaAssigneeInvalid, fault.Code);
+    }
+
+    [Theory]
+    [InlineData("INCLUSIVE", 90, "2,0")]
+    [InlineData("INCLUSIVE", 0, "1")]
+    [InlineData("CONDITION", 90, "2")]
+    [InlineData("CONDITION", 0, "1")]
+    public void PriorityIsNotTheLaneIndexAndFallbackDoesNotParticipateInAnInclusiveJoin(string kind, int amount, string indexes)
+    {
+        OaBranch[] branches =
+        [
+            new(5, [new("FIELD", "amount", "GE", "20", null)], []),
+            new(8, [], []),
+            new(1, [new("FIELD", "amount", "GT", "50", null)], [])
+        ];
+        var node = new OaNodeInput("g", "Gateway", kind, null, null, null, null, null, branches);
+        var selected = OaFlow.SelectBranches(node, new() { ["amount"] = JsonSerializer.SerializeToElement(amount) }, new());
+        Assert.Equal(indexes, string.Join(',', selected));
+    }
+}

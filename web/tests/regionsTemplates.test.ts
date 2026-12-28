@@ -1,0 +1,315 @@
+import { checkSwitchField } from './switchField'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { ElCascader, ElMessage, ElMessageBox, ElSelect } from 'element-plus'
+import { ApiError, request, type Row } from '../src/utils/apiClient'
+import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
+import { t, textOverride } from '../src/modules/localization/messages'
+import { defaultTexts } from '../src/modules/localization/localeTexts'
+import { englishFallbacks } from '../src/modules/localization/englishFallbacks'
+import RegionsPage from '../src/modules/settings/RegionsPage.vue'
+import ListPagination from '../src/components/ListPagination.vue'
+import RegionCascader from '../src/components/RegionCascader.vue'
+import NotificationRulesPage from '../src/modules/settings/NotificationRulesPage.vue'
+import { clickAction } from './rowActions'
+
+vi.mock('../src/utils/apiClient',async original=>({
+  ...await original<typeof import('../src/utils/apiClient')>(),request:vi.fn(),
+  readPaginationConfiguration:()=>({defaultSize:20,maxSize:100,sizes:[20,50,100]}),
+}))
+const api=vi.mocked(request as (url:string,options?:Row)=>Promise<unknown>)
+const global={stubs:{PageDialog:{template:'<div class="modal"><slot/><slot name="footer"/></div>'}}}
+const root={id:'9007199254740993',parentId:'0',level:1,name:'Guangdong',code:'44',status:1,hasChildren:true,version:3}
+const child={...root,id:'2',parentId:root.id,level:2,name:'Guangzhou',code:'4401',hasChildren:false}
+enableAutoUnmount(afterEach)
+beforeEach(()=>{
+  setActivePinia(createPinia())
+  api.mockReset()
+  vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}))
+  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  useSessionStore().current={userId:'1',tenant:{id:'1',isPlatform:false},permissions:['settings.manage']} as Identity
+})
+afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks();ElMessage.closeAll()})
+it('resolves an existing region path exactly once, lazy loads enabled children and clears',async()=>{
+  api.mockImplementation(async (url,o)=>url==='/regions/2'?{...child,ancestors:[root,child]}:o?.query.parentId==='0'?[root]:[child])
+  const view=mount(RegionCascader,{props:{modelValue:'2',checkStrictly:true}})
+  await flushPromises()
+  const control=view.getComponent(ElCascader)
+  expect(control.props('modelValue')).toEqual([root.id,'2'])
+  expect(api).toHaveBeenCalledWith('/regions',{query:{parentId:'0',enabledOnly:true}})
+  expect(api).toHaveBeenCalledWith('/regions',{query:{parentId:root.id,enabledOnly:true}})
+  expect(view.get<HTMLInputElement>('input').element.value).toContain('Guangzhou')
+  control.vm.$emit('update:modelValue',[root.id])
+  expect(view.emitted('update:modelValue')?.[0]).toEqual([root.id])
+  control.vm.$emit('update:modelValue',null)
+  expect(view.emitted('update:modelValue')?.[1]).toEqual([undefined])
+})
+const syncPath='/regions/sync-amap'
+const statusPath=syncPath+'/status'
+const running={status:'RUNNING',maxLevel:4,progressPercent:25,completedBatches:2,totalBatches:8,createdCount:10}
+it('shows a localized empty cascader without offering unsynced provinces or modifying the selection',async()=>{
+  api.mockResolvedValue([])
+  const view=mount(RegionCascader,{attachTo:document.body})
+  await flushPromises()
+  await view.get('input').trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenCalledTimes(1)
+  expect(api).toHaveBeenCalledWith('/regions',{query:{parentId:'0',enabledOnly:true}})
+  expect(document.querySelector('.el-cascader-menu__empty-text')?.textContent).toBe(t('common.noRecords'))
+  expect(view.emitted('update:modelValue')).toBeUndefined()
+})
+it('starts a nationwide sync from the empty tree and replaces the prompt when the first province arrives',async()=>{
+  let populated=false
+  api.mockImplementation(async url=>{
+    if(url===statusPath) return {status:'IDLE'}
+    if(url===syncPath) { populated=true; return {...running,status:'SUCCEEDED',progressPercent:100} }
+    return populated ? [root] : []
+  })
+  const view=mount(RegionsPage,{global})
+  await flushPromises()
+  expect(view.get('.region-empty .table-empty').text()).toBe(t('common.noRecords'))
+  await view.get('.region-empty .el-button').trigger('click')
+  expect(view.findAll<HTMLInputElement>('.sync-options input[type=radio]')[2].element.checked).toBe(true)
+  expect(view.get('.modal').text()).toContain(t('regions.nationwide'))
+  expect(view.get('.modal').text()).not.toContain(t('regions.specific'))
+  expect(view.find('.modal .el-select').exists()).toBe(false)
+  await clickAction(view,t('regions.start'))
+  expect(api).toHaveBeenCalledWith(syncPath,expect.objectContaining({body:{maxLevel:4,provinceCodes:[]}}))
+  expect(api.mock.calls.filter(([url])=>url===statusPath)).toHaveLength(1)
+  expect(view.find('.region-empty').exists()).toBe(false)
+  expect(view.get('.region-name').text()).toBe(root.name)
+})
+it('keeps the empty tree read-only for viewers',async()=>{
+  useSessionStore().current!.permissions=['settings.view']
+  api.mockResolvedValue([])
+  const view=mount(RegionsPage,{global})
+  await flushPromises()
+  expect(view.get('.table-empty').text()).toBe(t('common.noRecords'))
+  expect(view.find('.region-sync,.region-empty').exists()).toBe(false)
+  expect(api).toHaveBeenCalledTimes(1)
+})
+it('does not show the first sync prompt for an empty search result',async()=>{
+  api.mockImplementation(async (url,o)=>url===statusPath ? {status:'IDLE'} : o?.query.parentId==='0' ? [root] : [])
+  const view=mount(RegionsPage,{global})
+  await flushPromises()
+  expect(view.get('.region-name').text()).toBe(root.name)
+  await view.get('.toolbar input').setValue('No matches')
+  await view.get('form.toolbar').trigger('submit')
+  await flushPromises()
+  expect(view.find('.region-sync').exists()).toBe(true)
+  expect(view.find('.region-empty').exists()).toBe(false)
+  expect(view.get('.table-empty').text()).toBe(t('common.noRecords'))
+})
+it('uses the same fourth-level label for browsing and sync, including older language packs',()=>{
+  for(const [texts,label] of [[defaultTexts,'乡镇/街道'],[englishFallbacks,'Township / Subdistrict']] as const){
+    expect(texts['regions.4']).toBe(label)
+    expect(texts['regions.four']).toContain(label)
+  }
+  expect(textOverride('zh-CN','regions.4','街道')).toBeUndefined()
+  expect(textOverride('zh-CN','regions.4','乡镇街道')).toBeUndefined()
+  expect(textOverride('en-US','regions.4','Township / subdistrict')).toBeUndefined()
+  expect(textOverride('zh-CN','regions.4','自定义层级')).toBe('自定义层级')
+})
+it('browses and inspects read-only regions without sync privileges or write actions',async()=>{
+  useSessionStore().current!.permissions=['settings.view']
+  api.mockImplementation(async (url,o)=>url==='/regions/2'?{...child,ancestors:[root,child]}:o?.query.parentId==='0'?[root]:[child])
+  const view=mount(RegionsPage,{global})
+  await flushPromises()
+  expect(api).toHaveBeenCalledTimes(1)
+  expect(view.find('.region-sync,.table-action').exists()).toBe(false)
+  await view.get('.region [aria-expanded]').trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenLastCalledWith('/regions',{query:{parentId:root.id}})
+  await view.findAll('.region-name')[1].trigger('click')
+  await flushPromises()
+  expect(view.get('.region-details').text()).toContain('Guangdong / Guangzhou')
+  await clickAction(view,t('common.close'))
+  await view.get('.toolbar input').setValue('City')
+  await view.get('form.toolbar').trigger('submit')
+  expect(api).toHaveBeenLastCalledWith('/regions',{query:{keyword:'City'}})
+  expect(view.find('.region [aria-expanded]').exists()).toBe(false)
+  await clickAction(view,t('common.reset'))
+  expect(api).toHaveBeenLastCalledWith('/regions',{query:{parentId:'0'}})
+})
+it('paginates flat searches and keeps the loaded provinces available while filtering',async()=>{
+  const items=Array.from({length:125},(_,i)=>({...child,id:String(i+1),level:4,name:'Town '+i}))
+  api.mockImplementation(async (url,o)=>url===statusPath ? {status:'IDLE'} : o?.query.level ? items : [root])
+  const view=mount(RegionsPage,{global})
+  await flushPromises()
+  view.getComponent(ElSelect).vm.$emit('update:modelValue',4)
+  await view.get('form.toolbar').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenLastCalledWith('/regions',{query:{level:4}})
+  const pager=view.getComponent(ListPagination)
+  expect(pager.props('total')).toBe(items.length)
+  expect(view.findAll('.region-name')).toHaveLength(pager.props('size'))
+  pager.vm.$emit('change',2)
+  await flushPromises()
+  expect(view.get('.region-name').text()).toBe('Town '+pager.props('size'))
+  await clickAction(view,t('regions.sync'))
+  await view.findAll('.sync-options input[type=radio]')[3].setValue(true)
+  const options=view.findAllComponents(ElSelect).find(item=>item.props('multiple'))!.findAllComponents({name:'ElOption'})
+  expect(options.map(option=>[option.props('label'),option.props('value')])).toEqual([[root.name,'440000']])
+})
+it('starts a nationwide four-level sync, polls in the background and refreshes the tree on completion',async()=>{
+  vi.useFakeTimers()
+  let started=false
+  api.mockImplementation(async url=>{
+    if(url==='/regions') return [root]
+    if(url===syncPath) { started=true; return running }
+    return started ? {...running,status:'SUCCEEDED',progressPercent:100,totalCount:82} : {status:'IDLE'}
+  })
+  const view=mount(RegionsPage,{global})
+  await flushPromises()
+  await clickAction(view,t('regions.sync'))
+  expect(view.get('.sync-hint').text()).toContain('region.amap_key')
+  await clickAction(view,t('regions.start'))
+  expect(api).toHaveBeenCalledWith(syncPath,expect.objectContaining({method:'POST',body:{maxLevel:4,provinceCodes:[]}}))
+  expect(view.get('.batch').text()).toContain('2 / 8')
+  await clickAction(view,t('common.close'))
+  expect(view.get('.region-sync').text()).toContain('25%')
+  await view.get('.region-sync').trigger('click')
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(view.get('.sync-progress').text()).toContain(t('regions.succeeded'))
+  expect(view.get('.sync-counts').text()).toContain('82')
+  expect(api.mock.calls.filter(([url])=>url==='/regions')).toHaveLength(2)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(api.mock.calls.filter(([url])=>url===statusPath)).toHaveLength(2)
+})
+it('requires a province for selective sync and guides users to configure a missing key',async()=>{
+  api.mockImplementation(async url=>{
+    if(url===syncPath) throw new ApiError(400,{code:'REGION_AMAP_KEY_MISSING'})
+    return url===statusPath ? {status:'IDLE'} : [root]
+  })
+  const view=mount(RegionsPage,{global})
+  await flushPromises()
+  await clickAction(view,t('regions.sync'))
+  const radios=view.findAll('.sync-options input[type=radio]')
+  await radios[1].setValue(true)
+  await radios[3].setValue(true)
+  expect(view.get('.modal button.el-button--primary:not(.is-link)').attributes('disabled')).toBeDefined()
+  view.findAllComponents(ElSelect).find(item=>item.props('multiple'))!.vm.$emit('update:modelValue',['440000'])
+  await flushPromises()
+  await clickAction(view,t('regions.start'))
+  expect(api).toHaveBeenCalledWith(syncPath,expect.objectContaining({body:{maxLevel:3,provinceCodes:['440000']}}))
+  expect(view.get('.modal').text()).toContain(t('error.REGION_AMAP_KEY_MISSING'))
+  expect(view.get('.sync-hint button').text()).toBe(t('regions.configure'))
+})
+it('resumes a running job on entry and stops polling on unmount',async()=>{
+  vi.useFakeTimers()
+  api.mockImplementation(async url=>url===statusPath ? running : [root])
+  const view=mount(RegionsPage,{global})
+  await flushPromises()
+  await view.get('.region-sync').trigger('click')
+  expect(view.get('.sync-progress').text()).toContain('25%')
+  expect(view.find('.sync-options').exists()).toBe(false)
+  await vi.advanceTimersByTimeAsync(1500)
+  view.unmount()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(api.mock.calls.filter(([url])=>url===statusPath)).toHaveLength(2)
+})
+it('recovers from a transient status error and shows the localized failure without refreshing the tree',async()=>{
+  vi.useFakeTimers()
+  let attempt=0
+  api.mockImplementation(async url=>{
+    if(url!==statusPath) return [root]
+    if(++attempt===1) return running
+    if(attempt===2) throw new Error('Offline')
+    return {...running,status:'FAILED',errorMessage:t('error.REGION_AMAP_REJECTED')}
+  })
+  const view=mount(RegionsPage,{global})
+  await flushPromises()
+  await view.get('.region-sync').trigger('click')
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(view.get('.modal').text()).toContain('Offline')
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(view.get('.sync-progress').text()).toContain(t('error.REGION_AMAP_REJECTED'))
+  expect(view.get('.modal').text()).not.toContain('Offline')
+  expect(api.mock.calls.filter(([url])=>url==='/regions')).toHaveLength(1)
+})
+const key={businessType:'NOTICE_APPROVAL',channel:'EMAIL',language:'zh-CN'}
+const row={...key,enabled:true,variables:[{name:'title',description:'Subject'}],titleTemplate:'Original',bodyTemplate:'Body',version:6}
+async function templates(customized=true, channel='EMAIL', body='Sample'){
+  api.mockImplementation(async (url,o)=>url.endsWith('/preview')?{title:'Rendered',body}:url==='/notification-rules'?[]:o?.method?true:[{...row,channel,customized}])
+  const view=mount(NotificationRulesPage,{global})
+  await flushPromises()
+  await view.findAll('[role=tab]')[1].trigger('click')
+  await flushPromises()
+  return view
+}
+it('keeps notification tabs and refresh in the same header, targeting only the active tab', async()=>{
+  const view=await templates()
+  const header=()=>view.get('.page-heading > h1 + .page-section-tabs + .heading-actions')
+  expect(header().text()).toBe(t('common.refresh'))
+  expect(view.get('form.toolbar > .filter-actions').text()).toContain(t('common.search'))
+  expect(view.find('.toolbar .toolbar').exists()).toBe(false)
+  expect(view.find('.toolbar .filter-actions.toolbar-actions').exists()).toBe(false)
+  await header().get('button').trigger('click')
+  await flushPromises()
+  expect(api.mock.calls.at(-1)?.[0]).toBe('/notification-templates')
+  await view.findAll('[role=tab]')[0].trigger('click')
+  expect(header().text()).toBe(t('common.refresh'))
+  await header().get('button').trigger('click')
+  await flushPromises()
+  expect(api.mock.calls.at(-1)?.[0]).toBe('/notification-rules')
+})
+it.each(['EMAIL','INBOX'])('renders safe HTML only for email preview (%s)',async channel=>{
+  const body = 'One<br>Two &amp; three<img src="x" onerror="alert(1)"><script>unsafe()</script>'
+  const view = await templates(true,channel,body)
+  await clickAction(view,t('common.edit'))
+  await clickAction(view,t('templates.preview'))
+  const article = view.get('article')
+  expect(article.find('img,script').exists()).toBe(false)
+  if (channel === 'EMAIL') {
+    expect(article.find('br').exists()).toBe(true)
+    expect(article.get('.email-preview').text()).toBe('OneTwo & three')
+  } else {
+    expect(article.find('br').exists()).toBe(false)
+    expect(article.get('p').text()).toBe(body)
+  }
+})
+it.each([true,false])('switches the exact notification template variant (customized=%s)',async customized=>{
+  const view = await templates(customized)
+  await view.get('.row-status-switch').trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/notification-templates',{ method:'PUT',body:{
+    ...key,titleTemplate:row.titleTemplate,bodyTemplate:row.bodyTemplate,enabled:false,version:customized ? 6 : 0,
+  }})
+})
+it.each([true,false])('filters, inserts, previews and versions templates (customized=%s)',async customized=>{
+  useSessionStore().dicts = {notify_channel:[{value:'EMAIL',label:'Mail channel'},{value:'WECOM',label:'Robot'}]}
+  const view=await templates(customized)
+  const channels = view.findAllComponents(ElSelect)[1].findAllComponents({name:'ElOption'})
+  expect(channels.map(o=>o.props('label'))).toEqual([t('bundle.all'),'Mail channel'])
+  view.findAllComponents(ElSelect)[1].vm.$emit('update:modelValue','EMAIL')
+  await view.get('form.toolbar').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenLastCalledWith('/notification-templates',{signal:expect.any(AbortSignal),query:expect.objectContaining({channel:'EMAIL'})})
+  await clickAction(view,t('common.edit'))
+  expect(view.get('.modal').text()).toContain(t('common.cancel'))
+  await checkSwitchField(view.get<HTMLInputElement>('.template-fields input[role="switch"]').element)
+  const title=view.get<HTMLInputElement>('.modal input')
+  title.element.setSelectionRange(0,0)
+  await title.trigger('focus')
+  await view.get('.variables button').trigger('click')
+  await flushPromises()
+  expect(title.element.value).toBe('{{title}}Original')
+  await clickAction(view,t('templates.preview'))
+  expect(view.get('article').text()).toContain('Rendered')
+  expect(api).toHaveBeenLastCalledWith('/notification-templates/preview',{method:'POST',body:{...key,titleTemplate:'{{title}}Original',bodyTemplate:'Body',variables:{}}})
+  await clickAction(view,t('common.save'))
+  expect(api).toHaveBeenCalledWith('/notification-templates',{method:'PUT',body:expect.objectContaining({...key,version:customized?6:0,titleTemplate:'{{title}}Original'})})
+  expect(view.findAll('.table-action')).toHaveLength(1)
+})
+it('allows a viewer to preview but never save or restore',async()=>{
+  useSessionStore().current!.permissions=['settings.view']
+  const view=await templates()
+  expect(view.findAll('.table-action')).toHaveLength(1)
+  await clickAction(view,t('common.view'))
+  expect(view.get<HTMLTextAreaElement>('textarea').element.readOnly).toBe(true)
+  expect(view.get('.modal').text()).toContain(t('common.close'))
+  expect(view.get('.modal').text()).not.toContain(t('common.save'))
+  await clickAction(view,t('templates.preview'))
+  expect(view.get('article').text()).toContain('Sample')
+})

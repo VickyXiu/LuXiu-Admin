@@ -1,0 +1,205 @@
+/* Element Plus 从根节点继承持续时间。浮层即使传送到 body 也使用同一节奏。 */
+:root {
+  --motion-fast: 150ms;
+  --motion-base: 200ms;
+  --motion-slow: 240ms;
+  --motion-field: 160ms;
+  --motion-fold: 220ms;
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --el-transition-duration: var(--motion-base);
+  --el-transition-duration-fast: var(--motion-fast);
+  --el-transition-function-ease-in-out-bezier: var(--ease-standard);
+  --el-transition-function-fast-bezier: var(--ease-standard);
+}
+
+/* 各页签的缓存彼此独立，离开的内容立即退出文档流，不挤动新页和滚动位置。 */
+.workspace-page:is(.fade-slide-leave-active,.fade-leave-active,.fade-up-leave-active,.fade-scale-leave-active,.slide-left-leave-active) {
+  display: none;
+}
+.workspace-page:is(.fade-slide-enter-active,.fade-enter-active,.fade-up-enter-active,.fade-scale-enter-active,.slide-left-enter-active) {
+  transition: opacity var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard);
+}
+.workspace-page:is(.fade-slide-enter-from,.fade-enter-from,.fade-up-enter-from,.fade-scale-enter-from) { opacity: 0; }
+.workspace-page.fade-slide-enter-from { transform: translate3d(10px,0,0); }
+.workspace-page.fade-up-enter-from { transform: translate3d(0,8px,0); }
+.workspace-page.fade-scale-enter-from { transform: scale(.985); }
+.workspace-page.slide-left-enter-from { transform: translate3d(12px,0,0); }
+/* 挂载在页面内的 fixed 浮层不能跟随父元素建立临时定位上下文。 */
+.workspace-page:has(.el-overlay:not([style*="display: none"]),.table-maximized) { transform: none; }
+
+.sheet:is(.workspace-tab-enter-active,.workspace-tab-leave-active,.workspace-tab-move) {
+  transition: transform var(--motion-base) var(--ease-standard), opacity var(--motion-fast);
+}
+.workspace-tab-enter-from, .workspace-tab-leave-to { opacity: 0; transform: translateY(4px) scale(.97); }
+.sheet.workspace-tab-leave-active {
+  overflow: clip;
+  interpolate-size: allow-keywords;
+  inline-size: max-content;
+  transition: inline-size var(--motion-base) var(--ease-standard), padding-inline-end var(--motion-base), opacity var(--motion-fast);
+}
+.sheet.workspace-tab-leave-to { inline-size: 0; padding-inline-end: 0; }
+.sheet, .nav-row, .theme-choice, .mode-options .el-button, .search-results button, .tab-entry {
+  transition: color var(--motion-fast), background-color var(--motion-fast), border-color var(--motion-fast);
+}
+.el-collapse-transition-enter-active, .el-collapse-transition-leave-active, .collapse-transition {
+  transition-duration: var(--motion-fold);
+  transition-timing-function: var(--ease-standard);
+}
+.el-button .filter-chevron { margin-inline-start: 4px; transition: transform var(--motion-fold) var(--ease-standard); }
+.el-button[aria-expanded=true] .filter-chevron { transform: rotate(180deg); }
+.workspace-tab-leave-active, .el-zoom-in-top-leave-active, .el-collapse-transition-leave-active,
+.form-feedback-leave-active, .tree-row-leave-active, .field-row-leave-active {
+  pointer-events: none;
+  interactivity: inert;
+}
+
+/* 默认保留 dialog-fade、msgbox-fade 和 drawer 的原生方向及遮罩。 */
+:root[data-dialog-transition=scale] :is(.dialog-fade-enter-active .el-overlay-dialog, .fade-in-linear-enter-active .el-overlay-message-box) {
+  animation: dialog-scale-in var(--motion-base) var(--ease-standard);
+}
+:root[data-dialog-transition=spring] :is(.dialog-fade-enter-active .el-overlay-dialog, .fade-in-linear-enter-active .el-overlay-message-box) {
+  animation: dialog-spring-in var(--motion-slow) ease-out;
+}
+/* 外层遮罩决定 Vue 清理入场类的时间，不能比内部弹簧更早结束。 */
+:root[data-dialog-transition=spring] :is(.dialog-fade-enter-active,.is-message-box.fade-in-linear-enter-active) {
+  --el-transition-duration: var(--motion-slow);
+}
+:root:is([data-dialog-transition=scale],[data-dialog-transition=spring]) :is(.dialog-fade-leave-active .el-overlay-dialog, .fade-in-linear-leave-active .el-overlay-message-box) {
+  animation: dialog-scale-in var(--motion-fast) ease-in reverse;
+}
+:root[data-dialog-transition=none] :is(.dialog-fade-enter-active,.dialog-fade-leave-active,
+  .el-overlay-dialog,.el-overlay-message-box,.el-overlay.is-message-box) {
+  animation-duration: 0s;
+  transition-duration: 0s;
+}
+@keyframes dialog-scale-in {
+  from { transform: scale(.96); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes dialog-spring-in {
+  0% { transform: translateY(-8px) scale(.95); opacity: 0; }
+  68% { transform: translateY(1px) scale(1.012); opacity: 1; }
+  100% { transform: translateY(0) scale(1); }
+}
+.screen-lock[open] form { animation: content-in var(--motion-base) var(--ease-standard); }
+.screen-lock-leave-active { transition: opacity var(--motion-base); }
+.screen-lock-leave-to { opacity: 0; }
+
+/* 系统弹层的方向、位移和缩放交给组件本身，仅统一反馈节奏。 */
+.el-message, .el-notification, .el-loading-mask, .el-tabs__active-bar, .el-drawer, .el-switch__action,
+.el-switch__core, .el-radio__inner, .el-radio__inner::after, .el-checkbox__inner, .el-tag,
+.el-table .el-table__body tr > td.el-table__cell, .el-tree-node__expand-icon {
+  transition-duration: var(--motion-base);
+  transition-timing-function: var(--ease-standard);
+}
+.el-input__wrapper, .el-textarea__inner, .el-select__wrapper, .el-input-number__decrease,
+.el-input-number__increase, .el-date-editor.el-range-editor, .el-form-item__error {
+  transition-duration: var(--motion-field);
+  transition-timing-function: var(--ease-standard);
+}
+.el-input__wrapper, .el-textarea__inner, .el-select__wrapper, .el-date-editor.el-range-editor {
+  transition-property: box-shadow, border-color, background-color;
+}
+.form-feedback-enter-active, .form-feedback-leave-active,
+.tree-row-enter-active, .tree-row-leave-active, .field-row-enter-active, .field-row-leave-active {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  transition-property: height, opacity, translate, padding-block, margin-block;
+  transition-duration: var(--motion-field);
+  transition-timing-function: var(--ease-standard);
+}
+.tree-row-enter-active, .tree-row-leave-active { transition-duration: var(--motion-fold); }
+@supports selector(details::details-content) and (interpolate-size: allow-keywords) {
+  details::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    block-size: 0;
+    transition: block-size var(--motion-fold) var(--ease-standard), content-visibility var(--motion-fold) allow-discrete;
+  }
+  details[open]::details-content { block-size: auto; }
+}
+.form-feedback-enter-from, .form-feedback-leave-to,
+.tree-row-enter-from, .tree-row-leave-to, .field-row-enter-from, .field-row-leave-to {
+  opacity: 0;
+  translate: 0 -4px;
+  min-height: 0 !important;
+  height: 0 !important;
+  padding-block: 0 !important;
+  margin-block: 0 !important;
+}
+@keyframes content-in {
+  from { opacity: 0; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+[role=tabpanel], .el-tab-pane, .el-table__expanded-cell > *,
+.el-table__row:has(.tree-title,.region),
+.page-heading:has(.page-section-tabs) ~ :is(.panel,.toolbar,.bundle-panel),
+.code-preview pre, .library .icon-grid, .request-grid, .workflow-group,
+.step-editor > :is(.el-form,section), .step-editor .rule, .inspector .properties,
+.login-fields > :is(.login-method,.other-login,.login-field,.el-select),
+.slide-challenge .puzzle, .slide-track .slide-label,
+.workbench :is(.activity-grid,.metrics,.analytics), .jump-dialog .search-results {
+  animation: content-in var(--motion-base) var(--ease-standard);
+}
+.workbench .panel, .workbench .activity-line, .action-pill, .step-editor .insert .el-button,
+.step.interactive, .builder .field, .branch-links .el-button, .page-section-tabs .el-button,
+.slide-track, .slide-track .el-slider__button, .el-table__expand-icon {
+  transition-property: border-color, background-color, box-shadow, color, transform;
+  transition-duration: var(--motion-field);
+  transition-timing-function: var(--ease-standard);
+}
+.el-form-item__error:is(.el-zoom-in-top-enter-active,.el-zoom-in-top-leave-active) {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  transition: height var(--motion-field) var(--ease-standard), padding var(--motion-field),
+    opacity var(--motion-field), transform var(--motion-field) var(--ease-standard);
+}
+.el-form-item__error:is(.el-zoom-in-top-enter-from,.el-zoom-in-top-leave-to) {
+  height: 0;
+  padding-block: 0;
+}
+@starting-style {
+  .el-alert, [role=alert], .el-tag, .el-form-item, .form-grid > label, .form-grid > [data-field] { opacity: 0; }
+}
+:where(.el-alert,[role=alert],.el-form-item,.form-grid > label,.form-grid > [data-field]) {
+  transition: opacity var(--motion-field) var(--ease-standard);
+}
+
+/* 点击时的原点和最远角距离仅对这一次明暗切换有效。 */
+:root[data-theme-reveal]::view-transition { pointer-events: none; }
+:root[data-theme-reveal=circle]::view-transition-old(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root[data-theme-reveal=circle]::view-transition-new(root) {
+  animation: reveal-theme var(--motion-slow) var(--ease-standard) both;
+  mix-blend-mode: normal;
+}
+@keyframes reveal-theme {
+  from { clip-path: circle(0px at var(--reveal-at)); }
+  to { clip-path: circle(var(--reveal-radius) at var(--reveal-at)); }
+}
+:root[data-theme-reveal=fade]::view-transition-old(root),
+:root[data-theme-reveal=fade]::view-transition-new(root) { animation-duration: var(--motion-base); }
+:where(:root:not([data-theme-reveal])) :where(body,.workspace-main,.workspace-header,.panel,.login-page,.el-dialog) {
+  transition: background-color var(--motion-base), color var(--motion-base), border-color var(--motion-base);
+}
+
+/* 系统偏好在脚本加载之前就生效。关闭总开关时同样覆盖传送浮层和伪元素。 */
+:root.motion-off::view-transition-old(root), :root.motion-off::view-transition-new(root) { animation: none !important; }
+:root.motion-off, :root.motion-off *, :root.motion-off *::before, :root.motion-off *::after {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}
+:root.motion-off details::details-content { transition-duration: 0s !important; }
+@media (prefers-reduced-motion: reduce) {
+  details::details-content { transition-duration: 0s !important; }
+  *, *::before, *::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

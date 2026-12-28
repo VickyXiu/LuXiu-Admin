@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- 前端入口 -->
+<!-- 加载当前环境的 API 地址，并挂载 Vue 管理界面。 -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" href="/favicon.ico" type="image/x-icon" />
+    <title>LuXiu</title>
+  </head>
+  <body>
+    <div id="app">
+      <main class="api-configuration-alert" aria-live="polite">
+        <p id="config-load-message"></p>
+        <button type="button" id="cancel-config-load" hidden></button>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

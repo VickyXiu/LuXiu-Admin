@@ -1,0 +1,22 @@
+# .NET 后端构建产物、本地运行数据与 IDE 缓存。
+/server/.vs/
+/server/**/bin/
+/server/**/obj/
+/server/**/data/
+# 三份环境配置含本机连接信息，仅供源码目录启动使用。
+/server/src/LuXiu.Web.Entry/appsettings.Development.json
+/server/src/LuXiu.Web.Entry/appsettings.Testing.json
+/server/src/LuXiu.Web.Entry/appsettings.Production.json
+
+# 前端依赖与构建结果。
+/web/node_modules/
+/web/dist/
+
+# 运行日志与本地 IDE 状态。
+*.log
+/data/runtime-logs/
+.idea/
+*.iml
+
+# 本地验收脚本生成的 Python 缓存。
+**/__pycache__/

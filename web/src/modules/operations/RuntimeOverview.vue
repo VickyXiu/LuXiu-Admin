@@ -1,0 +1,43 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import FleetView from './FleetView.vue'
+import { ElButton } from 'element-plus'
+import { Grid, Refresh } from '@element-plus/icons-vue'
+import { onPageVisit, useSnapshot } from '../collaboration/activity'
+import PageHeader from '../../components/PageHeader.vue'
+import ListQueryError from '../../components/ListQueryError.vue'
+import MonitorStats from './components/MonitorStats.vue'
+import { t } from '../localization/messages'
+import { fileSize, dateTime } from '../../utils/displayFormatters'
+import type { OpsOverview } from '../../types/v1.generated'
+
+const { data, loading, error, load } = useSnapshot<Required<OpsOverview>>('/ops/overview')
+const fleet = ref<InstanceType<typeof FleetView>>()
+onPageVisit(() => load())
+const health = (value:boolean) => t(value ? 'monitor.healthy' : 'monitor.unhealthy')
+const metrics = computed(() => {
+  const item = data.value
+  if (!item) return []
+  return [
+    { label:t('audit.instance'), value:item.machineName ?? '—', note:item.dotnetVersion ?? '' },
+    { label:t('monitor.uptime'), value:t('operations.seconds',{ count:Math.floor(item.uptimeSeconds) }), note:dateTime(item.startTime) },
+    { label:t('monitor.database'), value:health(item.databaseHealthy) },
+    { label:t('monitor.cache'), value:health(item.cacheHealthy), note:item.cacheMode + (item.redisLatencyMs == null ? '' : ' · ' + item.redisLatencyMs.toFixed(2) + ' ms') },
+    { label:t('monitor.workingSet'), value:fileSize(item.workingSetBytes) },
+    { label:t('monitor.managed'), value:fileSize(item.managedMemoryBytes) },
+    ...[item.gen0Collections,item.gen1Collections,item.gen2Collections].map((count,n) => ({ label:t('monitor.gc',{ n }), value:String(count) })),
+  ]
+})
+</script>
+<template>
+  <PageHeader :title="t('monitor.title')">
+    <template #actions>
+      <el-button :icon="Grid" @click="$router.push('/ops-schema')">{{ t('operations.structure.title') }}</el-button>
+      <el-button :icon="Refresh" :loading="loading" @click="load(); fleet?.refresh()">{{ t('common.refresh') }}</el-button></template>
+  </PageHeader>
+  <ListQueryError :error="error" retryable @retry="load()" />
+  <MonitorStats v-if="data && !error" :items="metrics.slice(0,4)" />
+  <MonitorStats v-if="data && !error" :items="metrics.slice(4)" />
+  <FleetView ref="fleet" />
+</template>
+<style scoped>.monitor-stats + .monitor-stats { margin-top:10px }</style>

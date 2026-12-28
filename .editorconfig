@@ -1,0 +1,29 @@
+# 编码与行尾为跨系统协作约定。Windows 和 Linux 上都使用 UTF-8、LF 和相同缩进。
+# 建议保留 true。项目根目录的这些设置生效，上级目录的 EditorConfig 到这里为止。
+root = true
+
+[*]
+# 通用文本统一按 UTF-8 保存，例如包含中文的 Java 注释和 YAML。
+charset = utf-8
+# 各系统都使用 LF。Windows 编辑器选 LF 后保存，与 Linux 生成的文本一致。
+end_of_line = lf
+# 末尾补换行，便于 Git 比较和命令行工具处理文本。
+insert_final_newline = true
+# 保存时移除行末误输入的空格。
+trim_trailing_whitespace = true
+# 新增缩进使用空格，各文件类型的宽度见下方规则。
+indent_style = space
+
+[*.java]
+# Java 的一级缩进使用四个空格，例如方法体相对声明缩进一级。
+indent_size = 4
+# IDEA 格式化 Java 时保留短方法的方法体换行，例如简单的 getter。
+ij_java_keep_simple_methods_in_one_line = false
+
+[*.py]
+# Python 的一级缩进使用四个空格，例如验收脚本中的函数体。
+indent_size = 4
+
+[*.{vue,ts,js,mjs,css,json,html,yml,xml}]
+# 前端源码、结构配置和 POM 的一级缩进统一为两个空格。
+indent_size = 2

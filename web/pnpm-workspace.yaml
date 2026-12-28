@@ -1,0 +1,4 @@
+allowBuilds:
+  '@logicflow/core': false
+  core-js: false
+  vue-demi: true

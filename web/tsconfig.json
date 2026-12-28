@@ -1,0 +1,28 @@
+/* 类型检查 --> 指定 Vue 和 TypeScript 的编译入口及类型检查规则。 */
+{
+  "compilerOptions": {
+    // TypeScript 语言目标。当前以 ES2022 作为语义基线，静态产物由 Vite 构建。
+    "target": "ES2022",
+    // 源码采用标准 ES 导入导出语义，由 Vite 打包。
+    "module": "ESNext",
+    // 模拟打包器的解析规则，例如无文件后缀的 TypeScript 模块导入。
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    // 提供 ES2022 标准库和浏览器 DOM 类型，例如 document 和可迭代的 DOM 集合。
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    // 声明 Vite 客户端提供的类型，例如 import.meta.env。
+    "types": ["vite/client"],
+    // 建议开启。严格检查空值、参数和对象属性等类型。
+    "strict": true,
+    // 逐文件转译检查，例如 Vue 与 Vite 分别处理各单文件模块。
+    "isolatedModules": true,
+    // 类字段按标准 JavaScript 属性定义语义初始化。
+    "useDefineForClassFields": true,
+    // 跳过第三方声明文件自身的检查，项目源码仍参与类型检查。
+    "skipLibCheck": true,
+    // pnpm run typecheck 只检查类型。pnpm run build 由 Vite 输出静态文件。
+    "noEmit": true
+  },
+  // 收录源码、Vue 组件及前端测试。新增测试入口示例 tests/apiClientConfig.test.ts。
+  "include": ["src/**/*.ts", "src/**/*.vue", "tests/**/*.ts", "vitest.config.ts"]
+}

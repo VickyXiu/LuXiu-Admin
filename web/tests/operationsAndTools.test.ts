@@ -1,0 +1,1469 @@
+import { queryClient } from '../src/utils/queryClient'
+import { chooseFormat, actionName, clickAction } from './rowActions'
+import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { ElDatePicker, ElSelect, ElInputNumber, ElMessage, ElMessageBox } from 'element-plus'
+import ListPagination from '../src/components/ListPagination.vue'
+import PagedRecords from '../src/components/PagedRecords.vue'
+import { ApiError, request, saveBlob, type Row } from '../src/utils/apiClient'
+import { contextMenu } from '../src/layout/contextMenu'
+import type { Menu } from '../src/modules/identity/stores/sessionStore'
+import { adminRoutes, canOpenRoute } from '../src/router/adminRouteRegistry'
+import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
+import { localeState, t } from '../src/modules/localization/messages'
+import BusinessPrint from '../src/modules/reporting/BusinessPrint.vue'
+import { output, planOf, validPlan } from '../src/modules/reporting/reportPlan'
+import ReportResults from '../src/modules/reporting/ReportResults.vue'
+import DefinitionPage from '../src/modules/reporting/DefinitionPage.vue'
+import PrintSnapshot from '../src/modules/reporting/PrintSnapshot.vue'
+import EventLogPage from '../src/modules/operations/EventLogPage.vue'
+import NotificationRulesPage from '../src/modules/settings/NotificationRulesPage.vue'
+import { ruleDraft, ruleFields, type Rule } from '../src/modules/settings/notificationRules'
+import ChangeRecord from '../src/modules/directory/ChangeRecord.vue'
+import OperationsPage from '../src/modules/operations/OperationsPage.vue'
+import RuntimeOverview from '../src/modules/operations/RuntimeOverview.vue'
+import AppCatalog from '../src/modules/openapi/AppCatalog.vue'
+import DatabasePreviewPage from '../src/modules/devtools/pages/DatabasePreviewPage.vue'
+import FormBuilderPage from '../src/modules/devtools/pages/FormBuilderPage.vue'
+import { retryCandidate, validCron, canRun, scheduleInput } from '../src/modules/operations/taskSchedule'
+import TaskMessage from '../src/modules/operations/TaskMessage.vue'
+import logDetailSource from '../src/modules/operations/LogDetail.vue?raw'
+import LogDetail from '../src/modules/operations/LogDetail.vue'
+import { actionLabel, changes, changeLabel, changeValue, resourceLabel, taskLabel } from '../src/modules/operations/logPresentation'
+import InterfaceDocs from '../src/modules/operations/InterfaceDocs.vue'
+import EmployeeSessions from '../src/modules/directory/EmployeeSessions.vue'
+import GeneratorEditor from '../src/modules/devtools/components/GeneratorEditor.vue'
+import CacheKeys from '../src/modules/operations/CacheKeys.vue'
+import { cacheTypeLabel } from '../src/modules/operations/monitorFormat'
+import SchemaBrowser from '../src/modules/operations/SchemaBrowser.vue'
+import DynamicFormDialog from '../src/components/DynamicFormDialog.vue'
+import { reservedColumn, templateInput, foreignKeys, draftColumns, validConfig } from '../src/modules/devtools/preview'
+import type { paths } from '../src/types/v1.generated'
+
+vi.mock('../src/utils/apiClient', async original => ({
+  ...await original<typeof import('../src/utils/apiClient')>(), request: vi.fn(), saveBlob: vi.fn(),
+  collectPaginatedItems: async (get:(p:number,size:number)=>Promise<{ items:unknown[] }>) => (await get(1,100)).items,
+  readPaginationConfiguration: (limits?: { defaultSize?: number }) => ({
+    defaultSize: limits?.defaultSize ?? 20, maxSize: 100, sizes: [10,20,50,100],
+  }),
+}))
+const api = vi.mocked(request as (path:string, options?:Row) => Promise<unknown>)
+const id = '1234567890123456789'
+const page = (...items:Row[]) => ({ items, total:items.length, page:1, pageSize:20 })
+const dialog = { props:['modelValue'],template:'<div v-if="modelValue" class="modal"><slot/><slot name="footer"/></div>' }
+const printDoc = JSON.stringify({panels:[{width:210,height:297,printElements:[]}]})
+const serialize = vi.fn(() => printDoc)
+const printNow = vi.fn()
+const hipFrame = {
+  name:'HiprintFrame',
+  props:['layoutJson','printData','source','limits'], emits:['ready','changed'],
+  mounted(){ (this as any).$emit('ready') },
+  methods:{serialize, print:printNow}, template:'<div class="hip-stub"/>',
+}
+const global = { stubs:{ HiprintFrame:hipFrame, TableRightToolbar:true, ListPagination:true, PageDialog:dialog } }
+const routes = {
+  'report-datasets':'datasets.manage', reports:'report.view', 'print-templates':'print.view',
+  'audit-logs':'audit.view', 'ops-monitor':'ops.view', 'ops-tasks':'ops.view',
+  'online-users':'ops.view', 'open-api/apps':'openapi.view', 'open-api/calls':'openapi.view',
+  'devtools/codegen':'ops.view', 'devtools/form-builder':'ops.view',
+}
+function button(view: VueWrapper, key:string) {
+  const found = view.findAll('button').find(b => actionName(b) === t(key))
+  if (!found) throw new Error(key + ' missing')
+  return found
+}
+async function click(view:VueWrapper, key:string) {
+  await clickAction(view,t(key))
+  await flushPromises()
+}
+enableAutoUnmount(afterEach)
+beforeEach(() => {
+  queryClient.clear()
+  setActivePinia(createPinia())
+  const store = useSessionStore()
+  store.current = { userId:'1', tenant:{ id, isPlatform:true }, permissions:[
+    ...Object.values(routes),'ops.manage','report.manage','print.manage','openapi.manage',
+  ] } as Identity
+  store.dicts = { common_status:[{ value:'1',label:'Enabled' }], codegen_control_type:[{ value:'Input',label:'Text',isDefault:true }],
+    codegen_query_type:[{ value:'EQ',label:'Equals',isDefault:true }] }
+  localeState.code = 'en-US'
+  api.mockReset()
+  vi.stubGlobal('matchMedia', () => ({ matches:false, addEventListener() {}, removeEventListener() {} }))
+  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+})
+afterEach(() => {
+  localeState.code = 'zh-CN'
+  ElMessage.closeAll()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+it('protects all eleven routes and uses the binary report contract', () => {
+  expectTypeOf<paths[`/api/v1/reports/{id}/export`]['post']['responses'][200]['content']['text/csv']>().toEqualTypeOf<Blob>()
+  for (const [path,permission] of Object.entries(routes)) {
+    const meta = adminRoutes.find(r => r.path === path)!.meta!
+    expect(meta.permission).toBe(permission)
+    expect(canOpenRoute(meta,code => code === permission)).toBe(true)
+    expect(canOpenRoute(meta,()=>false)).toBe(false)
+    expect(t(meta.titleKey!)).not.toBe(meta.titleKey)
+  }
+})
+it('uses local English titles for built-ins without overriding custom translations', () => {
+  const item: Menu = { id, code:'audit-logs', routePath:'/audit-logs', visible:true, title:'审计日志', sortNo:1,
+    menuType:'ROUTE', scope:'PLATFORM', builtIn:true }
+  const label = () => contextMenu([item],true,() => true)[0].label
+  expect(label()).toBe(t('monitor.audit'))
+  item.titleKey = 'monitor.audit'
+  item.title = 'Team journal'
+  expect(label()).toBe('Team journal')
+  item.hasCustomTranslation = true
+  item.title = '审计日志'
+  expect(label()).toBe('审计日志')
+})
+it('uses account status dictionary labels while keeping the report wire values', async () => {
+  useSessionStore().dicts = {common_status:[{value:'2',label:'Paused'},{value:'1',label:'Available'}]}
+  const dataset = {sourceType:'organization',fields:[{key:'status'}]}
+  api.mockResolvedValueOnce({rows:[{status:'ENABLED'}],columns:[{key:'status'}],page:1,pageSize:20,total:1})
+  const view = mount(ReportResults,{global,props:{report:{id,name:'Team'},orgs:[],dataset}})
+  await flushPromises()
+  const options = view.getComponent(ElSelect).findAllComponents({name:'ElOption'})
+  expect(options.map(o=>[o.props('value'),o.props('label')])).toEqual([['DISABLED','Paused'],['ENABLED','Available']])
+  expect(view.text()).toContain('Available')
+  view.unmount()
+})
+it('localizes report statuses without changing returned codes or unrelated columns', async () => {
+  const rows = [{status:'ENABLED',employeeStatus:'ACTIVE',name:'ACTIVE'},
+    {status:'DISABLED',employeeStatus:'PROBATION'}, {employeeStatus:'RESIGNED'}]
+  api.mockResolvedValueOnce({rows,columns:['name','status','employeeStatus'].map(key=>({key})),page:1,pageSize:20,total:3})
+  const view=mount(ReportResults,{global,props:{report:{id,name:'Team'},orgs:[]}})
+  await flushPromises()
+  for (const label of ['Enabled','Disabled','Active','Probation','Resigned','ACTIVE']) expect(view.text()).toContain(label)
+  expect(rows[0].status).toBe('ENABLED')
+})
+it('renders empty role and employment cells as dashes and preserves actual zero values and raw data', async () => {
+  const rows = [{roles:' ',employeeStatus:'',count:0},{roles:null,employeeStatus:'  ',count:1}]
+  api.mockResolvedValueOnce({rows,columns:['roles','employeeStatus','count'].map(key=>({key})),page:1,pageSize:20,total:2})
+  const view=mount(ReportResults,{global,props:{report:{id,name:'Team'},orgs:[]}})
+  await flushPromises()
+  expect(view.findAll('.el-table__body td').map(cell => cell.text())).toEqual(['—','—','0','—','—','1'])
+  expect(rows[0]).toEqual({roles:' ',employeeStatus:'',count:0})
+})
+it('lets the server size reports and retains an explicit choice across filters and retries', async () => {
+  const data = { page:1, pageSize:150, total:350, rows:[], summary:{} }
+  api.mockResolvedValueOnce(data).mockResolvedValueOnce({ ...data, pageSize:50 })
+    .mockResolvedValueOnce({ ...data, pageSize:50, page:2 })
+    .mockRejectedValueOnce(new Error(t('error.REPORT_BUDGET_EXCEEDED')))
+    .mockResolvedValueOnce({ ...data, pageSize:50 })
+  const view = mount(ReportResults,{ global, props:{ report:{id,name:'Team'}, orgs:[] } })
+  await flushPromises()
+  expect(api.mock.calls[0][1]?.body).not.toHaveProperty('pageSize')
+  const pager = view.getComponent(ListPagination)
+  expect(pager.props('size')).toBe(150)
+  expect(pager.props('pagination')?.maxSize).toBeGreaterThanOrEqual(150)
+  pager.vm.$emit('size',50)
+  await flushPromises()
+  expect(api.mock.calls.at(-1)?.[1]?.body).toMatchObject({ page:1, pageSize:50 })
+  pager.vm.$emit('change',2)
+  await flushPromises()
+  expect(api.mock.calls.at(-1)?.[1]?.body).toMatchObject({ page:2, pageSize:50 })
+  await view.get('form input').setValue('QA')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.text()).toContain(t('error.REPORT_BUDGET_EXCEEDED'))
+  expect(button(view,'common.export').attributes('disabled')).toBeDefined()
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(api.mock.calls.at(-1)?.[1]?.body).toMatchObject({ page:1, pageSize:50, filters:{keyword:'QA'} })
+})
+it('shows server-wide totals and prevents exporting a stale filter snapshot', async () => {
+  const data = { scopeLabel:'Current team', asOfTime:'2026-12-12T10:00:00Z',
+    summary:{ totalAccounts:721, enabledAccounts:710, disabledAccounts:11, deptCount:60 },
+    rows:[{ orgName:'QA', totalAccounts:1 }], total:60, page:1, pageSize:20 }
+  const blob = new Blob(['test'])
+  api.mockResolvedValueOnce(data).mockResolvedValueOnce(data).mockResolvedValueOnce(blob)
+  const view = mount(ReportResults,{ global, props:{ report:{id,code:'team',name:'Team'}, orgs:[] } })
+  expect(button(view,'common.export').attributes('disabled')).toBeDefined()
+  await flushPromises()
+  expect(view.text()).toContain('721')
+  expect(view.text()).toContain('Current team')
+  await view.get('form input').setValue(' QA ')
+  expect(view.text()).toContain(t('insights.changed'))
+  expect(button(view,'common.export').attributes('disabled')).toBeDefined()
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  await chooseFormat(view,t('reports.export'))
+  expect(api).toHaveBeenLastCalledWith('/reports/'+id+'/export',{ method:'POST', body:{ filters:{ keyword:'QA' }, format:'csv' }, blob:true })
+  expect(saveBlob).toHaveBeenCalledWith(blob,'team.csv')
+  let finish!: (file: Blob) => void
+  api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  await chooseFormat(view,t('sheets.excel'))
+  expect(button(view,'common.export').classes()).toContain('is-loading')
+  expect(button(view,'common.export').attributes('disabled')).toBeDefined()
+  expect(api).toHaveBeenLastCalledWith('/reports/'+id+'/export',{method:'POST',body:{filters:{keyword:'QA'},format:'xlsx'},blob:true})
+  finish(blob)
+  await flushPromises()
+  expect(button(view,'common.export').attributes('disabled')).toBeUndefined()
+  expect(saveBlob).toHaveBeenCalledWith(blob,'team.xlsx')
+})
+it.each([
+  ['report-datasets',{sourceType:'organization',columnsJson:'[]',description:'fields'}],
+  ['reports',{datasetId:'103',configJson:'{"dimensions":["name"]}'}],
+  ['print-templates',{layoutJson:printDoc,category:'SALE',orientation:'PORTRAIT',paperSize:'A4'}],
+] as const)('keeps the source definition when toggling %s',async (resource, fields) => {
+  const path = '/' + resource
+  const row = { id, name:'Sales', code:'sales', status:1, version:8 }
+  api.mockImplementation(async url => url===path ? page(row) : url===path+'/'+id
+    ? {...row,...fields,grantedTenantIds:['101'],binding:{type:'ORDER'}} : {})
+  const view = mount(DefinitionPage,{global,props:{resource}})
+  await flushPromises()
+  await view.get('.row-status-switch').trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith(path+'/'+id,{method:'PUT',body:{
+    name:row.name,code:row.code,status:2,version:8,...fields,
+  }})
+})
+it('uses placeholders for missing table values and keeps zero and false visible', async () => {
+  api.mockResolvedValueOnce(page({id, name:'', code:' \t ', remark:null, count:0, enabled:false, createdAt:'  ', status:' '}))
+  const labels = {name:'common.name',code:'common.code',remark:'platform.remark',count:'monitor.keys',enabled:'common.enable',createdAt:'monitor.createdAt',status:'common.status'}
+  const view = mount(PagedRecords,{global,props:{title:'common.name',path:'/reports',labels}})
+  await flushPromises()
+  expect(view.findAll('tbody tr:first-child td').map(cell=>cell.text())).toEqual(['—','—','—','0','false','—','—'])
+})
+it.each(['en-US','zh-CN'])('limits the dataset access description to the current tenant in %s',async language=>{
+  localeState.code = language
+  const store = useSessionStore()
+  store.current = {...store.current!,tenant:{...store.tenant!,isPlatform:false}}
+  const row = {id, name:'Local',code:'local',grantConfigured:false,grantedTenantIds:[],status:1}
+  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce(row).mockResolvedValueOnce([{id,name:'Studio',code:'studio'}])
+  const view = mount(DefinitionPage,{global,props:{resource:'report-datasets'}})
+  await flushPromises()
+  expect(view.text()).toContain(language==='en-US' ? 'Current tenant only' : '仅当前租户可用')
+  await click(view,'reports.tenantGrant')
+  expect(view.get('.modal').text()).toContain(t('insights.publicHint'))
+  expect(view.get('.modal').text()).toContain(t('wave.grantHint'))
+  expect(view.text()).not.toMatch(/全部企业|全部租户|all tenants/i)
+})
+it('restores the exact tenant IDs before replacing grants without extra fields', async () => {
+  const row = { id, name:'People', code:'staff', grantedTenantIds:['15'], status:1 }
+  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce(row).mockResolvedValueOnce([{id:'15',name:'Buyer',code:'buyer'}])
+    .mockResolvedValueOnce(row).mockResolvedValueOnce(page(row))
+  const view = mount(DefinitionPage,{ global, props:{resource:'report-datasets'} })
+  await flushPromises()
+  await click(view,'reports.tenantGrant')
+  expect(view.get('.modal').text()).toContain('Buyer')
+  await view.get('.modal form').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/report-datasets/'+id+'/grants',{ method:'PUT',body:{ tenantIds:['15'] } })
+})
+it('saves visual edits with the original version before publishing a snapshot', async () => {
+  const row = { id, name:'Ticket', code:'ticket', status:1, paperSize:'A4', orientation:'PORTRAIT',
+    layoutJson:printDoc, version:7 }
+  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce({maxWidth:1300,maxHeight:1400,maxElements:5,maxTextLength:100,systemVariables:['actor.name']})
+    .mockResolvedValueOnce(row).mockResolvedValueOnce([]).mockResolvedValueOnce({...row,version:8})
+    .mockResolvedValueOnce(page(row)).mockResolvedValueOnce({publishedVersion:2}).mockResolvedValueOnce(page(row))
+  const view = mount(DefinitionPage,{ global, props:{ resource:'print-templates' } })
+  await flushPromises()
+  await click(view,'common.edit')
+  const layoutJson = printDoc
+  const blocked = () => !window.dispatchEvent(new Event('beforeunload',{cancelable:true}))
+  expect(blocked()).toBe(false)
+  const designer = view.getComponent({name:'HiprintFrame'})
+  const edit = printDoc.replace('"width":210','"width":200')
+  serialize.mockReturnValueOnce(edit)
+  designer.vm.$emit('changed')
+  await flushPromises()
+  expect(designer.props('layoutJson')).toBe(edit)
+  expect(blocked()).toBe(true)
+  designer.vm.$emit('changed')
+  expect(blocked()).toBe(false)
+  await view.get('.modal form input').setValue('Ticket updated')
+  expect(blocked()).toBe(true)
+  await view.get('.modal form').trigger('submit')
+  await flushPromises()
+  expect(blocked()).toBe(false)
+  expect(api).toHaveBeenCalledWith('/print-templates/'+id,{ method:'PUT', body:expect.objectContaining({version:7,layoutJson}) })
+  expect(serialize).toHaveBeenCalled()
+  await view.findAll('.print-actions > button')[2].trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/print-templates/'+id+'/publish',{method:'POST'})
+})
+it('renders canonical previews and prints immutable version layouts', async () => {
+  const row = { id, name:'Ticket', layoutJson:printDoc }
+  printNow.mockClear()
+  api.mockResolvedValueOnce({ layoutJson:printDoc, printData:{name:'Avery'}, orientation:'PORTRAIT' })
+  const view = mount(PrintSnapshot,{global,props:{row,history:false}})
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/print-templates/'+id+'/preview',{ method:'POST',body:{ sampleData:{}, layoutJson:row.layoutJson } })
+  expect(view.getComponent({name:'HiprintFrame'}).props('printData')).toEqual({name:'Avery'})
+  await click(view,'printing.print')
+  expect(printNow).toHaveBeenCalledOnce()
+  api.mockResolvedValueOnce(page({id:'19',versionNo:2,publishedByName:'Publisher',layoutJson:printDoc}))
+  const history = mount(PrintSnapshot,{global,props:{row,history:true}})
+  await flushPromises()
+  expect(history.text()).toContain('Publisher')
+  expect(history.text()).toContain(printDoc)
+  await history.get('.el-table__body button').trigger('click')
+  expect(history.getComponent({name:'HiprintFrame'}).props('layoutJson')).toBe(printDoc)
+  await click(history,'printing.print')
+  expect(printNow).toHaveBeenCalledTimes(2)
+})
+it('requires confirmation, blocks the current session and hides write controls from viewers', async () => {
+  const rows = page({sid:'a', account:'Me', isCurrent:true},{sid:'b',account:'Member',isCurrent:false})
+  api.mockResolvedValueOnce(rows).mockResolvedValueOnce(true).mockResolvedValueOnce(rows).mockResolvedValueOnce(rows)
+  const view = mount(OperationsPage,{global, props:{online:true}})
+  await flushPromises()
+  const buttons = view.findAll('button').filter(b => actionName(b) === t('operations.onlineUsers.end'))
+  expect(buttons[0].attributes('disabled')).toBeDefined()
+  await buttons[1].trigger('click')
+  await flushPromises()
+  expect(ElMessageBox.confirm).toHaveBeenCalledOnce()
+  expect(api).toHaveBeenCalledWith('/ops/online-users/b/kick',{method:'POST'})
+  const store = useSessionStore()
+  store.current = { ...store.current!, permissions:['ops.view'] }
+  const readonly = mount(OperationsPage,{global, props:{online:true}})
+  await flushPromises()
+  expect(readonly.findAll('button').some(b => actionName(b) === t('operations.onlineUsers.end'))).toBe(false)
+})
+it.each([[1,3],[2,1],[3,1]])('toggles schedule status %i to %i independently of pause',async (status,next) => {
+  api.mockResolvedValue(page({id,name:'Scan',status,version:8}))
+  const view = mount(OperationsPage,{global})
+  await flushPromises()
+  expect(view.get('.row-status-switch').classes().includes('is-checked')).toBe(status===1)
+  if (status===2) expect(view.text()).toContain(t('wave.paused'))
+  await view.get('.row-status-switch').trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/ops/tasks/'+id+'/status',{ method:'PUT',body:{status:next,version:8} })
+})
+it('triggers a task and sends its current version for status updates',async () => {
+  const row = {id, name:'Scan',canTrigger:true,status:1,version:2}
+  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce({ lastMessage:'OK' })
+    .mockResolvedValueOnce(page({...row,version:3})).mockResolvedValueOnce({}).mockResolvedValueOnce(page())
+  const view = mount(OperationsPage,{global})
+  await flushPromises()
+  await click(view,'operations.schedule.run')
+  await click(view,'wave.pause')
+  expect(api).toHaveBeenCalledWith('/ops/tasks/'+id+'/trigger',{ method:'POST' })
+  expect(api).toHaveBeenCalledWith('/ops/tasks/'+id+'/status',{ method:'PUT',body:{ status:2,version:3 } })
+})
+it('displays UTC log timestamps locally and keeps explicit offsets when filtering',async () => {
+  const createdAt = '2026-10-03T23:15:00+00:00'
+  api.mockResolvedValueOnce(page({ id, createdAt, logType:'LOGIN' })).mockResolvedValueOnce(page())
+  const view = mount(EventLogPage,{global})
+  await flushPromises()
+  const local = new Date(createdAt)
+  const clock = [local.getHours(), local.getMinutes(), local.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':')
+  expect(view.text()).toContain(clock)
+  const [from,to] = view.findAllComponents(ElDatePicker)
+  expect(from.props('valueFormat')).toBe('YYYY-MM-DDTHH:mm:ssZ')
+  const range = { from:'2026-10-04T07:15:00+08:00', to:'2026-10-04T08:15:00+08:00' }
+  from.vm.$emit('update:modelValue', range.from)
+  to.vm.$emit('update:modelValue', range.to)
+  await view.get('form.toolbar').trigger('submit')
+  await flushPromises()
+  expect(api.mock.calls.at(-1)?.[1]?.query).toMatchObject(range)
+})
+it.each([
+  {runtime:false,language:'zh-CN',tenantName:'星河科技'},
+  {runtime:true,language:'en-US',tenantName:'Xinghe Technologies'},
+  {runtime:true,language:'zh-CN',tenantName:null},
+  {runtime:false,language:'en-US',tenantName:'   '},
+])('renders tenant names and keeps only the diagnostic trace across log views ($language, runtime $runtime)',async({language,runtime,tenantName})=>{
+  localeState.code=language
+  const tenantId='885239092219973', actor='885239092219974', target='885239092219975'
+  const traceId='trace-885239092219976'
+  const row={id,tenantId,tenantName,traceId,operatorAccount:'alex',operatorId:actor,targetTenantId:target,
+    logType:runtime?'RUNTIME':'OPERATION',level:'INFO',source:'LIVE',action:'UPDATE',resource:'Users',
+    httpMethod:'PUT',requestPath:'/api/v1/users/'+actor,detail:'updated '+target,
+    changesJson:JSON.stringify([{entity:'User',id:actor,entityLabel:'Alex',field:'orgId',before:target,after:tenantId,afterLabel:'Sales'}])}
+  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce(row).mockResolvedValueOnce({groups:{[row.logType]:[row]}})
+  const view=mount(EventLogPage,{global,props:{runtime}})
+  await flushPromises()
+  expect(view.get('thead').text()).toContain(t('space.tenant'))
+  expect(view.get('thead').text()).not.toContain(t('monitor.tenantId'))
+  await click(view,'common.detail')
+  expect(api).toHaveBeenCalledWith('/audit/logs/'+id)
+  const detail=view.get('.detail')
+  expect(detail.text()).toContain(t('space.tenant')+' · '+(tenantName?.trim()||'—'))
+  expect(detail.text()).toContain('Alex')
+  expect(detail.text()).toContain('Sales')
+  expect(detail.text()).not.toContain(t('audit.logId'))
+  await click(view,'logs.correlate')
+  expect(api).toHaveBeenCalledWith('/audit/correlations/'+traceId)
+  for(const part of [view.get('tbody'),detail,view.findAll('.modal').at(-1)!]){
+    expect(part.text()).toContain(tenantName?.trim()||'—')
+    expect(part.text()).toContain(traceId)
+    expect(part.text()).toContain('/api/v1/users/{id}')
+    for(const key of [id,tenantId,actor,target]){
+      expect(part.text()).not.toContain(key)
+      expect(part.findAll('[title]').some(el=>el.attributes('title')?.includes(key))).toBe(false)
+    }
+  }
+})
+it.each(['zh-CN','en-US'])('uses matching labels throughout audit lists, details and correlated entries in %s', async language => {
+  localeState.code = language
+  const row = {id,logType:'OPERATION',traceId:'t1',action:'UPDATEFEATURES',resource:'Tenants',ipRegion:'内网',isIntranet:true}
+  const changesJson = JSON.stringify([{entity:'TenantFeatureGrantHistory',field:'packageId',before:'1',after:'2'}])
+  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce({
+    logs:[{...row,statusCode:200,httpMethod:'  ',requestPath:'',durationMs:0,ip:'  ',source:'LIVE',detail:'OK'}],
+    tasks:[{id,taskCode:'notice_publish',status:'SUCCESS',message:'OK',durationMs:0}],
+  }).mockResolvedValueOnce({...row,changesJson})
+  const view = mount(EventLogPage,{global})
+  await flushPromises()
+  expect(view.get('tbody .log-action').text()).toBe(t('audit.updateFeatures'))
+  expect(view.get('tbody').text()).toContain(t('monitor.intranet'))
+  await click(view,'logs.correlate')
+  const related = view.get('.modal')
+  expect(related.get('.log-subject').text()).toBe(['—', t('audit.updateFeatures'), t('platform.tenants.title')].join(' · '))
+  expect(related.get('article strong').text()).toBe('200')
+  expect(related.get('article p').text()).toContain('0 ms · '+t('audit.online'))
+  expect(related.text()).toContain(t('audit.updateFeatures'))
+  expect(related.text()).toContain(t('status.SUCCESS'))
+  expect(related.text()).not.toMatch(/·\s*·|\bOK\b|UPDATEFEATURES/)
+  await click(view,'common.detail')
+  const detail = view.get('.detail')
+  expect(detail.text()).toContain(t('audit.updateFeatures'))
+  expect(detail.text()).toContain(t('platform.grantHistory.title'))
+  expect(detail.text()).not.toContain('TenantFeatureGrantHistory')
+})
+it.each(['zh-CN','en-US'])('localizes audit actions across lists, details and request correlations in %s', async language => {
+  localeState.code = language
+  const cases = [
+    ['PREVIEWEDIT','Notices','预览编辑','Preview edits','公告','Announcements'],
+    ['SYNC','Devtools','同步','Sync','开发工具','Developer tools'],
+    ['IMPORT','Devtools','导入','Import','开发工具','Developer tools'],
+    ['TRIGGER','Operations','手动触发','Trigger manually','运维操作','System operations'],
+    ['STATUS','Operations','状态变更','Change status','运维操作','System operations'],
+    ['RESET','Rbac','重置密码','Reset credentials','组织与权限','Organization and access'],
+    ['READALL','Notifications','全部已读','Mark all as read','站内通知','Notifications'],
+    ['REGION_AMAP_SYNC','Regions','从高德同步','Sync from Amap','行政区划','Administrative regions'],
+  ] as const
+  const logs = cases.map(([action,resource],index) => ({
+    id:String(index + 1), logType:'OPERATION', traceId:'trace1', action, resource,
+  }))
+  api.mockResolvedValueOnce(page(...logs)).mockResolvedValueOnce({logs})
+  const view = mount(EventLogPage,{global})
+  await flushPromises()
+  await click(view,'logs.correlate')
+  const detail = mount(LogDetail,{global,props:{log:logs[0],base:'/audit',allowIp:false}})
+  for (const [index,[action,resource,zhAction,enAction,zhResource,enResource]] of cases.entries()) {
+    const actionText = language === 'zh-CN' ? zhAction : enAction
+    const resourceText = language === 'zh-CN' ? zhResource : enResource
+    expect(view.findAll('tbody .log-action')[index].text()).toBe(actionText)
+    expect(changeValue('action',action)).toBe(actionText)
+    await detail.setProps({log:logs[index]})
+    for (const entry of [view.get('.modal').findAll('article')[index],detail.get('.detail')]) {
+      expect(entry.get('.log-action').text()).toBe(actionText)
+      expect(entry.get('.log-resource').text()).toBe(resourceText)
+      expect(entry.find(`[title="${action}"], [title="${resource}"]`).exists()).toBe(false)
+    }
+  }
+})
+it.each(['zh-CN','en-US'])('distinguishes shared controller actions and localizes signed routes in %s', language=>{
+  localeState.code = language
+  expect(actionLabel('READ','Notifications')).toBe(t('messages.markRead'))
+  expect(actionLabel('READ','Preferences')).toBe(t('common.view'))
+  expect(actionLabel('SCHEDULE','Operations')).toBe(t('operations.schedule.edit'))
+  expect(actionLabel('SCHEDULE','Notices')).toBe(t('notice.schedule'))
+  expect(actionLabel('APPROVE','Notices')).toBe(t('notice.approve'))
+  expect(actionLabel('APPROVE','OaTasks')).toBe(t('oa.approve'))
+  expect(actionLabel('TRANSFER','Files')).toBe(t('files.transfer'))
+  expect(actionLabel('TRANSFER','Rbac')).toBe(t('wave.transfer'))
+  expect(actionLabel('TRANSFER','OaTasks')).toBe(t('oa.transfer'))
+  expect(actionLabel('OPENTENANTDICTIONARYITEMUPDATE')).toBe(t('dictionary.editItem'))
+  expect(actionLabel('OPENPLATFORMTENANTGRANTSHISTORY')).toBe(t('platform.grantHistory.title'))
+})
+it.each([
+  ['zh-CN','代码生成表','表单定义','个人资料'],
+  ['en-US','Code generation table','Form definition','Personal details'],
+])('translates change entities independently of the audit resource in %s', async (language,table,form,profile) => {
+  localeState.code = language
+  const log = {
+    action:'IMPORT', resource:'Devtools',
+    changesJson:JSON.stringify([{entity:'GeneratorTable',id:'84',field:'isDeleted',after:false}]),
+  }
+  const detail = mount(LogDetail,{global,props:{log,base:'/audit',allowIp:false}})
+  expect(detail.get('article b span').text()).toBe(table)
+  expect(detail.get('article b').text()).not.toContain('84')
+  expect(detail.text()).not.toContain('GeneratorTable')
+  await detail.setProps({log:{
+    action:'UPDATE', resource:'FormSchemas',
+    changesJson:JSON.stringify([{entity:'FormSchema',field:'name',entityLabel:'QA'}]),
+  }})
+  expect(detail.get('.log-resource').text()).toBe(form)
+  expect(detail.get('article b span').text()).toBe(form+' QA')
+  await detail.setProps({log:{action:'UPDATE',resource:'Profiles'}})
+  expect(detail.get('.log-resource').text()).toBe(profile)
+  expect(changeLabel('FormSchemas',true)).toBe(form)
+  expect(changeLabel('Profiles',true)).toBe(profile)
+  expect(changeLabel('Profiles')).toBe('Profiles')
+})
+it('correlates both log sources by trace and displays actual health readings',async () => {
+  api.mockResolvedValueOnce(page({id,traceId:'trace42',logType:'LOGIN'}))
+    .mockResolvedValueOnce({ logs:[{id,detail:'Audit result'}],calls:[{id,endpoint:'/catalog'}] })
+    .mockImplementation(async path => ({
+      '/ops/instances/node-b':{nodeId:'node-b',tasks:[{taskId:'8912345678901234',taskName:'Scheduled notices'}]},
+      '/ops/instances':[{nodeId:'node-b',online:true,lastSeenAt:'2026-01-01T00:00:00Z',taskIds:[]}],
+      '/ops/performance':{cpuCount:3,slowQueries:[{operation:'masked-sample'}]},
+      '/health/live':{status:'Alive'},'/health/ready':{status:'Degraded',database:true,redis:false},
+      '/ops/overview':{ machineName:'Node42',dotnetVersion:'.NET 10',uptimeSeconds:50,workingSetBytes:1024,
+      managedMemoryBytes:1024, databaseHealthy:true,cacheMode:'Redis',cacheHealthy:true,redisLatencyMs:3.75 },
+    } as Row)[path])
+  const view = mount(EventLogPage,{global})
+  await flushPromises()
+  expect(view.text()).toContain('trace42')
+  await click(view,'logs.correlate')
+  expect(api).toHaveBeenLastCalledWith('/audit/correlations/trace42')
+  expect(view.text()).toContain('Audit result')
+  expect(view.text()).toContain('/catalog')
+  const overview = mount(RuntimeOverview,{global})
+  await flushPromises()
+  for (const word of ['Node42','node-b','masked-sample','Alive','Degraded']) expect(overview.text()).toContain(word)
+  expect(overview.text()).toContain('3.75 ms')
+  await click(overview,'common.detail')
+  expect(overview.text()).toContain('Scheduled notices')
+  expect(overview.text()).not.toContain('8912345678901234')
+})
+it.each([null,135])('edits app limits (%s) and preserves the selected local expiry instant',async limit => {
+  const app = { id,name:'Demo',status:1,allowedScopes:[],version:3,rateLimitPerMin:90,expireTime:'2026-10-03T23:15:00+00:00' }
+  api.mockResolvedValueOnce(page(app)).mockResolvedValueOnce([]).mockResolvedValueOnce(app)
+    .mockResolvedValueOnce(app).mockResolvedValueOnce(page(app))
+  const view = mount(AppCatalog,{global})
+  await flushPromises()
+  await click(view,'common.edit')
+  const rate = view.getComponent(ElInputNumber)
+  expect(rate.props('modelValue')).toBe(90)
+  rate.vm.$emit('update:modelValue',limit)
+  const picker = view.getComponent(ElDatePicker)
+  expect(picker.props('type')).toBe('datetime')
+  expect(picker.props('modelValue')).toBe(app.expireTime)
+  const local = new Date(2026,9,4,0,15,10)
+  if (limit) picker.vm.$emit('update:modelValue',local)
+  await view.get('.modal form').trigger('submit')
+  await flushPromises()
+  if (limit === null) {
+    expect(api.mock.calls.some(([,options])=>options?.method==='PUT')).toBe(false)
+    return
+  }
+  expect(api).toHaveBeenCalledWith('/open-api/apps/'+id,{method:'PUT',body:expect.objectContaining({
+    rateLimitPerMin:limit, version:3, expireTime:limit ? local.toISOString() : app.expireTime,
+  })})
+})
+it('shows an app secret exactly once after create or rotation and never in the list',async () => {
+  const app = {id,name:'Demo',appKey:'example',allowedScopes:[],hasSecret:true}
+  api.mockResolvedValueOnce(page()).mockResolvedValueOnce([]).mockResolvedValueOnce({...app,appSecret:'sample-one'})
+    .mockResolvedValueOnce(page(app)).mockResolvedValueOnce({...app,appSecret:'sample-two'}).mockResolvedValueOnce(page(app))
+  const view = mount(AppCatalog,{global})
+  await flushPromises()
+  await click(view,'openapi.newApp')
+  view.findAllComponents(ElSelect).find(s=>s.element.closest('.modal form'))!.vm.$emit('update:modelValue',1)
+  view.getComponent(ElInputNumber).vm.$emit('update:modelValue',115)
+  await view.get('.modal form input').setValue('Demo')
+  await view.get('.modal form').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/open-api/apps',{method:'POST',body:expect.objectContaining({ rateLimitPerMin:115 })})
+  expect(view.get('.modal code').text()).toBe('sample-one')
+  await click(view,'common.done')
+  expect(view.text()).not.toContain('sample-one')
+  await click(view,'integrations.rotate')
+  expect(api).not.toHaveBeenCalledWith('/open-api/apps/'+id+'/rotate-secret',expect.anything())
+  await view.get('.modal form').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/open-api/apps/'+id+'/rotate-secret',{ method:'POST', query:{graceMinutes:0} })
+  expect(view.get('.modal code').text()).toBe('sample-two')
+  await click(view,'common.done')
+  expect(view.text()).not.toContain('sample-two')
+})
+it('builds a .NET preview from the chosen table and dictionary settings',async () => {
+  const table = { tableName:'example_test',tableComment:'Example',columns:[
+    { columnName:'row_id',dataType:'int',isPrimaryKey:true,isNullable:false,columnComment:'' },
+  ] }
+  const columns = draftColumns(table,'Input','EQ')
+  expect(columns[0]).toMatchObject({ propertyName:'RowId',inForm:false })
+  expect(validConfig('RowId','example',columns)).toBe(false)
+  api.mockResolvedValueOnce({enabled:true}).mockResolvedValueOnce(page()).mockResolvedValueOnce([table]).mockResolvedValueOnce({ files:[{path:'Demo.cs',language:'csharp',content:'class Demo {}'}] })
+  const view = mount(DatabasePreviewPage,{global})
+  await flushPromises()
+  await click(view,'wave.quick')
+  view.getComponent({name:'AdaptiveSelect'}).vm.$emit('change','example_test')
+  await flushPromises()
+  expect(view.text()).toContain('row_id')
+  view.findAllComponents({name:'AdaptiveSelect'})[1].vm.$emit('update:modelValue','CRUD')
+  await view.findAll('.toolbar label input').at(-1)!.setValue('example')
+  await click(view,'devtools.codegen.preview')
+  expect(api).toHaveBeenCalledWith('/devtools/codegen/preview',{method:'POST',body:{
+    templateCategory:'CRUD',tableName:'example_test',entityName:'ExampleTest',moduleName:'example',columns,
+  }})
+  expect(view.get('pre').text()).toContain('class Demo')
+})
+it('loads a schema, blocks publish on dirty changes, saves the canvas and publishes a version',async () => {
+  const row = { id, code:'order',name:'Order',status:1,version:3,schemaJson:'[{"key":"orderNo","kind":"text","label":"Order No"}]' }
+  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce(row).mockResolvedValueOnce({...row,version:4})
+    .mockResolvedValueOnce(page(row)).mockResolvedValueOnce({...row,publishedVersion:5}).mockResolvedValueOnce(page(row))
+  const view = mount(FormBuilderPage,{global})
+  await flushPromises()
+  expect(api.mock.calls[0][0]).toBe('/form-schemas')
+  view.getComponent({name:'AdaptiveSelect'}).vm.$emit('change',id)
+  await flushPromises()
+  expect(view.get('.field strong').text()).toBe('Order No')
+  await click(view,'devtools.formBuilder.text')
+  expect(button(view,'common.publish').attributes('disabled')).toBeDefined()
+  await click(view,'printing.draft')
+  await view.get('.modal form').trigger('submit')
+  await flushPromises()
+  expect(api.mock.calls[2][0]).toBe('/form-schemas/'+id)
+  expect(api.mock.calls[2][1]?.body.version).toBe(3)
+  expect(JSON.parse(api.mock.calls[2][1]?.body.schemaJson)).toHaveLength(2)
+  await click(view,'common.publish')
+  expect(api).toHaveBeenCalledWith('/form-schemas/'+id+'/publish',{ method:'POST' })
+  expect(view.text()).toContain(t('printing.publishedVersion',{version:5}))
+})
+
+it('allows task viewers to inspect history without management or protected trace access',async () => {
+  const store = useSessionStore()
+  store.current = {...store.current!, permissions:['ops.view']}
+  const log = {id,triggerType:'MANUAL',nodeId:'node-01',status:'SUCCESS',durationMs:0,message:'Done',traceId:'trace52'}
+  api.mockResolvedValueOnce(page({id,name:'Scan',status:1}))
+    .mockResolvedValueOnce(page(log,{...log,id:'2',status:'FAILED'}, {...log,id:'3',triggerType:'SCHEDULED',status:'SKIPPED_LOCKED'}))
+    .mockResolvedValueOnce({ logs:[{id,detail:'Trigger audit'}],calls:[] })
+  const view = mount(OperationsPage,{global})
+  await flushPromises()
+  expect(view.findAll('button').map(actionName)).not.toContain(t('operations.schedule.run'))
+  await click(view,'operations.history.title')
+  expect(api).toHaveBeenLastCalledWith('/ops/tasks/'+id+'/logs',{signal:expect.any(AbortSignal),query:{page:1}})
+  for (const value of ['node-01','0 ms','Done','trace52',t('monitor.skipped'),t('status.FAILURE'),t('monitor.manual')]) {
+    expect(view.text()).toContain(value)
+  }
+  expect(view.findAll('button').some(b=>b.attributes('aria-label')===t('logs.correlate'))).toBe(false)
+  store.current = {...store.current!,permissions:['ops.view','audit.view']}
+  await flushPromises()
+  await click(view,'logs.correlate')
+  expect(api).toHaveBeenLastCalledWith('/audit/correlations/trace52')
+  expect(view.text()).toContain('Trigger audit')
+})
+
+it('shows both actor types on an edited record', () => {
+  const row = {createdByType:'OPEN_API',createdByName:'Integration',updatedByType:'SYSTEM',updatedByName:'Task'}
+  const view = mount(ChangeRecord,{props:{row}})
+  expect(view.text()).toContain('Integration · '+t('audit.actor.OPEN_API'))
+  expect(view.text()).toContain('Task · '+t('audit.actor.SYSTEM'))
+})
+
+const rule: Rule = {businessType:'NOTICE_APPROVAL',enabled:true, inboxEnabled:true,emailEnabled:false,webhookEnabled:true,
+  webhookUrl:'******',hasWebhookUrl:true,workdayStartHour:0,workdayEndHour:24,timeZoneId:'Asia/Shanghai',
+  reminderEnabled:true,reminderIntervalMinutes:30,dailyReminderLimit:10,version:3}
+it('validates channels, URL, hour ordering and numeric reminder limits', () => {
+  const draft = {...ruleDraft(rule), inboxEnabled:false}
+  const field = (key:string) => ruleFields(draft,false).find(f=>f.key===key)!
+  expect(field('webhookUrl').required).toBe(true)
+  expect(field('webhookUrl').validate!('******')).toBeTruthy()
+  expect(field('webhookUrl').validate!('https://example.org/notify')).toBe('')
+  draft.webhookEnabled = false
+  expect(field('webhookEnabled').validate!(false)).toBeTruthy()
+  draft.workdayStartHour = 24
+  expect(field('workdayEndHour').validate!(24)).toBeTruthy()
+  expect(field('dailyReminderLimit')).toMatchObject({min:1,max:10})
+  expect(field('reminderIntervalMinutes')).toMatchObject({min:30,max:1440})
+})
+it('toggles only the rule enablement while preserving channels, work hours and webhook credentials',async () => {
+  const store = useSessionStore()
+  store.current = {...store.current!,permissions:['settings.manage']}
+  api.mockResolvedValue([rule])
+  const view = mount(NotificationRulesPage,{global})
+  await flushPromises()
+  await view.get('.row-status-switch').trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/notification-rules/'+rule.businessType,{method:'PUT',body:{
+    ...ruleDraft(rule),enabled:false,webhookUrl:undefined,
+  }})
+})
+it('edits a saved rule without echoing a masked URL, reads it back and tests each channel',async () => {
+  const store = useSessionStore()
+  store.current = {...store.current!, permissions:['settings.view']}
+  const meta = adminRoutes.find(r=>r.path==='notification-rules')!.meta!
+  expect(meta.anyPermission).toEqual(['settings.view','settings.manage'])
+  api.mockResolvedValueOnce([rule]).mockResolvedValueOnce(rule).mockResolvedValueOnce([rule])
+    .mockResolvedValueOnce({businessType:rule.businessType,results:[
+      {channel:'INBOX', status:'SENT',message:'delivered'},
+      {channel:'WEBHOOK',status:'ATTENTION',message:'Check channel'}]})
+  const view = mount(NotificationRulesPage,{global})
+  await flushPromises()
+  expect(view.text()).toContain('00:00 – 24:00')
+  expect(view.findAll('button').map(actionName)).not.toContain(t('notificationRules.test'))
+  expect(view.findAll('button').some(b => actionName(b) === t('common.edit'))).toBe(false)
+  store.current = {...store.current!,permissions:['settings.view','settings.manage']}
+  await flushPromises()
+  await click(view,'common.edit')
+  expect((view.get('input[type="password"]').element as HTMLInputElement).value).toBe('')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(api.mock.calls[1][0]).toBe('/notification-rules/NOTICE_APPROVAL')
+  expect(api.mock.calls[1][1]?.method).toBe('PUT')
+  expect(JSON.parse(JSON.stringify(api.mock.calls[1][1]?.body))).toEqual({...ruleDraft(rule),webhookUrl:undefined})
+  await click(view,'notificationRules.test')
+  expect(api).toHaveBeenLastCalledWith('/notification-rules/NOTICE_APPROVAL/test',{method:'POST'})
+  expect(view.text()).toContain('delivered')
+  expect(view.text()).toContain('Check channel')
+})
+
+const budget = {maxSourceRows:700,maxExportRows:230,defaultPageSize:14,maxPageSize:38,maxDimensions:2,queryTimeoutMs:3500}
+const library = {id:'17',name:'Library',sourceType:'files',metrics:['count','storageBytes'],fields:[
+  {key:'state',label:'File state'},{key:'department',label:'Department'},{key:'storageBytes',label:'Size',numeric:true},
+]}
+const plan = {groupBy:['department'],columns:['department','bytes'],filters:{state:'READY'},aggregates:[{function:'sum',field:'storageBytes',alias:'bytes'}]}
+const report = {id,name:'Volume',code:'volume',status:1,datasetId:library.id,configJson:JSON.stringify(plan),version:4}
+const table = {columns:[{key:'department',label:'Department'},{key:'bytes',label:'Bytes used',numeric:true}],
+  rows:[{department:'Quality',bytes:0}],summary:{bytes:9876,sourceCount:451},total:56,page:1,pageSize:14}
+it('matches grouped metrics, aliases, dimension limits and legacy dimensions without SQL or field guessing',()=>{
+  expect(validPlan(plan,library,budget)).toBe(true)
+  expect(output({dimensions:['state']},library)).toEqual(['state','count'])
+  expect(output({metrics:['storageBytes']},library)).toEqual(['storageBytes'])
+  expect(validPlan({groupBy:['state','department']},library,{maxDimensions:1})).toBe(false)
+  expect(validPlan({groupBy:['unknown']},library,budget)).toBe(false)
+  expect(validPlan({columns:['missing']},library)).toBe(false)
+  expect(validPlan({aggregates:[{function:'avg',field:'department'}]},library)).toBe(false)
+  expect(validPlan({aggregates:[{function:'sum',field:'storageBytes',alias:'invalid name'}]},library)).toBe(false)
+  expect(validPlan({aggregates:[...plan.aggregates,...plan.aggregates]},library)).toBe(false)
+  expect(planOf('{"aggregates":[null]}')).toBeUndefined()
+  expect(planOf('not-json')).toBeUndefined()
+  expect(planOf('{"sort":{"key":"state","direction":1}}')).toBeUndefined()
+})
+it('saves a visual report plan with group, metric, filters and server-supplied columns',async()=>{
+  api.mockImplementation(async url=>{
+    if(url==='/reports/options') return {datasets:[library],orgs:[]}
+    if(url==='/reports/limits') return budget
+    if(url==='/reports') return page(report)
+    return report
+  })
+  const view=mount(DefinitionPage,{global,props:{resource:'reports'}})
+  await flushPromises()
+  expect(view.text()).toContain('3500')
+  await click(view,'common.edit')
+  const selects=view.findAllComponents(ElSelect).filter(s=>s.props('multiple'))
+  selects[0].vm.$emit('update:modelValue',['state'])
+  await flushPromises()
+  selects[1].vm.$emit('update:modelValue',['count'])
+  await flushPromises()
+  selects[2].vm.$emit('update:modelValue',['state','count','bytes'])
+  await flushPromises()
+  await view.get('.modal form').trigger('submit')
+  await flushPromises()
+  const write=api.mock.calls.find(([,o])=>o?.method==='PUT')
+  expect(write?.[0]).toBe('/reports/'+id)
+  expect(write?.[1]?.body).toMatchObject({datasetId:library.id,version:4})
+  expect(JSON.parse(write?.[1]?.body.configJson)).toMatchObject({...plan,groupBy:['state'],metrics:['count'],columns:['state','count','bytes']})
+})
+it('renders dynamic keys and exports the exact submitted filters including cleared defaults',async()=>{
+  api.mockResolvedValueOnce(table).mockResolvedValueOnce(table).mockResolvedValueOnce(new Blob(['test']))
+  const view=mount(ReportResults,{global,props:{report,orgs:[],dataset:library,limits:budget}})
+  await flushPromises()
+  for(const value of ['Quality','Bytes used','9876','451']) expect(view.text()).toContain(value)
+  expect(view.getComponent(ListPagination).props('pagination')).toMatchObject({maxSize:38,defaultSize:14})
+  expect(api.mock.calls[0][1]?.body).toEqual({page:1,filters:{state:'READY'}})
+  view.getComponent(ElSelect).vm.$emit('update:modelValue',undefined)
+  await flushPromises()
+  expect(button(view,'common.export').attributes('disabled')).toBeDefined()
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  await chooseFormat(view,t('sheets.excel'))
+  expect(api.mock.calls[2][1]?.body).toEqual({filters:{state:''},format:'xlsx'})
+})
+it('distinguishes legacy public datasets from explicit empty grants and unavailable sources',async()=>{
+  api.mockResolvedValueOnce(page(
+    {id:'1',code:'org_staff_summary',builtIn:true,grantConfigured:false,grantedTenantIds:[]},
+    {id:'2',code:'files',builtIn:true,grantConfigured:false,grantedTenantIds:[]},
+    {id:'3',code:'org_staff_summary',builtIn:true,grantConfigured:true,grantedTenantIds:[]}))
+  const catalog=mount(DefinitionPage,{global,props:{resource:'report-datasets'}})
+  await flushPromises()
+  expect(catalog.text().split(t('insights.public'))).toHaveLength(3)
+  expect(catalog.text().split(t('reports.notGranted'))).toHaveLength(2)
+  api.mockImplementation(async url=>url==='/reports/options'?{datasets:[]}:url==='/reports/limits'?budget:page())
+  const view=mount(DefinitionPage,{global,props:{resource:'reports'}})
+  await flushPromises()
+  expect(view.text()).toContain(t('wave.noAccess'))
+})
+
+const template = {id,name:'Label',code:'label',version:2,lifecycle:'PUBLISHED',paperSize:'A4',orientation:'PORTRAIT',
+  layoutJson:printDoc,binding:{type:'report',reportId:id},status:1,publishedVersion:3}
+const canvasLimits = {maxWidth:1200,maxHeight:1300,maxElements:1,maxTextLength:70,systemVariables:['actor.name']}
+it('retains a report binding when saving visual field edits and respects the element budget',async()=>{
+  api.mockImplementation(async url=>{
+    if(url==='/print-templates') return page(template)
+    if(url.endsWith('/limits')) return canvasLimits
+    if(url.endsWith('/bindings')) return [{...template.binding,name:'Volume',fields:table.columns}]
+    return template
+  })
+  const view=mount(DefinitionPage,{global,props:{resource:'print-templates'}})
+  await flushPromises()
+  await click(view,'common.edit')
+  expect(view.getComponent({name:'HiprintFrame'}).props('limits')).toEqual(canvasLimits)
+  expect(view.getComponent({name:'HiprintFrame'}).props('source').fields).toEqual(table.columns)
+  const name = view.get('.modal form input[maxlength="100"]')
+  await name.setValue('  ')
+  await view.get('.modal form').trigger('submit')
+  expect(view.text()).toContain(t('form.required',{label:t('common.name')}))
+  await name.setValue('Label')
+  expect(view.text()).not.toContain(t('form.required',{label:t('common.name')}))
+  await view.get('.modal form').trigger('submit')
+  await flushPromises()
+  const body=api.mock.calls.find(([,o])=>o?.method==='PUT')?.[1]?.body
+  expect(body.binding).toEqual(template.binding)
+  expect(body.layoutJson).toBe(printDoc)
+})
+it('uses the published object binding even if a later draft changed it, and prints only the isolated hiprint frame',async()=>{
+  const version = {id:'51',versionNo:3,binding:{type:'user'}}
+  printNow.mockClear()
+  api.mockResolvedValueOnce(page(version)).mockResolvedValueOnce({templateId:id,versionId:'51',layoutJson:printDoc,printData:{name:'Avery'}})
+  const view=mount(BusinessPrint,{global,props:{row:template}})
+  await flushPromises()
+  await view.get('input').setValue('987654321012345678')
+  await click(view,'wave.render')
+  expect(api.mock.calls[1]).toEqual(['/print-templates/'+id+'/render',{method:'POST',body:{recordId:'987654321012345678',versionId:'51'}}])
+  expect(view.getComponent({name:'HiprintFrame'}).props('printData')).toEqual({name:'Avery'})
+  await click(view,'printing.print')
+  expect(printNow).toHaveBeenCalledOnce()
+  await view.get('input').setValue('45')
+  expect(view.find('.hip-stub').exists()).toBe(false)
+})
+it('renders a selected historical report snapshot with its own paging and authorized filters',async()=>{
+  const version={id:'50',versionNo:2,binding:template.binding}
+  api.mockResolvedValueOnce(report).mockResolvedValueOnce({datasets:[library]}).mockResolvedValueOnce(budget)
+    .mockResolvedValueOnce({versionId:'50',templateId:id,layoutJson:printDoc,printData:{rows:table.rows},total:56})
+  const view=mount(BusinessPrint,{global,props:{row:template,version}})
+  await flushPromises()
+  await view.get('.criteria input').setValue(' Test ')
+  await click(view,'wave.render')
+  expect(api.mock.calls[3][1]?.body).toEqual({versionId:'50',query:{page:1,pageSize:14,filters:{keyword:'Test',state:'READY'}}})
+  expect(view.text()).toContain(t('wave.printCount',{rows:1,total:56}))
+})
+it('retires templates after confirmation, preserving history and sample access only',async()=>{
+  const retired = {...template,lifecycle:'RETIRED'}
+  api.mockResolvedValueOnce(page(template)).mockResolvedValueOnce(canvasLimits).mockResolvedValueOnce(retired).mockResolvedValueOnce(page(retired))
+  const view=mount(DefinitionPage,{global,props:{resource:'print-templates'}})
+  await flushPromises()
+  await click(view,'wave.retire')
+  expect(ElMessageBox.confirm).toHaveBeenCalled()
+  expect(api.mock.calls[2]).toEqual(['/print-templates/'+id+'/retire',{method:'POST'}])
+  expect(view.text()).toContain(t('wave.RETIRED'))
+  for(const key of ['wave.retire','wave.businessPrint','common.edit','common.publish','common.delete']) {
+    expect(view.findAll('button').some(b=>actionName(b)===t(key))).toBe(false)
+  }
+  expect(button(view,'common.preview')).toBeTruthy()
+  expect(button(view,'insights.history')).toBeTruthy()
+  const old=mount(BusinessPrint,{global,props:{row:retired,version:{id:'50'}}})
+  await flushPromises()
+  expect(old.find('iframe').exists()).toBe(false)
+  expect(api).toHaveBeenCalledTimes(4)
+})
+
+it('uses the shared audit endpoint for tenant sessions, masks by default and confirms one reveal per detail', async () => {
+  const store = useSessionStore()
+  const meta = adminRoutes.find(r => r.path === 'audit-logs')!.meta!
+  expect(canOpenRoute(meta,store.allowed)).toBe(true)
+  store.current = {...store.current!,tenant:{...store.current!.tenant,isPlatform:false},permissions:['audit.view']}
+  expect(canOpenRoute(meta,store.allowed)).toBe(true)
+  const entry = {id,logType:'OPERATION',ip:'***',source:'ARCHIVE',traceId:'tid',
+    changesJson:JSON.stringify([
+      {entity:'Position',entityLabel:'产品经理',field:'status',before:2,after:'1'},
+      {entity:'Organization',field:'isDeleted',before:true,after:false},
+      {entity:'Contact',field:'name',before:'old',after:'updated',extra:'ignore'},{entity:'User',id:'19',entityLabel:'Walker',field:'orgId',beforeLabel:'Marketing',afterLabel:'Research'}])}
+  api.mockImplementation(async path => {
+    if (path.endsWith('/ip')) return {ip:'192.0.2.1'}
+    if (path.endsWith('/tid')) return {groups:{OPERATION:[{id,detail:'joined'}]},tasks:[]}
+    if (path.endsWith('/logs')) return page(entry)
+    return entry
+  })
+  const view = mount(EventLogPage,{global,props:{}})
+  await flushPromises()
+  await click(view,'common.detail')
+  expect(view.text()).toContain('updated')
+  expect(view.text()).not.toContain('ignore')
+  for(const label of [t('space.posName'),'产品经理',t('common.disable'),t('common.enable'),t('audit.deletedField'),
+    t('common.yes'),t('common.no'),t('audit.userEntity'),t('accounts.department'),'Walker','Marketing','Research']) expect(view.text()).toContain(label)
+  expect(view.text()).not.toContain(t('audit.revealIp'))
+  expect(view.text()).toContain(t('audit.archiveSettings'))
+  expect(changes('invalid')).toEqual([])
+  store.current = {...store.current!,permissions:['audit.view','audit.ip']}
+  await flushPromises()
+  await click(view,'audit.revealIp')
+  expect(view.text()).toContain('192.0.2.1')
+  expect(view.text()).not.toContain(t('audit.revealIp'))
+  expect(api).toHaveBeenCalledWith('/audit/logs/'+id+'/ip',{method:'POST'})
+  expect(ElMessageBox.confirm).toHaveBeenCalledOnce()
+  await click(view,'logs.correlate')
+  expect(view.text()).toContain('joined')
+  expect(api.mock.calls.every(([url])=>url.startsWith('/audit/'))).toBe(true)
+})
+it('retains submitted historical audit filters on confirmed full IP export', async () => {
+  const store = useSessionStore()
+  store.current = {...store.current!,permissions:['audit.view','audit.ip']}
+  api.mockResolvedValue(page())
+  const view = mount(EventLogPage,{global})
+  await flushPromises()
+  const selects = view.findAllComponents(ElSelect)
+  selects.find(s => s.props('placeholder') === t('audit.source'))!.vm.$emit('update:modelValue','ARCHIVE')
+  selects.find(s => s.props('placeholder') === t('wave.outcome'))!.vm.$emit('update:modelValue',false)
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  await view.get('input[type=checkbox]').setValue(true)
+  await chooseFormat(view,t('sheets.excel'))
+  expect(api).toHaveBeenLastCalledWith('/audit/logs/export',{method:'POST',blob:true,body:{source:'ARCHIVE',success:false,format:'xlsx',fullIp:true}})
+  expect(ElMessageBox.confirm).toHaveBeenCalledOnce()
+})
+it('limits numeric cron to the six server ranges and sends only one scheduling method', () => {
+  expect(validCron('0 */15 7-20 ? 1,3 1-5')).toBe(true)
+  for (const bad of ['0 0 0 * *','60 0 0 * * *','0 0 0 0 * *','0 0 0 * * MON','0 0 0 L * ?','0 0 0 * * */0']) expect(validCron(bad)).toBe(false)
+  const task = {version:3,intervalMs:1200,cronExpression:'0 0 * * * *',misfirePolicy:'SKIP',remark:'weekly'}
+  expect(scheduleInput({...task,scheduleMode:'INTERVAL'})).not.toHaveProperty('cronExpression')
+  expect(scheduleInput({...task,scheduleMode:'CRON'})).not.toHaveProperty('intervalMs')
+  expect(canRun({status:2,canTrigger:true})).toBe(true)
+  expect(canRun({status:3,canTrigger:true})).toBe(false)
+  expect(canRun({status:1,canTrigger:false})).toBe(false)
+})
+it('renders disabled tasks, saves a versioned interval and keeps replay separate from retry', async () => {
+  const task = {id,status:3,name:'Replay',code:'log_replay',version:6,canTrigger:false,scheduleMode:'INTERVAL',intervalMs:2000,misfirePolicy:'SKIP'}
+  const log = {id:'9',nodeId:'worker',taskCode:task.code,status:'FAILED'}
+  const path = '/ops/tasks/'+id
+  for (const patch of [{taskCode:'other'},{status:'SUCCESS'},{retryOfId:'4'},{retriedById:'6'}]) expect(retryCandidate({...log,...patch})).toBe(false)
+  api.mockImplementation(async url => {
+    if (url.endsWith('/tasks')) return page(task)
+    if (url.endsWith('/logs')) return page(log)
+    if (url.endsWith('/replay')) return [{detail:'timeline sample'}]
+    return log
+  })
+  const view = mount(OperationsPage,{global})
+  await flushPromises()
+  expect(button(view,'operations.schedule.run').attributes('disabled')).toBeDefined()
+  await click(view,'operations.schedule.edit')
+  await view.get('form.form-grid').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith(path+'/schedule',{method:'PUT',body:{version:6,intervalMs:2000,misfirePolicy:'SKIP'}})
+  await click(view,'operations.history.title')
+  await click(view,'common.detail')
+  expect(view.text()).toContain('timeline sample')
+  expect(button(view,'wave.retry').attributes('disabled')).toBeDefined()
+  expect(api.mock.calls.some(([p]) => p.endsWith('/retry'))).toBe(false)
+})
+it.each([
+  ['zh-CN','notice_publish','公告预约发布扫描','SCHEDULED','operations.triggerScheduled'],
+  ['en-US','tenant_expiry','Tenant expiry scan','MANUAL','monitor.manual'],
+])('localizes the related execution timeline in %s without relabeling unrelated events',async (language,code,name,action,trigger) => {
+  localeState.code = language
+  const log = { id:'6', taskCode:code, triggerType:action, status:'SUCCESS' }
+  api.mockImplementation(async url => {
+    if (url.endsWith('/tasks')) return page({id,code,name,status:1})
+    if (url.endsWith('/logs')) return page(log)
+    if (url.endsWith('/replay')) return [
+      {id:'1',action,resource:code,detail:'SUCCESS',level:'INFO'},
+      {id:'2',action,resource:code,detail:'FAILED',level:'ERROR'},
+      {id:'3',action:'other',resource:'worker',detail:'timeline sample'},
+    ]
+    return log
+  })
+  const view=mount(OperationsPage,{global})
+  await flushPromises()
+  await click(view,'operations.history.title')
+  const filters = view.findAll('.modal form.toolbar .el-select [role=combobox]')
+  expect(filters.map(field=>field.attributes('aria-label'))).toEqual(['audit.source','wave.trigger','wave.outcome'].map(key=>t(key)))
+  await click(view,'common.detail')
+  const timeline=view.findAll('.modal').at(-1)!.findAll('h3 ~ article p').map(node=>node.text())
+  expect(timeline).toEqual([
+    [t(trigger),name,t('status.SUCCESS')].join(' · '),
+    [t(trigger),name,t('status.FAILURE')].join(' · '),
+    'other · worker · timeline sample',
+  ])
+})
+it.each([
+  {language:'zh-CN', source:'LIVE', tenantName:'星河科技'},
+  {language:'en-US', source:'ARCHIVE', tenantName:'Northwind'},
+  {language:'zh-CN', source:'ARCHIVE', tenantName:null},
+  {language:'en-US', source:'LIVE', tenantName:'   '},
+])('uses the execution tenant from the detail response in $language ($source)',async ({language,source,tenantName}) => {
+  localeState.code = language
+  const tenantId = '885239092219971'
+  const log = {id:'885239092219972',source,taskCode:'notice_publish',triggerType:'SCHEDULED',status:'SUCCESS',tenantId}
+  api.mockImplementation(async path => {
+    if (path.endsWith('/tasks')) return page({id,name:'Notices',status:1})
+    if (path.endsWith('/logs')) return page(log)
+    if (path.endsWith('/replay')) return [{tenantName:'Another tenant',level:'INFO'}]
+    return {...log,tenantName}
+  })
+  const view = mount(OperationsPage,{global})
+  await flushPromises()
+  await click(view,'operations.history.title')
+  await click(view,'common.detail')
+  const detail = view.findAll('.modal').at(-1)!.get('article')
+  expect(detail.findAll('p').map(p=>p.text())).toContain(t('space.tenant')+' · '+(tenantName?.trim()||'—'))
+  expect(detail.text()).not.toContain(tenantId)
+  expect(detail.text()).not.toContain('Another tenant')
+})
+it('routes an eligible one-time retry through the original execution and reloads history',async () => {
+  const root = '/ops/tasks/'+id+'/logs'
+  const log = {id:'885239092219976',nodeId:'worker',taskCode:'log_replay',triggerType:'SCHEDULED',status:'FAILED'}
+  api.mockImplementation(async url => {
+    if (url.endsWith('/tasks')) return page({id,status:2,name:'Replay',canTrigger:true})
+    if (url.endsWith('/logs')) return page(log)
+    if (url.endsWith('/replay')) return []
+    if (url.endsWith('/retry')) return {lastStatus:'SUCCESS'}
+    return log
+  })
+  const view = mount(OperationsPage,{global})
+  await flushPromises()
+  await click(view,'operations.history.title')
+  await click(view,'common.detail')
+  const detail=view.findAll('.modal').at(-1)!.text()
+  expect(detail).toContain('Replay')
+  expect(detail).toContain(t('operations.triggerScheduled'))
+  expect(detail).not.toContain(log.id)
+  expect(detail).not.toMatch(/log_replay|SCHEDULED/)
+  await click(view,'wave.retry')
+  expect(api).toHaveBeenCalledWith(root+'/'+log.id+'/retry',{method:'POST'})
+  expect(api.mock.calls.filter(([url]) => url === root)).toHaveLength(2)
+})
+it.each(['zh-CN','en-US'])('labels the cache key group and type in the list and detail in %s',async language=>{
+  localeState.code = language
+  const key = {id:'test',name:'key-1',type:'LOCAL'}
+  api.mockResolvedValueOnce(page(key)).mockResolvedValueOnce({key,maskedValue:'masked'})
+  const view = mount(CacheKeys,{global,props:{group:'language'}})
+  await flushPromises()
+  expect(view.get('.modal').attributes('title')).toContain(t('monitor.language'))
+  expect(view.get('tbody').text()).toContain(t('operations.cache.local'))
+  await click(view,'common.detail')
+  expect(view.get('.modal .modal b').text()).toContain(t('operations.cache.local'))
+  expect(view.text()).not.toContain('LOCAL')
+  for (const type of ['STRING','LIST','SET','SORTEDSET','HASH','STREAM']) expect(cacheTypeLabel(type)).not.toBe(type)
+  expect(cacheTypeLabel('extension')).toBe('extension')
+})
+it('refreshes the current cache category after a key expires',async () => {
+  const info=vi.spyOn(ElMessage,'info')
+  api.mockResolvedValueOnce(page({id:'abc',name:'expired'})).mockRejectedValueOnce(new ApiError(404,{})).mockResolvedValueOnce(page())
+  const view=mount(CacheKeys,{global,props:{group:'language'}})
+  await flushPromises()
+  await click(view,'common.detail')
+  expect(info).toHaveBeenCalledWith(t('operations.cache.expiredRefresh'))
+  expect(api.mock.calls[2]).toMatchObject(['/ops/cache/keys',{query:{groupCode:'language',page:1}}])
+  expect(view.findAll('.modal')).toHaveLength(1)
+  expect(view.text()).not.toContain('expired')
+})
+it.each(['session','language'])('protects sessions and addresses cache keys only by opaque id (%s)',async group => {
+  const key = {name:'masked***',id:'abc',clearable:true,ttlSeconds:'-1',sizeBytes:'128'}
+  api.mockResolvedValueOnce(page(key)).mockResolvedValueOnce({key,maskedValue:'masked content'})
+    .mockResolvedValueOnce({deletedCount:1}).mockResolvedValueOnce(page())
+  const view = mount(CacheKeys,{props:{group},global})
+  await flushPromises()
+  expect(view.text()).toContain(t('common.permanent'))
+  await click(view,'common.detail')
+  expect(view.text()).toContain('masked content')
+  expect(api).toHaveBeenCalledWith('/ops/cache/keys/abc')
+  if (group === 'session') expect(view.findAll('button').some(b => actionName(b) === t('common.delete'))).toBe(false)
+  else {
+    await click(view,'common.delete')
+    expect(api).toHaveBeenCalledWith('/ops/cache/keys/abc',{method:'DELETE'})
+  }
+})
+it('shows entity differences and distinguishes inferred table associations',async () => {
+  api.mockResolvedValue([{tableName:'dept',exists:true,entity:'Department',columns:[{columnName:'org_id'}],
+    relations:[{column:'org_id',relatedTable:'parentTable'}], missingColumns:['missing_one'],extraColumns:['extra_one']}])
+  const view = mount(SchemaBrowser,{global})
+  await flushPromises()
+  const metadata = view.get('.panel > header.panel-body')
+  for (const term of ['missing_one','extra_one','parentTable','Department']) expect(metadata.text()).toContain(term)
+})
+
+it('fails closed on generator status without querying physical or imported tables',async () => {
+  api.mockResolvedValue({enabled:false})
+  const view = mount(DatabasePreviewPage,{global})
+  await flushPromises()
+  expect(api).toHaveBeenCalledExactlyOnceWith('/devtools/codegen/status',{signal:expect.any(AbortSignal),query:undefined})
+  expect(view.text()).toContain(t('devtools.codegen.disabled'))
+  expect(view.text()).not.toContain(t('devtools.codegen.import'))
+})
+it('uses stored templates for versioned sync, multiple preview files and ZIP download',async () => {
+  const root = '/devtools/codegen/tables'
+  const row = {id,tableName:'orders',version:4,config:{templateCategory:'SUB',entityName:'Order'}}
+  const zip = new Blob(['sample'])
+  api.mockImplementation(async path => {
+    if (path.endsWith('/status')) return {enabled:true}
+    if (path.endsWith('/preview')) return {files:[{path:'server/Order.cs',content:'Order'},{path:'web/Items.vue',content:'Items'}]}
+    if (path.endsWith('/download')) return zip
+    if (path.endsWith('/db-tables')) return [{tableName:'lines'}]
+    return page(row)
+  })
+  const view = mount(DatabasePreviewPage,{global})
+  await flushPromises()
+  expect(view.text()).toContain(t('devtools.codegen.SUB'))
+  await click(view,'devtools.codegen.import')
+  view.getComponent(ElSelect).vm.$emit('update:modelValue','lines')
+  view.findAllComponents(ElSelect)[1].vm.$emit('update:modelValue','CRUD')
+  await view.get('form.form-grid input[aria-label="'+t('schemas.module')+'"]').setValue('demo')
+  await flushPromises()
+  await view.get('form.form-grid').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith(root+'/import',{method:'POST',body:{tableName:'lines',moduleName:'demo',templateCategory:'CRUD'}})
+  await click(view,'devtools.codegen.sync')
+  expect(api).toHaveBeenCalledWith(root+'/'+id+'/sync',{method:'POST',query:{version:4}})
+  await click(view,'devtools.codegen.download')
+  expect(api).toHaveBeenCalledWith(root+'/'+id+'/download',{blob:true})
+  expect(saveBlob).toHaveBeenCalledWith(zip,'orders.zip')
+  await click(view,'devtools.codegen.preview')
+  expect(view.text()).toContain('Order.cs')
+  expect(view.text()).toContain('Items.vue')
+})
+it('validates TREE parent choices and writes inactive template fields as null with the catalog version', async () => {
+  const columns = ['id','name','parent_id'].map((columnName,i) => ({columnName,propertyName:['Id','Name','ParentId'][i],
+    controlType:'Input',queryType:'EQ',inForm:i>0,inList:true}))
+  const config = {tableName:'branch',entityName:'Branch',moduleName:'sample',templateCategory:'TREE',
+    treeCodeColumn:'id',treeNameColumn:'name',treeParentCodeColumn:'id',columns}
+  const table = {id,tableName:config.tableName,config,version:7}
+  api.mockResolvedValueOnce({enabled:true}).mockResolvedValueOnce(page(table))
+    .mockResolvedValueOnce({table,metadata:{columns}}).mockResolvedValueOnce(table).mockResolvedValueOnce(page(table))
+  const view = mount(DatabasePreviewPage,{global})
+  await flushPromises()
+  await click(view,'devtools.codegen.edit')
+  const form = view.getComponent(DynamicFormDialog)
+  await view.get('form.form-grid').trigger('submit')
+  expect(api).toHaveBeenCalledTimes(3)
+  form.props('modelValue').treeParentCodeColumn = 'parent_id'
+  await view.get('form.form-grid').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/devtools/codegen/tables/'+id,{method:'PUT',body:{
+    ...config,treeParentCodeColumn:'parent_id',version:7,subTableName:null,subTableFkName:null,
+  }})
+  expect(reservedColumn('created_by_type')).toBe(true)
+  expect(templateInput({...config,templateCategory:'CRUD'}).treeNameColumn).toBeNull()
+})
+it('only offers non-primary child keys of the expected long type, excluding base columns', () => {
+  const columns = ['id','tenant_id','order_id','code','pk'].map((columnName,i) =>
+    ({columnName,dataType:i===3 ? 'varchar' : 'bigint',isPrimaryKey:i===4}))
+  expect(foreignKeys({columns})).toEqual(['order_id'])
+})
+
+it('loads SUB choices from compatible imported tables only and ignores late child metadata',async () => {
+  const columns = [{columnName:'id',propertyName:'Id',controlType:'Input',queryType:'EQ',inForm:false,inList:true}]
+  const table = {id,tableName:'master',version:12,config:{tableName:'master',templateCategory:'SUB',
+    entityName:'Order',moduleName:'example',columns}}
+  const child = (name:string) => ({id:name,tableName:name,config:{columns:[...columns,{columnName:name+'_ref'}]}})
+  const detail = (name:string) => ({table:child(name),metadata:{columns:[{columnName:name+'_ref',dataType:'bigint'}]}})
+  let finish!: (result:unknown) => void
+  api.mockResolvedValueOnce(page(table,child('first'),child('second'),{id:'4',tableName:'private',config:{columns:[...columns,{columnName:'tenant_id'}]}}))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    .mockResolvedValueOnce(detail('second')).mockResolvedValueOnce(table)
+  const view = mount(GeneratorEditor,{global,props:{detail:{table,metadata:{columns}}}})
+  await flushPromises()
+  const form = view.getComponent(DynamicFormDialog)
+  const options = (key:string) => form.props('fields').find(field => field.key === key)?.options?.map(item => item.value)
+  expect(options('subTableName')).toEqual(['first','second'])
+  form.props('modelValue').subTableName = 'first'
+  await flushPromises()
+  form.props('modelValue').subTableName = 'second'
+  await flushPromises()
+  finish(detail('first'))
+  await flushPromises()
+  expect(options('subTableFkName')).toEqual(['second_ref'])
+  form.props('modelValue').subTableFkName = 'second_ref'
+  await view.get('form.form-grid').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenLastCalledWith('/devtools/codegen/tables/'+id,{method:'PUT',body:expect.objectContaining({
+    templateCategory:'SUB',version:12,subTableName:'second',subTableFkName:'second_ref',treeCodeColumn:null,
+  })})
+})
+it('pages the filtered API catalog locally and resets on group, search and capacity changes', async () => {
+  const store = useSessionStore()
+  store.current = { ...store.current!, defaultPageSize: 3 }
+  const catalog = ['alpha', 'beta'].map(group => ({
+    group, items: Array.from({ length: 8 }, (_, i) => ({
+      path: '/' + group + '/' + i, method: 'GET', summary: 'Item ' + i, permissions: i % 2 ? ['ops.view'] : [],
+    })),
+  }))
+  api.mockResolvedValueOnce(catalog)
+  const view = mount(InterfaceDocs, { global })
+  await flushPromises()
+  const pager = view.getComponent(ListPagination)
+  const paths = () => view.findAll('.el-table__body tr').map(row => row.findAll('td')[1].text())
+  expect(pager.props()).toMatchObject({ total: 16, size: 3, page: 1, jumper: true })
+  pager.vm.$emit('change', 6)
+  await flushPromises()
+  expect(paths()).toEqual(['/beta/7'])
+  await view.get('[data-id="beta"]').trigger('click')
+  await flushPromises()
+  expect(pager.props()).toMatchObject({ total: 8, page: 1 })
+  expect(paths()).toEqual(['/beta/0', '/beta/1', '/beta/2'])
+  pager.vm.$emit('change', 2)
+  await flushPromises()
+  const input = view.get('.toolbar input')
+  await input.setValue('OPS.VIEW')
+  await flushPromises()
+  expect(pager.props()).toMatchObject({ total: 4, page: 1 })
+  expect(paths()).toEqual(['/beta/1', '/beta/3', '/beta/5'])
+  pager.vm.$emit('change', 2)
+  await flushPromises()
+  pager.vm.$emit('size', 2)
+  await flushPromises()
+  expect(pager.props()).toMatchObject({ total: 4, size: 2, page: 1 })
+  expect(paths()).toEqual(['/beta/1', '/beta/3'])
+  await input.setValue('not-found')
+  await flushPromises()
+  expect(pager.props()).toMatchObject({ total: 0, page: 1 })
+  expect(paths()).toEqual([])
+  expect(api).toHaveBeenCalledTimes(1)
+})
+it('clamps local pagination after a refresh removes the last page', async () => {
+  const items = Array.from({ length: 21 }, (_, i) => ({ path: '/items/' + i, method: 'GET' }))
+  api.mockResolvedValueOnce([{ group: 'docs', items }])
+    .mockResolvedValueOnce([{ group: 'docs', items: items.slice(0, 11) }])
+  const view = mount(InterfaceDocs, { global })
+  await flushPromises()
+  const pager = view.getComponent(ListPagination)
+  pager.vm.$emit('size', 10)
+  await flushPromises()
+  pager.vm.$emit('change', 3)
+  await flushPromises()
+  expect(view.text()).toContain('/items/20')
+  await click(view, 'common.refresh')
+  expect(pager.props()).toMatchObject({ total: 11, size: 10, page: 2 })
+  expect(view.text()).toContain('/items/10')
+})
+it('keeps the instance and slow query pagers independent', async () => {
+  const nodes = Array.from({ length: 21 }, (_, i) => ({ nodeId: 'node-' + i }))
+  const slowQueries = Array.from({ length: 22 }, (_, i) => ({ operation: 'query-' + i }))
+  api.mockImplementation(async path => path === '/ops/instances' ? nodes :
+    path === '/ops/performance' ? { slowQueries } : undefined)
+  const view = mount(RuntimeOverview, { global })
+  await flushPromises()
+  const [instances, queries] = view.findAllComponents(ListPagination)
+  instances.vm.$emit('change', 2)
+  await flushPromises()
+  expect(view.text()).toContain('node-20')
+  expect(view.text()).not.toContain('query-20')
+  queries.vm.$emit('change', 2)
+  await flushPromises()
+  expect(view.text()).toContain('query-21')
+  expect(instances.props()).toMatchObject({ total: 21, page: 2 })
+})
+it('localizes the intranet region in the account and online session tables without replacing place names', async () => {
+  const intranet = {sid:'s1',userId:'5',account:'local',isIntranet:true,ipRegion:' 内网 '}
+  const named = {...intranet,sid:'s2',account:'named',ipRegion:'Hangzhou'}
+  api.mockResolvedValueOnce([intranet,named]).mockResolvedValueOnce(page(intranet,named)).mockResolvedValueOnce(intranet)
+  const sessions = mount(EmployeeSessions,{global,props:{employee:{id:'5',account:'local'}}})
+  await flushPromises()
+  const online = mount(OperationsPage,{global,props:{online:true}})
+  await flushPromises()
+  for (const view of [sessions,online]) {
+    expect(view.get('tbody').text()).toContain('Intranet')
+    expect(view.get('tbody').text()).toContain('Hangzhou')
+    expect(view.get('tbody').text()).not.toContain('内网')
+  }
+  await click(online,'common.detail')
+  expect(online.get('.client-details').findAll('dd')[2].text()).toBe('Intranet')
+})
+it('marks only the current session among sessions for the same account', async () => {
+  localeState.code = 'zh-CN'
+  api.mockResolvedValueOnce([
+    { sid: 'other', account: 'admin', isCurrent: false },
+    { sid: 'current', account: 'admin', isCurrent: true },
+  ])
+  const view = mount(EmployeeSessions, { global, props: { employee: { id: '1', account: 'admin' } } })
+  await flushPromises()
+  const [other, current] = view.findAll('.el-table__body tr')
+  expect(other.find('.el-tag').exists()).toBe(false)
+  expect(current.get('.el-tag').text()).toBe('当前会话')
+  expect(view.find('.table-action').exists()).toBe(false)
+})
+it('protects the current session while allowing another account to be signed out', async () => {
+  api.mockResolvedValueOnce(page(
+    { sid: 'current', userId: '1', account: 'admin', isCurrent: true },
+    { sid: 'other', userId: id, account: 'member', isCurrent: false },
+  ))
+  const view = mount(EmployeeSessions, { global })
+  await flushPromises()
+  const [current, other] = view.findAll('.el-table__body tr')
+  expect(current.get('.el-tag').text()).toBe(t('operations.onlineUsers.current'))
+  expect(current.find('.table-action').exists()).toBe(false)
+  expect(other.find('.el-tag').exists()).toBe(false)
+  expect(other.get('.table-action').attributes('aria-label')).toBe(t('operations.onlineUsers.end'))
+})
+it('pages a single account’s sessions without requesting a second server page', async () => {
+  api.mockResolvedValueOnce(Array.from({ length: 21 }, (_, i) => ({ sid: String(i), account: 'user' })))
+  const view = mount(EmployeeSessions, { global, props: { employee: { id, account: 'user' } } })
+  await flushPromises()
+  const pager = view.getComponent(ListPagination)
+  expect(pager.props()).toMatchObject({ total: 21, page: 1, size: 20 })
+  pager.vm.$emit('change', 2)
+  await flushPromises()
+  expect(view.findAll('.el-table__body tr')).toHaveLength(1)
+  expect(api).toHaveBeenCalledTimes(1)
+})
+it('exports the API catalog using the metadata download endpoint',async () => {
+  const blob = new Blob(['[]'])
+  api.mockResolvedValueOnce([]).mockResolvedValueOnce(blob)
+  const view = mount(InterfaceDocs,{global})
+  await flushPromises()
+  await click(view,'wave.apiExport')
+  expect(api).toHaveBeenCalledWith('/ops/interface-docs/export',{blob:true})
+  expect(saveBlob).toHaveBeenCalledWith(blob,'interfaces.json')
+})
+it('queries session detail separately and applies tenant and user limits to the list', async () => {
+  const row = {sid:'session-test',account:'demo',browser:'Firefox',operatingSystem:'Windows',ipRegion:'QA Region',isIntranet:false,userId:'885239092219974',tenantId:id,tenantName:'Northwind',isCurrent:true}
+  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce(page(row)).mockResolvedValueOnce(row)
+  const view = mount(OperationsPage,{global,props:{online:true}})
+  await flushPromises()
+  const fields = view.findAll('form.toolbar input')
+  await fields[1].setValue(id)
+  await fields[2].setValue('32')
+  await view.get('form.toolbar').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/ops/online-users',{signal:expect.any(AbortSignal),query:{page:1,userId:'32',tenantId:id}})
+  await click(view,'common.detail')
+  expect(api).toHaveBeenLastCalledWith('/ops/online-users/session-test')
+  expect(view.get('.modal .client-details .el-tag').classes()).toContain('el-tag--success')
+  expect(view.get('.el-table .el-tag--success').text()).toBe(t('common.no'))
+  for (const value of ['Northwind','Firefox','Windows','QA Region',t('common.no')]) {
+    expect(view.get('.modal').text()).toContain(value)
+    expect(view.get('.el-table').text()).toContain(value)
+  }
+  expect(view.get('.modal').text()).not.toMatch(/\d{15}/)
+  expect(view.get('tbody').text()).not.toMatch(/\d{15}/)
+  expect(view.get('.modal button').attributes('disabled')).toBeDefined()
+})
+it('generates binary responses for the configuration ZIP and documentation exports', () => {
+  expectTypeOf<paths[`/api/v1/devtools/codegen/tables/{id}/download`]['get']['responses'][200]['content']['application/zip']>().toEqualTypeOf<Blob>()
+  expectTypeOf<paths[`/api/v1/ops/interface-docs/export`]['get']['responses'][200]['content']['application/json']>().toEqualTypeOf<Blob>()
+})
+
+it('localizes audit entities, relation fields, status changes and booleans without losing resolved names', () => {
+  localeState.code = 'zh-CN'
+  expect(['Position','Organization','User','Role','RoleOrg','UserOrganization','UserRole','UserPosition','FileObject',
+    'Menu','Tenant','TenantPackage','DictType','DictItem','Notice','AuthProvider','NotificationRule','NotificationTemplate']
+    .map(entity => changeLabel(entity,true))).toEqual(['岗位','组织','账号','角色','角色组织权限','附属组织','账号角色','账号岗位',
+      '文件','菜单','租户','租户套餐','字典类型','字典项','公告','认证源','通知规则','消息模板'])
+  expect(['parentId','sortNo','isDeleted','posId','posIds','orgId','extraOrgIds','roleIds','leaderUserId','enabled']
+    .map(key => changeLabel(key))).toEqual(['上级组织','排序','已删除','主岗位','岗位','所属组织','附属组织','分配角色','负责人','启用状态'])
+  expect([2,'1',0].map(v => changeValue('status',v))).toEqual(['停用','启用','0'])
+  expect([true,false,null].map(v => changeValue('isDeleted',v))).toEqual(['是','否','—'])
+  expect(changeValue('posId','123','架构师')).toBe('架构师')
+  expect(changeValue('tenantId','885239092219977')).toBe('—')
+  expect(changeValue('traceId','885239092219978')).toBe('885239092219978')
+  expect(changeValue('roleIds',['885239092219979'])).toBe('—')
+  expect(changeValue('sortNo',2)).toBe('2')
+})
+
+it('masks internal keys in task summaries, expanded JSON and plain messages without dropping the diagnostic trace', async () => {
+  const tenantId = '885239092219973'
+  const traceId = 'trace-885239092219974'
+  const data = {tenantId,traceId,nested:{logId:Number(tenantId)},count:0}
+  const view = mount(TaskMessage,{props:{message:JSON.stringify(data)}})
+  expect(view.get('.task-summary').text()).toBe(t('space.tenant')+' — · '+t('audit.traceId')+' '+traceId+' …')
+  expect(view.text()).not.toContain(tenantId)
+  expect(view.text()).toContain(traceId)
+  await view.setProps({detailed:true})
+  expect(JSON.parse(view.get('pre').text())).toEqual({tenantId:'—',traceId,nested:{logId:'—'},count:0})
+  await view.setProps({message:'task '+tenantId})
+  expect(view.text()).toBe('task —')
+})
+
+it('summarizes structured task messages, shows complete JSON in details and preserves plain messages', async () => {
+  localeState.code = 'zh-CN'
+  const data = { enabledCount:2, disabledCount:0, timeZone:'Asia/Shanghai' }
+  const view = mount(TaskMessage, { props:{ message:JSON.stringify(data) } })
+  expect(view.get('.task-summary').text()).toBe('已启用 2 · 已停用 0 …')
+  await view.setProps({ detailed:true })
+  expect(view.get('pre').text()).toBe(JSON.stringify(data,null,2))
+  await view.setProps({ message:'{malformed' })
+  expect(view.text()).toBe('{malformed')
+  await view.setProps({ message:'OK' })
+  expect(view.text()).toBe(t('status.SUCCESS'))
+})
+
+it.each([
+  ['zh-CN','组织 研发部 · 名称','组织 · 名称'],
+  ['en-US','Organization 研发部 · Name','Organization · Name'],
+])('shows audit entity and field labels without primary keys in %s', (code, named, unnamed) => {
+  localeState.code = code
+  const change = { entity:'Organization', field:'name' }
+  const id = '882619291902021'
+  const changesJson = JSON.stringify([{ ...change, id, entityLabel:'研发部' }, { ...change, id }, change])
+  const view = mount(LogDetail, { global, props:{ log:{changesJson}, base:'/audit', allowIp:false } })
+  expect(view.findAll('article b').map(el => el.element.textContent)).toEqual([named, unnamed, unnamed])
+  expect(view.text()).not.toContain(id)
+})
+
+it.each(['zh-CN','en-US'])('covers the audited action, controller and entity names in %s', language=>{
+  localeState.code = language
+  const actions = {
+    VERIFY:'audit.verifyCaptcha', VERIFYPASSWORD:'audit.verifyPassword', PREFER:'audit.setLanguage',
+    ADDITEM:'dictionary.addItem', UPDATEITEM:'dictionary.editItem', DELETEITEM:'audit.deleteItem',
+    ADDTYPE:'dictionary.addType', UPDATETYPE:'dictionary.editType', DELETETYPE:'audit.deleteType',
+    USERSTATUS:'audit.userStatus', ORGSTATUS:'audit.orgStatus', ROLESTATUS:'audit.roleStatus',
+    POSITIONSTATUS:'audit.positionStatus', PACKAGESTATUS:'audit.packageStatus',
+    PREVIEW:'common.preview', QUERY:'openapi.query', UPDATEFEATURES:'audit.updateFeatures',
+    BATCH:'audit.batchTranslations', SELECT:'storage.setDefault', SYNCAMAP:'regions.sync',
+    RENDER:'wave.render', REMOVE:'common.delete',
+  }
+  for (const [code,key] of Object.entries(actions)) {
+    expect(actionLabel(code)).toBe(t(key))
+    expect(actionLabel(code)).not.toBe(key)
+  }
+  const resources = {
+    Auth:'audit.authResource', Reports:'insights.reports', PrintTemplates:'printing.templates.title', OpenApps:'openapi.apps.title',
+    AuthProviders:'authx.sources', Dict:'configuration.dictionaries.title', LanguageTexts:'settings.translations',
+    Storage:'platform.storage', Exports:'common.export', OpenPolicies:'openapi.settings.title', Preferences:'workspace.preferences',
+    Languages:'localization.system.title', SiteSettings:'site.settings', EmployeeAccount:'organization.users.title',
+    ExternalAuth:'audit.externalAuthResource', RoleMembers:'audit.roleMembersResource', Imports:'settings.import',
+    Notifications:'workspace.notifications', Workbench:'workbench.home.title', ReportDatasets:'reports.datasets.title',
+    ReminderSettings:'wave.reminders', Monitoring:'monitor.title', Archive:'operations.task.log_archive',
+    OpenDirectory:'integrations.catalog', OpenGateway:'audit.openGatewayResource', SignedAuditLogs:'monitor.audit',
+    SignedParameters:'settings.parameters',
+  }
+  for (const [code,key] of Object.entries(resources)) {
+    expect(resourceLabel(code)).toBe(t(key))
+    expect(resourceLabel(code)).not.toBe(key)
+  }
+  for (const entity of [
+    'TenantFeatureGrantHistory','ReportDefinition','PrintTemplate','PrintTemplateVersion','OpenApiApp','UserPreference',
+    'GeneratorTable','FormSchema','ReportDataset','ReportDatasetGrant','UserIdentity','UserShortcut','LockHistory',
+    'AccountChallenge','Notification','NoticeRead','NoticeReceipt','ExpiryPlan','ExpiryDelivery',
+    'OpenApiCallLog','OpenCallItem','OpenRequest',
+  ]) {
+    expect(changeLabel(entity,true)).not.toBe(entity)
+    expect(resourceLabel(entity)).toBe(changeLabel(entity,true))
+  }
+})
+it('uses localized audit entities and actions, retaining custom names and unknown codes', () => {
+  localeState.code = 'zh-CN'
+  expect(resourceLabel('Organizations')).toBe('组织架构')
+  expect(resourceLabel('Role')).toBe('角色')
+  expect(actionLabel('EDITORG')).toBe('编辑组织')
+  expect(resourceLabel('tenant_expiry')).toBe('租户到期提醒统计')
+  expect(taskLabel('tenant_expiry','自定义任务名')).toBe('自定义任务名')
+  const previous = localeState.texts
+  try {
+    localeState.texts = {'operations.task.tenant_expiry':'Updated reminder'}
+    expect(resourceLabel('tenant_expiry')).toBe('Updated reminder')
+    expect(taskLabel('tenant_expiry','tenant_expiry')).toBe('Updated reminder')
+    expect(taskLabel('tenant_expiry','Named task')).toBe('Named task')
+  } finally { localeState.texts = previous }
+  expect(resourceLabel('other_job')).toBe('other_job')
+  expect(actionLabel('UNKNOWN')).toBe('UNKNOWN')
+})
+it.each([
+  ['zh-CN','定时调度','成功','失败','信息'],
+  ['en-US','Scheduled','Success','Failure','Info'],
+])('labels runtime actions, results and levels and separates changes from IP in %s', async (code, action, success, failure, info) => {
+  localeState.code = code
+  const log = { action:'SCHEDULED', detail:'SUCCESS', level:'INFO', browser:'Edge', operatingSystem:'Linux', ipRegion:null, isIntranet:true }
+  const view = mount(LogDetail,{global,props:{log,base:'/audit',allowIp:true}})
+  expect(view.get('.log-action').text()).toBe(action)
+  expect(view.get('.log-message').text()).toBe(success)
+  expect(view.get('.log-level').text()).toBe(info)
+  const details = view.get('.client-details')
+  expect(details.findAll('dd').map(node => node.text())).toEqual(['Edge','Linux',t('monitor.intranet'),t('common.yes')])
+  expect(details.get('.el-tag').classes()).toContain('el-tag--info')
+  await view.setProps({log:{...log,isIntranet:null}})
+  expect(details.find('.el-tag').exists()).toBe(false)
+  expect(details.findAll('dd').at(-1)?.text()).toBe('—')
+  expect(view.get('.detail h3').element.previousElementSibling?.textContent).toContain(t('audit.revealIp'))
+  expect(logDetailSource).toMatch(/\.detail h3\s*\{\s*margin-block-start:\s*16px/)
+  await view.setProps({log:{ ...log,detail:'FAILED' }})
+  expect(view.get('.log-message').text()).toBe(failure)
+  await view.setProps({log:{ ...log,detail:'custom message' }})
+  expect(view.text()).toContain('custom message')
+})

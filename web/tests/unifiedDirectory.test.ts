@@ -1,0 +1,306 @@
+import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { ElOption, ElSelect } from 'element-plus'
+import MenuIconPicker from '../src/modules/menu/MenuIconPicker.vue'
+import { initialStatus } from '../src/modules/identity/stores/sessionStore'
+import { t } from '../src/modules/localization/messages'
+import SysDict from '../src/components/SysDict.vue'
+import RecordEditor from '../src/modules/directory/RecordEditor.vue'
+import { payload, writable, resources, labelKey, type Resource } from '../src/modules/directory/resources'
+import { useSessionStore, type Identity, type Menu } from '../src/modules/identity/stores/sessionStore'
+import { contextMenu } from '../src/layout/contextMenu'
+import { request } from '../src/utils/apiClient'
+import { defaultTexts } from '../src/modules/localization/localeTexts'
+import { englishFallbacks } from '../src/modules/localization/englishFallbacks'
+import type { paths } from '../src/types/v1.generated'
+
+vi.mock('../src/utils/apiClient', async original => ({ ...await original<typeof import('../src/utils/apiClient')>(), request: vi.fn(),
+  readPaginationConfiguration: () => ({ defaultSize: 10, maxSize: 100, options: [10, 100] }) }))
+const api = vi.mocked(request)
+const id = '912345678912345678'
+const local = { id: '1', isPlatform: false }
+const base = { id, userId: '2', tenant: local, permissions: ['dict.manage', 'role.manage', 'platform.tenants.manage'] }
+const option = { label: 'First', value: '0', tagType: 'success' }
+const menu = { id: '3', code: 'role', title: 'Roles', scope: 'COMMON', menuType: 'ROUTE', routePath: '/roles', visible: true, sortNo: 1 } as Menu
+beforeEach(() => {
+  setActivePinia(createPinia())
+  const session = useSessionStore()
+  session.current = base as unknown as Identity
+  session.dicts = { choice: [option, { label: 'Second', value: '1' }], common_status: [{ label: 'Enabled', value: '1' }] }
+  api.mockReset()
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+})
+afterEach(() => { vi.unstubAllGlobals() })
+
+it('renders zero and multiple values, filters and formats tags without changing the cache', () => {
+  const view = mount(SysDict, { props: { code: 'choice', modelValue: [0, 1], filter: row => row.value === '0', formatter: row => row.label + '!' } })
+  expect(view.get('.dict-tag').attributes('data-kind')).toBe('success')
+  expect(view.get('.dict-tag').text()).toBe('First!')
+  expect(view.findAll('.dict-tag')).toHaveLength(1)
+  expect(view.text()).not.toContain('Second')
+  expect(useSessionStore().dicts.choice[0]).toEqual(option)
+  view.unmount()
+})
+it.each(['radio','radio-button','checkbox'] as const)('keeps numeric selection in %s mode', async mode => {
+  const view = mount(SysDict, { props: { mode, code: 'choice', modelValue: mode === 'checkbox' ? [0] : 0 }, attachTo: document.body })
+  await view.findAll('input')[1].setValue(true)
+  expect(view.emitted('update:modelValue')?.at(-1)).toEqual([mode === 'checkbox' ? [0,1] : 1])
+  view.unmount()
+})
+it.each([false,true])('uses the actual select and updates when tenant dictionaries change, multiple=%s', async multiple => {
+  const view = mount(SysDict, { props: { mode: 'select', code: 'choice', multiple, modelValue: multiple ? ['0'] : '0' } })
+  await flushPromises()
+  expect(view.text()).toContain('First')
+  useSessionStore().dicts = { choice: [{ ...option, label: 'Tenant B' }] }
+  await flushPromises()
+  expect(view.text()).toContain('Tenant B')
+  const value = multiple ? ['0','1'] : '1'
+  view.getComponent(ElSelect).vm.$emit('update:modelValue', value)
+  expect(view.emitted('change')?.at(-1)).toEqual([value])
+  view.unmount()
+})
+it('hides platform routes and buttons in the tenant, and rejects enum and system item writes', () => {
+  const session = useSessionStore()
+  const rows = [menu, { ...menu, menuType: 'BUTTON' }, { ...menu, scope: 'PLATFORM' },
+    { ...menu, permissionCode: 'platform.tenants.manage' }, { ...menu, routePath: '/unknown' }] as Menu[]
+  expect(contextMenu(rows, false, () => true).map(item => item.path)).toEqual(['/roles'])
+  const item = { ownerScope: 'TENANT' }
+  const type = { isTenant: 'Y' }
+  expect(writable(session, 'dict-items', item, type)).toBe(true)
+  expect(writable(session, 'dict-items', item, { ...type, isEnum: true })).toBe(false)
+  expect(writable(session, 'dict-items', { ownerScope: 'SYSTEM' }, type)).toBe(false)
+  expect(writable(session, 'dict-types')).toBe(true)
+  expect(writable(session, 'dict-types',{ownerScope:'SYSTEM'})).toBe(false)
+  expect(writable(session, 'dict-types',{ownerScope:'TENANT',tenantId:local.id})).toBe(true)
+  expect(writable(session, 'dict-types',{ownerScope:'TENANT',tenantId:'another'})).toBe(false)
+  expect(writable(session, 'tenants')).toBe(false)
+  session.current = { ...session.current!, tenant:{ ...session.current!.tenant, isPlatform:true } }
+  expect(writable(session, 'dict-items', item, type)).toBe(false)
+  expect(writable(session, 'dict-items', { ownerScope: 'SYSTEM' }, type)).toBe(true)
+})
+it('submits only the correct fields for Id and Db including optimistic versions', () => {
+  const model = { code: 'abc', name: 'Example', tenantType: 1, status: 1, configId: 'db', connection: '', slaveConnections: '', dbType: 2, adminAccount: 'demo' }
+  const created = payload('tenants', model)
+  expect(created).not.toHaveProperty('configId')
+  expect(created).toHaveProperty('adminAccount', 'demo')
+  const db = payload('tenants', { ...model, tenantType: 2 }, { version: 8 })
+  expect(db).toMatchObject({ configId: 'db', dbType: 2, tenantType: 2, version: 8 })
+  for (const field of ['adminAccount','adminPassword','connection','slaveConnections']) expect(db).not.toHaveProperty(field)
+  expect(payload('roles', { dataScope: 4, customOrgIds: [id] }).customOrgIds).toEqual([])
+})
+it('prefers enabled dictionary defaults on creation and keeps required enums empty without a default', async () => {
+  const session = useSessionStore()
+  session.dicts.org_type = [
+    { label:'Old', value:'old', status:2, isDefault:true },
+    { label:'Team', value:'702', status:1, isDefault:true },
+  ]
+  api.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+  const view = mount(RecordEditor, { props:{ resource:'orgs' },
+    global:{ stubs:{ PageDialog:{ template:'<div><slot/></div>' } } } })
+  await flushPromises()
+  const types = view.findAllComponents(SysDict)
+  expect(types.find(c => c.props('code') === 'org_type')?.props('modelValue')).toBe('702')
+  expect(types.find(c => c.props('code') === 'common_status')?.props('modelValue')).toBeUndefined()
+  const body = payload('users', { gender:0 })
+  expect(body.gender).toBe(0)
+  expect(body.employeeStatus).toBeNull()
+  expect(body.status).toBeNull()
+  view.unmount()
+})
+it('role editor only checks the actual grants, omits platform children and requires custom departments', async () => {
+  const row = { id, name: 'Example', code: 'test', version: 3, sortNo: 0, dataScope: 5, menuIds: ['3'], status: 1, customOrgIds: [] }
+  api.mockResolvedValueOnce(row).mockResolvedValueOnce([{ id, name: 'Dept' }]).mockResolvedValueOnce([
+    { ...menu, children: [{ ...menu, menuType: 'BUTTON', title: 'Add', id: '4' }, { ...menu, scope: 'PLATFORM', id: '5', title: 'Blocked' }] },
+  ])
+  const view = mount(RecordEditor, { props: { resource: 'roles', target: row },
+    global: { stubs: { PageDialog: { template: '<div><slot/><slot name="footer"/></div>' } } } })
+  await flushPromises()
+  expect(view.get<HTMLInputElement>('[data-menu-id="3"] input').element.checked).toBe(true)
+  expect(view.get<HTMLInputElement>('[data-menu-id="4"] input').element.checked).toBe(false)
+  expect(view.find('[data-menu-id="5"]').exists()).toBe(false)
+  await view.get('form').trigger('submit')
+  expect(api).toHaveBeenCalledTimes(3)
+  view.findAllComponents(ElSelect).find(s => s.props('multiple'))!.vm.$emit('update:modelValue',[id])
+  await view.get('form').trigger('submit')
+  expect(api).toHaveBeenCalledTimes(3)
+  expect(view.get('.comparison').text()).toContain('Dept')
+  await view.get('button.el-button--primary').trigger('click')
+  expect(api).toHaveBeenCalledWith('/roles/' + id, { method: 'PUT', body: expect.objectContaining({
+    version: 3, dataScope: 5, customOrgIds: [id], menuIds: ['3'],
+  }) })
+  view.unmount()
+})
+
+type Fields<S extends string> = S extends `${infer A} ${infer B}` ? A | Fields<B> : S
+type ExtraFields = { [R in Resource]: Exclude<Fields<typeof resources[R]['fields']>,
+  keyof NonNullable<paths[`/api/v1/${R}`]['post']['requestBody']>['content']['application/json'] & keyof NonNullable<paths[`/api/v1/${R}/{id}`]['put']['requestBody']>['content']['application/json']> }[Resource]
+it('every configurable field has a bilingual label and belongs to its OpenAPI input', () => {
+  expectTypeOf<ExtraFields>().toBeNever()
+  for (const resource of Object.values(resources)) {
+    const keys = new Set(resource.fields.split(' '))
+    for (const key of keys) {
+      expect(defaultTexts[labelKey(key)]).toBeTruthy()
+      expect(englishFallbacks[labelKey(key)]).toBeTruthy()
+    }
+  }
+})
+
+async function newForm(resource: Resource) {
+  api.mockImplementation(async (path: string) => path === '/menus' || path === '/tenant-packages' || path === '/users'
+    ? { items:[], total:0, page:1, pageSize:10 }
+    : path === '/positions/options' ? [{id:'8',name:'A'}, {id:'9',name:'B'}] : [])
+  const view = mount(RecordEditor, { props:{ resource },
+    global:{ stubs:{ PageDialog:{ template:'<div><slot/></div>' } } } })
+  await flushPromises()
+  const dict = (code:string) => view.findAllComponents(SysDict).find(item => item.props('code') === code)!
+  const select = (key:string) => view.findAllComponents(ElSelect).find(item => item.props('ariaLabel') === t(labelKey(key)))!
+  return { view, dict, select }
+}
+
+it('requires an administrator name and either a package or explicit menu grants when creating tenants',async()=>{
+  useSessionStore().current={...base,tenant:{...local,isPlatform:true}} as unknown as Identity
+  api.mockImplementation(async (path:string)=>path==='/tenant-packages/grantable-menus' ? [menu] :
+    path==='/tenant-packages' ? {items:[],total:0,page:1,pageSize:10} : {id})
+  const view=mount(RecordEditor,{props:{resource:'tenants'},
+    global:{stubs:{PageDialog:{template:'<div><slot/></div>'}}}})
+  await flushPromises()
+  const input=(key:string)=>view.get('input[aria-label="'+t(labelKey(key))+'"]')
+  const save=async()=>{await view.get('form').trigger('submit'); await flushPromises()}
+  for (const key of ['code','name','adminAccount']) await input(key).setValue('test')
+  for (const field of view.findAllComponents(SysDict)) field.vm.$emit('update:modelValue',1)
+  await save()
+  expect(view.get('[role=alert]').text()).toContain(t('editor.requireGrant'))
+  await view.get('[data-menu-id="3"] input').setValue(true)
+  expect(view.find('[role=alert]').exists()).toBe(false)
+  await save()
+  expect(view.get('[role=alert]').text()).toContain(t('form.required',{label:t(labelKey('adminRealName'))}))
+  expect(api).not.toHaveBeenCalledWith('/tenants',expect.anything())
+  await input('adminRealName').setValue('Admin')
+  expect(view.find('[role=alert]').exists()).toBe(false)
+  await save()
+  expect(api).toHaveBeenCalledWith('/tenants',{method:'POST',body:expect.objectContaining({
+    grantedMenuIds:['3'],adminRealName:'Admin',tenantType:1,status:1,
+  })})
+  view.unmount()
+})
+
+it('starts without a tenant type and only reveals connection fields for a dedicated database',async () => {
+  const {view,dict} = await newForm('tenants')
+  expect(dict('tenant_type').props('modelValue')).toBeUndefined()
+  expect(dict('tenant_status').props('modelValue')).toBeUndefined()
+  expect(view.findAll('.editor-heading').map(h=>h.text())).toEqual(['editor.basics','editor.brand','editor.admin'].map(k=>t(k)))
+  dict('tenant_type').vm.$emit('update:modelValue',2)
+  await flushPromises()
+  expect(view.findAll('.editor-heading')[1].text()).toBe(t('editor.database'))
+  expect(view.get('input[placeholder*="portal.example.com"]')).toBeTruthy()
+  view.unmount()
+})
+
+it('retains a dedicated tenant on edit and hides the new administrator section',async () => {
+  const tenant = { id:'21', code:'west', name:'West', tenantType:2, status:2, version:8 }
+  const session = useSessionStore()
+  session.current = { ...base, tenant:{...local,isPlatform:true} } as unknown as Identity
+  api.mockResolvedValueOnce(tenant)
+  const view = mount(RecordEditor, { props:{resource:'tenants',target:tenant},
+    global:{stubs:{PageDialog:{template:'<div><slot/></div>'}}} })
+  await flushPromises()
+  expect(view.findAll('.editor-heading').map(h=>h.text())).toEqual(['editor.basics','editor.database','editor.brand'].map(key=>t(key)))
+  expect(view.findAllComponents(SysDict).find(d=>d.props('code')==='tenant_status')?.props('modelValue')).toBe(2)
+  view.unmount()
+})
+
+it('prefers enabled defaults to suggestions and leaves scope empty when no role default exists',async () => {
+  const session = useSessionStore()
+  session.dicts.common_status = [{label:'Disabled',value:'2',isDefault:true}]
+  expect(initialStatus([{label:'Old',value:2,status:2,isDefault:true}])).toBeUndefined()
+  const {view,dict} = await newForm('roles')
+  expect(dict('common_status').props('modelValue')).toBe(2)
+  expect(dict('data_scope').props('modelValue')).toBeUndefined()
+  view.unmount()
+  session.dicts.data_scope = [{label:'Dept',value:'3',isDefault:true}]
+  const next = await newForm('roles')
+  expect(next.dict('data_scope').props('modelValue')).toBe(3)
+  next.view.unmount()
+})
+
+it('applies a selected no option to menu flags and clears the missing grant error after package selection', async () => {
+  const session = useSessionStore()
+  session.current = {...base,tenant:{...local,isPlatform:true}} as unknown as Identity
+  session.dicts.yes_no = [{value:'1',label:'Yes'}, {value:'2',label:'No',isDefault:true}]
+  const {view} = await newForm('menus')
+  for (const key of ['visible','keepAlive','affixTab']) {
+    expect(view.get('[data-field='+key+'] .is-checked').text()).toBe('No')
+  }
+  view.unmount()
+  const form = await newForm('tenants')
+  await form.view.get('form').trigger('submit')
+  expect(form.view.get('[role=alert]').text()).toContain(t('editor.requireGrant'))
+  form.select('packageId').vm.$emit('update:modelValue','101')
+  await flushPromises()
+  expect(form.view.find('[role=alert]').exists()).toBe(false)
+  form.view.unmount()
+})
+it('clears inapplicable menu inputs and excludes them from the request',async () => {
+  useSessionStore().dicts.yes_no = [{value:'1',label:'Yes'}, {value:'2',label:'No'}]
+  const {view,select} = await newForm('menus')
+  const route = 'input[placeholder*="/example"]'
+  select('menuType').vm.$emit('update:modelValue','ROUTE')
+  await flushPromises()
+  await view.get(route).setValue('/old')
+  view.getComponent(MenuIconPicker).vm.$emit('update:modelValue','Grid')
+  select('menuType').vm.$emit('update:modelValue','GROUP')
+  await flushPromises()
+  expect(view.find(route).exists()).toBe(false)
+  expect(view.getComponent(MenuIconPicker).props('modelValue')).toBe('Grid')
+  select('menuType').vm.$emit('update:modelValue','BUTTON')
+  await flushPromises()
+  expect(view.findComponent(MenuIconPicker).exists()).toBe(false)
+  for (const field of ['visible','keepAlive','affixTab']) {
+    expect(view.get('[data-field='+field+'] b').text()).toBe('*')
+    expect(view.findAll('[data-field='+field+'] input[type=radio]')).toHaveLength(2)
+    expect(view.find('[data-field='+field+'] .is-checked').exists()).toBe(false)
+  }
+  expect(payload('menus',{menuType:'ROUTE',keepAlive:true,affixTab:false})).toMatchObject({keepAlive:true,affixTab:false})
+  const hidden = {routePath:'/old',component:'Page',icon:'Grid',visible:true}
+  const body = payload('menus',{...hidden,menuType:'BUTTON'})
+  expect(payload('menus',{...hidden,menuType:'BUTTON'},{visible:false,version:3})).toMatchObject({visible:false,version:3})
+  expect(body.visible).toBe(true)
+  for (const key of ['routePath','component','icon']) expect(body).not.toHaveProperty(key)
+  select('menuType').vm.$emit('update:modelValue','ROUTE')
+  await flushPromises()
+  expect(view.get<HTMLInputElement>(route).element.value).toBe('')
+  expect(view.getComponent(MenuIconPicker).props('modelValue')).toBeUndefined()
+  expect(view.find('[data-field=visible] .is-checked').exists()).toBe(false)
+  view.unmount()
+})
+
+it('keeps the primary position first without promoting another position on removal or clear',async () => {
+  const {view,select} = await newForm('users')
+  const primary = select('posId')
+  const all = select('posIds')
+  primary.vm.$emit('update:modelValue','8')
+  await flushPromises()
+  expect(all.props('modelValue')).toEqual(['8'])
+  all.vm.$emit('update:modelValue',['8','9'])
+  primary.vm.$emit('update:modelValue','9')
+  await flushPromises()
+  expect(all.props('modelValue')).toEqual(['9','8'])
+  all.vm.$emit('update:modelValue',['8'])
+  await flushPromises()
+  expect(primary.props('modelValue')).toBeUndefined()
+  primary.vm.$emit('update:modelValue','9')
+  await flushPromises()
+  primary.vm.$emit('update:modelValue',undefined)
+  await flushPromises()
+  expect(primary.props('modelValue')).toBeUndefined()
+  expect(all.props('modelValue')).toEqual(['8'])
+  view.unmount()
+})
+
+it('renders all six tag styles inside the dictionary picker', async () => {
+  const {view,select} = await newForm('dict-items')
+  const options = select('tagType').findAllComponents(ElOption)
+  expect(options.map(o=>o.get('.dict-tag').attributes('data-kind'))).toEqual(['default','primary','success','warning','danger','info'])
+  view.unmount()
+})

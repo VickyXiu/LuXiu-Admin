@@ -1,0 +1,81 @@
+<script setup lang="ts">
+import { Download, Upload } from '@element-plus/icons-vue'
+import TableActionIcon from '../../../components/TableActionIcon.vue'
+import { ref, shallowRef } from 'vue'
+import { ElButton, ElMessage, ElTag } from 'element-plus'
+import PagedRecords from '../../../components/PagedRecords.vue'
+import DynamicFormDialog from '../../../components/DynamicFormDialog.vue'
+import { request, saveBlob } from '../../../utils/apiClient'
+import type { GeneratorDetail, GeneratorTable, TableMetadata } from '../../../types/v1.generated'
+import { useRecordAction } from '../../../hooks/useRecordAction'
+import { t } from '../../localization/messages'
+import CodePreviewDialog from './CodePreviewDialog.vue'
+import GeneratorEditor from './GeneratorEditor.vue'
+import type { PreviewFile } from '../preview'
+
+const path = '/devtools/codegen/tables'
+const labels = { tableName:'devtools.codegen.table', config:'devtools.codegen.templateCategory', entity:'schemas.entity', module:'schemas.module', updatedAt:'audit.updatedAt' }
+const list = ref<InstanceType<typeof PagedRecords>>()
+const { perform, busy } = useRecordAction()
+const available = shallowRef<TableMetadata[]>()
+const choice = ref({ tableName:'',moduleName:'',templateCategory:'' })
+const detail = shallowRef<GeneratorDetail>()
+const preview = shallowRef<{ row:GeneratorTable; files:PreviewFile[] }>()
+function openImport() {
+  void perform(async () => {
+    choice.value = { tableName:'',moduleName:'',templateCategory:'' }
+    available.value = await request<TableMetadata[]>('/devtools/codegen/db-tables')
+  })
+}
+function add() {
+  if (!available.value?.some(item => item.tableName === choice.value.tableName)) return
+  void perform(async () => {
+    await request(path + '/import', { method:'POST', body:{ ...choice.value } })
+    available.value = undefined
+    ElMessage.success(t('devtools.codegen.imported',{ count:1 }))
+    await list.value?.load(1)
+  })
+}
+function act(row:GeneratorTable, kind:'sync'|'delete'|'download'|'preview'|'edit') {
+  const url = path + '/' + row.id
+  const prompt = kind === 'sync' || kind === 'delete' ? t('devtools.codegen.' + kind + 'Confirm',{ name:row.tableName }) : undefined
+  void perform(async () => {
+    if (kind === 'edit') detail.value = await request<GeneratorDetail>(url)
+    else if (kind === 'download') saveBlob(await request<Blob>(url + '/download',{ blob:true }), row.tableName + '.zip')
+    else if (kind === 'preview') {
+      const result = await request<{files:PreviewFile[]}>(url + '/preview')
+      preview.value = { row, files:result.files }
+    } else {
+      if (kind === 'sync') await request(url + '/sync',{ method:'POST',query:{version:row.version} })
+      else await request(url,{ method:'DELETE' })
+      ElMessage.success(t(kind === 'sync' ? 'devtools.codegen.synced' : 'devtools.codegen.deleted'))
+      await list.value?.load()
+    }
+  }, prompt)
+}
+</script>
+<template>
+  <PagedRecords ref="list" :path="path" title="devtools.codegen.title" :labels="labels" :actions-width="120">
+    <template #header><el-button :icon="Upload" type="primary" :loading="busy" @click="openImport">{{ t('devtools.codegen.import') }}</el-button></template>
+    <template #config="{row}"><el-tag>{{ t('devtools.codegen.' + row.config.templateCategory) }}</el-tag></template>
+    <template #entity="{row}">{{ row.config.entityName }}</template>
+    <template #module="{row}">{{ row.config.moduleName }}</template>
+    <template #actions="{row}">
+      <TableActionIcon :action="kind" :label="t('devtools.codegen.' + kind)" v-for="kind in (['edit','sync','preview','download','delete'] as const)" :key="kind"
+        :disabled="busy" @click="act(row,kind)" />
+    </template>
+  </PagedRecords>
+  <DynamicFormDialog v-if="available" v-model="choice" open :title="t('devtools.codegen.import')" :pending="busy"
+    :fields="[{key:'tableName', label:t('devtools.codegen.table'), kind:'select', required:true, placeholder:t('devtools.codegen.search'),
+      options:available.map(row => ({value:row.tableName, label:[row.tableName,row.tableComment].filter(Boolean).join(' · ')}))},
+      {key:'moduleName',label:t('schemas.module'),required:true,max:64},
+      {key:'templateCategory',label:t('devtools.codegen.templateCategory'),kind:'select',required:true,
+       options:[{value:'CRUD',label:t('devtools.codegen.CRUD')}]}]"
+    @close="available = undefined" @submit="add">
+    <template #before-fields><span v-if="!available.length">{{ t('common.noRecords') }}</span></template>
+  </DynamicFormDialog>
+  <GeneratorEditor v-if="detail" :detail="detail" @close="detail = undefined" @saved="detail = undefined; list?.load()" />
+  <CodePreviewDialog v-if="preview" :title="t('devtools.codegen.preview')" :files="preview.files" @close="preview = undefined">
+    <template #actions><el-button :icon="Download" :loading="busy" @click="act(preview.row,'download')">{{ t('devtools.codegen.download') }}</el-button></template>
+  </CodePreviewDialog>
+</template>

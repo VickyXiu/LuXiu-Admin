@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="LuXiu.Tests" />
+    <ProjectReference Include="../LuXiu.Core/LuXiu.Core.csproj" />
+    <PackageReference Include="MailKit" Version="5.2.0" />
+    <PackageReference Include="AngleSharp" Version="1.11.3" />
+    <PackageReference Include="HtmlSanitizer" Version="11.0.103" />
+  </ItemGroup>
+</Project>

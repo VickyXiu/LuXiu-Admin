@@ -1,0 +1,40 @@
+* { box-sizing:border-box }
+body { margin:0; font:13px/1.5 system-ui,sans-serif; background:var(--sub); color:var(--ink) }
+#studio { height:100vh; display:grid; grid-template-columns:158px minmax(0,1fr) 244px; overflow:hidden }
+#tools,#settings { background:var(--panel); overflow:auto; padding:8px; scrollbar-width:thin }
+#tools h4 { margin:4px 2px 8px; font-size:12px; color:var(--muted) }
+#tools [tid] { display:flex; align-items:center; gap:4px; cursor:grab; padding:6px; min-height:32px; margin-bottom:4px;
+  border:1px solid var(--line); border-radius:6px; user-select:none; overflow-wrap:anywhere; touch-action:manipulation }
+#tools [tid]:is(:hover,:focus-visible) { border-color:var(--accent); color:var(--accent) }
+#tools [tid] svg { width:16px; height:16px; flex:none }
+#settings { padding:6px; background:white; color:#243142; color-scheme:light }
+body.dark #settings { filter:invert(.9) hue-rotate(180deg) }
+#settings:empty::before { content:attr(data-placeholder); display:block; color:#657182; font-weight:600; margin:6px }
+.dark #paper .hiprint-printPaper.design { box-shadow:0 0 0 16px #e6ebf2 }
+#settings input,#settings select { max-width:100% }
+/* 只过渡设计器两侧工具栏，不改变打印纸张、标尺或拖拽元素的几何位置。 */
+@media screen and (prefers-reduced-motion: no-preference) {
+  body:not(.motion-off) #tools [tid], body:not(.motion-off) #settings :is(input,select,button) {
+    transition: border-color var(--motion-fast), color var(--motion-fast), box-shadow var(--motion-fast);
+  }
+  body:not(.motion-off) #settings > * { animation: panel-in var(--motion-base) var(--ease-standard); }
+}
+@keyframes panel-in { from { opacity:0; translate:0 4px } }
+body.motion-off #studio * { transition-duration:0s !important; animation:none !important }
+#viewport { overflow:auto; position:relative; padding:24px; border-inline:1px solid var(--line) }
+#panels { display:flex; gap:4px }
+#paper { color:#111; font:12px Arial,sans-serif; color-scheme:light }
+#paper .hiprint-printPaper { background-color:#fff; box-shadow:0 2px 12px #0002 }
+#paper .hiprint-printPanel { margin:0 }
+#paper .hiprint-printElement-table td { overflow-wrap:anywhere }
+@media(max-width:760px) {
+  #studio { grid-template-columns:120px minmax(0,1fr); grid-template-rows:minmax(0,1fr) 174px }
+  #settings { grid-column:1/-1; border-top:1px solid var(--line) }
+  #tools { padding:4px; font-size:12px }
+  #viewport { padding:20px }
+}
+@media print {
+  body { background:white }
+  #paper .hiprint-printPaper { margin:0!important; box-shadow:none; break-after:page }
+  #paper .hiprint-printPaper:last-child { break-after:auto }
+}

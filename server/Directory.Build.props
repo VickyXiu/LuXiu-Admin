@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(MSBuildThisFileDirectory)src'))">true</GenerateDocumentationFile>
+    <SqlSugarVersion>5.1.4.222</SqlSugarVersion>
+    <JwtVersion>10.0.16</JwtVersion>
+    <RedisVersion>3.6.0</RedisVersion>
+    <SwaggerVersion>11.0.1</SwaggerVersion>
+  </PropertyGroup>
+</Project>

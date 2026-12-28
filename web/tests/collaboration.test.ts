@@ -1,0 +1,946 @@
+import { actionName, clickAction } from './rowActions'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { defineComponent, h, KeepAlive } from 'vue'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { useWorkspaceTabs } from '../src/layout/useWorkspaceTabs'
+import WorkspacePage from '../src/layout/WorkspacePage.vue'
+import DirectoryPage from '../src/modules/directory/DirectoryPage.vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { ElDatePicker, ElMessageBox, ElSelect } from 'element-plus'
+import { adminRoutes } from '../src/router/adminRouteRegistry'
+import { useSessionStore, type Identity, type Menu } from '../src/modules/identity/stores/sessionStore'
+import { localeState, t } from '../src/modules/localization/messages'
+import { ApiError, request } from '../src/utils/apiClient'
+import { buckets, command, deliveries, safeTarget, receiptRate, type Notice } from '../src/modules/collaboration/model'
+import { provideActivity, useActivity } from '../src/modules/collaboration/activity'
+import PendingBar from '../src/modules/collaboration/PendingBar.vue'
+import InboxLink from '../src/modules/collaboration/InboxLink.vue'
+import homeSource from '../src/modules/directory/HomePage.vue?raw'
+import chartSource from '../src/modules/collaboration/WorkbenchCharts.vue?raw'
+import shortcutSource from '../src/modules/collaboration/ShortcutCard.vue?raw'
+import HomePage from '../src/modules/directory/HomePage.vue'
+import OfflineIcon from '../src/modules/menu/OfflineIcon.vue'
+import NoticeTranslations from '../src/modules/collaboration/NoticeTranslations.vue'
+import HistoryDialog from '../src/modules/collaboration/HistoryDialog.vue'
+import NoticesPage from '../src/modules/collaboration/NoticesPage.vue'
+import NoticeDetail from '../src/modules/collaboration/NoticeDetail.vue'
+import NoticeFiles from '../src/modules/collaboration/NoticeFiles.vue'
+import NoticeDraft from '../src/modules/collaboration/NoticeDraft.vue'
+import MessagesPage from '../src/modules/collaboration/MessagesPage.vue'
+import ReceiptSummary from '../src/modules/collaboration/ReceiptSummary.vue'
+
+vi.mock('../src/utils/apiClient', async original => ({
+  ...await original<typeof import('../src/utils/apiClient')>(), request: vi.fn(),
+  readPaginationConfiguration: () => ({ defaultSize: 20, maxSize: 100, sizes: [20,50,100] }),
+}))
+const api = vi.mocked(request as (path: string, options?: object) => Promise<unknown>)
+const id = '9007199254740993'
+const path = '/notices/' + id
+const record: Notice = {
+  id, title: 'Holiday', content: 'Time off', contentFormat: 'PLAIN', noticeType: 'HOLIDAY', priority: 'NORMAL',
+  audienceType: 'ALL', audienceIds: [], status: 'DRAFT', receiptMode: 'MANUAL', publishMode: 'APPROVAL',
+  contentVersion: 3, version: 8, confirmed: false, confirmedCount: 0, remark: '', updatedAt: '', availableActions: ['approve'],
+}
+const groups = [{ businessType: 'NOTICE_APPROVAL', count: 19, targetPath: '/notices' }]
+it('stretches paired workbench cards on desktop and lets the last card fill either column', () => {
+  expect(chartSource).toMatch(/\.analytics\b[^{]*\{[^}]*align-items:\s*stretch/)
+  expect(homeSource).toMatch(/\.activity-grid\s*\{[^}]*align-items:\s*stretch/)
+  expect(homeSource).toMatch(/\.primary-column, \.secondary-column\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column/)
+  expect(homeSource).toMatch(/\.panel:last-of-type[^{]*\{[^}]*flex:\s*1\b/)
+})
+it('bounds activity lists and stacks the columns with natural-height cards and wrapping shortcut tiles on mobile',()=>{
+  expect(homeSource).toMatch(/^\.task-list, \.alerts, \.notice-list\s*\{[^}]*max-height:\s*280px;[^}]*overflow-y:\s*auto/m)
+  expect(homeSource).toMatch(/@container workbench \(width < 840px\)[^{]*\{\s*\.activity-grid \{ grid-template-columns:minmax\(0,1fr\)/)
+  expect(homeSource).toMatch(/@container workbench \(width < 840px\)[^@]*\.primary-column, \.secondary-column\s*\{\s*display:\s*contents/)
+  expect(shortcutSource).toContain('grid-template-columns:repeat(3,minmax(0,1fr))')
+  expect(shortcutSource).not.toContain('text-overflow:ellipsis')
+})
+const summary = { identity: { realName: 'Demo' }, shortcuts: [], todos: { total: 19, groups, items: [] },
+  recentNotices: [], alerts: [], tenantExpiry: { expiring7DaysCount: 4, expiredCount: 2, asOfTime: '', timeZone: 'Asia/Shanghai' } }
+const global = { stubs: { RouterLink: RouterLinkStub, ListPagination: true } }
+beforeEach(() => {
+  setActivePinia(createPinia())
+  useSessionStore().current = { userId: id, tenant: { isPlatform: false }, permissions: ['notice.view','notice.edit','notice.create'] } as Identity
+  localeState.code = 'en-US'
+  api.mockReset()
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+})
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers() })
+
+it('restricts targets to the same literal set as the business API including Int64 identifiers', () => {
+  for (const target of ['/home','/messages','/messages?category=NOTICE&detail=12','/messages?category=SECURITY','/notices','/notices/mine',path,'/notices/mine/123','/notices/manage/123','/notices/mine?detail=123','/notices?detail=123','/users','/tenants?detail=7','/users?detail=9223372036854775807','/tenants',...buckets.map(k => '/tenants?expiryBucket=' + k)]) {
+    expect(safeTarget(target)).toBe(target)
+  }
+  for (const target of [null,'/messages?category=NOTICE&detail=0','/messages?category=TEST','/messages?category=NOTICE&extra=1','https://example.org','//example.org','/login','/notices/0','/notices/mine?detail=0','/notices?detail=123&extra=1','/notices/manage/9223372036854775808','/notices/9223372036854775808',
+    '/users?detail=0','/tenants?detail=9223372036854775808','/users?detail=1&next=2','/users?detail=%31','/notices/%31','/notices/1#x','/tenants?expiryBucket=EXPIRED&x=1','/tenants?expiryBucket=other','/messages\n']) {
+    expect(safeTarget(target)).toBeUndefined()
+  }
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', children: adminRoutes }] })
+  expect(router.resolve('/notices').meta.permission).toBe('notice.view')
+  expect(router.resolve('/messages').meta.intentQuery).toBe('category')
+  expect(router.resolve(path).params.id).toBe(id)
+  expect(router.resolve('/messages').meta.permission).toBeUndefined()
+})
+it('uses editorial and content revisions on approval, publication and scheduling only', () => {
+  for (const action of ['approve','publish','schedule'] as const) {
+    expect(command(action, record, '2030-01-01')).toEqual({ path: path + '/' + action, method: 'POST',
+      body: { version: 8, contentVersion: 3, ...(action === 'schedule' && { scheduledAt: '2030-01-01' }) } })
+  }
+  expect(command('cancelSchedule',record)).toEqual({ path: path + '/cancel-schedule', method: 'POST', body: { version: 8 } })
+  expect(command('withdraw',record).body).toEqual({ version: 8 })
+  expect(command('confirmReceipt',record).body).toBeUndefined()
+  expect(command('delete',record)).toEqual({ path, method: 'DELETE' })
+})
+it('never infers unread users from an unknown or zero audience', async () => {
+  const view = mount(ReceiptSummary, { props: { counts: { confirmedCount: 2, expectedReceiptCount: null } } })
+  expect(view.text()).not.toContain('%')
+  expect(receiptRate({ confirmedCount: 0, expectedReceiptCount: 0 })).toBeUndefined()
+  await view.setProps({ counts: { confirmedCount: 2, expectedReceiptCount: 3 } })
+  expect(view.text()).toContain('66.7%')
+  view.unmount()
+})
+it('snoozes the current groups, refreshes counts on completion and clears timers', async () => {
+  vi.useFakeTimers()
+  const timers = vi.getTimerCount()
+  let pending = 19
+  api.mockImplementation(async () => ({ total: pending, groups }))
+  let activity!: ReturnType<typeof useActivity>
+  const Child = defineComponent({ setup() { activity = useActivity(); return () => h(PendingBar) } })
+  const view = mount(defineComponent({
+    setup() { provideActivity(); return () => h(Child) },
+  }), { global })
+  await flushPromises()
+  expect(view.text()).toContain('19')
+  await view.get('button').trigger('click')
+  expect(view.find('.notice-dialog').exists()).toBe(false)
+  pending = 12
+  activity.changed()
+  await flushPromises()
+  expect(view.text()).toContain('12')
+  pending = 0
+  activity.changed()
+  await flushPromises()
+  expect(view.find('.notice-dialog').exists()).toBe(false)
+  view.unmount()
+  await vi.advanceTimersByTimeAsync(0) // TanStack releases inactive snapshots on the next tick.
+  expect(vi.getTimerCount()).toBe(timers)
+})
+it('uses server totals and retries summary failures without exposing platform data in a tenant', async () => {
+  api.mockRejectedValueOnce(new Error('Offline')).mockResolvedValue(summary)
+  const view = mount(HomePage, { global })
+  await flushPromises()
+  expect(view.text()).toContain('Offline')
+  await view.findAll('button').find(b => b.text() === t('common.retry'))!.trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('19')
+  expect(view.find('.expiry-card').exists()).toBe(false)
+  useSessionStore().current = { ...useSessionStore().current!, tenant: { id, name:'Platform', code:'p', isPlatform:true }, permissions:['platform.tenants.view'] }
+  await flushPromises()
+  expect(view.findAllComponents(RouterLinkStub).filter(link => link.props('to').toString().startsWith('/tenants?')).map(link => link.props('to')))
+    .toEqual(['EXPIRED', 'EXPIRING_7D', 'EXPIRING_30D', 'UPDATED_TODAY'].map(k => '/tenants?expiryBucket=' + k))
+  view.unmount()
+})
+it('combines the feeds into tabs and shows expiry only for authorized platform users', async () => {
+  const session = useSessionStore()
+  session.current = { ...session.current!, tenant: { id, name: 'Platform', code: 'p', isPlatform: true }, permissions: [] }
+  api.mockResolvedValue({ ...summary, identity:{...summary.identity,tenantName:'DemoCorp',orgName:'DemoCorp'}, todos: { total: 0, groups: [], items: [] }, statistics: { tenants: 0 } })
+  const view = mount(HomePage, { global })
+  await flushPromises()
+  expect(view.get('.identity-card .avatar').text()).toBe('D')
+  expect(view.get('.identity-card h1').text()).toContain('Demo')
+  expect(view.get('.identity-card').text().split('DemoCorp')).toHaveLength(2)
+  expect(view.get('.identity-card .heading-actions').text()).toContain(t('common.refresh'))
+  expect(view.findAll('.primary-column > .activity-card')).toHaveLength(1)
+  expect(view.find('.secondary-column > .shortcuts:first-child').exists()).toBe(true)
+  expect(view.get('.primary-column').text()).toContain(t('workbench.pendingHint'))
+  expect(view.find('.expiry-card, .notices, .package-card').exists()).toBe(false)
+  session.current = { ...session.current!, permissions: ['platform.tenants.view'] }
+  await flushPromises()
+  expect(view.findAll('.secondary-column > .shortcuts ~ .expiry-card .expiry-grid a')).toHaveLength(4)
+  expect(view.get('.expiry-grid [data-bucket="EXPIRED"] strong').text()).toBe('2')
+  expect(view.find('.notices').exists()).toBe(false)
+  view.unmount()
+})
+
+it('renders the four expiry counts proportionally and keeps an empty track for zero counts', async () => {
+  const session = useSessionStore()
+  session.current = { ...session.current!, tenant: { id, name: 'Platform', code: 'p', isPlatform: true }, permissions: ['platform.tenants.view'] }
+  const tenantExpiry = { ...summary.tenantExpiry, expiring30DaysCount: 5, updatedTodayCount: 1 }
+  api.mockResolvedValueOnce({ ...summary, tenantExpiry })
+    .mockResolvedValueOnce({ ...summary, tenantExpiry: { ...tenantExpiry, expiredCount: 0, expiring7DaysCount: 0, expiring30DaysCount: 0, updatedTodayCount: 0 } })
+  const view = mount(HomePage, { global })
+  await flushPromises()
+  const weights = () => view.findAll('.expiry-track span').map(el => (el.element as HTMLElement).style.flexGrow)
+  expect(weights()).toEqual(['2', '4', '5', '1'])
+  await view.get('.heading-actions button:last-child').trigger('click')
+  await flushPromises()
+  expect(weights()).toEqual(['0', '0', '0', '0'])
+  view.unmount()
+})
+
+it('switches feeds by click and keyboard without fetching again and retains notice and alert state', async () => {
+  api.mockResolvedValue({ ...summary, unread: { unreadCount: 6 },
+    alerts: [{ id: '1', title: 'Warning', read: false, targetPath: '//outside' },
+      { id: '2', title: 'Resolved', read: true, targetPath: '/messages' }],
+    recentNotices: [record, { ...record, id: '1', confirmed: true }],
+  })
+  const view = mount(HomePage, { global, attachTo: document.body })
+  await flushPromises()
+  expect(view.get('[data-group="unread"]').attributes('aria-label')).toBe(t('messages.unreadCount', { count: 6 }))
+  expect(view.get('[data-group="NOTICE_APPROVAL"] b').text()).toBe('19')
+  expect(view.get('[data-group="unread"] b').text()).toBe('6')
+  expect(view.find('.groups + .task-list').exists()).toBe(true)
+  expect(view.findAll('.notices .notice-list .activity-line')).toHaveLength(2)
+  expect(view.find('.notices .quiet-state').exists()).toBe(false)
+  expect(view.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toEqual(expect.arrayContaining(['/notices','/messages?unreadOnly=true']))
+  const [tasks, alerts] = view.findAll('[role=tab]')
+  expect(tasks.get('b').text()).toBe('19')
+  expect(alerts.get('b').text()).toBe('2')
+  expect(view.get('.alerts').isVisible()).toBe(false)
+  await alerts.trigger('click')
+  expect(alerts.attributes('aria-selected')).toBe('true')
+  expect(view.get('.alerts').isVisible()).toBe(true)
+  expect(view.get('.groups').isVisible()).toBe(false)
+  expect(view.findAll('.alerts .unread')).toHaveLength(1)
+  expect(view.find('.alerts .unread a').exists()).toBe(false)
+  await alerts.trigger('keydown', { key: 'ArrowLeft' })
+  expect(document.activeElement).toBe(tasks.element)
+  expect(tasks.attributes('aria-selected')).toBe('true')
+  expect(view.get('.groups').isVisible()).toBe(true)
+  expect(api).toHaveBeenCalledTimes(1)
+  expect(view.get('.notices .waiting').text()).toContain(t('dashboard.confirm'))
+  expect(view.get('.notices .confirmed').text()).toContain(t('notice.confirmed'))
+  expect(view.get('.notices .sys-dict').text()).toContain(record.priority)
+  expect(view.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toContain('/messages?category=NOTICE')
+  view.unmount()
+})
+
+it('round trips shortcuts by current visible menu code in the selected order', async () => {
+  const menus = ['/notices','/messages'].map((routePath,i) => ({
+    id: String(i), code:'code' + i, title:routePath, routePath, visible:true, scope:'COMMON', menuType:'ROUTE', sortNo:i,
+  })) as Menu[]
+  useSessionStore().menus = menus
+  api.mockResolvedValueOnce({ ...summary, shortcuts: menus }).mockResolvedValueOnce([...menus].reverse())
+  const view = mount(HomePage, { global: { stubs: { RouterLink: RouterLinkStub, PageDialog: { template:'<div><slot/><slot name="footer"/></div>' } } } })
+  await flushPromises()
+  await view.findAll('button').find(b => b.text() === t('dashboard.configure'))!.trigger('click')
+  await view.findAll('.order-row')[1].get('button').trigger('click')
+  await view.findAll('button').find(b => b.text() === t('common.save'))!.trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/workbench/shortcuts', { method: 'PUT', body: { menuCodes:['code1','code0'] } })
+  expect(view.get('.shortcuts nav').findAll('a').map(link => link.text())).toEqual(['/messages','/notices'])
+  expect(api).toHaveBeenCalledTimes(2)
+  view.unmount()
+})
+it('uses the dedicated audience selector and clears old IDs when the audience changes', async () => {
+  api.mockResolvedValueOnce({ users: [{ id, realName: 'Sam' }], roles: [{ id:'4', name:'Ops', code:'ops' }], orgs:[] })
+    .mockResolvedValueOnce({publishMode:'DIRECT',contentFormat:'HTML',receiptMode:'AUTO'})
+    .mockResolvedValueOnce(record)
+  const view = mount(NoticeDraft, { props: { notice:{ ...record, audienceType:'USER', audienceIds:[id] } },
+    global: { stubs: { PageDialog: { template:'<div><slot/><slot name="footer"/></div>' } } } })
+  await flushPromises()
+  expect(api.mock.calls[0][0]).toBe('/notices/audience-options')
+  const selects = view.findAllComponents(ElSelect)
+  selects.find(s => s.props('modelValue') === 'USER')!.vm.$emit('update:modelValue','ROLE')
+  await flushPromises()
+  await view.get('form').trigger('submit')
+  expect(api).toHaveBeenCalledTimes(2)
+  view.findAllComponents(ElSelect).find(s => s.props('multiple'))!.vm.$emit('update:modelValue',['4'])
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenLastCalledWith(path, { method:'PUT', body:expect.objectContaining({
+    audienceIds:['4'], audienceType:'ROLE', version:8, contentVersion:3,
+  }) })
+  expect(view.emitted('saved')).toBeTruthy()
+  view.unmount()
+})
+it('handles only current available actions and reads the latest notice after approval', async () => {
+  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  api.mockResolvedValueOnce(record).mockResolvedValueOnce({}).mockResolvedValueOnce({ ...record, status:'APPROVED', availableActions:['publish'] })
+  const view = mount(NoticeDetail, { props:{id,perspective:'manage'},global:dialog })
+  await flushPromises()
+  expect(view.findAll('footer button')).toHaveLength(1)
+  await view.get('footer button').trigger('click')
+  await flushPromises()
+  expect(api.mock.calls.map(call => call[0])).toEqual([path+'/manage',path + '/approve',path+'/manage'])
+  expect(view.get('footer').text()).toContain(t('notice.publishNow'))
+  view.unmount()
+})
+it('renders all five states and keeps business pending when a notification is read', async () => {
+  const router = createRouter({ history: createMemoryHistory(), routes:[{ path:'/messages', component:MessagesPage }] })
+  await router.push('/messages')
+  let read = false
+  api.mockImplementation(async url => {
+    if (url === '/workbench/pending-summary') return { total:19, groups }
+    if (url === '/notifications/unread-count') return { unreadCount:read ? 0 : 1 }
+    if (url === '/notifications/0/read') { read = true; return { updatedCount:1 } }
+    return { total:5, items:deliveries.map((state,i) => ({ id:String(i), title:state, businessType:'NOTICE_APPROVAL',
+      deliveryState:i || !read ? state : 'READ', businessClosed:false, targetPath:'//example.org' })) }
+  })
+  const view = mount(defineComponent({ setup() { provideActivity(); return () => [h(PendingBar), h(InboxLink), h(MessagesPage)] } }),
+    { global: { plugins:[router], stubs:{ ListPagination:true } } })
+  await flushPromises()
+  for (const state of deliveries) expect(view.text()).toContain(t('delivery.' + state))
+  expect(view.findAll('button').some(b => actionName(b) === t('messages.open'))).toBe(false)
+  await view.findAll('article button').find(button => actionName(button) === t('messages.markRead'))!.trigger('click')
+  await flushPromises()
+  expect(read).toBe(true)
+  expect(view.get('.pending-bar').text()).toContain('19')
+  expect(view.get('article').text()).toContain(t('messages.openBusiness'))
+  expect(view.find('.inbox-link .inbox-count').exists()).toBe(false)
+  expect(api.mock.calls.filter(([url]) => url === '/workbench/pending-summary')).toHaveLength(1)
+  view.unmount()
+})
+
+it('reapplies expiry links but preserves tab filters and reads back after a versioned renewal', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  vi.stubGlobal('scrollTo', vi.fn())
+  const session = useSessionStore()
+  session.current = { ...session.current!, tenant: { id, name:'Platform', code:'p', isPlatform:true },
+    permissions:['platform.tenants.view','platform.tenants.manage'] }
+  let workspace!: ReturnType<typeof useWorkspaceTabs>
+  const Host = defineComponent({
+    setup() {
+      provideActivity()
+      workspace = useWorkspaceTabs()
+      return () => h('section',workspace.tabs.map(tab => h(KeepAlive,{ key:tab.serial },{
+        default: () => workspace.current.value === tab || tab.mounting ? h(WorkspacePage,{ tab }) : null,
+      })))
+    },
+  })
+  const tenant = adminRoutes.find(route => route.path === 'tenants')!
+  const router = createRouter({ history:createMemoryHistory(), routes:[{ path:'/', component:Host, children:[
+    { path:'home', component:HomePage }, { path:'tenants', component:DirectoryPage, props:{resource:'tenants'}, meta:tenant.meta },
+  ] }] })
+  let renewed = false
+  api.mockImplementation(async url => {
+    if (url === '/workbench/summary') return { ...summary, tenantExpiry:{ ...summary.tenantExpiry, expiredCount:renewed ? 0 : 1 } }
+    if (url === '/tenants/' + id + '/expire-time') { renewed = true; return {} }
+    return { total:renewed ? 0 : 1, items:renewed ? [] : [{ id, name:'Acme', version:6, status:1, expireTime:'2024-03-03T12:00:00Z' }] }
+  })
+  await router.push('/home')
+  const view = mount(RouterView, { attachTo:document.body, global:{ plugins:[router], stubs:{
+    ListPagination:true, TableRightToolbar:true, PageDialog:{template:'<div><slot/><slot name="footer"/></div>'},
+  } } })
+  await flushPromises()
+  const destination = '/tenants?expiryBucket=EXPIRED'
+  await router.push(destination)
+  await flushPromises()
+  expect(api).toHaveBeenLastCalledWith('/tenants',{signal:expect.any(AbortSignal),query:expect.objectContaining({expiryBucket:'EXPIRED',page:1})})
+  workspace.current.value!.state.searches['/tenants'].filters.keyword = 'Test'
+  await router.push('/home')
+  await workspace.navigate('/tenants')
+  expect(workspace.current.value!.state.searches['/tenants'].filters.keyword).toBe('Test')
+  await router.push('/home')
+  await router.push(destination)
+  await flushPromises()
+  expect(workspace.current.value!.state.searches['/tenants'].filters.keyword).toBeUndefined()
+  const acme = view.get('tbody tr.el-table__row')
+  expect(acme.text()).toContain('Acme')
+  await clickAction(view,t('space.renew'))
+  const next = new Date('2030-03-03T12:00:00Z')
+  view.getComponent(ElDatePicker).vm.$emit('update:modelValue', next)
+  await flushPromises()
+  await view.findAll('button').find(button => button.text() === t('common.save'))!.trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/tenants/' + id + '/expire-time',{method:'PUT',body:{version:6,expireTime:next}})
+  expect(api).toHaveBeenLastCalledWith('/tenants',{signal:expect.any(AbortSignal),query:expect.objectContaining({expiryBucket:'EXPIRED'})})
+  await router.push('/home')
+  await flushPromises()
+  expect(view.get('a[href="' + destination + '"] strong').text()).toContain('0')
+  view.unmount()
+})
+
+it('reloads cached detail on return from an older message and confirms a manual receipt only on click', async () => {
+  const router = createRouter({ history:createMemoryHistory(), routes:[
+    {path:'/notices/mine',component:NoticeDetail,props:{id,perspective:'mine'}}, {path:'/messages',component:{template:'<p>Inbox</p>'}},
+  ] })
+  let revision = 3
+  let confirmed = false
+  api.mockImplementation(async url => {
+    if (url.endsWith('/confirm-receipt')) confirmed = true
+    return { ...record, title:'Revision ' + revision, status:'PUBLISHED', confirmed, availableActions:confirmed ? [] : ['confirmReceipt'] }
+  })
+  await router.push('/notices/mine?detail='+id)
+  const view = mount(defineComponent({ template:'<router-view v-slot="{ Component }"><keep-alive><component :is="Component"/></keep-alive></router-view>' }),
+    {global:{plugins:[router],...dialog}})
+  await flushPromises()
+  await router.push('/messages')
+  revision++
+  await router.push('/notices/mine?detail='+id)
+  await flushPromises()
+  expect(view.text()).toContain('Revision 4')
+  expect(confirmed).toBe(false)
+  await view.get('footer button').trigger('click')
+  await flushPromises()
+  expect(confirmed).toBe(true)
+  expect(view.find('footer button').exists()).toBe(false)
+  view.unmount()
+})
+
+it('filters account lock notices as SYSTEM_ALERT and loads delivery labels from the tenant dictionary',async()=>{
+  const router = createRouter({history:createMemoryHistory(),routes:[{path:'/messages',component:MessagesPage}]})
+  await router.push('/messages')
+  useSessionStore().dicts = {notify_delivery_state:[{value:'SENT',label:'Delivered to inbox'}]}
+  api.mockResolvedValue({items:[{id:'18',title:'ACCOUNT_LOCKED',category:'SECURITY',businessType:'SYSTEM_ALERT',deliveryState:'SENT'}],total:1})
+  const view = mount(MessagesPage,{global:{plugins:[router],stubs:global.stubs}})
+  await flushPromises()
+  const select = (key:string) => view.findAllComponents(ElSelect).find(s=>s.props('placeholder')===t(key))!
+  const business = select('wave.business')
+  expect(business.findAllComponents({name:'ElOption'}).map(o=>o.props('value')))
+    .toEqual(['NOTICE_APPROVAL','NOTICE_PUBLISH','NOTICE_RECEIPT','TENANT_EXPIRY','SYSTEM_ALERT',
+      'OA_APPROVAL','OA_CC','OA_RETURN','OA_FINISHED','OA_REMINDER'])
+  expect(select('messages.delivery').findAllComponents({name:'ElOption'}).map(o=>o.props('label'))).toEqual(['Delivered to inbox'])
+  expect(view.get('article').text()).toContain('Delivered to inbox')
+  expect(view.get('article').text()).toContain(t('business.SYSTEM_ALERT'))
+  business.vm.$emit('update:modelValue','SYSTEM_ALERT')
+  business.vm.$emit('change','SYSTEM_ALERT')
+  await flushPromises()
+  expect(api.mock.calls.at(-1)?.[1]).toMatchObject({query:{businessType:'SYSTEM_ALERT'}})
+  view.unmount()
+})
+it('filters a category and marks it read without offering deletion or selection',async()=>{
+  const router = createRouter({ history:createMemoryHistory(),routes:[{path:'/messages',component:MessagesPage}] })
+  await router.push('/messages')
+  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  const items = ['7','13'].map(id=>({id,title:id,category:'NOTICE',deliveryState:'SENT',businessClosed:false}))
+  api.mockImplementation(async (url,options) => (options as RequestInit)?.method ? {updatedCount:1} : {items:[...items],total:2})
+  const view = mount(MessagesPage,{global:{plugins:[router],stubs:global.stubs}})
+  await flushPromises()
+  const filter = view.findAllComponents(ElSelect).find(select=>select.props('placeholder') === t('messages.category.label'))!
+  const categoryButton = () => view.findAll('.heading-actions button').find(b=>b.text()===t('messages.readCategory'))!
+  expect(categoryButton().attributes('disabled')).toBeDefined()
+  expect(view.findAll('.heading-actions button')).toHaveLength(3)
+  filter.vm.$emit('update:modelValue','NOTICE')
+  filter.vm.$emit('change','NOTICE')
+  await flushPromises()
+  expect(api.mock.calls.at(-1)?.[1]).toMatchObject({query:{category:'NOTICE'}})
+  expect(categoryButton().attributes('disabled')).toBeUndefined()
+  await categoryButton().trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/notifications/read-all',{method:'POST',body:{category:'NOTICE'}})
+  filter.vm.$emit('update:modelValue','')
+  await flushPromises()
+  expect(categoryButton().attributes('disabled')).toBeDefined()
+  expect(view.find('article input[type=checkbox], .el-checkbox').exists()).toBe(false)
+  expect(view.findAll('article button').map(actionName)).not.toContain(t('common.delete'))
+  expect(view.findAll('.heading-actions button')).toHaveLength(3)
+  expect(view.find('.el-switch').exists()).toBe(true)
+  view.unmount()
+})
+const dialog = { stubs:{ListPagination:true,PageDialog:{
+  props:['beforeClose'],template:'<div><button v-if="beforeClose" class="dialog-close" @click="beforeClose()"/><slot/><slot name="footer"/></div>',
+}} }
+it('saves only changed notice translations with both versions, including an explicit clear',async()=>{
+  api.mockResolvedValueOnce({...record,translations:[{langCode:'zh-CN',title:'Older',content:'Old body'}]}).mockResolvedValueOnce({})
+  const view = mount(NoticeTranslations,{global:dialog,props:{id}})
+  await view.get('button').trigger('click')
+  await flushPromises()
+  await view.get('input').setValue('')
+  await view.get('textarea').setValue('New body')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(api.mock.calls[1]).toEqual([path+'/translations',{method:'PUT',body:{version:8,contentVersion:3,
+    translations:[{langCode:'zh-CN',title:'',content:'New body'}]}}])
+  expect(view.emitted('saved')).toHaveLength(1)
+  view.unmount()
+})
+it('edits the original text from the management endpoint without a separate translation request',async()=>{
+  const view = await noticeView('manage',{...record,availableActions:['edit'],title:'Original title',content:'Original body'})
+  api.mockResolvedValueOnce({publishMode:'DIRECT',contentFormat:'PLAIN',receiptMode:'AUTO'})
+  await view.findAll('button').find(b=>actionName(b)===t('common.edit'))!.trigger('click')
+  await flushPromises()
+  expect(view.getComponent(NoticeDraft).props('notice')).toMatchObject({title:'Original title',content:'Original body'})
+  view.unmount()
+})
+it('shows zero counts, hides absent counts, and only offers history for an authorized domain',async()=>{
+  api.mockResolvedValue({...summary,statistics:{users:0,roles:2,orgs:null},unread:{unreadCount:3}})
+  const view = mount(HomePage,{global})
+  await flushPromises()
+  expect(view.findAll('.metrics a')).toHaveLength(2)
+  expect(view.get('.metrics').text()).toContain('0')
+  expect(view.text()).not.toContain(t('wave.deliveries'))
+  view.unmount()
+})
+it('omits unavailable metrics and charts so a member sees tasks, shortcuts and announcements first',async()=>{
+  api.mockResolvedValue({...summary,statistics:{users:null,onlineSessions:null},activityTrend:[],taskHealth:null,quickReports:[],tenantPackage:null})
+  const view = mount(HomePage,{global})
+  await flushPromises()
+  expect(view.find('.metrics,.analytics,.quick-reports,.package-card,.expiry-card').exists()).toBe(false)
+  expect(view.get('.primary-column [role="tablist"]').text()).toContain(t('dashboard.pending'))
+  expect(view.find('.secondary-column > .shortcuts ~ .notices').exists()).toBe(true)
+  expect(view.get('.notices .quiet-state').text()).toContain(t('dashboard.noNotices'))
+  expect(view.find('.notices .notice-list').exists()).toBe(false)
+  view.unmount()
+})
+it('opens a pending approval from the workbench and only accepts scoped OA deep links',async()=>{
+  const targetPath='/oa/tasks?taskId='+id
+  api.mockResolvedValue({...summary,todos:{total:1,groups:[{businessType:'OA_APPROVAL',count:1,targetPath:'/oa/tasks'}],
+    items:[{id:'oa1',businessType:'OA_APPROVAL',businessId:id,targetPath,title:'Expense review'}]}})
+  const view=mount(HomePage,{global})
+  await flushPromises()
+  expect(view.findAllComponents(RouterLinkStub).map(link=>link.props('to'))).toEqual(expect.arrayContaining(['/oa/tasks',targetPath]))
+  expect(view.get('[data-group=OA_APPROVAL]').text()).toContain(t('business.OA_APPROVAL'))
+  for(const path of ['/oa/tasks?ccId=2','/oa/instances?detail=63'])expect(safeTarget(path)).toBe(path)
+  for(const path of ['/oa/tasks?ccId=0','/oa/tasks?taskId=1&ccId=2','/oa/instances?taskId=2','/oa/tasks?taskId=9223372036854775808'])expect(safeTarget(path)).toBeUndefined()
+  view.unmount()
+})
+it('keeps metric icons distinct and only links the online count with operations access',async()=>{
+  const statistics = { tenants:4, orgs:2, users:20, enabledUsers:17, roles:5, positions:7, onlineSessions:3 }
+  api.mockResolvedValue({...summary,statistics})
+  const view = mount(HomePage,{global})
+  await flushPromises()
+  const icons=view.findAllComponents(OfflineIcon).filter(icon=>icon.element.closest('.metrics')).map(icon=>icon.props('name'))
+  expect(new Set(icons).size).toBe(7)
+  expect(icons.every(icon => icon.startsWith('ri:'))).toBe(true)
+  expect(view.get('.share').text()).toContain('85%')
+  expect(view.get('div[data-metric="onlineSessions"] strong').text()).toBe('3')
+  const session=useSessionStore()
+  session.current={...session.current!,permissions:['ops.view']}
+  await flushPromises()
+  expect(view.findAllComponents(RouterLinkStub).map(item=>item.props('to'))).toContain('/online-users')
+  view.unmount()
+})
+it('shows the tenant plan, server expiry days and scoped reports in the supplied order with exact string IDs',async()=>{
+  const quickReports=[id,'14','12','10','7','5','2'].map(value=>({id:value,name:'Report '+value}))
+  const plan={packageName:'Business',enabledUsers:6,totalUsers:8,daysRemaining:7,expiresAt:'2030-07-18T12:00:00Z'}
+  api.mockResolvedValue({...summary,tenantPackage:plan,quickReports:[{id:'1&next=2'},...quickReports]})
+  const view = mount(HomePage,{global})
+  await flushPromises()
+  const card = view.get('.package-card')
+  expect(card.text()).toContain('Business')
+  expect(card.text()).toContain('2030')
+  expect(card.get('.waiting').text()).toBe('7')
+  expect(card.get('.usage').text()).toContain('6 / 8 · 75%')
+  expect(card.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('75')
+  expect(view.findAllComponents(RouterLinkStub).filter(link=>link.element.closest('.quick-reports')).map(link=>link.props('to')))
+    .toEqual(quickReports.slice(0,6).map(r=>'/reports?reportId='+r.id))
+  const session=useSessionStore()
+  session.current={...session.current!,tenant:{...session.tenant!,isPlatform:true}}
+  await flushPromises()
+  expect(view.find('.package-card').exists()).toBe(false)
+  view.unmount()
+})
+it('never fabricates an expiry or account percentage for an indefinite plan with no accounts',async()=>{
+  api.mockResolvedValue({...summary,statistics:{users:0,enabledUsers:0},
+    tenantPackage:{packageName:'Basic',expiresAt:null,daysRemaining:null,enabledUsers:0,totalUsers:0}})
+  const view=mount(HomePage,{global})
+  await flushPromises()
+  expect(view.get('.package-card').text()).toContain(t('platform.indefinite'))
+  expect(view.text()).not.toContain(t('workbench.daysRemaining'))
+  expect(view.text()).not.toMatch(/NaN|Infinity|0%/)
+  expect(view.find('[role="progressbar"],.share').exists()).toBe(false)
+  view.unmount()
+})
+it('opens the unread capsule with the matching query and clears that filter when navigating to all messages',async()=>{
+  const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',children:adminRoutes}]})
+  await router.push('/messages?unreadOnly=true')
+  api.mockResolvedValue({items:[],page:1,total:0,pageSize:20})
+  const view=mount(MessagesPage,{global:{plugins:[router],stubs:dialog.stubs}})
+  await flushPromises()
+  expect(api).toHaveBeenLastCalledWith('/notifications',expect.objectContaining({query:expect.objectContaining({unreadOnly:true})}))
+  await router.push('/messages')
+  await flushPromises()
+  expect(api).toHaveBeenLastCalledWith('/notifications',expect.objectContaining({query:expect.objectContaining({unreadOnly:false})}))
+  view.unmount()
+})
+it.each([true,false])('paginates the history for locks=%s and preserves the unlocked filter',async locks=>{
+  const endpoint = locks ? '/users/lock-history' : '/expiry-reminders/deliveries'
+  api.mockResolvedValue({total:1,items:[{id,account:'staff',locked:false,channel:'EMAIL',days:5}]})
+  const view = mount(HistoryDialog,{global:dialog,props:{locks}})
+  await flushPromises()
+  expect(api.mock.calls[0][0]).toBe(endpoint)
+  if (locks) {
+    expect(view.text()).toContain(t('wave.released'))
+    view.getComponent(ElSelect).vm.$emit('update:modelValue',false)
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.mock.calls[1][1]).toMatchObject({query:{locked:false,page:1}})
+  } else expect(view.text()).toContain(t('wave.queueHint'))
+  view.unmount()
+})
+
+async function noticeView(perspective:'mine'|'manage', data:object) {
+  const router = createRouter({ history:createMemoryHistory(),routes:[{path:'/',children:adminRoutes}] })
+  const url = '/notices/'+perspective+'/'+id
+  await router.push(url)
+  expect(router.currentRoute.value.fullPath).toBe((perspective === 'mine' ? '/messages?category=NOTICE&detail=' : '/notices?detail=') + id)
+  api.mockResolvedValueOnce(data)
+  const view = mount(NoticeDetail,{props:{perspective,id},global:{plugins:[router],...dialog}})
+  await flushPromises()
+  return view
+}
+it.each(['en-US','zh-CN'])('separates manager reads from receipt confirmation and checks reach before a versioned publish (%s)',async code=>{
+  localeState.code = code
+  const row = {...record,availableActions:['publish','confirmReceipt'],readCount:7,unreadCount:12}
+  const view = await noticeView('manage',row)
+  expect(api.mock.calls[0][0]).toBe(path+'/manage')
+  expect(view.text()).toContain(t('wave.readStats',{read:7,unread:12}))
+  expect(view.findAll('footer button')).toHaveLength(1)
+  api.mockResolvedValueOnce({notice:row,recipientCount:7,departments:[{id:'1',name:'Sales',count:5}],roles:[{id:'2',name:'Staff',count:7}],
+    excludedCount:4,excluded:{DISABLED:1,OUTSIDE_AUDIENCE:3},recipients:[{id,realName:'Alice'}],truncated:true})
+  await view.get('footer button').trigger('click')
+  await flushPromises()
+  expect(api.mock.calls.map(call=>call[0])).toEqual([path+'/manage',path+'/publish-preview'])
+  expect(view.text()).toContain(code === 'zh-CN' ? '预计送达 7 人' : 'Estimated recipients: 7')
+  expect(view.text()).not.toMatch(/\{(?:roles|users|count)\}/)
+  for(const value of ['Sales','Staff','Alice',t('wave.sample'),t('wave.excluded',{count:4,disabled:1,outside:3})]) expect(view.text()).toContain(value)
+  api.mockResolvedValueOnce({}).mockResolvedValueOnce({...record,status:'PUBLISHED',availableActions:[]})
+  await view.findAll('button').filter(button=>button.text()===t('notice.publishNow')).at(-1)!.trigger('click')
+  await flushPromises()
+  expect(api.mock.calls[2]).toEqual([path+'/publish',{method:'POST',body:{version:8,contentVersion:3}}])
+  expect(api.mock.calls[3][0]).toBe(path+'/manage')
+  view.unmount()
+})
+it('reloads on a changed revision without resubmitting publication',async()=>{
+  const row = {...record,availableActions:['publish']}
+  const view = await noticeView('manage',row)
+  const latest = {...row,version:9,title:'Revised'}
+  api.mockResolvedValueOnce({notice:latest}).mockResolvedValueOnce(latest)
+  await view.get('footer button').trigger('click')
+  await flushPromises()
+  expect(api.mock.calls.map(call=>call[0])).toEqual([path+'/manage',path+'/publish-preview',path+'/manage'])
+  expect(view.text()).toContain(latest.title)
+  view.unmount()
+})
+it('uses scoped attachment delivery without file permissions on the recipient route',async()=>{
+  const view = await noticeView('mine',{...record,read:true,availableActions:['edit','confirmReceipt'],
+    attachments:[{id:'7',originalName:'staff.txt',sizeBytes:2,canPreview:true}]})
+  expect(api.mock.calls[0][0]).toBe('/notices/mine/'+id)
+  expect(view.get('footer').text()).toBe(t('notice.confirmReceipt'))
+  api.mockResolvedValueOnce(new Blob(['data'],{type:'text/plain'}))
+  await view.findAll('button').find(b=>b.text()===t('common.preview'))!.trigger('click')
+  await flushPromises()
+  expect(api.mock.calls[1]).toEqual([path+'/attachments/7/preview',{blob:true}])
+  expect(api).toHaveBeenCalledTimes(2)
+  view.unmount()
+})
+it('applies enabled dictionary and enterprise defaults, previews without saving, then saves the same draft',async()=>{
+  Object.assign(useSessionStore().dicts,{notice_type:[{value:'X',isDefault:true,status:2},{value:'TEAM',status:1,isDefault:true}],notice_priority:[{value:'LOW'},{value:'HIGH',isDefault:true}]})
+  api.mockResolvedValueOnce({publishMode:'DIRECT',receiptMode:'AUTO',contentFormat:'PLAIN',attachmentSource:'LIBRARY'})
+    .mockResolvedValueOnce({...record,title:'Checked title'}).mockResolvedValueOnce(record)
+  const view = mount(NoticeDraft,{global:dialog})
+  await flushPromises()
+  const blocked = () => !window.dispatchEvent(new Event('beforeunload',{cancelable:true}))
+  expect(blocked()).toBe(false)
+  await view.get('form').trigger('submit')
+  expect(api).toHaveBeenCalledTimes(1)
+  expect(view.text()).toContain(t('notice.audience'))
+  view.findAllComponents({name:'ElSelect'}).at(-1)!.vm.$emit('update:modelValue','ALL')
+  await flushPromises()
+  expect(view.text()).not.toContain(t('form.required',{label:t('notice.audience')}))
+  expect(view.text()).toContain(t('notice.titleRequired'))
+  await view.get('form input').setValue('A draft')
+  expect(view.text()).not.toContain(t('notice.titleRequired'))
+  await view.get('form textarea').setValue('Contents')
+  expect(view.text()).not.toContain(t('notice.bodyRequired'))
+  await view.findAll('button').find(b=>b.text()===t('notice.previewDraft'))!.trigger('click')
+  await flushPromises()
+  expect(api.mock.calls[0][0]).toBe('/notices/draft-defaults')
+  expect(api.mock.calls[1]).toEqual(['/notices/preview',{method:'POST',body:expect.objectContaining({
+    title:'A draft',content:'Contents',audienceType:'ALL',noticeType:'TEAM',priority:'HIGH',
+  })}])
+  expect(view.emitted('saved')).toBeUndefined()
+  expect(view.text()).toContain('Checked title')
+  expect(blocked()).toBe(true)
+  await view.findAll('button').find(b=>b.text()===t('common.close'))!.trigger('click')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(api.mock.calls[2]).toEqual(['/notices',api.mock.calls[1][1]])
+  expect(view.emitted('saved')).toHaveLength(1)
+  expect(blocked()).toBe(false)
+  view.unmount()
+})
+it.each([
+  ['PLAIN','HTML','Keep <b>literal</b>\nA & B','Keep <b>literal</b>\nA & B'],
+  ['HTML','PLAIN','<p>Keep <b>bold</b></p><script>unsafe()</script>','<p>Keep <b>bold</b></p>'],
+])('edits, previews and saves existing %s notices independently of %s defaults', async (format,defaultFormat,content,expected) => {
+  const notice = {...record,content,contentFormat:format}
+  api.mockResolvedValueOnce({publishMode:'DIRECT',receiptMode:'AUTO',contentFormat:defaultFormat,attachmentSource:'LIBRARY'})
+    .mockResolvedValue({...notice,content:expected})
+  const view = mount(NoticeDraft,{global:{stubs:{...dialog.stubs, RichTextEditor:true}},props:{notice}})
+  await flushPromises()
+  expect(view.getComponent({name:'RichTextEditor'}).props('format')).toBe(format)
+  await view.findAll('button').find(b=>b.text()===t('notice.previewDraft'))!.trigger('click')
+  await flushPromises()
+  expect(api.mock.calls[1]).toEqual([path+'/preview',{method:'POST',body:expect.objectContaining({content:expected})}])
+  await view.findAll('button').find(b=>b.text()===t('common.close'))!.trigger('click')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(api.mock.calls[2]).toEqual([path,{method:'PUT',body:expect.objectContaining({content:expected})}])
+  // The API preserves the stored format when the optional override is omitted.
+  for (const [, options] of api.mock.calls.slice(1,3)) expect(options).not.toHaveProperty('body.contentFormat')
+  view.unmount()
+})
+it('preserves attachment order on save and respects the library-only policy',async()=>{
+  useSessionStore().current!.directPermissions=['file.manage']
+  api.mockResolvedValueOnce({attachmentSource:'LIBRARY',publishMode:'APPROVAL',receiptMode:'MANUAL',contentFormat:'PLAIN'}).mockResolvedValueOnce(record)
+  const attachments = ['33','44'].map((id,index)=>({id,originalName:id,sizeBytes:10,sortNo:index+1}))
+  const view = mount(NoticeDraft,{global:dialog,props:{notice:{...record,attachments}}})
+  await flushPromises()
+  const files = view.getComponent(NoticeFiles)
+  expect(files.find('input[type=file]').exists()).toBe(false)
+  await files.findAll('button').find(b=>b.text()===t('common.moveDown'))!.trigger('click')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(api.mock.calls[1]).toEqual([path,{method:'PUT',body:expect.objectContaining({attachmentFileIds:['44','33']})}])
+  view.unmount()
+})
+
+it.each([
+  ['file.transfer','BOTH',false,false],
+  ['file.upload','BOTH',false,true],
+  ['file.manage','LIBRARY',true,false],
+  ['file.view','LIBRARY',true,false],
+  ['file.view','DIRECT',false,false],
+  ['file.manage','DIRECT',false,true],
+  ['file.manage','BOTH',true,true],
+  ['file.manage',undefined,false,false],
+] as const)('uses direct grants and source policy for %s and %s',async(permission,source,library,upload)=>{
+  useSessionStore().current!.permissions=['file.view',permission]
+  useSessionStore().current!.directPermissions=[permission]
+  api.mockResolvedValue({maxFileBytes:123})
+  const view=mount(NoticeFiles,{global:dialog,props:{items:[],source}})
+  await flushPromises()
+  expect(view.findAll('button').some(b=>b.text()===t('notice.chooseFile'))).toBe(library)
+  expect(view.find('input[type=file]').exists()).toBe(upload)
+  expect(api).toHaveBeenCalledTimes(upload?1:0)
+  view.unmount()
+})
+
+async function noticeList(url: string, mine: boolean) {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  const router = createRouter({ history:createMemoryHistory(), routes:[{ path:'/', children:adminRoutes }] })
+  await router.push(url)
+  let row = { ...record, availableActions: mine ? ['confirmReceipt'] : ['edit','delete'] }
+  let deleted = false
+  api.mockImplementation(async (endpoint, options) => {
+    const { method, body } = options as {method?:string;body?:{title:string}} ?? {}
+    if (endpoint === '/notifications') return {items:[],total:0}
+    if (endpoint === '/notices/draft-defaults') return {publishMode:'DIRECT',contentFormat:'PLAIN',receiptMode:'MANUAL'}
+    if (endpoint === '/notices') return {items:deleted ? [] : [row], total:+!deleted}
+    if (method === 'PUT') row = {...row,title:body!.title}
+    if (method === 'DELETE') deleted = true
+    if (endpoint.endsWith('/confirm-receipt')) row = {...row,confirmed:true,availableActions:[]}
+    return row
+  })
+  const view = mount(mine ? MessagesPage : NoticesPage,{global:{plugins:[router],...dialog}})
+  await flushPromises()
+  return { router,view }
+}
+
+it('opens both subject and action inside notice management without navigation',async()=>{
+  const {view, router} = await noticeList('/notices', false)
+  const push = vi.spyOn(router,'push')
+  const replace = vi.spyOn(router,'replace')
+  await view.get('button.subject').trigger('click')
+  await flushPromises()
+  expect(view.get('.notice-dialog h2').text()).toBe(record.title)
+  expect(api.mock.calls.map(([url])=>url)).toContain(path+'/manage')
+  await view.get('.dialog-close').trigger('click')
+  await flushPromises()
+  expect(view.find('.notice-dialog').exists()).toBe(false)
+  await clickAction(view,t('notice.handle'))
+  expect(view.get('.notice-dialog h2').text()).toBe(record.title)
+  await clickAction(view,t('common.edit'))
+  await view.get('.notice-form input').setValue('New heading')
+  await view.get('.notice-form').trigger('submit')
+  await flushPromises()
+  expect(view.get('.notice-dialog h2').text()).toBe('New heading')
+  expect(view.get('button.subject').text()).toBe('New heading')
+  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  await clickAction(view,t('notice.deleteDraft'))
+  expect(api).toHaveBeenCalledWith(path,{method:'DELETE',body:undefined})
+  expect(view.find('.notice-dialog').exists()).toBe(false)
+  expect(view.find('button.subject').exists()).toBe(false)
+  expect(push).not.toHaveBeenCalled()
+  expect(replace).not.toHaveBeenCalled()
+  view.unmount()
+})
+
+it.each(['/notices/mine/123','/notices/manage/123','/notices/123'])('opens legacy %s inside the list and removes just the intent when closed',async url=>{
+  const mine = url.includes('mine')
+  const list = mine ? '/messages?category=NOTICE&' : '/notices?'
+  const {view,router} = await noticeList(url,mine)
+  expect(router.currentRoute.value.fullPath).toBe(list+'detail=123')
+  if (mine) expect(api).toHaveBeenCalledWith('/notifications',{signal:expect.any(AbortSignal),query:expect.objectContaining({category:'NOTICE'})})
+  expect(view.getComponent(NoticeDetail).props()).toMatchObject({id:'123',perspective:mine?'mine':'manage'})
+  await router.push(list+'from=mail&detail='+id+'#section')
+  await flushPromises()
+  expect(view.getComponent(NoticeDetail).props('id')).toBe(id)
+  await view.get('.dialog-close').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.fullPath).toBe(list+'from=mail#section')
+  expect(view.findComponent(NoticeDetail).exists()).toBe(false)
+  view.unmount()
+})
+
+it('keeps a conflicted dialog open and reloads the managed revision without repeating the write',async()=>{
+  const view = await noticeView('manage',record)
+  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  api.mockRejectedValueOnce(new ApiError(409,{code:'NOTICE_CONTENT_CONFLICT'}))
+    .mockResolvedValueOnce({...record,title:'New revision',version:9})
+  await clickAction(view,t('notice.approve'))
+  expect(view.get('.notice-dialog h2').text()).toBe('New revision')
+  expect(api.mock.calls.map(([url])=>url)).toEqual([path+'/manage',path+'/approve',path+'/manage'])
+  expect(view.emitted('changed')).toHaveLength(1)
+  expect(view.emitted('close')).toBeUndefined()
+  view.unmount()
+})
+
+async function inboxPreview(target='/notices/mine?detail=7', businessType='NOTICE_RECEIPT', center=false) {
+  const router = createRouter({history:createMemoryHistory(),routes:[{path:'/',children:adminRoutes}]})
+  await router.push(center ? '/messages' : '/home')
+  let activity!: ReturnType<typeof provideActivity>
+  let confirmed = false
+  const rows = [target,'/messages'].map((targetPath,i)=>({
+    id:String(i+1),title:'Message '+i,summary:'Summary',businessType,targetPath,deliveryState:'SENT',category:'NOTICE',readAt:'',
+  }))
+  api.mockImplementation(async (url,options)=>{
+    if (url === '/notices/7/confirm-receipt') confirmed = true
+    if (url === '/notices/mine/7') return {...record,id:'7',confirmed,availableActions:confirmed?[]:['confirmReceipt']}
+    if (url.endsWith('/unread-count')) return {unreadCount:rows.filter(row=>!row.readAt).length}
+    if (url.endsWith('/read-all')) rows.forEach(row=>row.readAt='now')
+    if (url.endsWith('/read')) rows[0].readAt='now'
+    return {items:(options as {query?:{unreadOnly:boolean}})?.query?.unreadOnly ? rows.filter(row=>!row.readAt) : rows}
+  })
+  const view = mount(defineComponent({setup(){activity=provideActivity();return ()=>center ? h(MessagesPage) : h(InboxLink)}}),
+    {global:{plugins:[router],stubs:center ? dialog.stubs : {...dialog.stubs,teleport:true}}})
+  const bell = async()=>{await view.get('.inbox-link.el-button').trigger('click');await flushPromises()}
+  if (center) await flushPromises()
+  else await bell()
+  return {view,router,bell,activity}
+}
+it('previews without navigating, shows only unread messages and syncs single, bulk and pushed reads',async()=>{
+  const {view,router,activity,bell} = await inboxPreview()
+  expect(view.find('.inbox-preview [aria-pressed]').exists()).toBe(false)
+  expect(api).toHaveBeenCalledWith('/notifications',{signal:expect.any(AbortSignal),query:{page:1,pageSize:8,unreadOnly:true}})
+  expect(view.findAll('article')).toHaveLength(2)
+  expect(view.findAll('article .el-button').filter(btn=>btn.text()===t('messages.go'))).toHaveLength(1)
+  await view.get('article h3').trigger('click')
+  expect(router.currentRoute.value.path).toBe('/home')
+  expect(view.get('.inbox-link .inbox-count').text()).toBe('2')
+  await clickAction(view,t('messages.markRead'))
+  expect(view.findAll('article')).toHaveLength(1)
+  expect(view.get('.inbox-link .inbox-count').text()).toBe('1')
+  await clickAction(view,t('messages.readAll'))
+  expect(api).toHaveBeenCalledWith('/notifications/read-all',{method:'POST'})
+  expect(view.find('.table-empty').exists()).toBe(true)
+  expect(view.find('.inbox-link .inbox-count').exists()).toBe(false)
+  await clickAction(view,t('common.refresh'))
+  expect(view.find('article').exists()).toBe(false)
+  api.mockClear()
+  activity.read(110)
+  await flushPromises()
+  expect(api).toHaveBeenCalledExactlyOnceWith('/notifications',{signal:expect.any(AbortSignal),query:{page:1,pageSize:8,unreadOnly:true}})
+  expect(view.get('.inbox-link .inbox-count').text()).toBe('99+')
+  await bell()
+  await bell()
+  expect(api).toHaveBeenLastCalledWith('/notifications',{signal:expect.any(AbortSignal),query:{page:1,pageSize:8,unreadOnly:true}})
+  expect(view.find('.table-empty').exists()).toBe(true)
+  expect(router.currentRoute.value.path).toBe('/home')
+  view.unmount()
+})
+it('only navigates on explicit inbox actions and dismisses the preview on outside click, Escape and route changes',async()=>{
+  const {view,router,bell} = await inboxPreview()
+  document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))
+  await flushPromises()
+  expect(view.find('.inbox-preview').exists()).toBe(false)
+  await bell()
+  document.body.dispatchEvent(new Event('pointerdown',{bubbles:true}))
+  await flushPromises()
+  expect(view.find('.inbox-preview').exists()).toBe(false)
+  await bell()
+  await router.push('/account')
+  await flushPromises()
+  expect(view.find('.inbox-preview').exists()).toBe(false)
+  await bell()
+  await clickAction(view,t('messages.go'))
+  expect(api).toHaveBeenCalledWith('/notifications/1/read',{method:'POST'})
+  expect(router.currentRoute.value.fullPath).toBe('/account')
+  await flushPromises()
+  await view.get('.dialog-close').trigger('click')
+  expect(view.find('.inbox-preview').exists()).toBe(false)
+  await bell()
+  await clickAction(view,t('messages.viewAll'))
+  expect(router.currentRoute.value.path).toBe('/messages')
+  expect(view.find('.inbox-preview').exists()).toBe(false)
+  view.unmount()
+})
+
+it('retries a failed inbox preview and closes it on tenant change',async()=>{
+  const {view,router} = await inboxPreview()
+  api.mockResolvedValueOnce({unreadCount:2}).mockRejectedValueOnce(new ApiError(503, {}))
+  await clickAction(view,t('common.refresh'))
+  expect(view.find('.el-alert').exists()).toBe(true)
+  await clickAction(view,t('common.retry'))
+  expect(view.findAll('article')).toHaveLength(2)
+  const session = useSessionStore()
+  session.current = {...session.current!,tenant:{...session.current!.tenant,id:'another'}}
+  await flushPromises()
+  expect(view.find('.inbox-preview').exists()).toBe(false)
+  expect(router.currentRoute.value.path).toBe('/home')
+  view.unmount()
+})
+
+for (const center of [false,true]) {
+  it.each(['/messages?category=NOTICE&detail=7','/notices/mine?detail=7','/notices/7','/notices/mine/7'])('reads %s in place and confirms receipt (center='+center+')',async target=>{
+    const {view,router,activity} = await inboxPreview(target,'NOTICE_RECEIPT',center)
+    const push = vi.spyOn(router,'push')
+    const label = t(center?'messages.latest':'messages.go')
+    expect(view.findAll('article')[1].findAll('button').map(actionName)).not.toContain(t(center?'messages.open':'messages.go'))
+    await clickAction(view,label)
+    await flushPromises()
+    expect(api).toHaveBeenCalledWith('/notifications/1/read',{method:'POST'})
+    expect(view.getComponent(NoticeDetail).props()).toMatchObject({id:'7',perspective:'mine'})
+    expect(view.find('.inbox-preview').exists()).toBe(false)
+    expect(activity.inbox.value).toBe(1)
+    await clickAction(view,t('notice.confirmReceipt'))
+    expect(api).toHaveBeenCalledWith('/notices/7/confirm-receipt',{method:'POST',body:undefined})
+    expect(activity.inbox.value).toBe(2)
+    expect(activity.pending.value).toBe(1)
+    await view.get('.dialog-close').trigger('click')
+    expect(view.findComponent(NoticeDetail).exists()).toBe(false)
+    expect(push).not.toHaveBeenCalled()
+    view.unmount()
+  })
+  it.each([
+    ['NOTICE_APPROVAL','/notices/12','/notices?detail=12'],
+    ['NOTICE_PUBLISH','/notices?detail=12','/notices?detail=12'],
+    ['ACCOUNT_LOCKED','/users?detail=9','/users?detail=9'],
+    ['TENANT_EXPIRY','/tenants?detail=7','/tenants?detail=7'],
+  ])('routes %s to its business list (center='+center+')',async (business,target,expected)=>{
+    const {view,router} = await inboxPreview(target,business,center)
+    const push = vi.spyOn(router,'push').mockResolvedValue(undefined)
+    await clickAction(view,t(!center?'messages.go':target.startsWith('/notices')?'messages.latest':'messages.open'))
+    expect(push).toHaveBeenCalledWith(expected)
+    expect(api).toHaveBeenCalledWith('/notifications/1/read',{method:'POST'})
+    view.unmount()
+  })
+}
+
+it('opens recent notices and receipt tasks on the workbench and refreshes after confirmation',async()=>{
+  let confirmed=false
+  api.mockImplementation(async url=>{
+    if (url==='/workbench/summary') return {...summary,recentNotices:[{...record,confirmed}],todos:{total:2,groups:[],items:[
+      {id:'1',businessType:'NOTICE_RECEIPT',targetPath:'/messages?category=NOTICE&detail='+id},
+      {id:'2',businessType:'NOTICE_APPROVAL',targetPath:path},
+    ]}}
+    if (url.endsWith('/confirm-receipt')) confirmed=true
+    return {...record,confirmed,availableActions:confirmed?[]:['confirmReceipt']}
+  })
+  const view=mount(defineComponent({setup(){provideActivity();return ()=>h(HomePage)}}),{global:{stubs:{...global.stubs,...dialog.stubs}}})
+  await flushPromises()
+  expect(view.findAllComponents(RouterLinkStub).map(link=>link.props('to'))).toContain('/notices?detail='+id)
+  for(const selector of ['.notices .activity-line button','[role=tabpanel] .activity-line button']){
+    await view.get(selector).trigger('click')
+    await flushPromises()
+    expect(view.getComponent(NoticeDetail).props()).toMatchObject({id,perspective:'mine'})
+    if (!confirmed) await clickAction(view,t('notice.confirmReceipt'))
+    await view.get('.dialog-close').trigger('click')
+  }
+  expect(view.find('.notices .confirmed').exists()).toBe(true)
+  expect(api.mock.calls.filter(([url])=>url==='/workbench/summary')).toHaveLength(2)
+  view.unmount()
+})

@@ -1,0 +1,153 @@
+using System.Text.RegularExpressions;
+
+namespace LuXiu.Core;
+
+/// <summary>租户开户与生命周期管理。</summary>
+public sealed class TenantService(Database db, RefreshTickets tickets, IConfiguration cfg)
+{
+    private Store Main => db.Main;
+
+    private void Configure(Tenant t, TenantInput input)
+    {
+        TenantRules.Check(t, input);
+        var host = Optional(input.Host, 255).TrimEnd('.').ToLowerInvariant();
+        var code = Key(input.Code);
+        if (host != "" && Uri.CheckHostName(host) == UriHostNameType.Unknown) throw new Fault(ErrorCodes.TenantHostInvalid);
+        var id = t.Id;
+        if (Main.Rows<Tenant>().Any(x => x.Id != id && (x.Code == code || (host != "" && x.Host == host)))) throw new Fault(ErrorCodes.TenantDuplicate);
+        if (input.TenantType == 2)
+        {
+            var dbType = Present(input.DbType);
+            var key = Optional(input.ConfigId, 64).ToLowerInvariant();
+            if (key == Store.MainConfigId || !Regex.IsMatch(key, "^[a-z0-9_-]+$")) throw new Fault(ErrorCodes.TenantConfigIdInvalid);
+            if (Main.Rows<Tenant>().Any(x => x.Id != id && x.ConfigId == key)) throw new Fault(ErrorCodes.TenantConfigIdDuplicate);
+            if (id != 0 && (key != t.ConfigId || input.DbType != t.DbType)) throw new Fault(ErrorCodes.TenantConfigIdImmutable);
+            t.DbType = dbType;
+            t.ConfigId = key;
+            string conn = Optional(input.Connection, 2000);
+            if (conn != "" && conn != "******") t.Connection = db.Protect(conn);
+            else if (t.DbType == 2 && t.Connection.Length == 0) t.Connection = db.Protect(key);
+            var raw = Optional(input.SlaveConnections, 4800);
+            if (raw is not ("" or "******" or "[]"))
+            {
+                if (TenantRules.HasReplicas(raw)) t.SlaveConnections = db.Protect(raw);
+            }
+            db.Route(t);
+        }
+        t.Code = code;
+        t.Name = Required(input.Name, 100);
+        t.Host = host;
+        t.TenantType = Present(input.TenantType);
+        t.Status = Status(input.Status);
+        SetExpiry(t, input.ExpireTime);
+        ApplyBranding(t, new(input.Title, input.ViceTitle, input.Logo, input.Watermark, input.Icp, input.Copyright, t.Version));
+        t.Remark = Optional(input.Remark, 500);
+    }
+
+    internal static void ApplyBranding(Tenant t, SiteBranding input)
+    {
+        t.Title = Optional(input.Title, 120);
+        t.ViceTitle = Optional(input.ViceTitle, 180);
+        t.Logo = Optional(input.Logo, 500);
+        t.Watermark = Optional(input.Watermark, 120);
+        t.Icp = Optional(input.Icp, 120);
+        t.Copyright = Optional(input.Copyright, 200);
+        if (t.Logo.Length == 0) return;
+        if (t.Logo.Any(char.IsControl) || t.Logo.Contains('\\') || t.Logo.StartsWith("//") ||
+            !(t.Logo.StartsWith('/') || Uri.TryCreate(t.Logo, UriKind.Absolute, out var uri) &&
+                uri.Scheme is "https" or "http" && uri.UserInfo.Length == 0 && uri.Host.Length > 0))
+            throw new Fault(ErrorCodes.FieldFormatInvalid, ("field", "logo"));
+    }
+
+    /// <summary>更新租户到期时间。</summary>
+    public static void SetExpiry(Tenant tenant, DateTime? expiry)
+    {
+        if (tenant.Id != 0 && tenant.ExpireTime != expiry) tenant.ExpiryUpdatedAt = DateTime.UtcNow;
+        if (tenant.ExpireTime != expiry) tenant.ExpiredAt = null;
+        tenant.ExpireTime = expiry;
+    }
+
+    internal static Organization CreateRoot(Store main, IConfiguration cfg, Tenant t)
+    {
+        return new Organization
+        {
+            Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = t.Id, ParentId = 0,
+            Code = t.Code, Name = t.Name, OrgType = Parameters.Resolve(main, cfg, null, "org.root_type"),
+            SortNo = int.Parse(Parameters.Resolve(main, cfg, null, "org.root_sort_no")),
+            Status = (int)CommonStatusEnum.Enabled
+        };
+    }
+
+    /// <summary>创建租户、根组织与初始管理员。</summary>
+    public Tenant Create(TenantInput input, int minimum, IEnumerable<IModuleSeed> modules, Action<Tenant> grant)
+    {
+        if (!input.PackageId.HasValue && input.GrantedMenuIds is not { Length: > 0 })
+            throw new Fault(ErrorCodes.FeatureInvalid);
+        var t = new Tenant();
+        Configure(t, input);
+        var admin = new User { Id = Yitter.IdGenerator.YitIdHelper.NextId(), AccountType = 888, SortNo = 0, Status = (int)CommonStatusEnum.Enabled,
+            Account = Key(input.AdminAccount), RealName = Required(input.AdminRealName, 64) };
+        t.InitialPassword = Password(admin, input.AdminPassword, string.IsNullOrWhiteSpace(input.AdminPassword), minimum,
+            int.Parse(Parameters.Resolve(db.Main, cfg, null, "auth.minimum_score")),
+            int.Parse(Parameters.Resolve(db.Main, cfg, null, "auth.temporary_minutes")));
+        t.AdminUserId = admin.Id;
+        t.Id = Yitter.IdGenerator.YitIdHelper.NextId();
+        var root = CreateRoot(Main, cfg, t);
+        admin.OrgId = root.Id;
+        return Main.Atomic(() =>
+        {
+            Main.Add(t);
+            grant(t);
+            if (t.TenantType == 2) db.For(t).InitializeTables();
+            var writer = t.TenantType == 2 ? db.For(t) : Main;
+            writer.Atomic(() =>
+            {
+                new TenantSnapshot(Main, writer, t.Id).Create(root, admin, modules);
+                return true;
+            });
+            return t;
+        });
+    }
+
+    // 授权变更和租户删除共用同一行锁，避免删除时漏掉并发写入的授权。
+    internal static void LockForUpdate(Store main, long id) =>
+        main.Db.Updateable<Tenant>().SetColumns(t => t.Version == t.Version).Where(t => t.Id == id).ExecuteCommand();
+
+    /// <summary>在主库同一事务中软删企业与当前授权，保留授权变更历史。</summary>
+    public void Delete(long id)
+    {
+        TenantRules.Protect(id);
+        Main.Atomic(() =>
+        {
+            LockForUpdate(Main, id);
+            var tenant = Main.Get<Tenant>(id);
+            var grant = Main.Rows<TenantFeatureGrant>().First(g => g.TenantId == id);
+            if (grant != null) Main.Remove(grant);
+            Main.Remove(tenant);
+            return true;
+        });
+    }
+
+    /// <summary>更新租户资料和连接配置。</summary>
+    public Tenant Update(long id, TenantInput input)
+    {
+        var t = Main.Get<Tenant>(id);
+        bool wasEnabled = Enabled(t);
+        Configure(t, input);
+        return Save(t, input.Version, wasEnabled);
+    }
+
+    // A suspension or a gap in coverage must survive later reactivation or renewal.
+    /// <summary>校验版本并保存租户状态。</summary>
+    public Tenant Save(Tenant tenant, int? version, bool wasEnabled)
+    {
+        if (version != null && version != tenant.Version) throw Fault.Conflict();
+        // A dedicated database may have been offline during the last schema upgrade.
+        if (tenant.TenantType == 2 && !wasEnabled && Enabled(tenant))
+            db.For(tenant).InitializeTables();
+        if (!wasEnabled || !Enabled(tenant)) tenant.SessionStamp = Guid.NewGuid().ToString("N");
+        var saved = Main.Save(tenant, version);
+        if (wasEnabled && !Enabled(saved)) tickets.Invalidate(tenantId: saved.Id);
+        return saved;
+    }
+}

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <!-- 本机环境文件仅从内容根目录加载，禁止复制到宿主、测试或发布目录。 -->
+    <Content Update="appsettings.Development.json;appsettings.Testing.json;appsettings.Production.json"
+             CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <ProjectReference Include="../LuXiu.Application/LuXiu.Application.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(JwtVersion)" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="10.0.16" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="$(SwaggerVersion)" />
+    <PackageReference Include="Serilog.AspNetCore" Version="11.0.1" />
+    <PackageReference Include="System.Text.Json" Version="11.0.1" />
+    <PackageReference Include="Serilog.Sinks.Console" Version="6.1.2" />
+    <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
+  </ItemGroup>
+</Project>

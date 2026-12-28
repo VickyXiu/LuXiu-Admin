@@ -1,0 +1,249 @@
+<script setup lang="ts">
+import { computed, ref, watch, watchEffect } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowDown, Check, Document, FullScreen, Lock, Menu as MenuIcon, RefreshRight, ScaleToOriginal, SwitchButton, User } from '@element-plus/icons-vue'
+import { ElButton, ElIcon, ElMenu, ElDropdown, ElDropdownItem, ElDropdownMenu, ElMessageBox } from 'element-plus'
+import AccountAvatar from '../components/AccountAvatar.vue'
+import AppearanceControls from '../components/AppearanceControls.vue'
+import BrandLogo from '../components/BrandLogo.vue'
+import BrandWatermark from '../components/BrandWatermark.vue'
+import { useSessionStore } from '../modules/identity/stores/sessionStore'
+import { useFullscreen, useMediaQuery } from '@vueuse/core'
+import { useMotionDisabled } from '../appearance/motion'
+import WorkspacePreferences from './WorkspacePreferences.vue'
+import ScreenLock from './ScreenLock.vue'
+import TopMenuItems from './TopMenuItems.vue'
+import { visitMenu, activeTrail, pageTitle, personalItem, destinations, type MenuNode } from './navigation'
+import { contextMenu, fallbackMenu } from './contextMenu'
+import { cachePage, useWorkspaceTabs } from './useWorkspaceTabs'
+import WorkspacePage from './WorkspacePage.vue'
+import { options, useWorkspaceOptions, type WorkspaceOptions } from './useWorkspaceOptions'
+import WorkspaceSidebar from './WorkspaceSidebar.vue'
+import WorkspaceTabs from './WorkspaceTabs.vue'
+import PageFinder from './PageFinder.vue'
+import { useRecentPages } from './useRecentPages'
+import TenantSwitcher from './TenantSwitcher.vue'
+import InboxLink from '../modules/collaboration/InboxLink.vue'
+import PendingBar from '../modules/collaboration/PendingBar.vue'
+import { useRealtimeHub } from '../modules/collaboration/useRealtimeHub'
+import { provideActivity } from '../modules/collaboration/activity'
+import './workspace.css'
+import { localeState, t } from '../modules/localization/locale'
+import { activeLanguages, applyLanguage } from '../modules/localization/activeLanguages'
+import { CollapseVertical, ExpandVertical, Globe, LineHeight, Palette } from '../modules/menu/offlineIcons'
+import { useRequestError } from '../hooks/useRequestError'
+
+const showRequestError = useRequestError()
+
+const route = useRoute()
+const router = useRouter()
+const session = useSessionStore()
+useRealtimeHub(provideActivity())
+const who = computed(() => session.current)
+const menuOpen = ref(false)
+const restricted = computed(() => !!who.value?.mustChangePassword)
+const preferencesOpen = ref(false)
+const { preferences, reset, update } = useWorkspaceOptions()
+const motionDisabled = useMotionDisabled()
+const animatePage = computed(() => !motionDisabled.value && preferences.pageTransition !== 'none')
+const densityIcons = { COMPACT: CollapseVertical, DEFAULT: LineHeight, RELAXED: ExpandVertical }
+function selectDensity(tableDensity: WorkspaceOptions['tableDensity']) {
+  if (tableDensity !== preferences.tableDensity) update({ tableDensity })
+}
+function toggleMenu() {
+  update({ sidebarCollapsed:!preferences.sidebarCollapsed })
+}
+const mobile = useMediaQuery('(max-width: 900px)')
+const { isFullscreen, isSupported, toggle: toggleFullscreen } = useFullscreen()
+const fullscreenLabel = computed(() => t(isFullscreen.value ? 'workspace.exitFullscreen' : 'workspace.fullscreen'))
+const accountName = computed(() => who.value?.realName || who.value?.account || t('common.account'))
+const identity = computed(() => session.tenant?.name)
+const menu = computed(() => session.menuUnavailable
+  ? fallbackMenu(!!session.tenant?.isPlatform, session.allowed)
+  : contextMenu(session.menus, !!session.tenant?.isPlatform, session.allowed))
+const retrying = ref(false)
+async function retryMenus() {
+  if (retrying.value) return
+  retrying.value = true
+  try { await session.reloadMenus() } catch (e) { showRequestError(e) }
+  finally { retrying.value = false }
+}
+const pages = computed(() => [...menu.value, personalItem()])
+const links = computed(() => destinations(pages.value))
+const find = (path: string): MenuNode | undefined => links.value.find(node => node.path === path)
+const menuPath = computed(() => route.path === '/reports' && find(route.fullPath) ? route.fullPath : route.path)
+const { recent, clearRecent } = useRecentPages(links, menuPath)
+const crumbs = computed(() => {
+  const trail = activeTrail(pages.value, menuPath.value)
+  const title = pageTitle(route.meta)
+  if (title && trail.at(-1)?.path !== menuPath.value) {
+    trail.push({ key: route.path, label: title, icon: route.meta.navigationIcon ?? Document })
+  }
+  return trail
+})
+const { tabs, current, navigate, act, confirm, scope, maximized } = useWorkspaceTabs(find, () =>
+  restricted.value ? [] : ['/home', ...links.value.flatMap(node => node.affixTab && node.path && node.path !== '/home' ? [node.path] : [])])
+const top = computed(() => !restricted.value && !mobile.value && preferences.layoutMode !== 'SIDE')
+const mixed = computed(() => top.value && preferences.layoutMode === 'MIX')
+const selectedGroup = ref('')
+const primary = computed(() => menu.value.find(node => node.key === selectedGroup.value) ?? crumbs.value[0])
+const sidebarNodes = computed(() => mixed.value ? primary.value?.children ?? [] : menu.value)
+const sidebar = computed(() => !restricted.value && !maximized.value && (!top.value || mixed.value && sidebarNodes.value.length > 0))
+function chooseTop(item: MenuNode) {
+  selectedGroup.value = item.children ? item.key : ''
+  visitMenu(item, navigate)
+}
+watch([menuPath,scope,top,mixed], () => { selectedGroup.value = '' })
+const lockKey = computed(() => who.value ? 'luxiu:lock:' + JSON.stringify([who.value.userId,who.value.tenant.id]) : '')
+const locked = ref(false)
+watch(lockKey, (key, previous) => {
+  if (previous && !key && session.loggingOut) unlock(previous)
+  preferencesOpen.value = false
+  locked.value = false
+  try { locked.value = !!key && sessionStorage.getItem(key) === '1' } catch { /* In-memory only */ }
+}, { immediate:true, flush:'sync' })
+function lock() {
+  if (!lockKey.value || session.switching || session.loggingOut) return
+  locked.value = true
+  try { sessionStorage.setItem(lockKey.value,'1') } catch { /* In-memory only */ }
+}
+function unlock(key: string) {
+  try { sessionStorage.removeItem(key) } catch { /* In-memory only */ }
+  if (key === lockKey.value) locked.value = false
+}
+watchEffect(() => {
+  if (route.meta.titleKey) document.title = [find(menuPath.value)?.label || t(route.meta.titleKey), session.brand.title].join(' · ')
+})
+const leaving = ref(false)
+async function logout(language?: string, all = false) {
+  if (leaving.value || session.loggingOut || session.switching || !who.value) return
+  if (language && (language === localeState.code || !activeLanguages.value.some(item => item.code === language))) return
+  const epoch = session.epoch
+  leaving.value = true
+  try {
+    if (all) await ElMessageBox.confirm(t('wave.logoutAll'), t('workspace.logoutAll'), { type:'warning' })
+    if (language) {
+      await ElMessageBox.confirm(t('workspace.languageSignOut'), t('common.language'), {
+        type: 'warning', confirmButtonClass: 'box-logout', confirmButtonText: t('common.logout'), cancelButtonText: t('common.cancel'),
+      })
+    }
+    if (epoch !== session.epoch || !await confirm() || epoch !== session.epoch) return
+    const mode = all || who.value.logoutMode === 'ALL' ? 'ALL' : 'CURRENT'
+    if (!await session.logout(mode, language)) return
+    if (language) applyLanguage(language)
+    await router.replace('/login')
+  } catch (error) { showRequestError(error) }
+  finally { leaving.value = false }
+}
+</script>
+
+<template>
+  <div v-if="who" :key="session.epoch" class="workspace" :class="{ 'workspace-rail': preferences.sidebarCollapsed && !mobile, 'workspace-plain': restricted, 'no-sidebar': !sidebar, 'is-maximized':maximized }"
+    :data-tab-style="preferences.tabStyle" :data-width="preferences.contentWidth">
+    <WorkspaceSidebar v-if="sidebar" :dark="preferences.darkSidebar" :key="scope" v-model:showing="menuOpen" :brand="session.brand" :nodes="sidebarNodes" home="/home" :rail="preferences.sidebarCollapsed" :path="menuPath" :mobile="mobile" @toggle="toggleMenu" @navigate="navigate" />
+    <div class="workspace-main" :data-workspace-scroll="mobile ? undefined : ''">
+      <div class="workspace-top">
+      <header v-show="!maximized" class="workspace-header">
+        <BrandLogo v-if="restricted" v-bind="session.brand" />
+        <template v-else>
+          <el-button text :icon="MenuIcon" v-if="mobile" class="icon-button open-navigation" :aria-label="t('workspace.open')"
+            :aria-expanded="menuOpen" @click="menuOpen = true" />
+          <template v-if="top">
+            <BrandLogo v-if="!sidebar" v-bind="session.brand" compact />
+            <el-menu mode="horizontal" class="top-navigation" :aria-label="t('workspace.navigation')"
+              :default-active="mixed ? primary?.key : menuPath">
+              <TopMenuItems v-for="node in menu" :key="node.key" :nodes="[node]" :mixed="mixed" @choose="chooseTop" />
+            </el-menu>
+          </template>
+          <nav v-else class="workspace-breadcrumb" :aria-label="t('workspace.breadcrumb')" :title="crumbs.map(item => item.label).join(' / ')">
+            <span v-for="(item, index) in crumbs" :key="item.key" class="crumb"
+              :aria-current="index === crumbs.length - 1 ? 'page' : undefined">
+              <component :is="item.icon" aria-hidden="true" />
+              <span>{{ item.label }}</span>
+            </span>
+          </nav>
+        </template>
+        <div class="workspace-tools">
+          <PageFinder v-if="who && !restricted" :key="scope" :menu="pages" :recent="recent"
+            @navigate="navigate" @clear-recent="clearRecent" />
+          <el-button v-if="!restricted && !mobile && isSupported" text class="icon-button fullscreen-trigger"
+            :icon="isFullscreen ? ScaleToOriginal : FullScreen" :aria-label="fullscreenLabel" :title="fullscreenLabel"
+            :aria-pressed="isFullscreen" @click="toggleFullscreen().catch(showRequestError)" />
+          <InboxLink v-if="!restricted" :key="'inbox:' + scope" />
+          <TenantSwitcher v-if="!restricted" :confirm="confirm" />
+          <el-dropdown trigger="click" :disabled="leaving" @command="logout($event)">
+            <el-button text :icon="Globe" class="icon-button" :title="t('common.language')" :aria-label="t('common.language')" />
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item :icon="Globe" v-for="item in activeLanguages" :key="item.code" :command="item.code" :disabled="localeState.code === item.code">
+                  {{ item.name }} · {{ item.code }}
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <el-dropdown v-if="!restricted" trigger="click" placement="bottom-end" popper-class="density-menu"
+            :disabled="leaving || session.switching" @command="selectDensity($event)">
+            <el-button text class="icon-button density-trigger" :icon="LineHeight"
+              :title="t('workspace.tableDensity')" :aria-label="t('workspace.tableDensity')"
+              :aria-description="t('workspace.' + preferences.tableDensity)" />
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-for="density in options.tableDensity" :key="density" :command="density"
+                  :icon="densityIcons[density]" :aria-current="density === preferences.tableDensity">
+                  {{ t('workspace.' + density) }}
+                  <el-icon v-if="density === preferences.tableDensity" class="density-check" aria-hidden="true"><Check /></el-icon>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <AppearanceControls v-if="!restricted">
+            <template #trigger>
+              <el-button text class="icon-button preference-trigger" :icon="Palette" aria-haspopup="dialog"
+                :aria-expanded="preferencesOpen" :aria-label="t('workspace.preferences')" :title="t('workspace.preferences')"
+                @click="preferencesOpen=true" />
+            </template>
+          </AppearanceControls>
+          <el-dropdown trigger="click" placement="bottom-end" popper-class="profile-panel">
+            <el-button text class="account-toggle" :title="identity + ' · ' + accountName" :aria-label="t('workspace.profile')">
+              <AccountAvatar :name="accountName" :url="who.avatar" unified />
+              <span class="account-name">{{ accountName }}</span><ArrowDown aria-hidden="true" />
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <li class="profile-identity" role="presentation"><b>{{ accountName }}</b><small>{{ identity }}</small></li>
+                <el-dropdown-item v-if="!restricted" :icon="User" @click="navigate('/account')">{{ t('common.account') }}</el-dropdown-item>
+                <el-dropdown-item v-if="!restricted" :icon="Lock" @click="lock">{{ t('workspace.lock') }}</el-dropdown-item>
+                <el-dropdown-item v-if="!restricted && ['BOTH','ALL'].includes(who.logoutMode)" :icon="SwitchButton" :disabled="leaving" @click="logout(undefined,true)">{{ t('workspace.logoutAll') }}</el-dropdown-item>
+                <el-dropdown-item v-if="restricted || who.logoutMode !== 'ALL'" :icon="SwitchButton" :disabled="leaving" @click="logout()">{{ t('common.logout') }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+      </header>
+      <WorkspaceTabs v-if="!restricted" :tabs="tabs" :active="current" :maximized="maximized" @act="act" @select="navigate" />
+      <div v-if="session.menuUnavailable && !restricted" class="inline-actions" role="status">
+        {{ t('workspace.menuFallback') }}
+        <el-button link :icon="RefreshRight" :disabled="retrying" @click="retryMenus">{{ t('common.retry') }}</el-button>
+      </div>
+      <PendingBar v-if="!restricted" v-show="!maximized" />
+      </div>
+      <main id="workspace-content" class="content" tabindex="-1">
+        <template v-for="tab in tabs" :key="tab.serial">
+          <Transition :name="preferences.pageTransition" mode="out-in" :css="animatePage" :appear="tab === current">
+            <KeepAlive v-if="cachePage(tab)">
+              <WorkspacePage v-if="tab === current || tab.mounting" :hidden="tab !== current" :tab="tab" />
+            </KeepAlive>
+            <WorkspacePage v-else-if="tab === current" :tab="tab" />
+          </Transition>
+        </template>
+      </main>
+    </div>
+    <WorkspacePreferences v-if="!restricted" v-model="preferencesOpen" :preferences="preferences" @change="update" @reset="reset" />
+    <Teleport to="body">
+      <Transition name="screen-lock" appear>
+        <ScreenLock v-if="locked" :key="lockKey" :storage-key="lockKey" @unlocked="unlock" />
+      </Transition>
+    </Teleport>
+    <BrandWatermark fullscreen class="workspace-watermark" :user="session.current" :text="session.tenant?.watermark" />
+  </div>
+</template>

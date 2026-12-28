@@ -1,0 +1,150 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { request, type Row } from '../src/utils/apiClient'
+import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
+import { t } from '../src/modules/localization/messages'
+import Providers from '../src/modules/settings/AuthProvidersPage.vue'
+import Bindings from '../src/modules/identity/components/AccountBindings.vue'
+import Callback from '../src/modules/identity/pages/OAuthCallback.vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { clickAction } from './rowActions'
+
+vi.mock('../src/utils/apiClient',async original=>({
+  ...await original<typeof import('../src/utils/apiClient')>(),request:vi.fn(),
+  readPaginationConfiguration:()=>({defaultSize:20,maxSize:100,sizes:[20,50,100]}),
+}))
+const api=vi.mocked(request as (url:string,options?:Row)=>Promise<unknown>)
+const global={stubs:{PageDialog:{template:'<div class="modal"><slot/><slot name="footer"/></div>'}}}
+enableAutoUnmount(afterEach)
+beforeEach(()=>{
+  setActivePinia(createPinia())
+  api.mockReset()
+  vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}))
+  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  useSessionStore().current={userId:'1',tenant:{id:'1',isPlatform:false},permissions:['settings.manage']} as Identity
+  useSessionStore().dicts = {
+    yes_no:[{label:'Yes',value:1},{label:'No',value:2}],
+    common_status:[{label:'Enabled',value:1},{label:'Disabled',value:2}],
+  }
+})
+afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();ElMessage.closeAll()})
+const row={enabled:false,sortNo:0,providerType:'LDAP',name:'Office',code:'office',version:7,secret:'never-display',configJson:'{"host":"directory","baseDn":"dc=demo","userFilter":"(uid={account})","useSsl":false}',id:'2'}
+it('creates, updates masked providers, checks connectivity, deletes by version and has no registration policy',async()=>{
+  api.mockImplementation(async path=>path==='/auth-providers'?[row]:path.endsWith('test')?{ok:true,message:'OK'}:[])
+  const view=mount(Providers,{global})
+  await flushPromises()
+  await view.get('.heading-actions button').trigger('click')
+  await view.get('.modal form').trigger('submit')
+  expect(view.get('[role=alert]').text()).toContain(t('authx.type'))
+  view.get('.modal').getComponent({name:'ElSelect'}).vm.$emit('update:modelValue','LDAP')
+  view.getComponent({name:'ElInputNumber'}).vm.$emit('update:modelValue',0)
+  await flushPromises()
+  expect(view.findAll('.required')).toHaveLength(9)
+  expect(view.get('button[type=submit]').element.closest('form')).toBeNull()
+  expect(view.get('button[type=submit]').attributes('form')).toBe(view.get('form').attributes('id'))
+  for (const [key,value] of Object.entries({name:'Office',code:'office',host:'directory',baseDn:'dc=demo',userFilter:'(uid={account})'})) {
+    await view.get('[data-field="'+key+'"] input').setValue(value)
+  }
+  for (const key of ['useSsl','enabled']) {
+    await view.get('.modal form').trigger('submit')
+    expect(view.find('[data-field="'+key+'"] [role=alert]').exists()).toBe(true)
+    expect(api.mock.calls.some(([,opts])=>opts?.method==='POST')).toBe(false)
+    await view.findAll('[data-field="'+key+'"] input[type=radio]')[1].setValue(true)
+  }
+  await view.get('.modal form').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/auth-providers',expect.objectContaining({method:'POST',body:expect.objectContaining({
+    enabled:false, configJson:expect.stringContaining('"useSsl":false'),
+  })}))
+  await clickAction(view,t('common.edit'))
+  expect(view.get<HTMLInputElement>('input[type=password]').element.value).toBe('')
+  await view.get('.modal form').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/auth-providers/2',{method:'PUT',body:expect.objectContaining({version:7,secret:''})})
+  await view.get('.row-status-switch').trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/auth-providers/2',{method:'PUT',body:expect.objectContaining({version:7,enabled:true,secret:'',configJson:row.configJson})})
+  await clickAction(view,t('authx.test'))
+  expect(api).toHaveBeenCalledWith('/auth-providers/2/test',{method:'POST'})
+  await clickAction(view,t('common.delete'))
+  expect(api).toHaveBeenCalledWith('/auth-providers/2',{method:'DELETE',query:{version:7}})
+  expect(view.find('[role=tab]').exists()).toBe(false)
+})
+it('uses only explicit active dictionary defaults for the provider and LDAP choices',async()=>{
+  const dicts = useSessionStore().dicts
+  dicts.common_status[1].isDefault = true
+  Object.assign(dicts.yes_no[0], {isDefault:true,status:2})
+  api.mockResolvedValue([])
+  const view=mount(Providers,{global})
+  await flushPromises()
+  await view.get('.heading-actions button').trigger('click')
+  const type = view.get('.modal').getComponent({name:'ElSelect'})
+  type.vm.$emit('update:modelValue','LDAP')
+  type.vm.$emit('change','LDAP')
+  await flushPromises()
+  expect(view.get('[data-field=enabled] .is-checked').text()).toBe('Disabled')
+  expect(view.find('[data-field=useSsl] .is-checked').exists()).toBe(false)
+  dicts.yes_no[1].isDefault = true
+  type.vm.$emit('change','OIDC')
+  type.vm.$emit('change','LDAP')
+  await flushPromises()
+  expect(view.get('[data-field=useSsl] .is-checked').text()).toBe('No')
+})
+it('binds an enabled LDAP identity using the signed-in account',async()=>{
+  api.mockImplementation(async url=>url==='/auth/providers'?{providers:[row]}:[])
+  const view=mount(Bindings,{global,props:{tenantCode:'demo',disabled:false}})
+  await flushPromises()
+  await view.get('.binding button').trigger('click')
+  await view.get('input').setValue('test')
+  await view.get('input[type=password]').setValue('example')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/account/bindings/ldap',{method:'POST',body:{providerId:'2',tenantCode:'demo',account:'test',password:'example'}})
+  expect(view.find('form').exists()).toBe(false)
+})
+it('limits view-only access to provider details',async()=>{
+  useSessionStore().current!.permissions=['settings.view']
+  api.mockResolvedValue([row])
+  const view=mount(Providers,{global})
+  await flushPromises()
+  expect(view.findAll('.table-action')).toHaveLength(1)
+  await view.get('.table-action').trigger('click')
+  expect(view.find('input[type=password]:disabled').exists()).toBe(true)
+  expect(view.find('button[type=submit]').exists()).toBe(false)
+})
+it('rejects a mismatched state before requesting and retains the original session on binding',async()=>{
+  const router=createRouter({history:createMemoryHistory(),routes:['/account','/oauth/callback'].map(path=>({path,component:Callback}))})
+  await router.push('/oauth/callback?state=ok&code=c')
+  const session=useSessionStore()
+  const user=session.current
+  for(const state of ['invalid','ok']){
+    await router.push('/oauth/callback?state=ok&code=c')
+    sessionStorage.setItem('luxiu.oauth',JSON.stringify({providerId:'2',bind:true,state}))
+    api.mockResolvedValue({bound:true})
+    const view=mount(Callback,{global:{plugins:[router]}})
+    await flushPromises()
+    expect(sessionStorage.getItem('luxiu.oauth')).toBeNull()
+    if(state==='invalid') expect(api).not.toHaveBeenCalled()
+    else {
+      expect(api).toHaveBeenCalledWith('/auth/oauth/2/callback',expect.objectContaining({body:{state:'ok',code:'c'}}))
+      expect(session.current).toBe(user)
+      expect(router.currentRoute.value.path).toBe('/account')
+    }
+    view.unmount()
+  }
+})
+it('lists external identities, confirms unlink and requests binding with the session',async()=>{
+  api.mockImplementation(async url=>url==='/account/bindings'?[{id:'1',providerId:'2',providerType:'OIDC',externalName:'Linked'}]:
+    url==='/auth/providers'?{providers:[{id:'3',providerType:'FEISHU',name:'Feishu'}]}:{})
+  const view=mount(Bindings,{props:{tenantCode:'demo',disabled:false}})
+  await flushPromises()
+  expect(view.text()).toContain('Linked')
+  await view.findAll('button')[0].trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/account/bindings/1',{method:'DELETE'})
+  await view.findAll('button')[1].trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/auth/oauth/3/authorize',expect.objectContaining({anonymous:false,body:{bind:true,tenantCode:'demo'}}))
+})
