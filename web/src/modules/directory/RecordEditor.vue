@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Alert as TAlert, Button as TButton, DatePicker as TDatePicker, Input as TInput, InputNumber as TInputNumber, Option as TOption, Switch as TSwitch, Textarea as TTextarea } from 'tdesign-vue-next'
-import { revealInvalidField, vNativeField } from '../../components/nativeField'
+import { keepErrorVisible, revealInvalidField, vNativeField } from '../../components/nativeField'
 import { CheckIcon as Check, CloseIcon as Close, DeleteIcon as Delete, Edit1Icon as EditPen, RefreshIcon as Refresh, RefreshIcon as RefreshRight } from 'tdesign-icons-vue-next'
 import type { LeaderOption, User } from '../../types/v1.generated'
 import { fetchActiveLanguages } from '../localization/activeLanguages'
@@ -448,6 +448,12 @@ async function revealError(selector:string) {
   await nextTick()
   revealInvalidField(form.value?.querySelector<HTMLElement>(selector))
 }
+function checkRemainingError() {
+  if (!invalidField.value && !grantMissing.value) return
+  const field = invalidField.value ? `[data-field="${invalidField.value}"]` : '[data-grant]'
+  const message = form.value?.querySelector(`${field} > .field-error`)
+  if (message) keepErrorVisible(message)
+}
 const userErrorFields: Record<string,string> = {
   USER_PHONE_INVALID:'phone', PROFILE_EMAIL_INVALID:'email', USER_POSITION_DISABLED:'posId',
   USER_ORG_DISABLED:'orgId', USER_GENDER_INVALID:'gender', USER_EMPLOYEE_STATUS_INVALID:'employeeStatus',
@@ -533,7 +539,7 @@ async function commit(body:Row) {
               <small v-if="key === 'posIds'">{{ t('editor.positions') }}</small>
               <small v-if="key === 'roleIds'">{{ t('platform.users.roleLimit') }}</small>
               <small v-if="key === 'isAdmin'">{{ t('wave.adminHint') }}</small>
-              <Transition name="form-feedback">
+              <Transition name="form-feedback" @after-enter="keepErrorVisible" @after-leave="checkRemainingError">
                 <span v-if="error && invalidField === key" role="alert" class="field-error">{{ error }}</span>
               </Transition>
             </div>
@@ -548,7 +554,7 @@ async function commit(body:Row) {
       </div>
       <Transition name="form-feedback">
         <div v-if="resource === 'tenants' && !existing && !model.packageId" class="full-line" data-grant>
-          <Transition name="form-feedback">
+          <Transition name="form-feedback" @after-enter="keepErrorVisible">
             <p v-if="!hasGrant" :role="grantMissing ? 'alert' : undefined" :class="{ 'field-error': grantMissing }">{{ t('editor.requireGrant') }}</p>
           </Transition>
           <MenuChoices v-model="model.menuIds" :menus="menuTree" :disabled="pending" />

@@ -200,6 +200,94 @@ it('审计主体名称与本地化类型相同时仅展示一份', async () => {
   view.unmount()
 })
 
+async function tenantValidationForm(width:number) {
+  useSessionStore().current={...base,tenantId:'0',isSuperAdmin:true,tenant:{...local,id:'0'}} as unknown as Identity
+  api.mockImplementation(async path=>path==='/tenant-packages' ? {items:[],total:0,page:1,pageSize:10} : [])
+  const frames:FrameRequestCallback[]=[]
+  vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>frames.push(callback))
+  const view=mount(RecordEditor,{props:{resource:'tenants'},attachTo:document.body,
+    global:{stubs:{transition:false,PageDialog:{template:'<div class="t-dialog__body"><slot/></div>'}}}})
+  await flushPromises()
+  const dialog=view.get<HTMLElement>('.t-dialog__body').element
+  const top=width===390 ? 125.52 : 130.88
+  const measure=vi.spyOn(HTMLElement.prototype,'getBoundingClientRect')
+  function position(key:string, offset:()=>number) {
+    const field=view.get<HTMLElement>('[data-field='+key+']').element
+    measure.mockImplementation(function(this:HTMLElement) {
+      if(this===dialog) return new DOMRect(0,top,width,560)
+      const y=top+offset()-dialog.scrollTop
+      if(this===field) return new DOMRect(0,y,width,field.querySelector('.form-feedback-enter-active')?60:90)
+      if(this.matches('.field-error')) return new DOMRect(0,y+68,width,this.matches('.form-feedback-enter-active')?0:22)
+      return new DOMRect()
+    })
+    return field
+  }
+  const save=async()=>{await view.get('form').trigger('submit'); await flushPromises()}
+  const settle=async()=>{
+    for(let i=0;i<2;i++) frames.splice(0).forEach(callback=>callback(performance.now()))
+    await flushPromises()
+  }
+  return {view,dialog,top,position,save,settle,close:()=>{measure.mockRestore(); view.unmount()}}
+}
+
+it.each([390,1920])('新建租户名称及提示可见时不滚动，保留完整分组标题（%ipx）',async width=>{
+  const {dialog,position,save,settle,close}=await tenantValidationForm(width)
+  try {
+    const field=position('name',()=>52)
+    await save()
+    expect(dialog.scrollTop).toBe(0)
+    await settle()
+    expect(dialog.scrollTop).toBe(0)
+    expect(field.contains(document.activeElement)).toBe(true)
+    expect(field.querySelector('.field-error')).toBeTruthy()
+  } finally { close() }
+})
+
+it.each([[390,'name','code'],[1920,'code','tenantType']] as const)(
+  '新建租户前一提示退出后一次保存即可看到下一项完整标签、控件与提示（%ipx）',async (width,previous,key)=>{
+    const {view,dialog,top,position,save,settle,close}=await tenantValidationForm(width)
+    try {
+      if(previous==='code') await view.get('[data-field=name] input').setValue('星辰智造')
+      await save()
+      await settle()
+      const old=view.get<HTMLElement>('[data-field='+previous+'] .field-error').element
+      // 旧提示比新提示稍晚退场，移除后上一行的提示和间距合计缩短 29.75px。
+      old.style.transitionDuration='1s'
+      await view.get('[data-field='+previous+'] input').setValue('Branch')
+      const field=position(key,()=>130+(old.isConnected?29.75:0))
+      dialog.scrollTop=320
+      await save()
+      await settle()
+      expect(old.isConnected).toBe(true)
+      old.dispatchEvent(new Event('transitionend'))
+      await flushPromises()
+      expect(old.isConnected).toBe(false)
+      expect(dialog.scrollTop).toBeCloseTo(110)
+      expect(field.getBoundingClientRect().top).toBeCloseTo(top+20)
+      expect(field.querySelector('b')?.textContent).toContain('*')
+      expect(field.contains(document.activeElement)).toBe(true)
+      expect(field.querySelector('.field-error')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(top+560)
+    } finally { close() }
+  })
+
+it.each([false,true])('新建租户提示展开后只补滚当前字段被遮住的部分，已移开焦点=%s',async moved=>{
+  const {view,dialog,top,position,save,settle,close}=await tenantValidationForm(390)
+  try {
+    const field=position('name',()=>488)
+    await save()
+    expect(dialog.scrollTop).toBe(0)
+    const code=view.get<HTMLInputElement>('[data-field=code] input').element
+    if(moved) code.focus()
+    await settle()
+    if(moved) {
+      expect(dialog.scrollTop).toBe(0)
+      expect(document.activeElement).toBe(code)
+    } else {
+      expect(field.querySelector('.field-error')!.getBoundingClientRect().bottom).toBeCloseTo(top+560-20)
+    }
+  } finally { close() }
+})
+
 it('requires an administrator name and either a package or explicit menu grants when creating tenants',async()=>{
   useSessionStore().current={...base,tenantId:'0',isSuperAdmin:true,tenant:{...local,id:'0'}} as unknown as Identity
   api.mockImplementation(async (path:string)=>path==='/tenant-packages/grantable-menus' ? [menu] :
