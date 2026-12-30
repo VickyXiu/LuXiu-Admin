@@ -9,7 +9,7 @@ code_paths:
   - web/src/modules/directory/HomePage.vue
   - web/src/modules/collaboration/
   - web/src/layout/
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # 工作台（`/home`）与全局 UX 增强
@@ -20,7 +20,7 @@ updated: 2026-12-29
 
 | 关注点 | 真实代码路径 |
 | --- | --- |
-| 工作台接口 | `server/src/LuXiu.Application/Modules/Collaboration/Api/WorkbenchController.cs`（`/api/v1/workbench`）、`Api/SignedWorkbenchController.cs`（`GET /api/v1/open/platform/overview`） |
+| 工作台接口 | `server/src/LuXiu.Application/Modules/Collaboration/Api/WorkbenchController.cs`（`/api/v1/workbench`）、`Api/SignedWorkbenchController.cs`（`GET /api/v1/open/overview`） |
 | 聚合逻辑 | `server/src/LuXiu.Application/Modules/Collaboration/Services/Workbench.cs` |
 | 趋势与健康度 | `server/src/LuXiu.Application/Modules/Collaboration/Services/WorkbenchMetrics.cs` |
 | 待办模型与跳转 | `server/src/LuXiu.Application/Modules/Collaboration/Dto/WorkbenchDtos.cs`、`Domain/DeliveryRules.cs`、`Services/Inbox.cs` |
@@ -36,22 +36,22 @@ updated: 2026-12-29
 | `GET /api/v1/workbench/summary` | 登录即可（内容按权限裁剪） | `WorkSummary` |
 | `GET /api/v1/workbench/pending-summary` | 登录即可 | `PendingSummary`（`total` + 分组计数） |
 | `PUT /api/v1/workbench/shortcuts` | 登录即可 | 保存后的快捷入口列表 |
-| `GET /api/v1/open/platform/overview` | 开放应用签名 + `platform.tenant.overview` | 复用租户概览（**不含**工作台的会话、审计与运维指标） |
+| `GET /api/v1/open/overview` | 开放应用签名 + `system.tenant.overview` | 复用租户概览（**不含**工作台的会话、审计与运维指标） |
 
 `WorkSummary` 组成（`Workbench.Summary` 实查）：
 
 | 字段 | 来源与规则 |
 | --- | --- |
-| `identity` | 用户 ID、姓名、所属组织名、租户名、是否平台 |
+| `identity` | 用户 ID、姓名、所属组织名、当前工作域名称和 `isSuperAdmin`。切入企业后该身份标志仍为真，是否处于宿主域看 `tenantId` |
 | `shortcuts` | `Shortcuts(language)`：未保存时取前 6 个可用路由菜单（排除 `home`、`account`）；已保存读取 `sys_user_shortcut.menu_codes`；`PUT` 时校验每个编码必须在当前可用菜单内，否则 `SHORTCUT_INVALID` |
 | `todos` | `Tasks(details: true)`：公告待办 + OA 待办；`total` 为可办理总数，列表最多 8 条 |
-| `totals` | 仅平台且具备 `platform.tenants.view` 时返回租户到期汇总（`TenantExpiry.Summary`） |
+| `totals` | 仅宿主域且具备 `system.tenants.view` 时返回企业到期汇总（`TenantExpiry.Summary`） |
 | `alerts` | 当前用户 `sys_notification` 中 `channel=INBOX`、未业务办结、非静默时段、且（`businessType=SYSTEM_ALERT` 或 `deliveryState=ATTENTION`）的最新 8 条 |
 | `recent` | 已发布公告按 `publishedAt` 倒序，取 `notice.home_count`（内置 5）条 |
 | `unread` | `Notifications.Summary()` 站内未读汇总 |
 | `statistics` | 组织数（需 `dept.view`）、用户总数与启用数（需 `user.view`）、角色数（`role.view`）、岗位数（`position.view`）、在线会话数（按下方开关） |
 | `tenantPackage` | 仅当 `user.view` 数据范围不受限时返回套餐名、到期时间、剩余天数、启用/总账号数 |
-| `activityTrend` | 需平台全局或 `audit.view`：7 日登录/操作次数（在线 + 归档合并） |
+| `activityTrend` | 需宿主全局或 `audit.view`：7 日登录/操作次数（在线 + 归档合并） |
 | `taskHealth` | 需 `ops.view`：7 日任务成功/失败数与成功率 |
 | `quickReports` | 需 `report.view`：按本人近 7 日成功查询次数排序的前 6 个报表 |
 
@@ -76,7 +76,7 @@ flowchart TB
 
 关键规则：
 - **每条公告对同一用户最多一个可办理步骤**；站内消息的投递/已读状态**不**参与计数（`Workbench` 注释明确）。
-- 平台租户不产生公告待办（`NoticeTasks` 直接返回空）。
+- `NoticeTasks` 在宿主域直接返回空。企业域按当前权限汇总公告待办。
 - 已发布公告需通过 `notices.CanRead(n)`（受众判定）与 `notices.InRange(n, permission)`（数据范围）才会进入待办。
 - OA 待办仅统计 `status = PENDING` 的本人任务；分组跳转固定为 `/oa/tasks`。
 
@@ -91,8 +91,8 @@ flowchart TB
 ### 3.3 权限裁剪（`Summary` 实查）
 
 - `interactive = Current.Actor.ActorType == ActorTypes.User`：签名开放接口复用概览时不返回会话、审计与运维指标；
-- `showOnline`：平台全局（`platform.tenants.view`）、或 `ops.view`、或 `user.view` / `user.sessions` 数据范围不受限；
-- `showTrend`：平台全局或 `audit.view`；`showReports`：`report.view`；`operations`：`ops.view`；
+- `showOnline` 要求交互身份，并满足以下条件之一：宿主域且有 `system.tenants.view`、有 `ops.view`、`user.view` 或 `user.sessions` 数据范围不受限。
+- `showTrend`：宿主全局或 `audit.view`；`showReports`：`report.view`；`operations`：`ops.view`；
 - 趋势/健康度/快捷报表在同一读事务中合并在线与归档，避免归档并发搬移造成重复计数。
 
 ## 4. 前端工作台与全局 UX
@@ -110,7 +110,7 @@ flowchart TB
 | 告警 | 无告警时显示 `workbench.noAlerts`；点击按 `resolveNotificationAction` 跳转 |
 | 公告与投递历史 | `NoticeDetail.vue` 打开本人视角的公告详情。有权限时，页头历史按钮打开 `HistoryDialog.vue`，分页查看到期提醒投递，企业缺名显示 `—` |
 | 快捷报表 | `workbench.quickReports` 导航区 |
-| 套餐与到期 | 平台 `ExpiryCard.vue` 展示已过期、7 天和 30 天内到期、今日更新四类数量，链接到带 `expiryBucket` 的租户目录。企业套餐区由 `HomePage.vue` 显示剩余天数和启用账号比例（`t-progress` 与 `ratioLabel`） |
+| 套餐与到期 | 宿主域 `ExpiryCard.vue` 展示已过期、7 天和 30 天内到期、今日更新四类数量，链接到带 `expiryBucket` 的租户目录。企业套餐区由 `HomePage.vue` 显示剩余天数和启用账号比例（`t-progress` 与 `ratioLabel`） |
 | 统计与图表 | `WorkbenchCharts.vue`（ECharts）、`numberLabel`/`ratioLabel`（`operations/monitorFormat.ts`） |
 | 快捷入口 | `ShortcutCard.vue` |
 | 加载失败 | `ListQueryError.vue` 提供重试 |
@@ -126,7 +126,7 @@ flowchart TB
 | 页面快照 | `activity.ts` 的 `useSnapshot`（vue-query，`gcTime: 0`，按 `queryScope` + 语言 + 路径为键）与 `onPageVisit`（KeepAlive 页面返回时刷新） |
 | 页面查找与最近访问 | `PageFinder.vue` + `useRecentPages.ts` |
 | 锁屏 | `ScreenLock.vue`（`sessionStorage` 键 `luxiu:lock:[userId,tenantId]`，解锁调用 `POST /account/verify-password`） |
-| 租户切换 | `TenantSwitcher.vue`（先 `GET /api/v1/tenants/switchable` 获取候选，再 `POST /api/v1/auth/change-tenant`，切换后重新加载菜单与字典） |
+| 企业切换 | `TenantSwitcher.vue` 通过 `GET /api/v1/tenants/switchable` 读取候选。确认后 `POST /api/v1/auth/change-tenant` 发送目标 `tenantId`，超管返回宿主传 `"0"`。会话仓库的 `changeTenant` 核对目标域并重载身份、菜单和字典，强制改密进入 `/account`，其余进入 `/home`。代管期间顶栏下方常驻展示超管身份、完整企业名和审计提示，手机返回按钮独立成行。超管保留管理权限，审计区分操作者和目标企业 |
 | 外观与密度 | `AppearanceControls.vue` + `WorkspacePreferences.vue`（主题/明暗/布局/页签样式/内容宽度/表格密度/动效），按 `luxiu:workspace:[userId,tenantId]` 持久化 |
 | 水印 | `BrandWatermark.vue`（租户 `watermark` 文本 + `watermark.*` 参数控制间距、透明度、字号） |
 | 全屏与移动端 | `useFullscreen`、`useMediaQuery('(max-width: 900px)')` 切换抽屉式侧栏 |
@@ -139,4 +139,3 @@ flowchart TB
 4. **无代码默认值**（二.2）：快捷入口未保存时不硬编码默认菜单集合，取当前可用菜单前 6 个（排除 `home`/`account`）。
 5. **实时与轮询边界**：`pendingChanged` 只在 `tenantId` 与当前租户一致时生效；401 停止重连并交由全局 `luxiu:expired` 处理，避免无效重连风暴。
 6. **归档并发**：趋势与健康度必须在线 + 归档合并（同一读事务），否则归档搬移期间会重复或漏计。
-7. **Git 纪律**（三.4）：未经负责人明确指示，禁止 `git commit` / `git push`。

@@ -9,12 +9,12 @@ code_paths:
   - server/src/LuXiu.Core/SqlSugar/
   - web/src/router/
   - web/src/modules/identity/stores/sessionStore.ts
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # 系统总体架构：多租户隔离、认证与 RBAC/数据权限链路
 
-**一句话结论**：LuXiu 采用「单体后端 + SPA 前端」架构；后端在一次请求内用 `Database`/`Store` 完成租户路由与全局过滤，用 `ApiGuard` 过滤器统一完成身份、权限、审计与本地化，权限模型是「菜单即权限码 + 角色授权 + 按动作叠加的数据范围」。
+LuXiu 采用单体 .NET 后端与 Vue 单页应用。宿主身份和目标工作域分别记录，企业按共享库或独立库隔离业务数据。主库保存全局菜单与内置基线，企业保存授权和配置差异。
 
 ## 1. 核心代码入口表
 
@@ -26,7 +26,7 @@ updated: 2026-12-29
 | 身份与权限上下文 | `server/src/LuXiu.Core/Infrastructure/Access.cs` | 租户身份、菜单授权、权限码集合、数据范围计算 |
 | 会话与刷新 | `server/src/LuXiu.Core/Infrastructure/Sessions.cs`、`RefreshTickets.cs`、`Modules/Tenancy/Services/AuthService.cs` | Redis/内存会话、刷新令牌轮换、登录与换发 |
 | 租户数据路由 | `server/src/LuXiu.Core/Infrastructure/Database.cs`、`SqlSugar/Store.cs`、`SqlSugar/Actor.cs` | 每租户 `Store`、全局过滤器、乐观锁、事务与审计主体 |
-| 迁移与种子 | `server/src/LuXiu.Core/SqlSugar/Migrations/*`、`Infrastructure/Bootstrap.cs`、`SeedData/*` | 版本账本、启动锁、参数/菜单/字典/任务/语言种子 |
+| 结构与种子 | [EntitySchemaPlan](../../server/src/LuXiu.Application/Infrastructure/EntitySchemaPlan.cs)、[EntitySchemaSync](../../server/src/LuXiu.Core/SqlSugar/EntitySchemaSync.cs)、[Bootstrap](../../server/src/LuXiu.Core/Infrastructure/Bootstrap.cs) | 启动锁、模型发现、按差异同步表列与索引、按顺序同步全局基线 |
 | 前端会话与路由 | `web/src/modules/identity/stores/sessionStore.ts`、`web/src/router/index.ts`、`web/src/router/adminRouteRegistry.ts` | 令牌、身份、菜单、字典上下文与路由守卫 |
 | 组件与样式 | `web/src/main.ts`、`App.vue`、`assets/styles/{palettes,tokens,tailwind}.css` | TDesign Vue Next + Tailwind CSS v4。主题、密度、动效由文档根节点传递至页面和挂载在 `body` 的弹层，见[前端与 UI 底座](frontend-and-ui.md) |
 
@@ -52,20 +52,20 @@ flowchart TB
     A1["Modules/Collaboration（公告 · 消息 · 通知 · 工作台）"]
     A2["Modules/Oa（审批引擎）"]
     A3["Modules/Reporting（报表 · 打印）"]
-    A4["Infrastructure/BusinessModules.cs + ApplicationSchema.cs"]
+    A4["Infrastructure/BusinessModules.cs + EntitySchemaPlan.cs"]
   end
 
-  subgraph Core["server/src/LuXiu.Core（平台底座）"]
+  subgraph Core["server/src/LuXiu.Core（公共底座）"]
     C1["Modules/Tenancy · Organization · Configuration · File · Operations · OpenApi · Devtools"]
     C2["Infrastructure（Access · Sessions · Database · Captcha · Pagination · Workbooks）"]
-    C3["SqlSugar（Store · Actor · Migrations）"]
+    C3["SqlSugar（Store · Actor · EntitySchemaSync）"]
     C4["Localization · SeedData · EventBus · Locking"]
   end
 
   subgraph Infra["外部依赖"]
     I1[("MySQL / SQL Server / SQLite / Oracle / PostgreSQL")]
     I2[("Redis（会话 · 锁 · 事件 · SignalR）")]
-    I3["数据保护密钥环 Storage.Directory/keys"]
+    I3["数据保护密钥环 Storage:Directory 下的 keys 目录"]
   end
 
   Web -->|HTTP /api/v1 + WebSocket| Host
@@ -74,7 +74,9 @@ flowchart TB
   Core --> Infra
 ```
 
-依赖方向固定为 `LuXiu.Web.Entry → LuXiu.Application → LuXiu.Core`（`server/README.md` 与 `*.csproj` 一致）；平台调用上层业务时在 Core 定义接口（如 `INoticeSchedule`、`IApprovalSchedule`、`IFileReference`、`IDictionaryReferences`），由 Application 提供实现。
+依赖方向固定为 `LuXiu.Web.Entry → LuXiu.Application → LuXiu.Core`（`server/README.md` 与 `*.csproj` 一致）；公共模块调用上层业务时在 Core 定义接口（如 `INoticeSchedule`、`IApprovalSchedule`、`IFileReference`、`IDictionaryReferences`），由 Application 提供实现。
+
+模块内部单向调用。`Api/` 绑定请求、执行鉴权并调用 `Services/`。服务访问本模块 `Entity/`、编排事务并调用 `Domain/` 纯规则。领域逻辑不依赖数据库、IO 或 HTTP 上下文。跨模块经公开服务、Core 抽象或事件总线协作，详见[后端分层和种子](backend-and-data.md)。
 
 ## 3. 请求管线与关键流程
 
@@ -90,7 +92,7 @@ sequenceDiagram
   P->>C: HostConfiguration.ListenUrl（urls/http_ports 优先，否则 Server:Address+Port/DevelopmentPort/TestingPort）
   P->>P: AddStructuredLogging / AddInfrastructure / AddApplicationServices / AddWebApi
   P->>S: SnowIdLease.Acquire()（先抢发号租约，再访问数据库）
-  P->>B: Bootstrap.Initialize()（启动锁 → 结构检查 → 迁移 → 种子 → 各租户库）
+  P->>B: Bootstrap.Initialize()（启动锁 → 主库结构 → 主库种子 → 启用且有效的独立库结构）
   P->>P: PreviewOnly / ExitAfterInitialization 时直接 return（不起 HTTP）
   P->>P: Errors → UseSwagger → UseRouting → UseCors → SignatureGateway → UseAuthentication → UseAuthorization
   P->>P: MapHub("/hubs/realtime") + MapControllers
@@ -108,10 +110,10 @@ flowchart LR
   A1 -- 是 --> ACT["执行动作（按域名/tenantCode 定位租户）"]
   A1 -- 否 --> A2["auth.Authenticate → Access.Load(origin, target)"]
   A2 --> A3{"mustChangePassword?"}
-  A3 -- 是 --> A4["仅允许 auth/me · auth/logout · account/password · account/profile"]
+  A3 -- 是 --> A4["仅允许读取身份与资料、登出、改密"]
   A3 -- 否 --> A5{"AllowCrossTenant?"}
-  A5 -- 是 --> A6["仅平台身份可跨租户"]
-  A5 -- 否 --> A7["RequirePermission：任一权限码命中"]
+  A5 -- 是 --> A6["必须是宿主超管，包括已切入企业的超管"]
+  A5 -- 否 --> A7["RequirePermission，每个特性内至少命中一项"]
   A6 --> A7
   A7 --> A8["Query.ConfigureSize（当前租户分页上限）"]
   A8 --> A9["非 GET：db.TrackChanges() 记录变更快照"]
@@ -122,13 +124,13 @@ flowchart LR
 `ApiGuard` 关键事实：
 - `Order = -3000`，在动作执行前完成校验，在 `finally` 中写审计；
 - 审计 `LogType` 由 `Audits.Category(action, status)` 判定（`LOGIN` / `OPERATION` / `RUNTIME`）；
-- 审计写入目标库按 `entry.TenantId` 选择当前库或目标租户库；仅 `RUNTIME` 类失败时进入运行日志暂存（`RuntimeLogSpool`）。
+- `ApiGuard` 从 `access.Origin` 取原操作人，从当前工作域取 `TargetTenantId`。切企动作记录为 `CHANGE_TENANT`，操作审计按 `AuditLog.TenantId` 路由。仅运行日志写入失败时进入 `RuntimeLogSpool`。
 
 ### 3.3 认证与会话
 
 | 环节 | 实现 | 关键点 |
 | --- | --- | --- |
-| 登录 | `POST /api/v1/auth/login`（`AuthController` + `AuthService`） | 域名匹配租户（`Tenant.Host`），未匹配使用 `tenantId` 或平台租户；验证码按租户参数校验 |
+| 登录 | `POST /api/v1/auth/login`（`AuthController` 与 `AuthService`） | 实际域名命中时锁定企业。未命中且留空时进入宿主，选择企业则按目标企业校验账号与验证码 |
 | 令牌 | JWT（`ValidIssuer=LuXiu`、`ValidAudience=LuXiu.Web`、HS256、`ClockSkew=Zero`） | 访问令牌 2 小时；刷新令牌 7 天，轮换后旧令牌吊销（`RefreshTickets`） |
 | 会话存储 | `RedisSessions` / `MemorySessions`（`Sessions.cs`） | Redis 键 `{namespace}:{tenantId}:session:{userId}`，在线索引为有序集合 `{namespace}:active-users`；验证码用 `GETDEL` 原子消费（需 Redis ≥ 6.2） |
 | 会话失效 | `Session.ComputeStamp` | 由来源/目标租户 `session_stamp` 与用户 `SecurityStamp` 计算，停用、改密、到期即失效 |
@@ -140,62 +142,59 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  T["Tenant（sys_tenant）"] --> TT{"tenant_type"}
-  TT -- "1 共享库" --> S1["Store(主库连接, tenantId)<br/>全局过滤器 tenant_id = Owner"]
-  TT -- "2 独立库" --> S2["Store(租户连接 / SQLite tenant-&lt;configId&gt;.db)<br/>独立迁移账本 scope = TENANT"]
-  S1 --> M["主库 sys_schema_migration（MAIN）"]
-  S2 --> M2["租户库 sys_schema_migration（TENANT）"]
-  S1 --> F["QueryFilter：ISoftDelete !IsDeleted<br/>ITenantIdFilter TenantId == Owner"]
-  S2 --> F
+  O["Origin 原始操作人"] --> A["Access.Load"]
+  A --> T{"目标工作域"}
+  T -- "0 宿主" --> M["主库，宿主域"]
+  T -- "1 共享库模式" --> S1["主库，按企业过滤"]
+  T -- "2 独立库模式" --> S2["企业物理库，按企业过滤"]
+  S1 --> B["Store.Effective 按业务键合并"]
+  S2 --> B
+  M --> G["全局单份内置基线"]
+  G --> B
+  M --> U["全局菜单与企业功能授权"]
 ```
+
+`sys_tenant` 只登记真实企业。`SystemBranding` 表示宿主工作域，`Store.System = 0`。首次初始化有一名 `AccountType=999` 的超管，企业列表为空。企业开户只向目标数据域写入根组织、专用管理员和本地存储。物理库模型和配置合并详见[后端与数据底座](backend-and-data.md)。
+
+`GET /api/v1/tenants/switchable` 返回可进入的真实企业。超管通过 `POST /api/v1/auth/change-tenant` 提交企业 ID 切入，提交 `{"tenantId":"0"}` 返回宿主。切入后保留超管权限，`originTenantId` 仍为 `"0"`，`tenantId` 与 `actingTenant.id` 指向目标企业。前端安装新会话并重载菜单与配置。代管横幅在顶栏下常驻，审计记录原操作人及目标工作域。详见[登录与切换](../modules/iam-and-tenant.md)。
 
 | 机制 | 代码 | 规则 |
 | --- | --- | --- |
-| 路由 | `Database.For(Tenant)` / `Database.Route(Tenant)` | 独立库连接串用数据保护（`LuXiu.Db.v1`）加密存储，回读为掩码；SQLite 不支持从库 |
+| 路由 | `Database.Workspace`、`Database.For`、`Database.Route` | 按工作域选择存储。独立库主从连接加密保存并掩码返回，SQLite 不支持从库 |
 | 过滤 | `Store` 构造函数 | 每个 `Store` 独立 `SqlSugarClient`，同时注册软删除与租户过滤器，避免同异步流共享连接互相覆盖 |
 | 写入 | `Store.Add` / `Save` / `Remove` | `Save` 以 `Id + Version + tenant_id + !IsDeleted` 乐观锁更新，冲突抛 `VERSION_CONFLICT`；`Remove` 为软删除 |
 | 事务 | `Store.Atomic` / `AfterCommit` | 本地事务提交后执行回调，回滚丢弃；事件在事务内 `IEventPublisher.Publish` |
 | 审计主体 | `Actor` / `Database.SetActor` | `USER` / `SYSTEM` / `OPEN_API`；更新保留创建主体 |
 | 时区 | `Database.ConfigureSession` | MySQL 连接打开时 `SET time_zone = '+00:00'`；接口时区由 `Json:TimeZone` 控制 |
-| 多节点 | `SnowIdLease`、`IDistributedLock`、SignalR backplane | 共享 Redis 命名空间、签名密钥与 `Storage.Directory/keys` 密钥环，各节点不同 `SnowId__WorkerId` |
+| 多节点 | `SnowIdLease`、`IDistributedLock`、SignalR backplane | 共享 Redis 命名空间、签名密钥与 `Storage:Directory` 下的 `keys` 密钥环，各节点不同 `SnowId__WorkerId` |
 
 ### 3.5 RBAC 与数据权限链路
 
-```mermaid
-flowchart TB
-  U["User"] --> UR["sys_user_role"]
-  UR --> R["Role（status = 1）"]
-  R --> RM["sys_role_menu（可带 DataScope + OrgIds）"]
-  RM --> M["Menu（PermissionCode / Scope / BuiltIn / Revoked）"]
-  M --> P["Access.Permissions（权限码集合）"]
-  R --> RO["sys_role_org（自定义组织）"]
-  P --> V["Access.VisibleOrgs(action)"]
-  RM --> V
-  RO --> V
-  V --> C["Access.CheckRow(action, orgId, ownerId)"]
-```
+普通企业账号的可用节点取角色授权和企业功能授权的交集。父级未获授权或停用时整棵子树不可用。账号类型决定对这棵树的访问方式。
 
 | 规则 | 代码 | 说明 |
 | --- | --- | --- |
-| 菜单即权限 | `Access.EnabledMenus` / `TenantMenus` | 仅 `status=1 && !Revoked` 且在当前作用域（`OrganizationRules.InScope`）内的菜单参与授权；父级停用即移除子树 |
-| 角色授权 | `Access.Load` | 非管理员按 `UserRole → Role → RoleMenu` 计算 `Granted`；命中子节点且 `Implies(子权限, 父权限)` 时自动补父级 |
-| 权限码集合 | `Access.Load` 末尾 | `Admin`（超管 `AccountType=999` 或管理员 `888`）获得全部；否则仅 `Granted` 菜单的 `PermissionCode`，且非平台仅取 `BuiltIn` |
+| 导航树 | `Access.EnabledMenus`、`OrganizationRules.InScope` | 从主库加载启用的全局菜单，企业排除 `SuperAdminOnly`、`system.*` 及 `menus.manage` 节点。仅返回可达的树 |
+| 企业授权 | `Access.TenantMenus`、`FeaturePolicy.Limit` | 按当前 `GrantedMenuIds` 过滤并要求父节点可达。没有授权时结果为空 |
+| 普通账号 | `Access.Load` | 汇总启用角色及 `RoleMenu`，对可用节点核对授权，满足 `Implies` 时补父级读取权限。`directPermissions` 标识直接授予的权限 |
+| 企业管理员 | `AccountType=888` | 获得本企业可用菜单中的权限，不能突破企业功能授权 |
+| 宿主超管 | `Access.Super` | 来源域为 0 且账号类型为 999。可见全部启用导航，权限取全局菜单的所有非空权限码，导航停用不撤销超管的维护权限。切入企业后仍以原身份操作 |
 | 隐含关系 | `Access.Implies` | `*.manage` 隐含同模块 `*.view`；`oa.*`、`file.*`、`user.*` 有显式白名单 |
 | 数据范围 | `Access.VisibleOrgs` | 1 全部（返回 `null` 不限）｜2 本组织及以下｜3 仅本组织｜4 仅本人（`IncludesSelf`）｜5 自定义组织（`RoleOrg` 或授权行 `OrgIds`）；按动作合并多个角色 |
 | 行级校验 | `Access.CheckRow` | 范围不含该行且非「本人」时拒绝 |
-| 平台边界 | `Access.Require` | 非平台身份访问 `platform.*` 一律拒绝；`AllowCrossTenant` 仅平台可用 |
-| 功能上界 | `FeaturePolicy.Limit` | 套餐授权（`TenantFeatureGrant.GrantedMenuIds`）决定企业可用菜单上界；无授权记录时仅保留 `home`/`account`/`messages` 等基础页面 |
+| 跨域访问 | `ApiGuard`、`Access.Require` | 标有 `AllowCrossTenant` 的管理操作要求超管。签名开放接口另按应用域和端点授权执行 |
+| 授权上界 | `Access.Grantable` | 超管切入企业给角色授权时仍受目标企业可用菜单限制，不能下放超管专属节点 |
 | 授权下放约束 | `Roles.ValidateRole` | 操作者只能授予自身权限与可见部门范围内的权限与数据范围 |
 
 ## 4. 常见注意事项与 `AGENTS.md` 红线关联
 
-开发期按长期扩展需要选择架构、框架和设计体系，不因改动量或重构成本保留历史包袱。优先复用成熟、活跃、可离线使用的主流方案，引入新库前须向负责人说明并取得确认。
+开发期以长期扩展性为先，优先成熟主流框架，其次考虑活跃新框架，确无适用开源方案时才手写最小必要部分。新增第三方库前先向负责人说明并取得确认。
 
 1. **禁止外部认证自动开户与自助注册**（`AGENTS.md` 二.3）：代码仅支持「管理员人工开户 + 已绑定身份登录」，新增认证能力时不得引入 `AutoProvision`。
 2. **禁止写死业务数据与历史兼容**（二.1）。下拉选项来自字典或业务接口。前端按当前注册路由匹配地址，未匹配时显示缺失页。`tenant_type` 和 `data_scope` 直接使用当前字典标签，不做历史名称替换。
-3. **无代码默认值原则**（二.2）：默认值只能来自系统参数或字典 `isDefault=true`；`sessionStore.ts` 的 `initialStatus`/`initialChoice` 即遵循该规则（无默认项返回 `undefined`）。
-4. **行政区划**（二.4）：新系统与新租户 `sys_region` 为空，仅提供只读查询与高德同步，无内置旧区划种子。
+3. **无代码默认值原则**（二.2）：新建表单业务默认值只能来自系统参数或字典 `isDefault=true`，请求不得静默补填。该限制不允许删除数据库内置种子；`sessionStore.ts` 的 `initialStatus`/`initialChoice` 即遵循该规则（无默认项返回 `undefined`）。
+4. **行政区划**（二.4）初始为空。企业未自行同步时读取全局区划，使用自身高德 Key 同步后优先采用本企业数据，恢复后重新继承。
 5. **桌面与验证进程**（三.2）：默认不操作桌面鼠标、键盘或抢占焦点，不动用户原有浏览器标签页。本机 Visual Studio 已打开且后端代码改动需要重启运行中的后端（如 `5180`）时，已获授权直接通过该窗口重启后端调试会话，随后立即释放窗口控制并清理辅助进程。验证结束须关闭并复核临时标签页，停止额外启动的临时服务并确认端口释放。
-6. **Git 纪律**（三.4）：未经负责人明确指示，禁止 `git commit` / `git push`。
-7. **多节点部署必须共享**：Redis 命名空间、`Jwt:Secret`、`Storage.Directory/keys` 密钥环，并为每个节点分配不同 `SnowId__WorkerId`；否则会出现会话失效、密文无法解密或发号冲突。
-8. **旧连接串优先**：`ConnectionStrings:Main` 非空时忽略整个 `DataSource` 段；`Redis:Connection` 非空时忽略分字段 Redis 配置（命名空间仍独立生效），宿主启动时会打印告警但不会输出凭据。
+6. **Git 纪律**（三.4）：子 Agent 交付后由总控审核范围与差异，定向验收通过且无范围外未审核改动时，按阶段以中文提交并推送到 `origin/main`。
+7. **多节点部署必须共享**：Redis 命名空间、`Jwt:Secret`、`Storage:Directory` 下的 `keys` 密钥环，并为每个节点分配不同 `SnowId__WorkerId`；否则会出现会话失效、密文无法解密或发号冲突。
+8. **配置来源**。数据库与 Redis 的配置优先级、首次启动和只读预检见[运行配置](../../server/配置迁移对照.md)。

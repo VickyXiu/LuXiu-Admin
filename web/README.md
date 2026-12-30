@@ -62,8 +62,8 @@ pnpm install
 # 启动本地开发服务（默认 http://127.0.0.1:5173）
 pnpm run dev
 
-# 按后端导出的 OpenAPI 3.0.4 重新生成接口类型
-pnpm run generate:v1
+# 将 OPENAPI_FILE 指向后端导出的 OpenAPI 3.0.4 JSON，或直接把文件路径作为参数传入
+pnpm run generate:v1 $env:OPENAPI_FILE
 
 # 双语键一致性校验 + TypeScript 类型检查
 pnpm run typecheck
@@ -72,7 +72,7 @@ pnpm run typecheck
 pnpm run build
 
 # 运行定向单测（默认只跑受影响测试文件）
-pnpm exec vitest run tests/<目标测试文件>.test.ts
+pnpm exec vitest run tests/currentIdentity.test.ts tests/tenantOverrides.test.ts
 ```
 
 ---
@@ -81,6 +81,6 @@ pnpm exec vitest run tests/<目标测试文件>.test.ts
 
 1. **严禁手绘业务控件与手写业务 `<svg>`**：统一使用 TDesign 组件与纯离线图标库，所有业务按钮采用「图标 + 文字（4px 间距）」。
 2. **禁止写死业务选项与表单默认值**：下拉选项必须来自数据字典或后端接口；新建表单无系统参数/字典默认项时保持为空。
-3. **三端双语零差异**：`src/modules/localization/localeTexts.ts`、`englishFallbacks.ts` 与后端 `InterfaceTexts.json` 必须 100% 同集一致，通过 `node scripts/check_locale_keys.mjs` 校验。
+3. **三端双语零差异**：`src/modules/localization/localeTexts.ts`、`englishFallbacks.ts` 与后端 `InterfaceTexts.json` 必须同键同值。`node scripts/check_locale_keys.mjs` 校验前端词库与引用，另按[验收手册](../ops/工程对照与验收.md)逐值核对后端种子。
 4. **双端布局零退化**：桌面与手机（`390×844`）均保证 0 整页横向溢出、0 按钮裁切、列表主容器内部滚动且分页贴底；严禁界面裸露雪花数字 ID 或内部枚举码。
-5. **契约先行**：后端接口变动后须先同步 OpenAPI 并运行 `pnpm run generate:v1`，严禁手改 `src/types/v1.generated.ts`。
+5. **契约先行**：后端接口变动后须先同步 OpenAPI 并传入导出文件运行 `pnpm run generate:v1`，严禁手改 `src/types/v1.generated.ts`。

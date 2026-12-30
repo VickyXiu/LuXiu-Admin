@@ -7,7 +7,7 @@ code_paths:
   - server/src/LuXiu.Core/Infrastructure/StoragePaths.cs
   - web/src/modules/file/
   - web/src/modules/settings/SettingsPage.vue
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # 文件与对象存储（补充模块）：文件资料、存储配置、回收站与预览
@@ -21,8 +21,8 @@ updated: 2026-12-29
 | 关注点 | 真实代码路径 |
 | --- | --- |
 | 接口 | `server/src/LuXiu.Core/Modules/File/Api/{FilesController,StorageController,SignedFilesController}.cs` |
-| 业务服务 | `Services/TenantFiles.cs`、`Services/StorageConfigs.cs`、`Services/LocalFiles.cs`、`Services/IFileReference.cs` |
-| 领域规则 | `Domain/FilePreview.cs`（预览白名单与内容探测）、`Domain/StorageRules.cs`（端点校验） |
+| 业务服务 | `Services/TenantFiles.cs`、`Services/FilePreviews.cs`、`Services/StorageConfigs.cs`、`Services/LocalFiles.cs`、`Services/IFileReference.cs` |
+| 领域规则 | `Domain/FilePreview.cs`（预览类型、白名单解析与文件头签名）、`Domain/StorageRules.cs`（端点校验） |
 | 实体与契约 | `Entity/{FileObject,StorageConfig}.cs`、`Dto/{FileInputs,StorageInput,StorageProbe}.cs` |
 | 路径与目录 | `server/src/LuXiu.Core/Infrastructure/StoragePaths.cs`（`Storage:Directory`、`Files:Root` 解析） |
 | 引用保护实现 | `server/src/LuXiu.Application/Modules/Collaboration/Services/NoticeFiles.cs`（公告附件）、`server/src/LuXiu.Application/Modules/Oa/Services/OaEvidence.cs`（审批佐证） |
@@ -38,11 +38,11 @@ updated: 2026-12-29
 | `original_name` / `content_type` / `size_bytes` / `sha256` | 原始文件名、媒体类型、字节数、内容 SHA-256 |
 | `biz_type` / `biz_id` | 业务分类与业务标识（`AVATAR`、`SITE_LOGO`、`SITE_BACKGROUND`、`OA_EVIDENCE` 为内部专用，禁止通过公共上传接口伪造） |
 | 上传弹窗 | `settings.ts` 的文件表单仅保留 `bizType`，`SettingsPage.vue` 不再要求手工输入业务 ID。`uploadPolicy.ts` 仍允许业务调用方传入 `bizId`。`FileDetails.vue` 通过 `SysDict` 读取 `file_visibility` |
-| `org_id` / `owner_user_id` | 组织归属与所有者（旧记录沿用创建人） |
+| `org_id` / `owner_user_id` | 组织归属与所有者。所有者为空时按创建人判断归属 |
 | `description` / `tags` | 说明与标签数组 |
 | `visibility` | `SCOPE`（数据范围）/ `ORG`（本组织）/ `PRIVATE`（仅本人）；为空按 `SCOPE` 处理 |
 | `trashed_at` / `purge_at` | 移入回收站时间与按删除时保留期计算的清除时间 |
-| `preview_type` / `can_preview` | 上传时按内容识别的预览格式与当前是否可预览 |
+| `preview_type` / `canPreview`（接口） | 上传时按内容识别的预览格式与当前是否可预览 |
 
 ## 3. 可见范围与权限
 
@@ -67,7 +67,7 @@ flowchart TB
 | `file.view` | 列表、详情、回收站查看、下载兜底（`file.download` 缺失时） |
 | `file.upload` | 上传（同时校验 `CheckRow`） |
 | `file.download` | 下载与预览 |
-| `file.manage` | 编辑元数据、兼容各操作的兜底权限（`TenantFiles.Action` 在缺少具体权限时回退到 `file.manage`） |
+| `file.manage` | 编辑元数据或使用管理权限执行文件操作（`TenantFiles.Action` 在缺少具体权限时回退到 `file.manage`） |
 | `file.delete` / `file.restore` / `file.purge` / `file.transfer` | 移入回收站、恢复、彻底删除、转交 |
 
 `Access.Implies(子权限, 父权限)` 在授权加载时补父级。`file.upload`、`file.download`、`file.transfer`、`file.delete`、`file.restore`、`file.purge` 可补 `file.view`，`file.manage` 通过通用规则补查看。仅授予查看不会授予写权限。`TenantFiles.Action` 缺少具体操作码时检查 `file.manage`。下载优先检查 `file.download`，否则须直接授予 `file.view` 或 `file.manage`，仅推导出的查看权不足以下载或库选。
@@ -76,13 +76,16 @@ flowchart TB
 
 | 环节 | 规则 |
 | --- | --- |
+| 列表与详情 | `GET /api/v1/files`、`GET /api/v1/files/{id}` 需 `file.view`，另按数据范围、可见性与回收状态检查 |
+| 上传入口 | `POST /api/v1/files/upload` 需 `file.upload` 或 `file.manage`，提交文件及允许的归属字段 |
 | 限额 | `GET /api/v1/files/limits` 返回 `FileLimits`：单文件上限取「请求体限制（`Multipart:MaxFileSize`）与租户参数 `file.maxUploadMB`（默认 10 MiB）较小者」、允许/禁止扩展名、可用预览类型、回收站保留天数 |
 | 扩展名 | `file.blocked_extensions` 优先于 `file.allowed_extensions`；命中禁止或不在允许列表即 `FILE_NAME_INVALID` |
 | 文件名 | 非空、≤255、不含 `..`、不以 `.` 结尾、不含控制字符与 `<>:"/\|?*` |
 | 写入 | 先落本地对象（`FileMode.CreateNew`，64 KiB 缓冲流式写入并同时计算 SHA-256），超限即中止并删除临时文件；随后探测 `preview_type` 并写元数据；失败时回滚文件 |
-| 存储配置 | 必须存在启用且为默认的配置，否则 `STORAGE_UNAVAILABLE`；所有 provider 当前都写本地对象（`TenantFiles.SaveObject` 注释明确「Phase 4A uses local objects for every provider」） |
+| 存储配置 | 必须存在启用且为默认的配置，否则 `STORAGE_UNAVAILABLE`。`StorageSeed` 为宿主初始化本地配置，新企业开户单独创建本域本地配置。当前所有提供方的实际文件都由 `TenantFiles.SaveObject` 写入本地对象目录 |
+| 文件隔离 | `Files:Root` 未配置时使用 `Storage:Directory` 下的 `files`。对象键为 `{tenantId}/{相对目录}/{无连字符 GUID}`，相对目录可空。`LocalFiles.Resolve` 核对首段与当前租户、末段 GUID 及路径安全性，拒绝跨域访问和重解析点 |
 | 下载 | `GET /api/v1/files/{id}/download`（`file.view`/`file.download`）；`Download` 优先使用 `file.download`，缺失时要求直接授予 `file.view` 或 `file.manage` |
-| 预览 | `GET /api/v1/files/{id}/preview` → `FilePreview.Inline`：按 `file.preview_media_types` 白名单（空串禁用）、实际内容类型、`nosniff` 与沙箱响应头；文本仅按 UTF-8 纯文本；回收站文件不可预览 |
+| 预览 | `GET /api/v1/files/{id}/preview` → `FilePreviews.Inline`：按 `file.preview_media_types` 白名单（空串禁用）、实际内容类型、`nosniff` 与沙箱响应头；文本仅按 UTF-8 纯文本；回收站文件不可预览 |
 | 元数据 | `PUT /api/v1/files/{id}`（`file.manage`） |
 | 转交 | `PUT /api/v1/files/{id}/transfer`（`file.transfer` 或 `file.manage`）：校验来源与目标归属、目标组织必须启用且在可见范围内，保留创建者；`GET /api/v1/files/transfer-options` 提供最小可选用户与组织 |
 | 移入回收站 | `DELETE /api/v1/files/{id}`（`file.delete` 或 `file.manage`）：仅登记 `trashed_at` 与 `purge_at`（按删除时 `file.recycle_days`，默认 30 天），保留原对象与业务属性；被业务引用时拒绝（`FILE_REFERENCED`） |
@@ -108,7 +111,7 @@ flowchart TB
 | 默认项 | 同一作用域内仅一个默认项；切换前加锁；默认项不可停用或取消默认（`STORAGE_DEFAULT_PROTECTED`）；停用配置不可设为默认 |
 | 删除 | 默认项不可删；删除时清空凭据并把编码改为 `#deleted-<id>` 保留占用 |
 | 探活 | `LOCAL`：在配置目录创建并自动删除探测文件；云存储：校验端点格式并做 TCP 连通性测试（超时 `file.probe_timeout_ms`，默认 3000ms），**不验证云端鉴权、不向远端传输文件**；返回 `StorageProbe`（可达、provider、本地化说明、检查时间、延迟、端点/桶/区域/路径风格） |
-| 切换影响 | 在线默认项适用于各租户的新上传；文件在上传时确定存储，头像在上传时确定存储；停用旧配置仍允许历史对象按原位置读取与清理 |
+| 切换影响 | 切换默认存储只影响当前域的新上传；文件在上传时确定存储，头像在上传时确定存储；停用旧配置仍允许历史对象按原位置读取与清理 |
 
 ## 6. 常见注意事项与 `AGENTS.md` 红线关联
 
@@ -119,4 +122,3 @@ flowchart TB
 5. **敏感信息不外泄**：存储凭据、对象键（`stored_key`）不返回给前端；下载使用 `Content-Disposition` 文件名并过滤非法字符。
 6. **回收站不可逆**：超过保留期的对象禁止恢复；彻底删除前确认业务引用（公告附件、审批佐证）已解除。
 7. **多节点**：本地存储需要各实例的 `Files:Root`（或 `Storage:Directory/files`）指向同一私有文件卷；云存储配置需各实例共享同一数据保护密钥环。
-8. **Git 纪律**（三.4）：未经负责人明确指示，禁止 `git commit` / `git push`。

@@ -7,12 +7,12 @@ code_paths:
   - web/src/modules/devtools/
   - web/src/modules/menu/
   - web/scripts/shellIcons.ts
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # 开发工具（补充模块）：代码生成器、表单构建器、离线图标库
 
-**一句话结论**：开发工具模块包含「代码生成器（导入主库物理表元数据 → 保存配置 → 预览/下载 .NET + Vue 代码包，不写工作区、不执行 DDL）」「表单构建器（`sys_form_schema` 草稿与发布，24 栅格）」与「离线图标库浏览」三部分，均需 `ops.view` / `ops.manage` 权限，生成器在生产环境硬禁用。
+**一句话结论**：开发工具模块包含「代码生成器（导入当前工作域的物理表元数据 → 保存配置 → 预览/下载 .NET + Vue 代码包，不写工作区、不执行 DDL）」「表单构建器（`sys_form_schema` 草稿与发布，24 栅格）」与「离线图标库浏览」三部分，均需 `ops.view` / `ops.manage` 权限，生成器在生产环境硬禁用。
 
 > 本篇为实查后补充的独立核心模块文档（负责人确认的 5 个模块之外）。
 
@@ -44,6 +44,7 @@ updated: 2026-12-29
 | --- | --- |
 | 物理表 | `Tables(keyword)` 读取当前库表与列元数据；表名必须匹配 `\A[A-Za-z_][A-Za-z0-9_]{0,99}\z` 且排除 `sqlite_*`；内置表的说明优先取实体 XML 文档 |
 | 未导入表 | `GET /api/v1/devtools/codegen/db-tables` 过滤已存在配置的表 |
+| 已导入配置 | `GET /api/v1/devtools/codegen/tables`、`GET /api/v1/devtools/codegen/tables/{id}` 需 `ops.manage`。`GeneratorCatalog.cs` 通过 `db.Context` 读取当前域配置 |
 | 导入 | `POST /api/v1/devtools/codegen/tables/import`：`tableName`、`moduleName`（必填，≤64）、`templateCategory`（初次导入必须 `CRUD`）；表名唯一（冲突返回 `VERSION_CONFLICT`）；导入即生成基础预览校验 |
 | 默认列配置 | 新列的控件类型与查询方式取启用字典 `codegen_control_type`、`codegen_query_type` 的**默认项**（`isDefault`）；`inList` 取参数 `codegen.in_list`，`inForm` 取 `codegen.in_form` 且主键与保留列不加入表单 |
 | 保留列 | `EntityBaseTenant` 的公共列（`id`、`tenant_id`、`created_*`、`updated_*`、`is_deleted`、`version`）为保留列，属性名必须与 `Pascal(列名)` 一致 |
@@ -65,11 +66,11 @@ updated: 2026-12-29
 
 | 产物规则 | 说明 |
 | --- | --- |
-| 命名空间与路径 | `LuXiu.Generated.@{module}`；后端文件 `server/{module}/{Entity}*.cs`，前端 `web/src/modules/{module}/{Entity}Page.vue` |
-| 租户与软删除 | 生成代码按列自动追加 `tenant_id` 与 `is_deleted` 过滤；含 `tenant_id` 时使用 `access.Current`，否则仅平台可用 |
+| 命名空间与路径 | `LuXiu.Generated.@{module}`，命名空间中的连字符替换为下划线。后端文件 `server/{module}/{Entity}*.cs`，前端 `web/src/modules/{module}/{Entity}Page.vue` |
+| 工作域与软删除 | 生成代码按列追加 `tenant_id` 与 `is_deleted` 过滤。含 `tenant_id` 时使用 `access.Current`，否则须满足 `access.IsSystem`。生成的菜单配置使用 `superAdminOnly` 与 `permissionCode` |
 | 审计基类 | 若表包含全部公共审计列则继承 `EntityBaseTenant`/`EntityBase`；否则按列拼装 `EntityBaseId` + `ITenantIdFilter` + `ISoftDelete` |
 | 敏感列 | 列名匹配 `password\|secret\|token\|connection\|security_stamp\|encrypted\|hash\|access_key\|payload\|changes_json\|^ip$` 或实体上标 `[JsonIgnore]` 的列，生成属性时自动加 `JsonIgnore`，且不进入前端表单配置 |
-| 权限与菜单 | 完整写入模板以 `{module}.view` / `{module}.manage` 控制读写，输出 `Module.cs` 与 `.menu.json`。项目注册、菜单导入和路由接线仍由开发者完成。即时单表预览仅产出基础四文件，已保存的单表缺 `id` 时也仅输出基础四文件 |
+| 权限与菜单 | 完整写入模板以 `{module}.view` / `{module}.manage` 控制读写，另生成 `{Entity}Module.cs` 服务注册扩展和 `{Entity}.menu.json` 菜单配置，见 [GeneratorTemplates.cs](../../server/src/LuXiu.Core/Modules/Devtools/Services/GeneratorTemplates.cs)。即时单表预览仅产出基础四文件，已保存的单表缺 `id` 时也仅输出基础四文件 |
 | 预览与下载 | `GET /api/v1/devtools/codegen/tables/{id}/preview` 返回文件列表（路径、语言、内容）；`GET /api/v1/devtools/codegen/tables/{id}/download` 打包为 `code-{id}.zip`（UTF-8、无 BOM）；预览与下载同源，**服务端不写入项目文件、不自动执行生成代码** |
 | 接入要求 | 下载后需按项目规范复核主键、租户与组织归属、审计列、真实 SQL 类型与长度、字典选项、数据范围，并手工接线菜单、路由、模块注册与业务校验 |
 
@@ -100,7 +101,6 @@ updated: 2026-12-29
 1. **严禁手绘业务控件**（一.1）：代码高亮用 `highlight.js`，拖拽用 `vue-draggable-plus`，表单画布与打印画布均复用成熟库。
 2. **纯离线图标**（一.3）：图标库页面与菜单图标选择器只使用离线包与自定义 SVG 目录，禁止引用在线图标接口。
 3. **禁止写死业务数据**（二.1）：生成器的新列控件与查询方式取字典默认项（`codegen_control_type`、`codegen_query_type`），不得在代码中硬编码控件清单。
-4. **生成代码不是成品**：下载包不含模块注册、路由注册、菜单种子与业务校验，接入前必须按规范复核并补齐；生成器不向工作区写文件、不执行 DDL。
+4. **接入生成代码**。完整模板提供注册扩展和菜单配置，开发者须在宿主调用扩展、导入菜单、注册前端路由并补齐业务校验。生成器不向工作区写文件，不执行 DDL。
 5. **生产硬禁用**：`Codegen:Enabled` 在生产环境即使被覆盖为 true 也拒绝读取元数据与预览；仅非生产环境且显式开启时可用。
 6. **24 栅格一致**（一.6）：表单构建器画布与预览、OA 发起与详情共用 `components/formGrid.ts`。
-7. **Git 纪律**（三.4）：未经负责人明确指示，禁止 `git commit` / `git push`。

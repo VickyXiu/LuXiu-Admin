@@ -9,20 +9,20 @@ code_paths:
   - server/src/LuXiu.Core/Infrastructure/Workbooks.cs
   - server/src/LuXiu.Web.Entry/Infrastructure/Errors.cs
   - web/src/utils/apiClient.ts
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # 接口契约与错误体系：统一响应、错误码、验证码与认证、打印/导入导出/回调
 
-**一句话结论**：所有业务接口位于 `/api/v1`（健康检查在 `/health*`，开放接口在 `/api/v1/open`），成功统一返回 `Result<T>`，失败统一返回 `ErrorBody{code,message,details,traceId}`；错误码共 244 个且全部有中英文模板与 HTTP 状态，客户端按稳定 `code` 分支、用 `traceId` 联查。
+**一句话结论**：业务接口位于 `/api/v1`（健康检查在 `/health*`，开放接口在 `/api/v1/open`）。常规成功响应使用 `Result<T>`，文件与流式响应按各自契约传输。业务错误返回 `ErrorBody{code,message,details,traceId}`；错误码共 242 个且全部有中英文模板与 HTTP 状态，客户端按稳定 `code` 分支、用 `traceId` 联查。
 
 ## 1. 核心代码入口表
 
 | 关注点 | 真实代码路径 |
 | --- | --- |
-| 统一成功体与基类 | `server/src/LuXiu.Core/Infrastructure/Http/Api.cs`（`Result<T>`、`Api.Send/Done`、`CreatesResource`） |
+| 统一成功体与基类 | `server/src/LuXiu.Core/Infrastructure/Http/Api.cs`（`Result<T>`、`Api.Send`、`Api.Done`、`CreatesResource`） |
 | 错误体与异常 | `server/src/LuXiu.Core/Infrastructure/Http/ErrorBody.cs`、`server/src/LuXiu.Core/Localization/Fault.cs`、`server/src/LuXiu.Web.Entry/Infrastructure/Errors.cs` |
-| 错误目录 | `server/src/LuXiu.Core/Localization/ErrorCodes.cs`（244 常量）、`ErrorCatalog.cs`（244 条状态 + 中英文）、`BuiltInErrorMessageLocalizer.cs`、`IErrorMessageLocalizer.cs` |
+| 错误目录 | `server/src/LuXiu.Core/Localization/ErrorCodes.cs`（242 常量）、`ErrorCatalog.cs`（242 条状态 + 中英文）、`BuiltInErrorMessageLocalizer.cs`、`IErrorMessageLocalizer.cs` |
 | 错误与标签本地化 | `server/src/LuXiu.Core/Modules/Configuration/Services/LocalizedErrors.cs`、`server/src/LuXiu.Core/Localization/{OutputLabels,BuiltInLabels}.cs`、`Infrastructure/Http/RequestLanguage.cs` |
 | 分页 | `server/src/LuXiu.Core/Infrastructure/Pagination.cs`（`Query`、`Page<T>`） |
 | 权限与作用域特性 | `server/src/LuXiu.Core/Infrastructure/Http/{Permissions,OpenScopeAttribute}.cs` |
@@ -40,10 +40,10 @@ updated: 2026-12-29
 | 事实 | 值 |
 | --- | --- |
 | 业务前缀 | `/api/v1`（控制器 `[Route("api/v1/...")]`；`Signed*Controller.cs` 为同域开放接口分部类，路由写绝对路径 `/api/v1/open/...`） |
-| 控制器 / 动作 | 63 个 `*Controller.cs` 文件合并分部类后为 49 个控制器类型。461 个动作方法对应 462 个 HTTP 方法与路径组合，`EmployeeAccountController.Disconnect` 同时声明两个 DELETE 路由 |
-| 生成类型对照 | `v1.generated.ts` 的 350 条路径共 462 个操作，与控制器逐项匹配。错误翻译和审批条件以 `{value,label}[]` 返回选项，打印记录则返回同结构的分页项，权限按各接口单独检查 |
+| 控制器 / 动作 | 63 个 `*Controller.cs` 文件，按程序集区分同名类型并合并分部类后为 49 个控制器。475 个动作方法对应 476 个 HTTP 方法与路径组合，`EmployeeAccountController.Disconnect` 同时声明两个 DELETE 路由 |
+| 生成类型 | OpenAPI 3.0.4 与 [v1.generated.ts](../../web/src/types/v1.generated.ts) 的 364 条路径、476 个操作和控制器逐项匹配。接口按 GET 216、POST 147、PUT 67、DELETE 40、PATCH 6 统计 |
 | 报表来源 | `GET /api/v1/report-datasets/source-options`（`datasets.manage`）返回 `data`，`GET /api/v1/reports/options`（`report.view` 或 `report.manage`）返回 `data.sources`。两处均为 `ReportSourceOption[]`，每项含 `value`、`label`、`fields`。字段及筛选候选值见[报表目录与选项](../modules/reporting-and-datasets.md) |
-| 按模块分布（文件 / 类型 / 动作） | Tenancy 11/9/78、Organization 6/4/59、Configuration 12/9/67、File 3/2/30、Operations 7/6/46、OpenApi 4/4/21、Devtools 2/2/18、Collaboration 9/6/53、Oa 4/4/57、Reporting 5/3/32 |
+| 按模块分布（文件 / 类型 / 动作） | Tenancy 11/9/79、Organization 6/4/59、Configuration 12/9/73、File 3/2/30、Operations 7/6/48、OpenApi 4/4/23、Devtools 2/2/18、Collaboration 9/6/55、Oa 4/4/57、Reporting 5/3/33 |
 | 健康检查 | `GET /health`、`GET /health/live`、`GET /health/ready`（`MonitoringController`，`[AllowAnonymous]`） |
 | 公共语言包 | `GET /api/v1/languages/active`、`GET /api/v1/languages/{code}/bundle`（`[AllowAnonymous]`） |
 | 实时 | `/hubs/realtime`（SignalR） |
@@ -57,18 +57,43 @@ public record Result<T>(T Data, string TraceId, string Code = "OK", string Messa
 
 - `Api.Send(data)`：POST 且 `CreatesResource(path)` 为真时返回 **201**，否则 200；`TraceId` 取 `Activity.Current?.Id ?? HttpContext.TraceIdentifier`。
 - `Api.Done()`：返回 `Result<bool>`（`data: true`）。
-- `CreatesResource` 明确排除：认证相关路径、`/api/v1/oa/tasks/*` 与 `/api/v1/oa/instances/*` 下动作、`/api/v1/roles/*`、`/api/v1/exports/*`、`/api/v1/notifications/*`、`/api/v1/notices/*`、`/api/v1/org-imports/*`、以及以 `/revoke`、`/ip`、`/retry`、`/render`、`/retire`、`/restore`、`/sync`、`/sync-amap`、`/merge`、`/transfer`、`/reset-admin-password`、`/preview`、`/preview-route`、`/publish`、`/query`、`/export`、`/kick`、`/unlock`、`/run`、`/clear`、`/avatar`、`/trigger`、`/rotate-secret`、`/test`、`/reset-password` 结尾的路径。
+- [Api.CreatesResource](../../server/src/LuXiu.Core/Infrastructure/Http/Api.cs) 排除认证、账号验密、开放用户批量调动和开放公告动作，也排除审批任务与实例、角色、导出、通知、公告、组织导入等路径下的动作。以 `/reset`、`/restore`、`/test`、`/preview`、`/query`、`/export` 等结尾的操作同样返回 200。路径和后缀的完整判断见该方法。
 
 ### 2.3 分页与主键
 
 | 规则 | 实现 |
 | --- | --- |
 | 请求 | `Query`：`page`（从 1 开始）、`pageSize`、`keyword`、`sortBy`、`sortOrder`（`asc`/`desc`）、`status` |
-| 生效容量 | `ApiGuard` 对每个 `Query` 参数调用 `page.ConfigureSize(parameters, parameters.MaximumPageSize)`：未显式指定时用当前租户 `pagination.defaultSize`，上限为 `pagination.max_size`（内置 100）；越界抛 `PAGE_SIZE_INVALID`（`details.min/max`） |
+| 生效容量 | `ApiGuard` 对每个 `Query` 参数调用 `page.ConfigureSize(parameters, parameters.MaximumPageSize)`：未显式指定时用当前租户 `pagination.defaultSize`，上限为 `pagination.max_size`（内置 100）；越界抛 `PAGE_SIZE_INVALID`（`details.min`、`details.max`） |
 | 响应 | `Page<T>(items, total, page, pageSize)`；`page` 字段序列化为 `page` |
 | 排序 | `Query.Read` 只接受映射到真实列且未标 `[JsonIgnore]` 的属性，否则 `SORT_FIELD_INVALID`；非主键排序追加 `id` 同向排序保证稳定 |
 | 导出 | `ExportAll = true` 时忽略分页，最多 10000 行，超出抛 `EXPORT_LIMIT_EXCEEDED` |
-| 主键 | `long` 雪花 ID，**接口以十进制字符串传输**（Swagger `MapType<long>` → `string`，前端 `validId` 校验） |
+| 主键 | `long` 主键以十进制字符串传输，Swagger 将 `long` 映射为 `string`。宿主域标识为 `"0"`。OA 表单的 [validId](../../web/src/modules/oa/formModel.ts) 只接受正整数形式的关联标识，不能用来判断宿主域 |
+
+### 2.4 企业配置恢复默认
+
+以下 12 个 POST 操作都不发送请求体，成功状态码为 200。路径标识和查询参数见下表，成功后读取 `data` 并刷新对应视图。页面使用查询结果中的稳定 ID 或编码，按 `canReset` 和管理权限展示操作。单键恢复另看 `overriddenKeys`。审计列按 [logPresentation.ts](../../web/src/modules/operations/logPresentation.ts) 中的资源名与动作联合解释，区分配置恢复、密码重置和文件还原。
+
+| 方法与路径 | 所需权限 | `data` 类型 | 审计映射 | 作用范围 |
+| --- | --- | --- | --- | --- |
+| `POST /api/v1/dict-items/{id}/reset` | `dict.manage` | `DictItem` | `Dict.RESETITEM` | 移除当前企业的选项覆盖，保留同组其他自建项 |
+| `POST /api/v1/parameters/{id}/reset` | `settings.manage` | `Parameter` | `Parameters.RESET` | 仅可恢复企业可覆盖的参数。审批扫描间隔与任务联动 |
+| `POST /api/v1/languages/{id}/reset` | `languages.manage` | `Language` | `Languages.RESET` | 恢复语种目录配置，独立于界面词条内容 |
+| `POST /api/v1/languages/{code}/bundle/reset` | `languages.manage` | `LanguageBundle` | `Languages.RESTORE` | 可带查询参数 `key` 与草稿 `version`。不传键恢复整包，指定键时同步恢复草稿与发布值 |
+| `POST /api/v1/regions/reset` | `settings.manage` | `Boolean` | `Regions.RESET` | 移除本企业区划并重新使用全局区划 |
+| `POST /api/v1/notification-rules/{businessType}/reset` | `settings.manage` | `NotificationRuleView` | `NotificationRules.RESET` | 仅移除当前企业该业务规则覆盖，返回最新全局值，剔除宿主 Webhook 地址及开关 |
+| `POST /api/v1/notification-templates/{id}/reset` | `settings.manage` | `NotificationTemplateView` | `NotificationTemplates.RESET` | 按业务类型、渠道和语种恢复模板 |
+| `POST /api/v1/report-datasets/{id}/reset` | `datasets.manage` | `ReportDataset` | `ReportDatasets.RESET` | 恢复内置数据集并清除当前企业对此数据集的授权增量 |
+| `POST /api/v1/open-api/settings/{code}/reset` | `settings.manage` | `EndpointPolicy` | `OpenPolicies.RESET` | 恢复企业域端点的策略 |
+| `POST /api/v1/open-api/defaults/reset` | `settings.manage` | `OpenDefaults` | `OpenPolicies.RESETDEFAULTS` | 恢复开放应用的默认策略 |
+| `POST /api/v1/audit/archive-settings/reset` | `ops.manage` | `LogArchiveSetting` | `Archive.RESET` | 恢复归档策略及关联任务 |
+| `POST /api/v1/ops/tasks/{id}/reset` | `ops.manage` | `ScheduledTask` | `Operations.RESETTASK` | 恢复业务任务，按任务类型联动归档策略或审批扫描参数 |
+
+### 2.5 业务译文与表结构
+
+- `GET /api/v1/lang-texts/menu-options` 需要 `languages.manage`，返回扁平树节点 `{id,parentId,title,sortNo}[]`。维护译文无需菜单管理权限。列表 `GET /api/v1/lang-texts` 和详情 `GET /api/v1/lang-texts/{id}` 均由服务端填充只读 `targetLabel`。
+- `DELETE /api/v1/lang-texts/{id}` 需要 `languages.manage`。删除企业覆盖时回到全局译文，自建记录按本域删除。其与界面语言包恢复是独立操作，详见[语言与词条](../modules/system-config.md)。
+- `GET /api/v1/operations/schema/tables` 需要 `ops.view`，可用 `keyword` 过滤。返回 `TableDiff[]`，包括 `tableName`、`entity`、`exists`、`columns`、`missingColumns`、`extraColumns`、`relations`。结构浏览只查询，详见[运维与审计](../modules/ops-and-audit.md)。
 
 ## 3. 统一错误体系
 
@@ -86,14 +111,14 @@ flowchart LR
 | --- | --- |
 | `ErrorBody` | `record ErrorBody(string Code, string Message, object Details, string TraceId)` |
 | `Fault` | `Status` 取自 `ErrorCatalog.All[code].Status`；快捷构造 `Denied()`（`FORBIDDEN`）、`Login()`（`UNAUTHORIZED`）、`Missing()`（`NOT_FOUND`）、`Conflict()`（`VERSION_CONFLICT`）、`Duplicate()`（`DUPLICATE`）、`Http(status)`（401/403/404/405/415/429/5xx 映射） |
-| 目录规模 | `ErrorCodes` 244 个常量 ↔ `ErrorCatalog` 244 条 `ErrorDefinition(Status, Chinese, English)` |
-| 错误翻译候选 | `GET /api/v1/lang-texts/error-options` 需 `languages.manage`。`LanguageTextsController.ErrorOptions` 将 `ErrorCatalog.All` 的 244 项按错误码（`StringComparer.Ordinal`）排序，返回 `TranslationErrorOption[]`，`value` 为错误码，`label` 为请求语言对应的英文或中文内置提示。 |
+| 目录规模 | `ErrorCodes` 242 个常量 ↔ `ErrorCatalog` 242 条 `ErrorDefinition(Status, Chinese, English)` |
+| 错误翻译候选 | `GET /api/v1/lang-texts/error-options` 需 `languages.manage`。`LanguageTextsController.ErrorOptions` 将 `ErrorCatalog.All` 的 242 项按错误码（`StringComparer.Ordinal`）排序，返回 `TranslationErrorOption[]`，`value` 为错误码，`label` 为请求语言对应的英文或中文内置提示。 |
 | 状态分布示例 | 400 参数/业务校验（`OA_FLOW_INVALID`、`FIELD_TOO_LONG` 等）、401 认证（`UNAUTHORIZED`、`EXTERNAL_AUTH_FAILED`）、403 权限（`FORBIDDEN`、`OA_ACTION_DISABLED`、`EXTERNAL_IDENTITY_UNBOUND`）、404（`NOT_FOUND`、`ENDPOINT_NOT_FOUND`）、409 并发与状态（`VERSION_CONFLICT`、`OA_INSTANCE_CLOSED`、`OA_TASK_CLOSED`、`OA_DEFINITION_UNAVAILABLE`、`MIGRATION_CONFLICT`）、429 限流（`TOO_MANY_REQUESTS`、`OA_REMIND_LIMITED`）、502 外部依赖（`REGION_AMAP_REJECTED`、`REGION_AMAP_FAILED`）、500（`INTERNAL_ERROR`） |
 | 动态参数 | 模板参数放 `details`（如 `FIELD_TOO_LONG` 带 `field`/`max`；`MODEL_VALIDATION_FAILED` 带 `details.fields` 字段名数组；租户到期带字符串 `details.tenantId`）；**不回传绑定器原始消息或用户提交的值** |
 | 模型校验 | `RequestLanguage.Validation` 只暴露公开参数/属性名（驼峰），无字段名时返回 `REQUEST_BODY_INVALID` |
 | 数据库译文 | `LocalizedErrors` 优先查 `SysErrorCode`（实体 ID `0` + 大写错误码）的译文，查无或服务不可用时回退内置双语目录，并回写 `Content-Language` |
 | 语言选择 | `RequestLanguage.Resolve` 按 `Accept-Language` 权重匹配启用语种（精确优先，其次同主语言），无匹配优先 `zh-CN`；响应加 `Vary: Accept-Language` |
-| 前端处理 | `apiClient.ApiError` 暴露 `status`/`body`/`retryAfterSeconds`/`code`；`resolveApiErrorMessage` 优先同语种业务译文，过滤含堆栈/网络诊断的消息 |
+| 前端处理 | `apiClient.ts` 导出的 `ApiError` 暴露 `status`/`body`/`retryAfterSeconds`/`code`；`resolveApiErrorMessage` 优先同语种业务译文，过滤含堆栈/网络诊断的消息 |
 
 ## 4. 验证码与认证流程
 
@@ -143,14 +168,14 @@ sequenceDiagram
 
 | 规则 | 实现 |
 | --- | --- |
-| 域名定位 | `Tenant.Host` 精确匹配（去端口、小写）；`tenantCode` 与域名冲突抛 `TENANT_HOST_MISMATCH`；未匹配使用 `tenantId` 或平台租户 |
-| 切换租户 | 先 `GET /api/v1/tenants/switchable` 读取候选，再 `POST /api/v1/auth/change-tenant` 提交 `tenantId`。 `Access.CanSwitch`（超管或配置 `Memberships:{原用户ID}:{目标租户ID}`）与 `CanEnter`；普通账号不会凭相同用户名获得其他租户权限 |
+| 域名定位 | 实际请求域名命中时锁定企业，登录页隐藏选择框。企业编码或标识冲突返回 `TENANT_HOST_MISMATCH`。统一入口未选择企业时登录宿主域 `"0"` |
+| 切换工作域 | `GET /api/v1/tenants/switchable` 列出可进入的真实企业。`POST /api/v1/auth/change-tenant` 提交 `tenantId`，超管传目标企业 ID 切入、传 `"0"` 返回。`isSuperAdmin` 保持为真，`originTenantId` 与 `actingTenant` 区分操作人来源和当前企业。详见[身份与审计](../modules/iam-and-tenant.md) |
 | 强制改密 | `mustChangePassword` 时仅允许 `auth/me`、`auth/logout`、`account/password`、`account/profile`（PUT 也会被拦截），其余返回 `PASSWORD_CHANGE_REQUIRED` |
 | 登录锁定 | 租户参数 `login.maxAttempts`（默认 5）、`login.lockMinutes`（默认 15）；锁定按已配置的规则通知管理员（`AccountLocks` + `ILockNotification`） |
 | 会话上限与时限 | `auth.session_limit`（初值 0 不限）、`auth.session_idle_minutes`（60）、`auth.session_max_minutes`（720）、`auth.session_limit_apply`、`auth.session_time_apply` |
 | 一次性凭据 | `auth.credential_delivery`（MANUAL/EMAIL）、`auth.temporary_minutes`（30）；创建/重置密码仅一次返回初始密码 |
 | 账号找回 | `auth.recovery_mode`（ADMIN/EMAIL）；`POST /auth/forgot` → `POST /auth/recover`；邮箱确认 `PUT /account/email` → `POST /auth/confirm-email`；链接有效期 `ParameterSeed.AccountLinkMinutes = 30` |
-| 外部认证 | `GET /auth/providers?tenantCode=`；OAuth state 5 分钟单次使用；LDAP 走 `POST /account/bindings/ldap`；`GET /account/bindings`、`DELETE /account/bindings/{id}`；**未绑定身份一律 403 `EXTERNAL_IDENTITY_UNBOUND`，同名账号不自动关联** |
+| 外部认证 | `GET /auth/providers?tenantCode=`。OAuth 通过 `POST /auth/oauth/{providerId}/authorize` 发起，state 5 分钟单次使用。LDAP 登录用 `POST /auth/ldap`，已登录本人绑定用 `POST /account/bindings/ldap`。本人可用 `GET /account/bindings` 查询、`DELETE /account/bindings/{id}` 解绑。未绑定登录返回 403 `EXTERNAL_IDENTITY_UNBOUND`，同名账号不自动关联 |
 | 绑定姓名 | `POST /api/v1/auth/oauth/{providerId}/callback` 绑定成功时读取 `data.binding.externalName`。LDAP 绑定读取 `data.externalName`，本人绑定列表读取 `data[].externalName`。缺少有效姓名时均返回空字符串，见[认证集成](../modules/iam-and-tenant.md) |
 
 ## 5. 通用集成机制
@@ -189,7 +214,7 @@ sequenceDiagram
 
 | 机制 | 规则 |
 | --- | --- |
-| 文件预览 | `FilePreview.Inline`：按 `file.preview_media_types` 白名单（空串禁用）、实际内容类型、`X-Content-Type-Options: nosniff` 与沙箱响应头；文本仅按 UTF-8 纯文本处理 |
+| 文件预览 | `FilePreviews.Inline`：按 `file.preview_media_types` 白名单（空串禁用）、实际内容类型、`X-Content-Type-Options: nosniff` 与沙箱响应头；文本仅按 UTF-8 纯文本处理 |
 | 实时推送 | `/hubs/realtime`：连接校验 JWT 与有效会话；客户端处理 `forceLogout`、`notificationChanged`、`pendingChanged`，重连后重新拉取未读数与待办 |
 | 幂等 | 开放接口写操作要求 `Idempotency-Key`（8–128 位 `[a-zA-Z0-9._:-]`），成功复用返回 `Idempotency-Replayed: true` |
 | 追踪 | 每次响应带 `traceId`；审计、开放调用与任务日志均可按 `traceId` 联查 |
@@ -202,4 +227,3 @@ sequenceDiagram
 4. **禁止在界面上裸露雪花 ID 与内部枚举码**（一.7）：接口层已把 `long` 映射为字符串并由 `OaReader.Names`、`OutputLabels`、`actionLabel` 等映射为可读名称，前端不得再直接展示 ID 或未翻译枚举。
 5. **打印模板不得执行代码**：`PrintDocument` 只接受静态选项，新增元素类型或选项需同步更新白名单与前端工具箱。
 6. **导入模板列顺序固定**：工作簿禁止公式，提交前必须先预检；存在异常行时须显式传 `skipErrors=true`。
-7. **Git 纪律**（三.4）：未经负责人明确指示，禁止 `git commit` / `git push`。

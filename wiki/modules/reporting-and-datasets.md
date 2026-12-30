@@ -6,7 +6,7 @@ code_paths:
   - server/src/LuXiu.Application/Modules/Reporting/
   - web/src/modules/reporting/
   - web/src/modules/printing/
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # 报表与数据集（补充模块）：数据集目录与授权、统计报表、打印模板
@@ -40,13 +40,7 @@ updated: 2026-12-30
 
 **目录预选列从完整来源字段中筛选。** [ReportDatasetSeed](../../server/src/LuXiu.Application/Modules/Reporting/Services/ReportDatasetSeed.cs) 按各来源的字段顺序生成 `ColumnsJson`（接口字段 `columnsJson`），去掉原始主键 `id` 和以 `Id` 结尾的字段，保留编辑器能映射为组织名称的 `orgId`。四个数据集按表中顺序分别预选 9、9、7、7 列。来源字段仍可供查询和打印使用。此变更不改写已保存的报表定义 `configJson.columns`。
 
-| 时机 | 处理范围 |
-| --- | --- |
-| 平台初始化与升级 `Apply` | 在空库中创建 4 个内置数据集。后续补齐缺失项，并按下述条件修复已有记录 |
-| 共享库与独立库开户 `CopyTo` | [TenantSnapshot](../../server/src/LuXiu.Core/SeedData/TenantSnapshot.cs) 只复制 `GrantConfigured=false` 的数据集，分配新 ID，副本保持未配置授权。即使平台尚未补修，也会在写入前修正匹配的副本，不改平台原件 |
-| 启用的既有企业 `UpgradeTenant` | 允许启动补种时，逐一处理共享库与独立库。只修复现有记录，不补建缺失、已删除或开户时因授权未复制的数据集 |
-
-补修要求记录为已知编码的内置数据集，且 `ColumnsJson` 与旧版完整来源字段数组的序列化文本逐字相同，新旧清单确有差异。前三个数据集会去掉 `id`，组织人员汇总原本就不含 `id`。写入时再核对租户、主键、内置标志、未删除状态、版本和原列值，仅更新 `ColumnsJson`。管理员自选列、改过的列序、非内置记录及授权配置均保留。重复执行无新增写入，见[空库与存量回归测试](../../server/tests/LuXiu.Tests/EmptyDatabaseBootstrapTests.cs)。
+`ReportDatasetSeed.HasData` 生成 4 个全局条目，由 `ISqlSugarEntitySeedData<ReportDataset>` 在主库补种，标记 `BuiltIn=true`，用 `SeedId.For<ReportDataset>` 生成稳定标识。按确定性主键检查，已有条目不改写。新企业不写数据集副本。企业修改内置定义后保留同一标识，仅保存本域覆盖，自建数据集只属于本域。
 
 自建数据集可用上述编码作为 `sourceType`（`ReportFields.Source`：内置取 `code`，自建取小写 `sourceType`），**不接受 SQL**；未识别的来源返回 `DATASET_SOURCE_UNSUPPORTED`。
 
@@ -54,13 +48,14 @@ updated: 2026-12-30
 
 | 规则 | 实现 |
 | --- | --- |
-| 目录归属 | [Reports.Main](../../server/src/LuXiu.Application/Modules/Reporting/Services/Reports.cs) 使用 `db.Context`，由 `Access` 选择当前租户。`sys_report_dataset` 和 `sys_report_dataset_grant` 都在 `ApplicationSchema.BusinessTables` 中。共享库按租户隔离，独立库在本企业库读写 |
-| 可见性 | `Reports.Available()` 同时要求数据集启用、租户可用、当前身份有来源权限。`grant_configured=false` 只跳过名单检查，不绕过租户隔离。显式配置后还须有当前租户的有效授权。内置按 `Code`，自定义按 `SourceType` 确定来源，两类都检查 `ReportFields.Permission` |
+| 目录归属 | [Reports.Main](../../server/src/LuXiu.Application/Modules/Reporting/Services/Reports.cs) 使用 `db.Context`。`Store.Effective<ReportDataset>` 按编码合并全局内置项与本域数据，业务明细始终从当前域按权限查询。共享库按租户隔离，独立库写本企业库 |
+| 可见性 | `Reports.Available` 要求数据集启用且有 `ReportFields.Permission` 对应的来源权限。`HasGrantList` 只接受本域记录的 `grantConfigured`，全局名单不会下发。未配置只跳过名单检查。显式配置后须有本域启用授权，空名单表示拒绝 |
 | 授权维护 | [ReportDatasetsController.Tenants](../../server/src/LuXiu.Application/Modules/Reporting/Api/ReportDatasetsController.cs) 从主库租户表中只取 `db.Context.Owner` 作为候选。`PUT /api/v1/report-datasets/{id}/grants` 需 `datasets.manage`，传入其他租户会触发 `DATASET_GRANT_INVALID`。保存名单后 `grant_configured=true`，空名单撤销可用资格 |
 | 目录来源 | `GET /api/v1/report-datasets/source-options` 只需 `datasets.manage`。`ReportDatasetsController.Sources` 调用 `Reports.Sources`，`data` 为 [ReportSourceOption](../../server/src/LuXiu.Application/Modules/Reporting/Dto/ReportOptions.cs) 数组，不返回租户数据集、授权名单或组织。每项含来源编码 `value`、当前语言名称 `label` 和按定义顺序排列的 `fields: ReportField[]`，字段结构为 `{key,label,numeric}` |
 | 标签来源 | [ReportFields.Describe](../../server/src/LuXiu.Application/Modules/Reporting/Domain/ReportFields.cs) 同时提供来源字段、数据集字段和 `Filters` 的名称。`orgId` 为「所属组织 / Organization」，`department` 为「组织名称（文本）/ Organization name (text)」，与 `orgName`「组织名称 / Organization name」区分。见[双语与权限测试](../../server/tests/LuXiu.Tests/ReportingTests.cs) |
 | 目录维护 | `GET /api/v1/report-datasets`、`POST /api/v1/report-datasets`、`PUT /api/v1/report-datasets/{id}`、`DELETE /api/v1/report-datasets/{id}`、`GET /api/v1/report-datasets/{id}`、`GET /api/v1/report-datasets/tenant-options`（均需 `datasets.manage`）；内置数据集不可改编码、来源须与编码一致、不可删除（`DATASET_PROTECTED`）；`columnsJson` 必须是合法 JSON（`Documents.Validate`） |
-| 隔离验证 | `ReportsUseFullScopedResultForSummaryAndCsv` 覆盖共享库与独立库的隔离及跨租户拒绝。开户复制范围见上节 |
+| 恢复默认 | `POST /api/v1/report-datasets/{id}/reset` 需 `datasets.manage`。`Reports.ResetDataset` 在同一事务内删除本域覆盖及本域对此数据集的授权，返回当前全局定义，其他企业名单不变 |
+| 隔离验证 | [报表测试](../../server/tests/LuXiu.Tests/ReportingTests.cs) 核对数据可见性、汇总和导出。[全局基线测试](../../server/tests/LuXiu.Tests/GlobalBaselineTests.cs) 覆盖共享库和独立库恢复默认 |
 
 ## 3. 报表定义与字段计划
 
@@ -72,7 +67,7 @@ updated: 2026-12-30
 
 | 能力 | 规则 |
 | --- | --- |
-| 分组 | 请求与保存定义只使用 `groupBy`。`ReportPlan` 按请求值、保存值、空数组的顺序取首个非空引用，显式 `[]` 取消分组。前端 `reportPlan.ts`、`ReportDesigner.vue` 与后端均不再从 `dimensions` 读取分组；数量 ≤ `report.max_dimensions`（默认 8）、不可重复、必须是来源字段 |
+| 分组 | 请求与保存定义只使用 `groupBy`。`ReportPlan` 按请求值、保存值、空数组的顺序取首个非空引用，显式 `[]` 取消分组。前端 `reportPlan.ts` 和 `ReportDesigner.vue` 与服务端共用分组字段。分组数量 ≤ `report.max_dimensions`（默认 8）、不可重复、必须是来源字段 |
 | 指标 | `metrics`（仅 `count` 与数值字段，`readRate` 自动按 `ratio` 处理）或 `aggregates`（`count`/`min`/`max`/`avg`/`sum`，非 `count` 必须是数值字段；别名须匹配 `\A[A-Za-z][A-Za-z0-9_]{0,63}\z` 且不得与来源字段冲突）；有分组而无指标时自动补 `count` |
 | 列 | `columns` 必须是「分组 + 指标」或全部来源字段的子集；数量 ≤64、不可重复、不可为空 |
 | 排序 | `sort{key, direction}`，`key` 必须在允许列中，`direction` 为 `ASC`/`DESC` |
@@ -86,7 +81,7 @@ flowchart TB
   Q["POST /api/v1/reports/{id}/query 或 /export"] --> A["access.Require(report.view)"]
   A --> B["Check(datasetId)：可用数据集 + 来源权限"]
   B --> C["报表必须启用（REPORT_DISABLED）"]
-  C --> D["Limits()：default ≤ maxPageSize ≤ maxExportRows ≤ maxSourceRows，均以平台预算为上限"]
+  C --> D["Limits()：default ≤ maxPageSize ≤ maxExportRows ≤ maxSourceRows，按当前域生效值逐级限幅"]
   D --> E["new ReportPlan(source, configJson, request, limits)"]
   E --> F["ReportFacts.Read(plan, summary, english)：按 MaxSourceRows 读事实行，CheckTime 超时"]
   F --> G["summary 汇总（分页前计算）→ plan.Execute(facts, summary)"]
@@ -97,7 +92,7 @@ flowchart TB
   J --> K
 ```
 
-| 预算参数（租户可调低，平台为上限） | 默认值 |
+| 预算参数（`Parameters.Limit` 读取当前域生效参数） | 内置值 |
 | --- | --- |
 | `report.default_page_size` / `report.max_page_size` | 20 / 200 |
 | `report.max_source_rows` / `report.max_export_rows` | 10000 / 5000 |
@@ -118,7 +113,7 @@ flowchart TB
 
 `Reports.Options` 与目录列表 `Reports.Catalog` 按 `ReportFields.Source` 返回实际来源。内置组织人员汇总的 `sourceType` 为 `org_staff_summary`。`datasets[].filters[]` 中 `orgId` 标为「所属组织」，使用组织选择器，`department` 标为「组织名称（文本）」，使用文本输入。`Reports.Options` 读取本地化字典。`ReportFields.FilterKeys` 提供 `keyword`、来源字段和组织人员汇总的额外 `status`。`FilterDictionary` 将文件 `state` 映射到 `file_state`，公告 `status` 映射到 `notice_status`，其余状态用 `common_status`。`employeeStatus`、`noticeType`、`priority` 分别用 `employee_status`、`notice_type`、`notice_priority`。`ReportPlan` 在服务端再次校验筛选键和值。
 
-`ReportCriteria.vue` 按接口返回顺序渲染，隐藏 `id`，`orgId` 使用可见组织列表。无选项定义时用文本输入，空选项数组仍是下拉。旧选值已不可见时显示禁用的 `—`，允许清空。`DefinitionPage.vue` 和 `ReportResults.vue` 不以数据集或组织编号代替缺失名称。
+`ReportCriteria.vue` 按接口返回顺序渲染，隐藏 `id`，`orgId` 使用可见组织列表。无选项定义时用文本输入，空选项数组仍是下拉。已选值不可见时显示禁用的 `—`，允许清空。`DefinitionPage.vue` 和 `ReportResults.vue` 不以数据集或组织编号代替缺失名称。
 | `POST /api/v1/open/reports/{id}/query` | 开放应用签名（`reports.query`） |
 
 导出表头取列标签（重复时回退为列键），枚举与状态通过 `OutputLabels` 映射为当前语言文案，文件由 `Workbooks.Export` 生成（防公式注入、上限 10000 行）。
@@ -130,6 +125,7 @@ flowchart TB
 | 模板 | `sys_print_template`（`code`、`name`、`category`、`paper_size`、`orientation`（`PORTRAIT`/`LANDSCAPE`）、`layout_json`、`binding_json`、`status`、`published_version`、`retired_at`） |
 | 版本 | `sys_print_template_version`（`version_no`、`binding_json`、`page_json`、`layout_json`、`published_at`、`published_by_name`）；发布时生成快照，草稿修改不影响已发布内容 |
 | 绑定 | `binding.type`：`user` / `org` / `notice` / `file` / `report`（需 `reportId`）/ `oa`（可指定 `definitionId`）；保存与发布均校验绑定权限（`Templates.CanBind`） |
+| 模板详情 | `GET /api/v1/print-templates/{id}` 需 `print.view`，在当前工作域读取模板 |
 | 业务源 | `GET /api/v1/print-templates/bindings` 返回当前身份可读的业务源字段与「可打印报表」（`Reports.Printable`：启用报表 + 字段计划可用；超出预算或无效的历史定义不可用于新绑定） |
 | 业务记录 | `GET /api/v1/print-templates/{id}/record-options` 要求 `print.view` 和来源读取权限，按 `keyword` 分页搜索，返回 `Page<PrintRecordOption>`。`value` 是字符串主键，`label` 是可读名称。省略 `versionId` 时取草稿绑定，传入时使用本模板的发布快照。无绑定或报表绑定返回空页。 |
 | 渲染 | `POST /api/v1/print-templates/{id}/render`（`print.view`）：按 `recordId` 或报表 `query` 读取授权数据；`versionId` 可选且必须属于当前模板；退役后仅保留查看与样例预览（`PRINT_RETIRED`） |
@@ -175,4 +171,3 @@ flowchart TB
 4. **禁止手绘业务控件**（一.1）：图表用 ECharts、打印用 hiprint、条码用 JsBarcode/bwip-js。
 5. **预算不可静默截断**：超出源行数、导出行数或查询超时一律返回 `REPORT_BUDGET_EXCEEDED`，不得对结果静默截断。
 6. **数据范围**：报表执行取 `report.view` 与来源权限的数据范围交集；范围标签明确区分「全部组织」与「授权范围」。
-7. **Git 纪律**（三.4）：未经负责人明确指示，禁止 `git commit` / `git push`。

@@ -7,12 +7,12 @@ code_paths:
   - server/src/LuXiu.Web.Entry/Infrastructure/SignatureGateway.cs
   - server/src/LuXiu.Core/Infrastructure/Access.cs
   - web/src/modules/openapi/
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # 开放接口网关（补充模块）：应用与密钥、签名认证、幂等与重放、调用记录
 
-**一句话结论**：开放接口通过 `SignatureGateway` 中间件在模型绑定前完成「限流 → 原始正文摘要 → HMAC 验签 → 端点策略 → 幂等认领」，业务入口统一在 `/api/v1/open/`；目录共 72 个端点，默认仅启用 3 个，其余由平台按需开启。
+`SignatureGateway` 在模型绑定前校验签名和时效、限流、检查端点策略并处理幂等。请求路径统一以 `/api/v1/open/` 开头。主库维护 72 项全局策略，默认启用 3 项。企业可覆盖企业域策略和默认额度。
 
 > 本篇为实查后补充的独立核心模块文档（负责人确认的 5 个模块之外）。
 
@@ -33,9 +33,9 @@ updated: 2026-12-29
 
 | 维度 | 分布 |
 | --- | --- |
-| 域 | `PLATFORM` 11 个（平台运营、平台审计）｜`TENANT` 61 个（组织、账号、角色、字典、参数、公告、文件、审计、报表、打印、菜单、语种、消息） |
+| 域 | `SYSTEM` 11 个（概览及企业管理 9 个、系统日志查询 2 个），`TENANT` 61 个（组织、账号、角色、字典、参数、公告、文件、审计、报表、打印、菜单、语种、消息） |
 | 载荷类型 | `READ` 32｜`WRITE` 32｜`ISSUE` 2（开户、账号创建）｜`UPLOAD` 2（文件、公告附件）｜`BINARY` 4（文件下载、公告附件下载、审计导出 ×2） |
-| 初始启用 | 仅 `orgs.read`、`users.read`、`notices.write`（`OpenCatalog.Seed`），其余端点策略 `Enabled=false`，由平台在 `PUT /api/v1/open-api/settings/{code}` 逐一开启 |
+| 初始启用 | `OpenCatalog.Seed` 按编码补齐全局策略，只有 `orgs.read`、`users.read`、`notices.write` 默认启用。`PUT /api/v1/open-api/settings/{code}` 按当前域维护策略 |
 | 目录项 | `code`、`method`、`path`、中英文描述、`realm`、`payload`、关联权限码（部分为空，如 `menus.read`、`languages.read`、`messages.read`） |
 | 策略 | `sys_open_api_endpoint`：`enabled`、`maintenance`、`rate_limit_per_min`（可为 null 表示不单独限流）、`record_mode`（`SUMMARY` / `METADATA`） |
 | 记录模式选项 | `OpenPolicies.vue` 使用会话字典 `open_record_mode` 的 `value` 和 `label`，不自动选中首项 |
@@ -43,24 +43,24 @@ updated: 2026-12-29
 
 ### 签名范围、请求方法与路径
 
-下表取自 `OpenCatalog.All`。末列为目录关联的权限码，空值不表示免签。授权范围还受应用和策略限制。
+下表逐项对应 `OpenCatalog.All`。末列为空仍须签名。宿主应用只可访问系统域端点，企业应用只可访问企业域端点。`OpenGovernance` 在宿主域维护全部基线，企业只读取和维护企业域策略。验签时按应用归属域读取生效策略。
 
 | 域 | 范围码 | 请求 | 载荷 | 关联权限 |
 | --- | --- | --- | --- | --- |
 | TENANT | `orgs.read` | `GET /api/v1/open/orgs` | READ | `dept.view` |
 | TENANT | `users.read` | `GET /api/v1/open/users` | READ | `user.view` |
 | TENANT | `notices.write` | `POST /api/v1/open/notices` | WRITE | `notice.create` |
-| PLATFORM | `platform.tenant.overview` | `GET /api/v1/open/platform/overview` | READ | `platform.tenants.view` |
-| PLATFORM | `platform.tenant.list` | `GET /api/v1/open/platform/tenants` | READ | `platform.tenants.view` |
-| PLATFORM | `platform.tenant.detail` | `GET /api/v1/open/platform/tenants/{id}` | READ | `platform.tenants.view` |
-| PLATFORM | `platform.tenant.create` | `POST /api/v1/open/platform/tenants` | ISSUE | `platform.tenants.manage` |
-| PLATFORM | `platform.tenant.update` | `PATCH /api/v1/open/platform/tenants/{id}` | WRITE | `platform.tenants.manage` |
-| PLATFORM | `platform.tenant.status` | `PUT /api/v1/open/platform/tenants/{id}/status` | WRITE | `platform.tenants.manage` |
-| PLATFORM | `platform.tenant.grants.read` | `GET /api/v1/open/platform/tenants/{id}/grants` | READ | `platform.tenants.view` |
-| PLATFORM | `platform.tenant.grants.write` | `PUT /api/v1/open/platform/tenants/{id}/grants` | WRITE | `platform.tenants.manage` |
-| PLATFORM | `platform.tenant.grants.history` | `GET /api/v1/open/platform/tenants/{id}/grant-changes` | READ | `platform.tenants.view` |
-| PLATFORM | `platform.log.login.list` | `GET /api/v1/open/platform/logs/login` | READ | `audit.view` |
-| PLATFORM | `platform.log.operation.list` | `GET /api/v1/open/platform/logs/operations` | READ | `audit.view` |
+| SYSTEM | `system.tenant.overview` | `GET /api/v1/open/overview` | READ | `system.tenants.view` |
+| SYSTEM | `system.tenant.list` | `GET /api/v1/open/tenants` | READ | `system.tenants.view` |
+| SYSTEM | `system.tenant.detail` | `GET /api/v1/open/tenants/{id}` | READ | `system.tenants.view` |
+| SYSTEM | `system.tenant.create` | `POST /api/v1/open/tenants` | ISSUE | `system.tenants.manage` |
+| SYSTEM | `system.tenant.update` | `PATCH /api/v1/open/tenants/{id}` | WRITE | `system.tenants.manage` |
+| SYSTEM | `system.tenant.status` | `PUT /api/v1/open/tenants/{id}/status` | WRITE | `system.tenants.manage` |
+| SYSTEM | `system.tenant.grants.read` | `GET /api/v1/open/tenants/{id}/grants` | READ | `system.tenants.view` |
+| SYSTEM | `system.tenant.grants.write` | `PUT /api/v1/open/tenants/{id}/grants` | WRITE | `system.tenants.manage` |
+| SYSTEM | `system.tenant.grants.history` | `GET /api/v1/open/tenants/{id}/grant-changes` | READ | `system.tenants.view` |
+| SYSTEM | `system.log.login.list` | `GET /api/v1/open/system/logs/login` | READ | `audit.view` |
+| SYSTEM | `system.log.operation.list` | `GET /api/v1/open/system/logs/operations` | READ | `audit.view` |
 | TENANT | `tenant.department.create` | `POST /api/v1/open/orgs` | WRITE | `dept.manage` |
 | TENANT | `tenant.department.update` | `PATCH /api/v1/open/orgs/{id}` | WRITE | `dept.manage` |
 | TENANT | `tenant.department.status` | `PUT /api/v1/open/orgs/{id}/status` | WRITE | `dept.manage` |
@@ -134,7 +134,7 @@ sequenceDiagram
   G->>G: 校验正文大小（普通 1 MiB；表单用 Multipart:MaxRequestSize）并流式计算 SHA-256
   G->>A: Verify(key, method, rawTarget, timestamp, nonce, bodyHash, signature, scopeCode, keyId)
   A->>A: SignatureRules.Validate（时间戳 ±300 秒；随机串 1–128 可打印 ASCII 且不含逗号）
-  A->>A: 按 AppKey 解析租户（48 位十六进制前 16 位为租户 ID；兼容 32 位旧标识）
+  A->>A: 校验 AppKey 为 48 位十六进制，前 16 位解析为宿主 0 或真实企业 ID
   A->>A: 取密钥（默认主密钥或 X-Key-Id 指定），DataProtection 解密
   A->>A: SignatureRules.Matches（固定时间比较 HMAC-SHA256）
   A->>A: 校验应用启用与有效期、AllowedScopes 含该端点、端点域与租户一致、端点策略启用且非维护
@@ -151,9 +151,9 @@ sequenceDiagram
 | 签名原文 | `HTTP 方法` + `带查询串的原始路径` + `时间戳` + `随机串` + `原始正文 SHA-256 小写十六进制`，以 LF 连接、末尾无换行；签名值为 HMAC-SHA256 小写十六进制（64 位） |
 | 代理要求 | 需保留原始路径、查询串顺序与编码 |
 | 密钥 | `sys_open_api_key`：密文（DataProtection `LuXiu.OpenApp.v1` + AppKey）、是否主密钥、过期时间、吊销时间；创建与轮换时**仅一次**返回明文密钥 |
-| 轮换 | `POST /api/v1/open-api/apps/{id}/rotate-secret`（`graceMinutes` 0–10080，0 表示立即撤销旧密钥）；可并行签发（`POST /api/v1/open-api/apps/{id}/keys`）与独立吊销（`POST /api/v1/open-api/apps/{id}/keys/{keyId}/revoke`）；仅有摘要的旧应用返回 `requiresRotation` |
+| 轮换 | `POST /api/v1/open-api/apps/{id}/rotate-secret`（`graceMinutes` 0–10080，0 表示立即撤销旧密钥）；可并行签发（`POST /api/v1/open-api/apps/{id}/keys`）与独立吊销（`POST /api/v1/open-api/apps/{id}/keys/{keyId}/revoke`）；缺少加密密钥的应用返回 `requiresRotation=true` |
 | 应用标识 | 新建应用 `AppKey = {租户ID:x16}{GUID:N}`（48 位十六进制） |
-| 授权范围 | `allowedScopes` 必须属于本域目录；`grants` 按目录项指定 `tenantIds`（平台应用，最多 500 且必须存在）或 `orgIds`（租户应用，最多 500 且必须启用），二者互斥且端点需支持对应范围 |
+| 授权范围 | `allowedScopes` 必须属于本域目录；`grants` 按目录项指定 `tenantIds`（系统域应用，最多 500 且必须存在）或 `orgIds`（租户应用，最多 500 且必须启用），二者互斥且端点需支持对应范围 |
 | 身份绑定 | `Access.LoadApplication`：不授予员工或管理员角色；权限来自目录项关联的菜单权限码；`tenant.notice.upload` 额外要求 `file.upload` 并授予 `notice.view`；组合操作不能扩大底层数据权限 |
 | 错误码 | `OPEN_API_SIGNATURE_INVALID`、`OPEN_API_TIMESTAMP_INVALID`、`OPEN_API_SCOPE_FORBIDDEN`、`OPEN_API_SCOPE_INVALID`、`OPEN_API_APP_INACTIVE`、`OPEN_API_SECRET_ROTATION_REQUIRED`、`OPEN_API_BODY_TOO_LARGE`、`OPEN_API_RATE_LIMITED`、`OPEN_DISABLED`、`OPEN_MAINTENANCE`、`OPEN_POLICY_INVALID`、`OPEN_API_LIMIT_INVALID` |
 
@@ -180,6 +180,8 @@ sequenceDiagram
 | `GET /api/v1/open-api/calls`、`GET /api/v1/open-api/calls/{id}`、`GET /api/v1/open-api/calls/{id}/attempts`、`GET /api/v1/open-api/calls/{id}/items`、`GET /api/v1/open-api/batches` | `openapi.view` |
 | `GET /api/v1/open-api/settings`、`GET /api/v1/open-api/defaults` | `settings.view` 或 `settings.manage` |
 | `PUT /api/v1/open-api/settings/{code}`、`PUT /api/v1/open-api/defaults` | `settings.manage` |
+| `POST /api/v1/open-api/settings/{code}/reset` | `settings.manage`，移除当前企业一项端点策略覆盖，返回继承的 `EndpointPolicy` |
+| `POST /api/v1/open-api/defaults/reset` | `settings.manage`，移除企业默认额度覆盖，返回全局 `OpenDefaults`。不改变逐端点策略 |
 | 直达配置页 | `SettingsPage.vue`、`AppCatalog.vue` 进入 `/open-api/settings`，前端需 `settings.manage`。读取策略的 GET 接口也接受 `settings.view` |
 | 密钥标签 | `GET /api/v1/open-api/apps/{id}/keys` 返回 `keyLabel`（创建时间和八位十六进制短标记）。`AppKeys.vue` 在列表和吊销确认中使用标签。`AppCatalog.vue` 不展示应用或密钥数字主键 |
 | 批次资源 | `GET /api/v1/open-api/calls/{id}/items` 需 `openapi.view`。当前用户批处理返回本地化 `resourceType` 和可空 `resourceName`。仅有 `user.view` 且 `users.Visible()` 组织范围内可见时才补真实姓名。`CallTimeline.vue` 无名称显示 `—`，不回退 `resourceId` |
@@ -194,5 +196,4 @@ sequenceDiagram
 3. **默认按钮常显置灰**（一.5）：密钥吊销、端点开关等操作在条件不满足时常显 `disabled`。
 4. **无代码默认值**（二.2）：应用必须显式提交状态、每分钟请求上限与授权范围；端点策略更新须提交 `rateLimitPerMin`（显式 `null` 取消单端点上限）。
 5. **生产前置**：多节点必须共享 Data Protection 密钥环与 Redis 命名空间；时间戳允许 ±300 秒，客户端时钟需同步。
-6. **最小授权**：新端点默认关闭，需平台逐一开启；应用授权不得超出目录项声明的权限与数据范围。
-7. **Git 纪律**（三.4）：未经负责人明确指示，禁止 `git commit` / `git push`。
+6. **最小授权**：应用的范围码、数据范围和域均须通过校验，策略开启后仍须单独向应用授权。

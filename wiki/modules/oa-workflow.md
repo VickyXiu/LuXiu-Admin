@@ -9,7 +9,7 @@ code_paths:
   - web/src/modules/oa/
   - web/src/modules/devtools/pages/FormBuilderPage.vue
   - web/src/modules/printing/
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # OA 审批与流程引擎：24 栅格表单、通用流程引擎与 hiprint 打印
@@ -107,7 +107,7 @@ updated: 2026-12-29
 
 **发起申请入口**　 [StartPage.vue](../../web/src/modules/oa/StartPage.vue) 按关键词调用 `GET /api/v1/oa/definitions/available`，用 `collectPaginatedItems` 取齐授权范围内的接口分页，再按启用的 `oa_process_category` 统计和分组。未匹配分类显示「未分类」。页面展示全部匹配卡片，保留上方分类和搜索栏，`useViewportRoom` 让卡片区占满余高并内部滚动，无底部分页条。
 
-卡片仅显示离线图标、可读流程名和发起操作。名称缺失时显示 `—`，不显示内部编码、主键或技术字段。切换到非原租户或缺少 `definitionId` 时卡片禁用。见[跨页分组与双端布局测试](../../web/tests/oaPages.test.ts)。
+卡片仅显示离线图标、可读流程名和发起操作。名称缺失时显示 `—`，不显示内部编码、主键或技术字段。当 `session.inOriginTenant` 为假（如宿主超管切入企业）或缺少 `definitionId` 时卡片禁用。见[跨页分组与双端布局测试](../../web/tests/oaPages.test.ts)。
 
 ```mermaid
 sequenceDiagram
@@ -126,20 +126,22 @@ sequenceDiagram
   P-->>U: 201 + 实例
 ```
 
-`OaRuntime.Start` 用 `YitIdHelper.NextId()` 生成实例主键，另由 [OaSerialNumber.Create](../../server/src/LuXiu.Application/Modules/Oa/Domain/OaSerialNumber.cs) 生成 `OA-yyyyMMdd-XXXXXXXXXXXX`。日期按上海时区取发起日，末段为从 `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` 中独立随机选取的 12 个字符，排除 `I`、`O`、`0`、`1`。唯一索引为 `(TenantId, SerialNo)`。检索、通知摘要、台账和打印字段 `process.serialNo` 使用业务单号，接口的实例 ID 仍用于定位记录。`ApprovalCenter.vue` 与 `ApprovalDetail.vue` 通过 `readableOaName` 显示单号，缺失或不可读时显示 `—`。旧库由 [迁移 20261229_001](../foundation/backend-and-data.md) 同步单号和同租户通知摘要。
+`OaRuntime.Start` 用 `YitIdHelper.NextId()` 生成实例主键，另由 [OaSerialNumber.Create](../../server/src/LuXiu.Application/Modules/Oa/Domain/OaSerialNumber.cs) 生成 `OA-yyyyMMdd-XXXXXXXXXXXX`。日期按上海时区取发起日，末段为从 `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` 中独立随机选取的 12 个字符，排除 `I`、`O`、`0`、`1`。唯一索引为 `(TenantId, SerialNo)`。检索、通知摘要、台账和打印字段 `process.serialNo` 使用业务单号，接口的实例 ID 仍用于定位记录。`ApprovalCenter.vue` 与 `ApprovalDetail.vue` 通过 `readableOaName` 显示单号，缺失或不可读时显示 `—`。
 
 ### 4.1 任务动作（`OaTasksController`）
 
 | 动作 | 接口 | 权限 | 规则 |
 | --- | --- | --- | --- |
+| 任务详情 | `GET /oa/tasks/{id}` | `oa.task.view` | 按当前任务投影审批单详情 |
+| 佐证附件 | `POST /oa/tasks/{id}/evidence` | `oa.task.approve` | `multipart/form-data` 上传，关联当前任务 |
 | 同意 | `POST /oa/tasks/{id}/approve` | `oa.task.approve` | 可同时提交本节点可编辑字段、佐证附件、手写签名；委派任务只收集意见不形成最终票；后签完成后回到原任务 |
 | 拒绝 | `POST /oa/tasks/{id}/reject` | `oa.task.approve` | 直接办结为 `REJECTED` |
 | 退回 | `GET /oa/tasks/{id}/return-nodes` → `POST /oa/tasks/{id}/return` | `oa.task.approve` | 只能退回发起人或本轮已完成的审批节点（同一并行网关的其他分支不算前驱）；退回发起人时按 `resubmitMode` 决定 `RESTART`（清空进度）或 `DIRECT_BACK`（保留已完成节点与网关选择） |
 | 转办 | `POST /oa/tasks/{id}/transfer` | `oa.task.transfer` | 重新指派并重置时限 |
 | 委派 | `POST /oa/tasks/{id}/delegate` | `oa.task.delegate` | 生成 `DELEGATE` 子任务，原任务 `BLOCKED`，受托人意见返回后 `RESUME` |
-| 前加签 / 后加签 / 减签 | `POST /oa/tasks/{id}/add-before`、`/add-after`、`/remove-sign` | `oa.task.sign` | 生成 `PRE_SIGN` / `POST_SIGN` 子任务；减签只能移除同批次未办理任务 |
+| 前加签 / 后加签 / 减签 | `POST /oa/tasks/{id}/add-before`、`POST /oa/tasks/{id}/add-after`、`POST /oa/tasks/{id}/remove-sign` | `oa.task.sign` | 生成 `PRE_SIGN` / `POST_SIGN` 子任务；减签只能移除同批次未办理任务 |
 | 抄送 | `POST /oa/tasks/{id}/cc` | `oa.task.cc` | 抄送当前节点可见内容 |
-| 签收 / 释放 | `POST /oa/tasks/{id}/claim`、`/unclaim` | `oa.task.approve` | 候选池（`candidatePool=true`）任务需先签收；签收后同批其他候选人变为 `RESERVED` |
+| 签收 / 释放 | `POST /oa/tasks/{id}/claim`、`POST /oa/tasks/{id}/unclaim` | `oa.task.approve` | 候选池（`candidatePool=true`）任务需先签收；签收后同批其他候选人变为 `RESERVED` |
 | 批量同意 | `POST /oa/tasks/batch-approve` | `oa.task.approve` | 1–100 条不重复待办；逐项独立提交，需签名或缺必填字段的任务跳过并返回原因码 |
 | 我的待办 / 抄送 | `GET /oa/tasks`、`GET /oa/tasks/cc`、`GET /oa/tasks/cc/{id}`、`PUT /oa/tasks/cc/{id}/read` | `oa.task.view` / `oa.cc.view` | 仅 `activated_at` 非空的任务赋予查看权（未轮到即取消的任务无查看权） |
 
@@ -157,7 +159,7 @@ sequenceDiagram
 | 佐证下载 | `GET /oa/instances/{id}/evidence/{fileId}` | 与详情同级权限 |
 | 评论 | `GET /api/v1/oa/instances/{id}/comments`、`POST /api/v1/oa/instances/{id}/comments` | 与详情同级权限（只能提醒本单有效参与人） |
 
-### 4.3 子流程（`OaChildren` + `OaBinding`）
+### 4.3 子流程（`OaRuntime.StartChild` 与 `OaBinding`）
 
 | 规则 | 说明 |
 | --- | --- |
@@ -175,7 +177,7 @@ sequenceDiagram
 | 计时 | 任务激活时 `due_at = now + hours`，`timeout_at` 为空表示未处理 |
 | 扫描 | 任务 `oa_sla`（间隔参数 `oa.sla_scan_ms`，默认 60000ms，范围 1000–3600000）；`OaSchedule.Run` 按 ID 游标每批 100 条扫描 `PENDING && due_at <= now && timeout_at == null`，逐条独立事务，单条失败不回滚其他 |
 | 动作 | `REMIND` 记录 `TIMEOUT` + `REMIND` 并催办；`ESCALATE` 转交指定人或当前办理人上级（不重置时限）；`AUTO_APPROVE` / `AUTO_REJECT` 直接形成表决 |
-| 统计 | `OaLedger.Statistics` 按 `TIMEOUT` 记录聚合节点超时排行 |
+| 统计 | [OaProcesses.Statistics](../../server/src/LuXiu.Application/Modules/Oa/Services/OaLedger.cs) 按 `TIMEOUT` 记录聚合节点超时排行 |
 
 ### 4.5 离岗代理（`OaDelegates` + `OaRuntime.Receiver`）
 
@@ -239,4 +241,3 @@ sequenceDiagram
 6. **无代码默认值**（二.2）：表单字段默认值只能来自参数或字典默认项；`StartDialog` 不得为下拉自动选第一项。
 7. **流程定义不得跨租户复用**：导出 JSON 不含回调与实例，导入必须使用新编码并重新校验引用；子流程版本在发布时锁定，运行中不得追随草稿。
 8. **回调安全**：URL 必须为公网 HTTPS，密钥仅写入、修改地址必须重设密钥；事件正文不含表单字段、评论、签名与人员资料。
-9. **Git 纪律**（三.4）：未经负责人明确指示，禁止 `git commit` / `git push`。

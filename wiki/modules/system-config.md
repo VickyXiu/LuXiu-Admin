@@ -10,21 +10,21 @@ code_paths:
   - web/src/modules/configuration/
   - web/src/modules/settings/
   - web/src/modules/localization/
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # 系统配置与本地化：业务字典（SysDict）、系统参数、行政区划与三端双语文本
 
-**一句话结论**：系统配置模块由「两级字典（类型 + 字典项）+ 102 个内置系统参数（含本地化 `optionLabels`）+ 只读行政区划（高德同步）+ 语种/词条/字段译文」组成，全部按当前租户隔离；前端中英文目录与后端种子逐键逐值一致，每种语言各 3209 键。
+字典、系统参数和内置语言包在主库各维护一份全局基线。企业读取基线并叠加自己的改动。区划按整套数据选择来源，字段译文按目标和语言解析。三端内置目录每种语言各 3201 键。
 
 ## 1. 核心代码入口表
 
 | 关注点 | 真实代码路径 |
 | --- | --- |
 | 字典 | `server/src/LuXiu.Core/Modules/Configuration/Api/{DictController,SignedDictController}.cs`、`Services/DictionaryService.cs`、`Domain/DictionaryRules.cs`、`Services/IDictionaryReferences.cs`、`Entity/{DictType,DictItem}.cs`、`SeedData/{Dictionaries,DictionarySeed}.cs` |
-| 系统参数 | `server/src/LuXiu.Core/Modules/Configuration/Api/{ParametersController,SignedParametersController,ReminderSettingsController}.cs`、`Services/{Parameters,PlatformSettings,SecretValues}.cs`、`Dto/EffectiveParameter.cs`、`Entity/Parameter.cs`、`SeedData/ParameterSeed.cs` |
-| 行政区划 | `server/src/LuXiu.Core/Modules/Configuration/Api/RegionsController.cs`、`Services/{RegionSync,RegionSyncWorker,AmapDistrictClient}.cs`、`Domain/AmapRegionTree.cs`、`Entity/Region.cs` |
-| 语种与译文 | `server/src/LuXiu.Core/Modules/Configuration/Api/{LanguagesController,LanguageTextsController,ContentTranslationsController,SignedLanguagesController}.cs`、`Services/{LanguageService,Translations,LocalizedErrors,CacheInvalidated}.cs`、`Domain/TranslationKeys.cs`、`Entity/{Language,LangText,InterfacePack}.cs`、`server/src/LuXiu.Core/SeedData/{LanguageSeed,InterfacePackSeed}.cs` |
+| 系统参数 | `server/src/LuXiu.Core/Modules/Configuration/Api/{ParametersController,SignedParametersController,ReminderSettingsController}.cs`、`Services/{Parameters,ParameterManagement,RuntimeSettings,SecretValues}.cs`、`Dto/EffectiveParameter.cs`、`Entity/Parameter.cs`、`SeedData/ParameterSeed.cs` |
+| 行政区划 | `server/src/LuXiu.Core/Modules/Configuration/Api/RegionsController.cs`、`Services/{RegionDirectory,RegionSync,RegionSyncWorker,AmapDistrictClient}.cs`、`Domain/AmapRegionTree.cs`、`Entity/Region.cs` |
+| 语种与译文 | `server/src/LuXiu.Core/Modules/Configuration/Api/{LanguagesController,LanguageTextsController,ContentTranslationsController,SignedLanguagesController}.cs`、`Services/{LanguageService,Translations,ContentTranslations,LocalizedErrors,TranslationTargets,InterfaceDelta}.cs`、`Domain/TranslationKeys.cs`、`Entity/{Language,LangText,InterfacePack}.cs`、`server/src/LuXiu.Core/SeedData/{LanguageSeed,InterfacePackSeed}.cs` |
 | 本地化输出 | `server/src/LuXiu.Core/Localization/{OutputLabels,BuiltInLabels,BuiltInErrorMessageLocalizer,ErrorCatalog}.cs`、`SeedData/InterfaceTexts.json` |
 | 前端字典 | `web/src/modules/configuration/pages/TenantDictionaryPage.vue`、`web/src/components/{SysDict,DictTag,DictOptionDialog}.vue`、`web/src/modules/directory/dictionaryStatus.ts`、`web/src/modules/identity/stores/sessionStore.ts`（`dicts` 上下文） |
 | 前端参数与区划 | `web/src/modules/settings/{SettingsPage,settings,SettingsOptions,RegionsPage,RegionSync,BundlePanel,BundleEditor,useBundleDrafts,bundleTerms,translationTargets}.ts/vue`、`web/src/components/RegionCascader.vue` |
@@ -36,12 +36,12 @@ updated: 2026-12-29
 
 | 实体 | 关键字段 |
 | --- | --- |
-| `sys_dict_type` | `code`（租户内唯一）、`name`、`sys_flag`（`Y` 系统保护）、`is_tenant`（`Y`/`N` 租户可用）、`is_enum`（枚举映射，只读）、`order_no`、`status`、`remark` |
-| `sys_dict_data` | `dict_type_id`、`label`、`value`（≤128）、`code`（同类型内唯一，可空）、`tag_type`、`style_setting`、`class_setting`、`is_default`、`owner_scope`（`SYSTEM`/`TENANT`）、`order_no`、`status`、`ext_data`（JSON）、`remark` |
+| `sys_dict_type` | `code`（同域唯一，也是合并键）、`name`、`sys_flag`（`Y` 标记系统保护和共享）、`is_tenant`、`isEnum`（按类型编码推导的只读接口字段）、`order_no`、`status`、`remark` |
+| `sys_dict_data` | 按 `dict_type_id` 与 `value` 合并。保存 `label`、`code`、`tag_type`、`style_setting`、`class_setting`、`is_default`、`order_no`、`status`、`ext_data` 和 `remark`。接口 `ownerScope` 由 `TenantId` 推导，不单独落列 |
 
-启用启动写入且打开 `InitializeSeedData` 时，`Bootstrap` 对平台及所有启用的共享库、独立库企业执行 `DictionarySeed.Apply`。逐一检查 81 组内置字典（含 69 组枚举），缺组时创建类型和初始项。已有组仅为系统枚举按类型和值补缺项，保留可维护字典的增删改。只有新增类型或选项时，才在事务提交后通过 `revision.Invalidate(db.Owner)` 刷新对应数据域的字典缓存版本。
+`DictionarySeed.Apply` 在主库同步全局内置字典。缺组时建立类型和初始项，已有系统枚举按类型和值补齐缺项，保留可维护项。共享库和独立库企业都直接读取基线，开户无需复制。企业增改可维护选项时仅写本域，目录缓存根据全局与本域修订号失效。
 
-`Dictionaries.Groups` 定义 81 组内置字典，其中 69 组为只读枚举，12 组为非枚举。`Dictionaries.Enums` 扫描 Core 和带 `[assembly: DictionarySource]` 的程序集。`LuXiu.Application/AssemblyMarker.cs` 注册业务程序集，使 OA 选项进入同一目录。`DictType.IsEnum` 和 `DictItem.IsEnum` 按编码计算，枚举项的 `source` 为 `ENUM`。
+`Dictionaries.Groups` 共 80 组、309 项，其中 68 组枚举含 259 项，12 组非枚举含 50 项。`Dictionaries.Enums` 扫描 Core 和带 `[assembly: DictionarySource]` 的程序集，读取 `[DictEnum]` 和 `[Option]` 的双语标签。
 
 #### 通用业务选项（15 组）
 
@@ -54,7 +54,7 @@ updated: 2026-12-29
 | `log_source` | `LIVE`（在线日志）、`ARCHIVE`（归档日志）、`ALL`（全部结果） |
 | `log_type` | `LOGIN`（登录日志）、`OPERATION`（操作日志）、`RUNTIME`（运行日志） |
 | `log_level` | `INFO`（信息）、`WARN`（警告）、`ERROR`（错误） |
-| `access_realm` | `PLATFORM`（平台）、`TENANT`（企业） |
+| `access_realm` | `SYSTEM`（系统）、`TENANT`（企业） |
 | `log_result` | `true`（成功）、`false`（失败） |
 | `notice_content_format` | `HTML`（富文本）、`PLAIN`（纯文本） |
 | `expiry_channel` | `IN_APP`（站内消息）、`EMAIL`（邮件）、`BOTH`（站内消息和邮件） |
@@ -71,20 +71,14 @@ updated: 2026-12-29
 
 `NoticeStatusEnum` 和 `FileStateEnum` 分别提供公告状态和文件状态。`NoticesPage.vue` 使用 `SysDict` 读取会话字典 `notice_status`，会话通过 `GET /api/v1/dicts/all` 加载。只需公告状态时可用 `GET /api/v1/dicts/all?codes=notice_status` 单独查询。两组枚举只读，报表筛选也复用其本地化选项。
 
-#### 业务选项扩充与租户升级
+下列管理、审批和协作枚举均只读且无默认项。`region_sync_scope`、`oa_cc_unread` 使用字符串 `true` / `false`。表单按类型转换，缺默认项时保持空值。`codegen_control_type=Input`、`codegen_query_type=EQ` 是 `DictionarySeed` 显式指定的非枚举默认项。
 
-下列三批共新增 42 组、170 个双语选项，均只读且不设默认项。`region_sync_scope`、`oa_cc_unread` 也使用字符串 `true` / `false`。表单按类型转换，缺默认项时保持空值。`DictionarySeed` 显式设置的 `codegen_control_type=Input`、`codegen_query_type=EQ` 属于非枚举字典。
-
-- 平台初始化由 `Bootstrap` 调用 `DictionarySeed.Apply`。新企业开户由 `TenantSnapshot` 复制类型和字典项，并重映射 `DictTypeId`。
-- 既有企业按本节开头的启动条件补种。`BusinessOptionTests.cs` 核验平台与两种新开户模式。`DictionaryUpgradeTests.cs` 覆盖原有 22、39、52、71 组的共享库和独立库企业，并验证重复启动时类型 ID、选项 ID 与缓存版本不变。
-
-#### 管理与配置（13 组）
+#### 管理与配置（12 组）
 
 来源为 [`AdministrationOptionEnums.cs`](../../server/src/LuXiu.Core/Enum/AdministrationOptionEnums.cs)。
 
 | 字典编码 | 用途 | 值与中文标签 | 前端使用方 |
 | --- | --- | --- | --- |
-| `menu_scope` | 菜单适用范围 | `COMMON`（通用）、`PLATFORM`（平台） | [`RecordEditor.vue`](../../web/src/modules/directory/RecordEditor.vue) |
 | `menu_type` | 菜单类型 | `GROUP`（目录）、`ROUTE`（页面）、`BUTTON`（按钮）、`EXTERNAL`（外链）、`REPORT`（报表） | [`RecordEditor.vue`](../../web/src/modules/directory/RecordEditor.vue) |
 | `menu_open_mode` | 菜单打开方式 | `NEW_WINDOW`（在新标签页打开）、`EMBED`（内嵌显示） | [`RecordEditor.vue`](../../web/src/modules/directory/RecordEditor.vue) |
 | `dict_tag_type` | 字典标签样式 | `default`（常规）、`primary`（主题）、`success`（成功）、`warning`（警告）、`danger`（危险）、`info`（信息） | [`RecordEditor.vue`](../../web/src/modules/directory/RecordEditor.vue) |
@@ -145,30 +139,31 @@ updated: 2026-12-29
 
 | 规则 | 说明 |
 | --- | --- |
-| 系统类型保护 | `sys_flag = Y` 的类型必须保持启用，编码与 `is_tenant` 不可改（`DICT_TYPE_PROTECTED`）；平台可将公共类型升级为系统类型，升级后不可降级 |
-| 枚举只读 | `is_enum` 的类型与字典项一律不可写（`DICT_ENUM_READ_ONLY`） |
-| 归属校验 | 平台只能写 `owner_scope = SYSTEM`，企业只能写 `TENANT`（`DICT_OWNER_INVALID`、`DICT_SYSTEM_FORBIDDEN`、`DICT_TENANT_FORBIDDEN`）；已保存项的 `dict_type_id` 与 `owner_scope` 不可变更（`DICT_OWNER_IMMUTABLE`） |
-| 默认项 | `is_default` 仅在 `status = 1` 时生效；同类型内设置新默认项时自动清除其他默认项 |
+| 系统类型保护 | `sys_flag = Y` 的类型必须保持启用，编码与 `is_tenant` 不可改（`DICT_TYPE_PROTECTED`）。宿主可将本域类型升级为系统类型 |
+| 枚举只读 | `isEnum` 的类型与字典项一律不可写（`DICT_ENUM_READ_ONLY`） |
+| 归属校验 | 宿主写 `ownerScope = SYSTEM`，企业写 `TENANT`。企业维护须有 `dict.manage`。覆盖继承项时不可改类型或值，关联键保持稳定 |
+| 默认项 | 仅启用项可为默认项。保存时清除本域同组其他默认标记，合并时本域默认项优先，全局原值保留 |
 | 引用保护 | 修改 `value` 或停用时对 `org_type`、`employee_status`、`employment_type`、`notice_type`、`notice_priority` 执行 `EnsureUnused`：内置选项值直接拒绝（`DICT_ITEM_PROTECTED`）；已被组织/账号/公告引用的值拒绝修改（`DICT_ITEM_IN_USE`），仅「停用已引用项」在参数 `dict.allow_disable_referenced = 1` 时放行 |
-| 删除 | 系统类型不可删（`DICT_TYPE_PROTECTED`）；仍有字典项的类型不可删（`DICT_TYPE_IN_USE`）；删除时把 `code`/`value` 改写为 `deleted-<id>` 以保留编码占用 |
-| 缓存与失效 | 目录按 `(租户, 英文, 是否含停用, 修订号)` 缓存于内存（`Redis:DictionaryCacheSeconds`，默认 60 秒）；写入后发布 `CacheInvalidated` 事件使各节点修订号失效 |
+| 删除与恢复 | 受保护类型、外域类型和仍含项目的类型不能删除。删除覆盖项等同恢复全局项。删除企业自建项须通过引用检查 |
+| 缓存与失效 | `DictionaryService` 的目录缓存区分租户、语言、是否含停用和 `revision.Stamp`（全局与本域修订号）。`Store.Invalidate` 在提交后使相应域缓存失效 |
 
 ### 2.3 接口
 
 | 接口 | 权限 |
 | --- | --- |
-| `GET /api/v1/dicts/all` | 登录后按当前租户和请求语言读取启用的字典与选项，支持 `codes` 限定编码。`sessionStore.dicts` 提供会话字典，前端用 `SysDict` 或 `dictionaryChoices` 渲染标签 |
-| 标签展示 | `SysDict.vue` 默认使用当前字典项的 `label`，去除首尾空白后缺名显示 `—`。`tenant_type`、`data_scope` 不再按旧文案改写已发布标签，见[目录标签测试](../../web/tests/unifiedDirectory.test.ts) |
-| 字典页定位 | `TenantDictionaryPage.vue` 先读 `route.query.dictTypeId`，缺省时取 `/dicts/:id/items` 的数字路径参数。选中类型后更新 `dictTypeId`，不再读取 `typeId` 查询别名。签名接口中的 `{typeId}` 仍是有效路径参数，见[字典路由测试](../../web/tests/dictionaryTabs.test.ts) |
-| `GET /api/v1/dict-types`、`POST /api/v1/dict-types`、`PUT /api/v1/dict-types/{id}`、`DELETE /api/v1/dict-types/{id}`、`GET /api/v1/dict-types/{id}` | `dict.view` / `dict.manage`（平台端另含平台身份判断） |
+| `GET /api/v1/dicts/all` | 登录后按当前租户和请求语言读取启用的字典与选项，支持 `codes` 限定编码。`useSessionStore()` 返回的 `dicts` 提供会话字典，前端用 `SysDict` 或 `dictionaryChoices` 渲染标签 |
+| 标签展示 | `SysDict.vue` 直接显示当前字典项 `label`，去除首尾空白后缺名显示 `—`。见[目录标签测试](../../web/tests/unifiedDirectory.test.ts) |
+| 字典页定位 | `TenantDictionaryPage.vue` 先读 `route.query.dictTypeId`，缺省时取 `/dicts/:id/items` 的数字路径参数。选中类型后更新 `dictTypeId`。签名接口中的 `{typeId}` 仍是有效路径参数，见[字典路由测试](../../web/tests/dictionaryTabs.test.ts) |
+| `GET /api/v1/dict-types`、`POST /api/v1/dict-types`、`PUT /api/v1/dict-types/{id}`、`DELETE /api/v1/dict-types/{id}`、`GET /api/v1/dict-types/{id}` | `dict.view` / `dict.manage` |
 | `GET /api/v1/dict-items`、`POST /api/v1/dict-items`、`PUT /api/v1/dict-items/{id}`、`DELETE /api/v1/dict-items/{id}`、`GET /api/v1/dict-items/{id}` | `dict.view` / `dict.manage` |
+| `POST /api/v1/dict-items/{id}/reset` | `dict.manage`，删除本域覆盖并返回恢复后的字典项 |
 | `GET /api/v1/open/dict-types`、`GET /api/v1/open/dict-types/{typeId}`、`GET /api/v1/open/dict-types/{typeId}/items`、`GET /api/v1/open/dicts/all` | 开放应用签名。写入和逐端点范围见[签名目录](./open-api-gateway.md) |
 
 ## 3. 系统参数（含本地化 `optionLabels`）
 
 ### 3.1 模型
 
-`sys_parameter`：`code`（租户内唯一）、`name`、`group_code`、`value_type`（`NUMBER`/`BOOLEAN`/`STRING`/`JSON`）、`default_value`（敏感值加密存储，接口返回 `defaultValue` 掩码 `******`）、`is_tenant_overridable`、`is_secret`、`description`、`built_in`；运行期附加 `built_in_value`、`min_value`、`max_value`、`allowed_values`、`option_labels`（**按请求语言解析的选项名称，以 `allowed_values` 原值为键**）、`source`（`BUILT_IN`/`PLATFORM`/`TENANT`）、`has_secret_value`。
+`sys_parameter`：`code`（租户内唯一）、`name`、`group_code`、`value_type`（`NUMBER`/`BOOLEAN`/`STRING`/`JSON`）、`default_value`（敏感值加密存储，接口返回 非空 `defaultValue` 掩码 `******`）、`is_tenant_overridable`、`is_secret`、`description`、`built_in`；运行期附加 `builtInValue`、`minValue`、`maxValue`、`allowedValues`、`optionLabels`（**按请求语言解析的选项名称，以 `allowedValues` 原值为键**）、`source`（`BUILT_IN`/`SYSTEM`/`TENANT`）、`hasSecretValue`。
 
 ### 3.2 内置参数规模与分组（`ParameterSeed` 实查：数值型 60 + 选项型 42 = 102）
 
@@ -193,9 +188,9 @@ updated: 2026-12-29
 | --- | --- |
 | 类型与范围校验 | `ParameterSeed.Accepts` 按参数逐项校验（数值范围、枚举选项、HTTPS/回环地址、时区、邮箱、扩展名正则、区划 Key 字符集等）；内置参数不可改 `code`/`is_secret`/`value_type`/`is_tenant_overridable`（`PARAMETER_PROTECTED`）；内置参数不可删除 |
 | 敏感值 | `captcha.secret`、`mail.password`、`region.amap_key` 用数据保护密钥环按 `{租户}:parameter:{code}` 加密；编辑留空或传 `******` 保留原密文（`SecretValues.Keep`）；列表、详情、导出均不返回明文 |
-| 租户覆盖 | `Override(code, value)` 仅允许 `is_tenant_overridable` 的参数（否则 `PARAMETER_OVERRIDE_FORBIDDEN`）；企业不可设置 `mail.capture_folder` |
-| 生效值 | `Parameters.Resolve` 读取当前租户记录，缺失或非法时回退内置初值；`print.*` 与 `report.*` 取「租户值与内置上限较小者」；`pagination.defaultSize` 不超过 `pagination.max_size` |
-| 缓存 | `PlatformSettings` 按请求/任务轮次读取内置参数快照，跨实例通过主库 `Version` 之和核对修订号；事务内未提交的值不进入共享缓存 |
+| 企业覆盖 | 仅允许修改 `is_tenant_overridable` 的内置参数。企业不得设置非空 `mail.capture_folder`。`isOverridden` 与 `canReset` 用于区分企业覆盖、继承和自建项 |
+| 生效值 | `Parameters.Resolve` 读取目标域合并后的内置非敏感项。缺值或站点标题为空时才取 `ParameterSeed.Initial`，校验失败报 `PARAMETER_INVALID` |
+| 缓存 | `RuntimeSettings` 按目标域及全局、本域修订号读取参数快照，事务内未提交的值不进入共享缓存 |
 | 热更新联动 | 保存 `captcha.*` 时校验「启用 + TURNSTILE 必须有 site_key 与 secret」；保存 `mail.delivery_interval_ms`、`oa.sla_scan_ms` 会同步更新对应任务（`mail_delivery`、`oa_sla`）的 Cron 表达式；保存 `log_archive.zone` 会重算任务下次触发时间 |
 | `optionLabels` | `Parameters.Describe` 在 `AllowedValues` 非空时用 `OutputLabels.ParameterOption(code, value)` 生成按请求语言的选项名（优先租户字典译文，其次 `parameters.*` 词条，最后内置中英文），仅用于展示，**不改变存储值**；`AuditSchemaFilter` 将其标记为只读 |
 
@@ -205,7 +200,8 @@ updated: 2026-12-29
 | --- | --- |
 | `GET /api/v1/parameters`、`GET /api/v1/parameters/{id}` | `settings.view` / `settings.manage` |
 | `POST /api/v1/parameters`、`PUT /api/v1/parameters/{id}`、`DELETE /api/v1/parameters/{id}` | `settings.manage` |
-| `GET /api/v1/expiry-reminders`、`PUT /api/v1/expiry-reminders`、`GET /api/v1/expiry-reminders/deliveries` | `settings.view` / `settings.manage`（投递查询另允许 `platform.tenants.*`）。`ExpiryDelivery.tenantName` 是到期企业的当前名称。`ExpiryReminders.Deliveries` 先过滤分页，再按当页 `tenantId` 批量查名。该字段只读、不入库，企业已删除时可为空。 |
+| `POST /api/v1/parameters/{id}/reset` | `settings.manage`，恢复继承值。恢复 `oa.sla_scan_ms` 时仅联动仍沿用原间隔的任务，保留手工改写的调度 |
+| `GET /api/v1/expiry-reminders`、`PUT /api/v1/expiry-reminders`、`GET /api/v1/expiry-reminders/deliveries` | `settings.view` / `settings.manage`（投递查询另允许 `system.tenants.view` 或 `system.tenants.manage`）。`ExpiryDelivery.tenantName` 是到期企业的当前名称。`ExpiryReminders.Deliveries` 先过滤分页，再按当页 `tenantId` 批量查名。该字段只读、不入库，企业已删除时可为空。 |
 | `GET /api/v1/site-settings` | 当前租户品牌原值和版本，`settings.view` 或 `settings.manage` |
 | `PUT /api/v1/site-settings` | `settings.manage`，按 `version` 保存标题、副标题、徽标、登录背景、水印、备案和版权 |
 | `POST /api/v1/site-settings/logo`、`POST /api/v1/site-settings/login-background` | `settings.manage`，以 multipart 上传，返回的图片引用随品牌一起保存 |
@@ -217,7 +213,7 @@ updated: 2026-12-29
 
 ### 4.1 模型与层级
 
-`sys_region`：`parent_id`（0 为顶级）、`code`（租户内唯一）、`name`、`short_name`、`level`（1 省 / 2 地市 / 3 区县 / 4 乡镇街道）、`sort_no`、`status`、`remark`；查询时附加 `has_children` 与详情中的 `ancestors` 完整路径。
+`sys_region`：`parent_id`（0 为顶级）、`code`（租户内唯一）、`name`、`short_name`、`level`（1 省 / 2 地市 / 3 区县 / 4 乡镇街道）、`sort_no`、`status`、`remark`；查询时附加 `hasChildren` 与详情中的 `ancestors` 完整路径。
 
 层级严格按高德返回的 `level` 字段映射（`AmapRegionTree.Insert`）：`province → 1`、`city → 2`、`district → 3`、`street → 4`；**允许跳级**（如东莞市直接下辖街道、省直辖县直接隶属省）；街道编码为 `父编码 + "-s" + 规范化名称 SHA-256 前 10 字节十六进制`（名称变化会产生新编码）。
 
@@ -232,7 +228,7 @@ sequenceDiagram
   participant A as 高德 Web 服务
   U->>RC: POST /api/v1/regions/sync-amap {} 或 {maxLevel, provinceCodes}
   RC->>RC: 层级取 maxLevel ?? 参数 region.sync_level（仅 3 或 4）；校验省码（2 位或 6 位且后四位 0000）
-  RC->>RC: settings.AmapKey()（企业未配置时用平台密钥，密文按所属租户解密）
+  RC->>RC: 按生效参数所属域解密 region.amap_key
   RC->>W: Start(access, level, provinces, traceId)
   W->>W: 抢分布式锁 regions:amap:{tenantId}，已运行返回 409 REGION_AMAP_BUSY
   W-->>U: 200 + 任务快照（RUNNING）
@@ -245,12 +241,12 @@ sequenceDiagram
 
 | 规则 | 说明 |
 | --- | --- |
-| 空表起步 | 新系统与新租户 `sys_region` 为空；开户不复制平台区划，重启不清理已有数据；空表时列表与级联返回空数组 |
-| 只读 | 仅提供查询与高德同步，**无手工新增/编辑/删除** |
+| 空表与继承 | 新库 `sys_region` 为空。超管同步后，无本地记录的企业读取全局区划。企业同步产生本地记录后，整套查询切到本域，不逐行混合。两处都为空时返回空数组 |
+| 恢复 | `POST /api/v1/regions/reset` 需 `settings.manage`，仅企业可清除本域区划并恢复读取全局数据。无单条手工增删改入口 |
 | 权限 | 同步与状态查询需 `settings.manage`；列表 `GET /api/v1/regions` 与详情 `GET /api/v1/regions/{id}` 登录即可 |
 | 幂等与冲突 | 同一租户重复发起返回 409；异常停机后状态查询会探测租约并把超过 1 分钟的 `RUNNING` 修正为 `FAILED` |
 | 错误码 | `REGION_AMAP_KEY_MISSING`、`REGION_AMAP_LEVEL_INVALID`、`REGION_AMAP_BUSY`、`REGION_AMAP_REJECTED`（502）、`REGION_AMAP_FAILED`（502）、`REGION_CYCLE`（父路径循环） |
-| 配额 | 共用平台密钥的租户共享上游配额 |
+| 密钥 | 企业可配置本域 `region.amap_key` 独立同步，`RuntimeSettings.AmapKey` 按生效参数所属域解密。共用同一密钥时共享上游配额 |
 
 ## 5. 语种、词条与字段译文
 
@@ -259,60 +255,57 @@ sequenceDiagram
 | 实体 | 说明 |
 | --- | --- |
 | `sys_lang` | `code`（如 `zh-CN`）、`name`、`iso_code`、`url_code`、`direction`（`LTR`/`RTL`）、日期/时间格式、`week_start`、`grouping`、小数点与千分位、`active`、`is_default`、`built_in`、`published_version` |
-| `sys_interface_pack` | 同一租户每种语言各有一份 `draft`（草稿）和 `published`（发布包）。`version` 用于并发控制。`seed_snapshot` 记录上次合并的内置基准，只供升级使用 |
+| `sys_interface_pack` | `draft`、`published` 分别保存草稿和发布内容，`version` 用于并发控制。全局包保留两套编辑差异，内置语种的企业包只保存增量和发布计数 |
 | `sys_lang_text` | 业务字段译文：`entity_name`、`entity_id`、`field_name`、`lang_code`、`content`（上限 `localization.max_interface_text_length`） |
 
 ### 5.2 接口与流程
 
 | 接口 | 权限 / 说明 |
 | --- | --- |
-| `GET /api/v1/languages/active` | 匿名；按域名 / `tenantId` / `tenantCode` 定位租户，返回启用语种与格式偏好 |
+| `GET /api/v1/languages/active` | 语种与格式偏好。优先使用已登录会话，匿名依次按请求域名、`host`、`tenantCode`、`tenantId` 定位，未指定时使用宿主域。公开发布包采用相同定位规则 |
 | `GET /api/v1/languages/{code}/bundle` | 匿名；返回**已发布**词条包（草稿不外泄） |
-| `GET /api/v1/languages/{code}/draft`、`PUT /api/v1/languages/{code}/draft`、`POST /api/v1/languages/{code}/publish` | `languages.manage`；发布把草稿复制为已发布并递增 `published_version`；并发以 `version` 控制 |
+| `GET /api/v1/languages/{code}/draft`、`PUT /api/v1/languages/{code}/draft`、`POST /api/v1/languages/{code}/publish` | `languages.manage`，按 `version` 校验并发。发布时采用草稿内容并更新发布版本 |
 | `GET /api/v1/languages`、`POST /api/v1/languages`、`PUT /api/v1/languages/{id}`、`DELETE /api/v1/languages/{id}`、`GET /api/v1/languages/{id}` | `languages.manage`；编码不可改（`LANGUAGE_PROTECTED`）、至少保留一个启用语种（`LANGUAGE_LAST_ACTIVE`）、被引用不可删（`LANGUAGE_IN_USE`） |
-| `GET /api/v1/languages/tenant`、`PUT /api/v1/languages/tenant` | `settings.view` / `settings.manage`；企业启用语种集合（空表示继承平台） |
+| `GET /api/v1/languages/tenant`、`PUT /api/v1/languages/tenant` | 仅企业域，读需 `settings.view` 或 `settings.manage`，写需 `settings.manage`。空集合继承全局语种 |
 | `GET /api/v1/account/language`、`PUT /api/v1/account/language` | 本人语言偏好（下次登录生效） |
-| `GET /api/v1/lang-texts`、`POST /api/v1/lang-texts`、`PUT /api/v1/lang-texts/{id}`、`DELETE /api/v1/lang-texts/{id}`、`PUT /api/v1/lang-texts/batch` | `languages.manage`；批量写入空白译文即删除对应翻译 |
-| `GET /api/v1/lang-texts/error-options` | 需 `languages.manage`。`LanguageTextsController.ErrorOptions` 将 `ErrorCatalog.All` 的 244 项按错误码（`StringComparer.Ordinal`）排序，返回 `TranslationErrorOption[]`，`value` 为错误码，`label` 为请求语言对应的英文或中文内置提示。 `settings/translationTargets.ts` 选择 `SysErrorCode` 时从此接口加载翻译目标 |
+| `GET /api/v1/lang-texts`、`POST /api/v1/lang-texts`、`PUT /api/v1/lang-texts/{id}`、`PUT /api/v1/lang-texts/batch` | `languages.manage`；批量写入空白译文即删除对应翻译 |
+| `GET /api/v1/lang-texts/menu-options` | `languages.manage`，返回扁平 `{id,parentId,title,sortNo}[]`。宿主超管可见全部菜单，其他场景按 `Access.Grantable` 限定。译文记录的 `targetLabel` 为只读名称，缺名时不显示内部 ID |
+| `DELETE /api/v1/lang-texts/{id}` | `languages.manage`，移除本域覆盖后显示全局译文，企业自建译文按软删除处理，不能删除继承项 |
+| `GET /api/v1/lang-texts/error-options` | 需 `languages.manage`。`LanguageTextsController.ErrorOptions` 将 `ErrorCatalog.All` 的 242 项按错误码（`StringComparer.Ordinal`）排序，返回 `TranslationErrorOption[]`，`value` 为错误码，`label` 为请求语言对应的英文或中文内置提示。 `settings/translationTargets.ts` 选择 `SysErrorCode` 时从此接口加载翻译目标 |
 | `GET /api/v1/content-translations`、`PUT /api/v1/content-translations` | 业务内容译文（公告、字典项等），按记录复核数据权限 |
 | `GET /api/v1/open/languages` | 开放应用签名（`languages.read`） |
 
 ### 5.3 运行时解析
 
-- `Translations`：按共享修订号缓存启用语种；`Resolve(preferences, excluded)` 按 `Accept-Language` 权重匹配；`Menus/Types/Items` 为菜单标题、字典类型名与字典项标签批量套用当前语言译文（不同租户同名词条独立保存）；`Error(code, language)` 为错误码提供数据库译文。
-- 管理员维护词条包与字典时共用 `CacheInvalidated` 事件（`LanguageService.Write` 串行化并在事务内发布）。
+- `Translations`：按全局与当前域的组合修订号缓存启用语种；`Resolve(preferences, excluded)` 按 `Accept-Language` 权重匹配；`Menus/Types/Items` 为菜单标题、字典类型名与字典项标签批量套用当前语言译文（不同租户同名词条独立保存）；`Error(code, language)` 为错误码提供数据库译文。
+- `LanguageService.Write` 在锁和事务内串行写入，提交后刷新对应域的修订号并清理请求缓存。
 - 输出标签：`OutputLabels` 按当前租户与请求语言批量解析参数选项、导出表头、打印字段与枚举标签（优先租户字典译文 → `reports.*`/`status.*`/`common.*` 词条 → 内置 `InterfaceTexts.json`），**不改变查询、筛选与聚合的原值**。
 
-### 5.4 内置语言包升级
+### 5.4 语言包继承、发布与恢复
 
-[迁移计划](../../server/src/LuXiu.Application/Infrastructure/ApplicationSchema.cs) 的 `20261229_002` 先在主库及独立库增加可空快照列。允许补种时，`Bootstrap` 对平台及启用的共享库、独立库企业调用 `LanguageSeed.Apply`。新企业通过 `TenantSnapshot.Create` 复制语种、草稿、发布包和基准快照，并重映射 `LanguageId`。只有内置语种且当前种子包含其编码时，才由 [InterfacePackSeed.Apply](../../server/src/LuXiu.Core/SeedData/InterfacePackSeed.cs) 处理。
+[InterfacePackSeed](../../server/src/LuXiu.Core/SeedData/InterfacePackSeed.cs) 从 [InterfaceTexts.json](../../server/src/LuXiu.Core/SeedData/InterfaceTexts.json) 生成全局包，并将 `DraftEdits` 和 `PublishedEdits` 分别应用到新基线。草稿单独保留，只有发布内容改变才提升已有包的发布版本。
 
-| 情况 | 合并规则 |
-| --- | --- |
-| 缺包或已同步 | 缺包时用 [InterfaceTexts.json](../../server/src/LuXiu.Core/SeedData/InterfaceTexts.json) 初始化草稿、发布包与快照。快照已等于当前种子时直接跳过 |
-| 首次升级，没有快照 | `PublishedVersion ≤ 1` 时以原发布包为基准。`PublishedVersion > 1` 时，通过 [InterfacePackUpgrade20261229.json](../../server/src/LuXiu.Core/SeedData/InterfacePackUpgrade20261229.json) 识别旧键和可确认的原文。该文件只参与升级，不提供运行时译文 |
-| 三方合并 | 以旧基准、当前副本和新种子为输入，分别处理发布包与草稿。仅更新或移除仍等于旧原文的键，保留管理员改写及主动删除。新增键仅在副本不存在同名项时插入，未发布草稿不进入发布包 |
-| 版本与缓存 | 创建包或发布内容改变才递增 `Language.PublishedVersion`。仅草稿变化也会保存包，但不提升发布版本。语言或包内容有变动时，`LanguageSeed` 在事务提交后调用 `revision.Invalidate(db.Owner)` 刷新该租户缓存。只补快照时不改包版本、更新时间或缓存版本，回滚也不失效 |
-
-[升级测试](../../server/tests/LuXiu.Tests/LanguagePackUpgradeTests.cs) 中未定制的旧包每种语言原有 2710 键，本次新增 504 键、退役 5 键、更新 11 条既有译文，升级后为 3209 键。租户保留自定义内容后，实际包大小可以不同。当前种子已退役 `insights.configJson` 和 `insights.columnsJson`，新增 `reports.countHint`（分组计数提示）和 `oa.noDictionaryField`（字典条件缺少可用字段时的提示）。
+- 新企业直接读取全局发布包。编辑内置语种时，[InterfaceDelta](../../server/src/LuXiu.Core/Modules/Configuration/Services/InterfaceDelta.cs) 仅保存相对全局发布包的 `{changed, removed}`。前者存改写的键值，后者存主动删除的键。企业生效发布版本为全局发布版本加本域发布次数。
+- `LanguageService` 只把请求版本的差异应用到全局发布包。`LanguageBundle.isOverridden` 表示当前版本有差异，`canReset` 表示存在可恢复的企业包，`overriddenKeys` 是草稿与发布两套改写和删除键的有序并集。另一版本只提供键名，草稿值不会出现在公开包中。
+- `POST /api/v1/languages/{code}/bundle/reset` 需 `languages.manage`。查询参数 `key` 指定单键，省略则恢复整包，可传 `version` 检查并发。恢复同时移除草稿和发布差异，返回恢复后的草稿包。两侧都无差异时移除本域包。
+- `POST /api/v1/languages/{id}/reset` 恢复语种资料，独立于词条包。入口按 `languages.manage` 授权。回归覆盖见[全局基线测试](../../server/tests/LuXiu.Tests/GlobalBaselineTests.cs)与[企业覆盖测试](../../web/tests/tenantOverrides.test.ts)。
 
 ### 5.5 三端双语对齐（`AGENTS.md` 三.1）
 
 | 端 | 文件 | 实查键数 |
 | --- | --- | --- |
-| 前端中文默认 | `web/src/modules/localization/localeTexts.ts` | 3209 |
-| 前端英文回退 | `web/src/modules/localization/englishFallbacks.ts` | 3209 |
-| 后端种子 | `server/src/LuXiu.Core/SeedData/InterfaceTexts.json` | `zh-CN` 3209 / `en-US` 3209 |
+| 前端中文默认 | `web/src/modules/localization/localeTexts.ts` | 3201 |
+| 前端英文回退 | `web/src/modules/localization/englishFallbacks.ts` | 3201 |
+| 后端种子 | `server/src/LuXiu.Core/SeedData/InterfaceTexts.json` | `zh-CN` 3201 / `en-US` 3201 |
 
-逐键比对结论：三者键集 100% 一致、零重复、零首尾空白；存在 3 组仅大小写不同的键（`wave.email`/`wave.EMAIL`、`wave.SCOPE`/`wave.scope`、`space.tenant`/`space.TENANT`），按大小写敏感处理。`web/scripts/check_locale_keys.mjs` 在 `pnpm typecheck` 前置校验重复键、键格式、空白、空文案、中英占位符一致，并扫描 `src` 中所有 `t('key')`/`titleKey`/`groupKey` 是否存在于默认目录。
+三端键集和对应中英文逐值一致，无重复键或首尾空白。仓库根目录运行 `node web/scripts/check_locale_keys.mjs` 检查引用，另对照 JSON 的两套文本逐值核验。
 
 ## 6. 常见注意事项与 `AGENTS.md` 红线关联
 
 1. **禁止写死业务数据**（二.1）：下拉业务选项一律来自 `/api/v1/dicts/all`、参数或业务接口；`oa_process_category` 初始为空，由租户自行维护。
-2. **严格无代码默认值**（二.2）：表单默认值只能来自系统参数或字典 `isDefault = true`；`sessionStore.initialStatus` / `initialChoice` 在无默认项时返回 `undefined`，禁止自动选第一项。
+2. **严格无代码默认值**（二.2）：表单默认值只能来自系统参数或字典 `isDefault = true`；`sessionStore.ts` 导出的 `initialStatus` 和 `initialChoice` 在无默认项时返回 `undefined`，禁止自动选第一项。
 3. **行政区划规范**（二.4）：无内置旧区划种子；仅只读查询 + 高德同步；Key 存系统参数 `region.amap_key`；层级严格按高德 `level` 映射 1–4 级。
 4. **双语零差异**（三.1）：三份目录必须保持 100% 同集一致、零重复、零首尾空白；新增文案需同时更新三处并通过 `check_locale_keys`。
 5. **敏感参数不落明文**：`captcha.secret`、`mail.password`、`region.amap_key` 只写不读，接口返回 `******`；文档与日志禁止记录真实值。
 6. **参数变更的副作用**：修改 `mail.delivery_interval_ms`、`oa.sla_scan_ms`、`log_archive.zone`、`captcha.*` 会联动任务计划或校验，必须在变更前确认影响。
 7. **禁止裸露内部枚举码**（一.7）：字典值与参数选项在界面一律显示 `label` / `optionLabels`，不得直接展示存储值。
-8. **Git 纪律**（三.4）：未经负责人明确指示，禁止 `git commit` / `git push`。
