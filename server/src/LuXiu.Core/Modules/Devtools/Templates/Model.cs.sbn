@@ -1,0 +1,22 @@
+using System;
+using LuXiu.Core;
+using SqlSugar;
+namespace {{ ns }};
+
+[SugarTable("{{ model.Table }}")]
+public sealed class @{{ model.Name }}{{ if writable }} : {{ if model.Audited }}EntityBase{{ if model.Tenant }}Tenant{{ end }}{{ else }}EntityBaseId{{ if model.Tenant }}, ITenantIdFilter{{ end }}{{ if model.SoftDelete }}, ISoftDelete{{ end }}{{ end }}{{ end }}
+{
+{{ if writable && !model.Audited ~}}
+{{ if model.Tenant ~}}
+    [SugarColumn(ColumnName = "tenant_id")] public long TenantId { get; set; }
+{{ end ~}}
+{{ if model.SoftDelete ~}}
+    [SugarColumn(ColumnName = "is_deleted")] public bool IsDeleted { get; set; }
+{{ end ~}}
+    [SugarColumn({{ if model.Versioned }}ColumnName = "version"{{ else }}IsIgnore = true{{ end }})] public int Version { get; set; }
+{{ end ~}}
+{{ for field in model.Properties ~}}
+    [{{ if field.Hidden }}System.Text.Json.Serialization.JsonIgnore, {{ end }}SugarColumn(ColumnName = "{{ field.Column }}", IsPrimaryKey = {{ field.Primary }})]
+    public {{ field.Type }} @{{ field.Name }} { get; set; } = default!;
+{{ end ~}}
+}

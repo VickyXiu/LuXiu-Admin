@@ -17,7 +17,8 @@ public sealed class ExternalAuthController(ExternalAccounts accounts) : Api
 
     /// <summary>开始授权。绑定时须携带登录令牌。</summary>
     [AllowAnonymous, HttpPost("auth/oauth/{providerId:long}/authorize")]
-    public Result<AuthorizationLink> Authorize(long providerId, AuthorizeInput? input = null) => Send(accounts.Authorize(Request.Host.Host, Address, providerId, input, User));
+    public async Task<Result<AuthorizationLink>> Authorize(long providerId, AuthorizeInput? input = null, CancellationToken ct = default) =>
+        Send(await accounts.Authorize(Request.Host.Host, Address, providerId, input, User, ct));
 
     /// <summary>单次消费授权状态。绑定时须携带原登录令牌。</summary>
     [AllowAnonymous, HttpPost("auth/oauth/{providerId:long}/callback")]

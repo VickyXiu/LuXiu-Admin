@@ -22,6 +22,7 @@ app.UseSwagger();
 app.UseSwaggerUI();
 app.UseRouting();
 app.UseCors();
+app.UseRateLimiter();
 app.UseMiddleware<SignatureGateway>();
 app.UseAuthentication();
 app.UseAuthorization();

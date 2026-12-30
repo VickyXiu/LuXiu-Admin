@@ -1,7 +1,7 @@
 namespace LuXiu.Core;
 
 /// <summary>认证源维护。</summary>
-public sealed class AuthProviders(Database db, Access access, IDistributedLock locks, ILdapAuthenticator ldap)
+public sealed class AuthProviders(Database db, Access access, IDistributedLock locks, ILdapAuthenticator ldap, OidcClient oidc)
 {
     private Store Store => access.Current;
     internal void Require(bool write)
@@ -25,7 +25,9 @@ public sealed class AuthProviders(Database db, Access access, IDistributedLock l
             if (row.ProviderType != input.ProviderType || old.Host != config.Host || old.DirectoryPort != config.DirectoryPort ||
                 old.BindDn != config.BindDn || old.BaseDn != config.BaseDn || old.TokenUrl != config.TokenUrl ||
                 old.UserInfoUrl != config.UserInfoUrl || old.AuthorizeUrl != config.AuthorizeUrl ||
-                old.ClientId != config.ClientId || old.CorpId != config.CorpId)
+                old.ClientId != config.ClientId || old.CorpId != config.CorpId || old.Issuer != config.Issuer ||
+                old.MetadataAddress != config.MetadataAddress || old.JwksUri != config.JwksUri ||
+                !old.SamePublicKeys(config) || old.RedirectUri != config.RedirectUri)
             {
                 if (Store.Rows<UserIdentity>().Any(x => x.ProviderId == row.Id)) throw new Fault(ErrorCodes.ProviderInUse);
                 if (keep && row.HasSecret) throw ProviderConfig.Invalid();
@@ -72,10 +74,12 @@ public sealed class AuthProviders(Database db, Access access, IDistributedLock l
             var config = ProviderConfig.Parse(row.ProviderType, row.ConfigJson);
             var secret = row.HasSecret ? db.Unprotect(row.SecretCipher) : "";
             ok = directory ? await ldap.TestAsync(config, secret, ct) : secret.Length > 0;
+            if (ok && row.ProviderType == "OIDC") await oidc.Metadata(config, ct);
         }
         catch (Exception) when (!ct.IsCancellationRequested) { ok = false; }
         var message = !ok ? (english ? "Provider check failed." : "认证源检查失败。")
             : directory ? (english ? "Directory connection verified." : "目录连接成功。")
+            : row.ProviderType == "OIDC" ? (english ? "Issuer and signing keys verified." : "颁发者与签名公钥核验通过。")
             : (english ? "Authorization settings are complete." : "授权配置完整。");
         return new ProviderCheck(ok, message);
     }

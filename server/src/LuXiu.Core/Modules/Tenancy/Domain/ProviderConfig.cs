@@ -32,6 +32,14 @@ public sealed class ProviderConfig
     public string CorpId { get; init; } = "";
     /// <summary>应用标识。</summary>
     public string AgentId { get; init; } = "";
+    /// <summary>OIDC 颁发者标识，与发现文档及签名令牌中的 iss 精确匹配。</summary>
+    public string Issuer { get; init; } = "";
+    /// <summary>可选的自定义 OIDC 发现文档地址。</summary>
+    public string MetadataAddress { get; init; } = "";
+    /// <summary>发现文档的公钥端点跨源时必须显式指定。</summary>
+    public string JwksUri { get; init; } = "";
+    /// <summary>没有发现服务时由管理员提供的离线公钥集，不接受私钥和共享密钥。</summary>
+    public JsonElement? Jwks { get; init; }
     /// <summary>授权页面。</summary>
     public string AuthorizeUrl { get; init; } = "";
     /// <summary>令牌端点。</summary>
@@ -43,6 +51,10 @@ public sealed class ProviderConfig
     /// <summary>授权范围。</summary>
     public string Scope { get; init; } = "";
 
+    internal string Discovery => MetadataAddress.Length == 0 ? Issuer.TrimEnd('/') + "/.well-known/openid-configuration" : MetadataAddress;
+    internal bool SamePublicKeys(ProviderConfig other) => Jwks is { } keys
+        ? other.Jwks is { } candidate && JsonElement.DeepEquals(keys, candidate)
+        : !other.Jwks.HasValue;
     internal int DirectoryPort => Port == 0 ? UseSsl ? 636 : 389 : Port;
     internal static Fault Invalid() => new(ErrorCodes.ProviderConfigInvalid);
 
@@ -71,13 +83,48 @@ public sealed class ProviderConfig
             if (type is not ("WECOM" or "DINGTALK" or "FEISHU" or "OIDC") ||
                 (type == "WECOM" ? string.IsNullOrWhiteSpace(config.CorpId) || string.IsNullOrWhiteSpace(config.AgentId)
                     : string.IsNullOrWhiteSpace(config.ClientId))) throw Invalid();
-            foreach (var url in new[] { config.AuthorizeUrl, config.TokenUrl, config.UserInfoUrl, config.RedirectUri })
-                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https" || uri.IsLoopback ||
-                    uri.UserInfo != "" || uri.Fragment != "" || uri.Query != "" || uri.HostNameType != UriHostNameType.Dns ||
-                    !uri.Host.Contains('.') || uri.Host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase))
-                    throw Invalid();
+            if (!Endpoint(config.RedirectUri)) throw Invalid();
+            if (type == "OIDC") config.CheckOidc();
+            else if (!Endpoint(config.AuthorizeUrl) || !Endpoint(config.TokenUrl) || !Endpoint(config.UserInfoUrl))
+                throw Invalid();
         }
+        if (type != "OIDC" && (config.Issuer.Length != 0 || config.MetadataAddress.Length != 0 ||
+            config.JwksUri.Length != 0 || config.Jwks != null)) throw Invalid();
         return config;
+    }
+
+    private static bool Endpoint(string? url) => url?.Trim() == url &&
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == "https" &&
+        !uri.IsLoopback && uri.UserInfo == "" && uri.Fragment == "" && uri.Query == "" &&
+        uri.HostNameType == UriHostNameType.Dns && uri.Host.Contains('.') &&
+        !uri.Host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase);
+
+    // 缺省只信任颁发者同源端点。跨域端点必须与管理员保存的完整地址逐字一致。
+    internal bool Matches(string? url, string pin) => Endpoint(url) && (pin.Length != 0 ? url == pin :
+        new Uri(url!).GetLeftPart(UriPartial.Authority) == new Uri(Issuer).GetLeftPart(UriPartial.Authority));
+
+    private void CheckOidc()
+    {
+        if (!Endpoint(Issuer) || !Endpoint(Discovery) || !Scope.Split(' ').Contains("openid", StringComparer.Ordinal) ||
+            new[] { AuthorizeUrl, TokenUrl, UserInfoUrl, JwksUri }.Any(url => url.Length != 0 && !Endpoint(url)))
+            throw Invalid();
+        if (Jwks is not { } jwks) return;
+        if (MetadataAddress.Length != 0 || JwksUri.Length != 0 || !Endpoint(AuthorizeUrl) || !Endpoint(TokenUrl) ||
+            jwks.ValueKind != JsonValueKind.Object || jwks.EnumerateObject().Count() != 1 ||
+            !jwks.TryGetProperty("keys", out var keys) || keys.ValueKind != JsonValueKind.Array || keys.GetArrayLength() == 0)
+            throw Invalid();
+        foreach (var key in keys.EnumerateArray())
+        {
+            if (key.ValueKind != JsonValueKind.Object || !key.TryGetProperty("kty", out var type) ||
+                type.ValueKind != JsonValueKind.String || type.GetString() is not ("RSA" or "EC")) throw Invalid();
+            var members = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var p in key.EnumerateObject())
+                if (!members.Add(p.Name) || p.Name is not ("kty" or "use" or "key_ops" or "kid" or "alg" or
+                    "n" or "e" or "crv" or "x" or "y" or "x5c" or "x5t" or "x5t#S256") ||
+                    (p.Name is "key_ops" or "x5c" ? p.Value.ValueKind != JsonValueKind.Array ||
+                        p.Value.EnumerateArray().Any(v => v.ValueKind != JsonValueKind.String)
+                        : p.Value.ValueKind != JsonValueKind.String)) throw Invalid();
+        }
     }
 
     internal static bool Public(IPAddress ip)

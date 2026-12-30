@@ -2,7 +2,7 @@ namespace LuXiu.Core;
 
 /// <summary>解析域名、企业选择、公开品牌与验证码，确保认证使用同一数据域。</summary>
 public sealed class LoginEntry(Database db, Access access, AuthService auth, Captchas captchas, RuntimeSettings settings,
-    CaptchaWindow issuance, Parameters parameters, IHttpClientFactory clients, AccountLinks links)
+    RequestLimits limits, Parameters parameters, IHttpClientFactory clients, AccountLinks links)
 {
     private static TenantChoice Choice(Tenant t) => new(t.Id, t.Code, t.Name, t.Host, t.TenantType, t.Status);
 
@@ -42,10 +42,22 @@ public sealed class LoginEntry(Database db, Access access, AuthService auth, Cap
         return match ?? db.Workspace(id ?? Store.System);
     }
 
-    internal CaptchaImage Captcha(string host, string? tenantCode, string address)
+    // 签发策略和动作使用同一个请求作用域。两者均显式选择企业，正常路径只查询一次。
+    private (string Host, string? Code)? captchaTarget;
+
+    internal RuntimeSettings PrepareCaptcha(string host, string? tenantCode)
     {
-        db.SelectTenant(Target(db.BoundTenant(host), tenantCode));
-        issuance.Accept(settings, address);
+        if (captchaTarget != (host, tenantCode))
+        {
+            db.SelectTenant(Target(db.BoundTenant(host), tenantCode));
+            captchaTarget = (host, tenantCode);
+        }
+        return settings;
+    }
+
+    internal CaptchaImage Captcha(string host, string? tenantCode)
+    {
+        PrepareCaptcha(host, tenantCode);
         return captchas.Issue();
     }
 
@@ -70,16 +82,16 @@ public sealed class LoginEntry(Database db, Access access, AuthService auth, Cap
 
     internal async Task Forgot(string host, string? address, ForgotRequest input, bool english, CancellationToken ct)
     {
-        issuance.Accept(settings, "forgot:" + address);
+        await limits.Issue(settings, "forgot:" + address, ct);
         if (db.BoundTenant(host) is { } t && t.Id != input.TenantId) throw Fault.Denied();
         if (input.TenantId == Store.System) throw Fault.Denied();
         await links.Forgot(db.Main.Get<Tenant>(input.TenantId), Required(input.Account, 64), english, ct);
     }
 
-    internal Task Bind(EmailRequest input, bool english, CancellationToken ct)
+    internal async Task Bind(EmailRequest input, bool english, CancellationToken ct)
     {
-        issuance.Accept(settings, "mail:" + access.User.Id);
-        return links.Bind(input.Email, english, ct);
+        await limits.Issue(settings, "mail:" + access.User.Id, ct);
+        await links.Bind(input.Email, english, ct);
     }
 
     internal IWorkspace ContextTenant(string requestHost, string? host, long? tenantId, string? tenantCode)

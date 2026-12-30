@@ -65,6 +65,8 @@ public interface ISessions
     void SaveChallenge(string id, string digest, TimeSpan ttl);
     /// <summary>读取并删除验证码摘要。</summary>
     string? TakeChallenge(string id);
+    /// <summary>首次使用一次性标识时原子占用，存活期内严禁重复提交。</summary>
+    bool TryUse(string id, TimeSpan ttl);
 }
 
 /// <summary>Redis 共享会话和验证码存储。</summary>
@@ -116,6 +118,10 @@ public sealed class RedisSessions(IConnectionMultiplexer redis, IConfiguration c
 
     /// <summary>读取并删除验证码摘要。</summary>
     public string? TakeChallenge(string id) => redis.GetDatabase().StringGetDelete(prefix + ":" + id);
+
+    /// <inheritdoc/>
+    public bool TryUse(string id, TimeSpan ttl) =>
+        redis.GetDatabase().StringSet(prefix + ":used:" + id, "1", ttl, when: When.NotExists);
 }
 
 /// <summary>进程内会话和验证码存储。</summary>
@@ -167,6 +173,18 @@ public sealed class MemorySessions(IMemoryCache cache, TimeProvider clock) : ISe
             var digest = Read<string>(id);
             cache.Remove(id);
             return digest;
+        }
+    }
+
+    /// <inheritdoc/>
+    public bool TryUse(string id, TimeSpan ttl)
+    {
+        var key = "used:" + id;
+        lock (gate)
+        {
+            if (Read<string>(key) != null) return false;
+            cache.Set(key, new Entry<string>("1", clock.GetUtcNow() + ttl), ttl);
+            return true;
         }
     }
 }

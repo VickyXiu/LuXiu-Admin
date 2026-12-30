@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.DataProtection;
 using StackExchange.Redis;
+using ZiggyCreatures.Caching.Fusion;
 
 /// <summary>宿主基础设施注册。</summary>
 public static class InfrastructureRegistration
@@ -47,11 +49,31 @@ public static class InfrastructureRegistration
         });
         var memory = dev && cfg.Switch("Redis:InMemory");
         services.AddAuthorization();
+        services.AddHybridCache();
+        services.AddSingleton<BusinessCache>();
+        var cache = services.AddFusionCache()
+            .WithOptions(o =>
+            {
+                o.DistributedCacheKeyModifierMode = CacheKeyModifierMode.None;
+                o.BackplaneChannelPrefix = cfg.RequiredText("Redis:Namespace") + ":fusion";
+                o.EnableSyncEventHandlersExecution = true;
+                o.DisableTagging = true;
+            })
+            .WithDefaultEntryOptions(o =>
+            {
+                o.AllowBackgroundDistributedCacheOperations = false;
+                o.AllowBackgroundBackplaneOperations = false;
+                o.IsFailSafeEnabled = false;
+            });
         var hub = services.AddSignalR();
         if (!memory)
         {
             var redis = HostConfiguration.RedisOptions(cfg);
             services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redis));
+            services.AddStackExchangeRedisCache(o => o.ConfigurationOptions = redis.Clone());
+            cache.WithSystemTextJsonSerializer(new System.Text.Json.JsonSerializerOptions { IncludeFields = true })
+                .WithRegisteredDistributedCache()
+                .WithStackExchangeRedisBackplane(o => o.ConfigurationOptions = redis.Clone());
             // Redis 3 将 INFO 归为管理命令。统计连接只开放握手和只读统计，业务连接不放开管理权限。
             services.AddKeyedSingleton<IConnectionMultiplexer>("redis-stats", (_, _) =>
             {
@@ -76,9 +98,18 @@ public static class InfrastructureRegistration
             "Operations:Health:RedisTimeoutMs" })
             _ = cfg.Number(setting);
         _ = cfg.Number("Operations:Health:ResultCacheMs", 0);
+        services.AddHealthChecks()
+            .AddCheck<DatabaseCheck>("database", HealthStatus.Degraded,
+                timeout: TimeSpan.FromMilliseconds(cfg.Number("Operations:Health:DatabaseTimeoutMs")))
+            .AddCheck<RedisCheck>("redis", HealthStatus.Degraded,
+                timeout: TimeSpan.FromMilliseconds(cfg.Number("Operations:Health:RedisTimeoutMs")));
         services.AddSingleton<RuntimeLogSpool>();
-        services.AddSingleton<CaptchaWindow>();
-        services.AddRequestWindow(memory);
+        services.AddSingleton<RequestLimits>();
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy<string, CaptchaIssuePolicy>("captcha");
+        });
         services.AddScoped<SignatureAuth>();
         services.AddScoped<OpenExecution>();
         services.AddDomainEvents(memory, builder.Environment.IsEnvironment("Testing"));

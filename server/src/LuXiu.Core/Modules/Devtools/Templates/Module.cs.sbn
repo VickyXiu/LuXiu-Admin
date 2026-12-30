@@ -1,0 +1,8 @@
+using Microsoft.Extensions.DependencyInjection;
+namespace {{ ns }};
+
+public static class {{ entity }}Module
+{
+    public static IServiceCollection Add{{ entity }}(this IServiceCollection services) =>
+        services.AddScoped<{{ entity }}Repository>().AddScoped<{{ entity }}Service>();
+}

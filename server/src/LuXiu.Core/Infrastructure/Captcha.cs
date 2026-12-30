@@ -3,27 +3,39 @@ using Lazy.Captcha.Core.Generator;
 using Lazy.Captcha.Core.Generator.Code;
 using Lazy.Captcha.Core.Generator.Image;
 using Lazy.Captcha.Core.Generator.Image.Option;
-using Lazy.SlideCaptcha.Core;
-using Lazy.SlideCaptcha.Core.Validator;
+using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using System.Text;
-using SlideGenerator = Lazy.SlideCaptcha.Core.Generator.ICaptchaImageGenerator;
+using System.Text.Json.Serialization;
+using Altcha;
+using Microsoft.AspNetCore.DataProtection;
 
 namespace LuXiu.Core;
 
-/// <summary>验证码挑战。图片为 Data URL，滑块坐标和尺寸均按原图像素。</summary>
-public record CaptchaImage(string Mode, string CaptchaId, string ImageBase64, int ExpiresIn,
-    string? SliderImageBase64 = null, int? BackgroundWidth = null, int? BackgroundHeight = null,
-    int? SliderWidth = null, int? SliderHeight = null, int? SliderY = null);
+/// <summary>验证码挑战。图形模式使用图片，ALTCHA 模式使用签名挑战对象。</summary>
+/// <param name="Mode">ARITHMETIC、ANIMATED 或 ALTCHA。</param>
+/// <param name="CaptchaId">当前企业内的一次性挑战标识。</param>
+/// <param name="ImageBase64">仅图形模式返回图片 Data URL。</param>
+/// <param name="ExpiresIn">有效秒数。</param>
+/// <param name="Challenge">ALTCHA v2 挑战。交给本地组件原样求解，禁止转换参数值类型。</param>
+public record CaptchaImage([Required] string Mode, [Required] string CaptchaId, string? ImageBase64,
+    [Required] int ExpiresIn,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Challenge? Challenge = null);
 
-/// <summary>以按下位置为原点的整数位移，T 为按下后的毫秒数。</summary>
-public record CaptchaPoint(int X, int Y, int T);
-
-/// <summary>按时间顺序提交原图像素位移，至少十点。</summary>
-public record CaptchaVerification(string CaptchaId, CaptchaPoint[] Tracks);
+/// <summary>提交一次性标识和 ALTCHA 组件输出的完整 Base64 载荷。</summary>
+/// <param name="CaptchaId">签发时返回的标识。</param>
+/// <param name="Payload">ALTCHA v2 组件生成的 Base64 字符串，包含原始 challenge 和 solution。</param>
+public record CaptchaVerification([Required] string CaptchaId,
+    [Required, MaxLength(CaptchaVerification.MaxPayloadLength)] string Payload)
+{
+    internal const int MaxPayloadLength = 16 * 1024;
+}
 
 /// <summary>登录时一并提交验证码标识和一次性通行码。</summary>
-public record CaptchaPass(string CaptchaId, string CaptchaCode, int ExpiresIn);
+/// <param name="CaptchaId">已通过验证的挑战标识。</param>
+/// <param name="CaptchaCode">提交至登录接口的通行码，仅可使用一次。</param>
+/// <param name="ExpiresIn">有效秒数，至多 60 秒。</param>
+public record CaptchaPass([Required] string CaptchaId, [Required] string CaptchaCode, [Required] int ExpiresIn);
 
 /// <summary>图形验证码渲染器。</summary>
 public interface ICaptchaRenderer
@@ -50,43 +62,38 @@ public sealed class CaptchaRenderer : ICaptchaRenderer
     }
 }
 
-/// <summary>租户隔离的验证码签发、轨迹校验和原子消费。</summary>
+/// <summary>按租户签发挑战，离线验证并一次性消费登录凭证。</summary>
 public sealed class Captchas(RuntimeSettings settings, ISessions sessions, ICaptchaRenderer renderer,
-    SlideGenerator slides, IValidator validator, TimeProvider clock)
+    IDataProtectionProvider protection, TimeProvider clock)
 {
     /// <summary>是否启用。</summary>
     public bool Enabled => settings.Number("captcha.enabled") == 1;
     /// <summary>当前租户选用的挑战模式。</summary>
     public string Mode => settings.Text("captcha.mode");
     private string Key(string id) => $"{settings.TenantId}:captcha:{id}";
-    private string PuzzleKey(string id) => $"{settings.TenantId}:captcha:slide:{id}";
+    private string ChallengeKey(string id) => $"{settings.TenantId}:captcha:altcha:{id}";
     private string Digest(string id, string code) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Mode + ":" + id + ":" + code.ToUpperInvariant())));
 
-    private sealed record Puzzle(int X, int Width, int Height, int PieceWidth, int PieceHeight, DateTimeOffset IssuedAt, int Lifetime);
-
-    /// <summary>签发限时验证码，拼图位置只存放在服务端。</summary>
+    /// <summary>签发限时挑战。每个 ALTCHA 挑战使用各自的签名密钥，只在服务端保留受保护的验证材料。</summary>
     public CaptchaImage Issue()
     {
         var mode = Mode;
         if (mode == "TURNSTILE") throw new Fault(ErrorCodes.CaptchaInvalid);
         var seconds = settings.Number("captcha.ttl_seconds");
         var id = Guid.NewGuid().ToString("N");
-        if (mode == "SLIDE")
+        if (mode == "ALTCHA")
         {
-            var data = slides.Generate();
-            data.Check();
-            // 库返回等高透明条。裁出拼块后前端直接按 sliderY 放置。
-            using var strip = SkiaSharp.SKBitmap.Decode(Convert.FromBase64String(data.SliderImageBase64.Split(',')[1]));
-            using var piece = new SkiaSharp.SKBitmap();
-            if (!strip.ExtractSubset(piece, SkiaSharp.SKRectI.Create(0, data.Y, data.SliderImageWidth, data.SliderImageHeight)))
-                throw new InvalidOperationException("Invalid slider image dimensions.");
-            using var png = piece.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
-            var puzzle = new Puzzle(data.X, data.BackgroundImageWidth, data.BackgroundImageHeight, piece.Width, piece.Height,
-                clock.GetUtcNow(), seconds);
-            sessions.SaveChallenge(PuzzleKey(id), JsonSerializer.Serialize(puzzle), TimeSpan.FromSeconds(seconds));
-            return new(mode, id, data.BackgroundImageBase64, seconds, "data:image/png;base64," + Convert.ToBase64String(png.ToArray()),
-                puzzle.Width, puzzle.Height, piece.Width, piece.Height, data.Y);
+            var key = ChallengeKey(id);
+            var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(64));
+            var challenge = AltchaPow.CreateChallenge(new CreateChallengeOptions
+            {
+                Algorithm = "PBKDF2/SHA-256", Cost = 5000, Counter = RandomNumberGenerator.GetInt32(100, 401),
+                ExpiresAt = clock.GetUtcNow().AddSeconds(seconds),
+                HmacSignatureSecret = secret[..64], HmacKeySignatureSecret = secret[64..]
+            });
+            sessions.SaveChallenge(key, protection.CreateProtector(key).Protect(secret), TimeSpan.FromSeconds(seconds));
+            return new(mode, id, null, seconds, challenge);
         }
         var (text, answer) = mode switch
         {
@@ -99,37 +106,35 @@ public sealed class Captchas(RuntimeSettings settings, ISessions sessions, ICapt
         return new(mode, id, image, seconds);
     }
 
-    /// <summary>每个拼图只有一次验证机会。通行码按租户限时存储且只能用于登录一次。</summary>
+    /// <summary>原子消费挑战后离线校验 ALTCHA 签名和解答，成功后签发一次性登录通行码。</summary>
     public CaptchaPass Verify(CaptchaVerification input)
     {
-        if (!Enabled || Mode != "SLIDE" || !Guid.TryParseExact(input.CaptchaId, "N", out _))
+        if (!Enabled || Mode != "ALTCHA" || !Guid.TryParseExact(input.CaptchaId, "N", out _))
             throw new Fault(ErrorCodes.CaptchaInvalid);
-        var raw = sessions.TakeChallenge(PuzzleKey(input.CaptchaId)) ?? throw new Fault(ErrorCodes.CaptchaExpired);
-        var puzzle = JsonSerializer.Deserialize<Puzzle>(raw)!;
-        var now = clock.GetUtcNow();
-        var age = now - puzzle.IssuedAt;
-        if (age.TotalSeconds >= puzzle.Lifetime) throw new Fault(ErrorCodes.CaptchaExpired);
-        var points = input.Tracks;
-        if (points is not { Length: >= 10 and <= 1200 } || points.Any(p => p == null ||
-            p.X < -puzzle.Width || p.X > puzzle.Width || p.Y < -puzzle.Height || p.Y > puzzle.Height || p.T < 0))
-            throw new Fault(ErrorCodes.CaptchaInvalid);
-        var elapsed = points[^1].T;
-        if (elapsed - points[0].T < 300 || elapsed > age.TotalMilliseconds + 250 ||
-            points[^1].X > puzzle.Width - puzzle.PieceWidth)
-            throw new Fault(ErrorCodes.CaptchaInvalid);
-        for (var i = 1; i < points.Length; i++)
-            if (points[i].T < points[i - 1].T) throw new Fault(ErrorCodes.CaptchaInvalid);
-        var track = new SlideTrack
+        var key = ChallengeKey(input.CaptchaId);
+        var saved = sessions.TakeChallenge(key) ?? throw new Fault(ErrorCodes.CaptchaExpired);
+        if (input.Payload is not { Length: > 0 and <= CaptchaVerification.MaxPayloadLength }) throw new Fault(ErrorCodes.CaptchaInvalid);
+        try
         {
-            BackgroundImageWidth = puzzle.Width, BackgroundImageHeight = puzzle.Height,
-            SliderImageWidth = puzzle.PieceWidth, SliderImageHeight = puzzle.PieceHeight,
-            StartTime = now.UtcDateTime.AddMilliseconds(-elapsed), EndTime = now.UtcDateTime,
-            Tracks = points.Select(p => new Track { X = p.X, Y = p.Y, T = p.T }).ToList()
-        };
-        if (!validator.Validate(track, new CaptchaValidateData((float)puzzle.X / puzzle.Width, 3f / puzzle.Width)))
+            var secret = protection.CreateProtector(key).Unprotect(saved);
+            var payload = JsonSerializer.Deserialize<Payload>(Convert.FromBase64String(input.Payload), AltchaJson.SerializerOptions);
+            if (payload is not { Challenge.Parameters: not null, Solution.DerivedKey.Length: > 0 } ||
+                string.IsNullOrWhiteSpace(payload.Challenge.Signature))
+                throw new Fault(ErrorCodes.CaptchaInvalid);
+            var result = AltchaPow.VerifySolution(new VerifySolutionOptions
+            {
+                Challenge = payload.Challenge, Solution = payload.Solution,
+                HmacSignatureSecret = secret[..64], HmacKeySignatureSecret = secret[64..]
+            });
+            if (result.Expired) throw new Fault(ErrorCodes.CaptchaExpired);
+            if (!result.Verified) throw new Fault(ErrorCodes.CaptchaInvalid);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or JsonException or CryptographicException)
+        {
             throw new Fault(ErrorCodes.CaptchaInvalid);
+        }
         var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        int seconds = Math.Min(60, puzzle.Lifetime);
+        var seconds = Math.Min(60, settings.Number("captcha.ttl_seconds"));
         sessions.SaveChallenge(Key(input.CaptchaId), Digest(input.CaptchaId, code), TimeSpan.FromSeconds(seconds));
         return new(input.CaptchaId, code, seconds);
     }

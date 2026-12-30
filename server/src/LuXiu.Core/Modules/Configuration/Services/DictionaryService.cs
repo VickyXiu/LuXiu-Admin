@@ -1,9 +1,7 @@
-using Microsoft.Extensions.Caching.Memory;
-
 namespace LuXiu.Core;
 
 /// <summary>当前租户字典管理。</summary>
-public sealed class DictionaryService(Database db, Access access, IMemoryCache cache, IDictionaryRevision revision, IConfiguration cfg, IEnumerable<IDictionaryReferences> references, Translations translations, IDistributedLock locks)
+public sealed class DictionaryService(Database db, Access access, BusinessCache cache, IDictionaryRevision revision, IConfiguration cfg, IEnumerable<IDictionaryReferences> references, Translations translations, IDistributedLock locks)
 {
     private Store Main => db.Context;
     private Store Local => access.Current;
@@ -62,16 +60,24 @@ public sealed class DictionaryService(Database db, Access access, IMemoryCache c
     }
 
     /// <summary>合并可见的公共与租户字典项。</summary>
-    public Dictionary<string, DictItem[]> All(bool english) => Catalog(english, false);
+    public Dictionary<string, DictItem[]> All(bool english) => Catalog(english, false)
+        .ToDictionary(g => g.Key, g => g.Value.Select(i => i.Copy()).ToArray());
 
-    internal readonly record struct CatalogKey(long TenantId, bool English, bool IncludeDisabled, string Revision);
-
-    private Dictionary<string, DictItem[]> Catalog(bool english, bool includeDisabled)
+    private sealed record CachedItem(DictItem Item, long? OverrideId)
     {
-        var key = new CatalogKey(Local.TenantId, english, includeDisabled, revision.Stamp(Local.Owner));
-        return cache.GetOrCreate(key, entry =>
+        internal DictItem Copy()
         {
-            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(cfg.Number("Redis:DictionaryCacheSeconds"));
+            var copy = Item.Copy();
+            copy.OverrideId = OverrideId;
+            return copy;
+        }
+    }
+
+    private Dictionary<string, CachedItem[]> Catalog(bool english, bool includeDisabled)
+    {
+        var key = cache.Key(Local.Owner, $"dict:{revision.Stamp(Local.Owner)}:{english}:{includeDisabled}");
+        return cache.Read(key, cfg.Number("Redis:DictionaryCacheSeconds"), () =>
+        {
             var options = Items(null).Where(i => includeDisabled || i.Status == 1).ToLookup(i => i.DictTypeId);
             var groups = Types().Where(t => includeDisabled || t.Status == 1).ToList();
             return groups.ToDictionary(type => type.Code, type =>
@@ -82,9 +88,9 @@ public sealed class DictionaryService(Database db, Access access, IMemoryCache c
                     Decorate(item, type);
                     if (english) item.Label = BuiltInLabels.Option(item);
                 }
-                return values;
+                return values.Select(v => new CachedItem(v, v.OverrideId)).ToArray();
             });
-        })!;
+        });
     }
 
     /// <summary>在选项副本上批量应用当前租户译文，不修改共享缓存。</summary>
@@ -101,7 +107,7 @@ public sealed class DictionaryService(Database db, Access access, IMemoryCache c
     internal Dictionary<long, string> ItemLabels(string language, HashSet<long> ids)
     {
         var items = Catalog(false, true).Values.SelectMany(group => group)
-            .Where(item => ids.Contains(item.Id)).Select(item => item.Copy()).ToArray();
+            .Where(item => ids.Contains(item.Item.Id)).Select(item => item.Copy()).ToArray();
         translations.Items(items, language);
         return items.ToDictionary(item => item.Id, item => item.Label);
     }

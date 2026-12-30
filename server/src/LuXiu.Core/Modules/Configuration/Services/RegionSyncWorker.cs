@@ -1,35 +1,22 @@
 using System.Threading.Channels;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using StackExchange.Redis;
 using Yitter.IdGenerator;
 
 namespace LuXiu.Core;
 
 /// <summary>按租户持有同步租约，后台使用独立作用域，不保留请求上下文。</summary>
-public sealed class RegionSyncWorker(IServiceScopeFactory scopes, IDistributedLock locks, IMemoryCache memory,
-    IConfiguration cfg, ILogger<RegionSyncWorker> logger, IConnectionMultiplexer? redis = null) : BackgroundService
+public sealed class RegionSyncWorker(IServiceScopeFactory scopes, IDistributedLock locks, BusinessCache cache,
+    ILogger<RegionSyncWorker> logger) : BackgroundService
 {
     private sealed record Snapshot(RegionSyncStatus State, string? Error = null);
     private sealed record Job(long TenantId, Actor Actor, string Account, string TraceId, ILockLease Lease, RegionSyncStatus Initial);
     private readonly Channel<Job> queue = Channel.CreateUnbounded<Job>();
 
     private static string Resource(long id) => $"regions:amap:{id}";
-    private string Key(long id) => $"{cfg.RequiredText("Redis:Namespace")}:{id}:regions:amap";
-
-    private Snapshot Read(long id)
-    {
-        if (redis == null) return memory.Get<Snapshot>((typeof(Snapshot), id)) ?? new(new());
-        var raw = redis.GetDatabase().StringGet(Key(id));
-        return raw.HasValue ? JsonSerializer.Deserialize<Snapshot>(raw.ToString())! : new(new());
-    }
-
-    private void Write(long id, Snapshot snapshot)
-    {
-        if (redis == null) memory.Set((typeof(Snapshot), id), snapshot);
-        else redis.GetDatabase().StringSet(Key(id), JsonSerializer.Serialize(snapshot));
-    }
+    private string Key(long id) => cache.Key(id, "regions:amap");
+    private Snapshot Read(long id) => cache.State<Snapshot>(Key(id)) ?? new(new());
+    private void Write(long id, Snapshot snapshot) => cache.SaveState(Key(id), snapshot);
 
     internal RegionSyncStatus Start(Access access, int level, string[] provinces, string traceId)
     {

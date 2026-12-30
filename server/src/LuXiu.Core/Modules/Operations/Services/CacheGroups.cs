@@ -1,11 +1,10 @@
 namespace LuXiu.Core;
 
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using StackExchange.Redis;
 
 /// <summary>仅统计命名空间内的指定前缀与本机业务缓存，响应不包含实际键。</summary>
-public sealed class CacheGroups(IConfiguration cfg, IEnumerable<IConnectionMultiplexer> redis, IMemoryCache cache,
+public sealed class CacheGroups(IEnumerable<IConnectionMultiplexer> redis, BusinessCache cache,
     IDictionaryRevision revision, Database context, ISessions sessions, IServiceProvider services)
 {
     private static readonly (string Code, string Name, string English, string Prefix, bool Clearable)[] Groups =
@@ -14,20 +13,25 @@ public sealed class CacheGroups(IConfiguration cfg, IEnumerable<IConnectionMulti
         ("permission", "权限", "Permissions", "permission:", true), ("session", "会话", "Sessions", "session:", false)
     ];
 
-    private IEnumerable<object> Local(string code) => code == "session"
-        ? sessions.Online().Where(s => s.Active.TenantId == context.Context.Owner)
-            .Select(s => (object)(context.Context.Owner, s.Active.Sid))
-        : cache is MemoryCache memory
-        ? memory.Keys.Where(key => code switch
-        {
-            "dictionary" => key is DictionaryService.CatalogKey dict && dict.TenantId == context.Context.Owner,
-            "language" => key is ValueTuple<long, long, string, string, string, long> lang && lang.Item1 == context.Context.Owner || key is ValueTuple<long, string, long> active && active.Item1 == context.Context.Owner && active.Item2 == "languages",
-            _ => false
-        }) : [];
+    private IEnumerable<string> Local(string prefix) => prefix == "session:"
+        ? redis.Any() ? [] : sessions.Online().Where(s => s.Active.TenantId == context.Context.Owner)
+            .Select(s => cache.Key(context.Context.Owner, prefix + s.Active.Sid))
+        : cache.Local(context.Context.Owner, prefix);
+
+    // 同一条 FusionCache 记录在本机与共享缓存中只计一次，优先展示共享层的类型和 TTL。
+    private IEnumerable<(string Raw, bool Remote)> KeysFor(IDatabase? db, string prefix)
+    {
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        if (db != null)
+            foreach (var key in Scan(db, prefix))
+                if (seen.Add(key.ToString())) yield return (key.ToString(), true);
+        foreach (var key in Local(prefix))
+            if (seen.Add(key)) yield return (key, false);
+    }
 
     private IEnumerable<RedisKey> Scan(IDatabase database, string group)
     {
-        var prefix = cfg.RequiredText("Redis:Namespace") + ":" + context.Context.Owner + ":" + group;
+        var prefix = cache.Key(context.Context.Owner, group);
         if (prefix.IndexOfAny(['*', '?', '[', ']', '\\']) >= 0) throw new Fault(ErrorCodes.CacheProtected);
         foreach (var key in Server(database).Keys(database.Database, prefix + "*", pageSize: 256))
         {
@@ -44,13 +48,14 @@ public sealed class CacheGroups(IConfiguration cfg, IEnumerable<IConnectionMulti
         var database = redis.SingleOrDefault()?.GetDatabase();
         return Groups.Select(g =>
         {
-            var local = Local(g.Code).Count();
             try
             {
-                var count = database == null ? 0 : Scan(database, g.Prefix).Distinct().Count();
-                return new CacheGroup(g.Code, english ? g.English : g.Name, local + count, g.Clearable, "HEALTHY");
+                return new CacheGroup(g.Code, english ? g.English : g.Name, KeysFor(database, g.Prefix).Count(), g.Clearable, "HEALTHY");
             }
-            catch (RedisException) { return new CacheGroup(g.Code, english ? g.English : g.Name, local, g.Clearable, "DEGRADED"); }
+            catch (RedisException)
+            {
+                return new CacheGroup(g.Code, english ? g.English : g.Name, Local(g.Prefix).Count(), g.Clearable, "DEGRADED");
+            }
         }).ToArray();
     }
 
@@ -58,16 +63,10 @@ public sealed class CacheGroups(IConfiguration cfg, IEnumerable<IConnectionMulti
     {
         var group = Groups.SingleOrDefault(g => g.Code == code && g.Clearable);
         if (!group.Clearable) throw new Fault(ErrorCodes.CacheProtected);
-        int count = 0;
-        if (redis.SingleOrDefault()?.GetDatabase() is { } db)
-            foreach (var keys in Scan(db, group.Prefix).Chunk(128)) count = checked(count + (int)db.KeyDelete(keys));
+        var keys = KeysFor(redis.SingleOrDefault()?.GetDatabase(), group.Prefix).ToArray();
         if (code is "dictionary" or "language") revision.Invalidate(context.Context.Owner);
-        foreach (var key in Local(code).ToArray())
-        {
-            cache.Remove(key);
-            count++;
-        }
-        return new(count);
+        foreach (var (key, _) in keys) cache.Remove(key);
+        return new(keys.Length);
     }
 
     internal CacheSummary Summary()
@@ -112,22 +111,19 @@ public sealed class CacheGroups(IConfiguration cfg, IEnumerable<IConnectionMulti
             used, max, max > 0 && used.HasValue ? Math.Clamp((double)used.Value / max.Value, 0, 1) : null, frag, [.. commands]);
     }
 
-    private sealed record Entry(CacheKeyItem Item, object Raw, IDatabase? Redis);
+    private sealed record Entry(CacheKeyItem Item, string Raw);
     private IEnumerable<Entry> Entries(string? group, string term, string? find = null)
     {
         if (!string.IsNullOrEmpty(group) && !Groups.Any(g => g.Code == group)) throw new Fault(ErrorCodes.CacheProtected);
         var db = redis.SingleOrDefault()?.GetDatabase();
         foreach (var g in Groups.Where(x => string.IsNullOrEmpty(group) || x.Code == group))
         {
-            IEnumerable<(object Raw, bool Remote)> keys = Local(g.Code).Select(k => (k, false));
-            if (db != null) keys = keys.Concat(Scan(db, g.Prefix).Distinct().Select(k => ((object)k.ToString(), true)));
-            foreach (var (raw, remote) in keys)
+            foreach (var (value, remote) in KeysFor(db, g.Prefix))
             {
-                var value = raw.ToString()!;
                 var id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-                    System.Text.Encoding.UTF8.GetBytes($"{remote}:{g.Code}:{value}")));
+                    System.Text.Encoding.UTF8.GetBytes($"{g.Code}:{value}")));
                 if (find != null && id != find) continue;
-                var suffix = remote ? value[(cfg.RequiredText("Redis:Namespace").Length + context.Context.Owner.ToString().Length + 2 + g.Prefix.Length)..] : "";
+                var suffix = remote ? value[cache.Key(context.Context.Owner, g.Prefix).Length..] : "";
                 var safe = g.Clearable && System.Text.RegularExpressions.Regex.IsMatch(suffix, @"^[a-zA-Z]{1,20}$") &&
                     !System.Text.RegularExpressions.Regex.IsMatch(suffix, "token|pass|key|secret|auth", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 var name = g.Prefix + (safe ? suffix : "***" + id[..8]);
@@ -143,7 +139,7 @@ public sealed class CacheGroups(IConfiguration cfg, IEnumerable<IConnectionMulti
                     try { bytes = (long?)db.Execute("MEMORY", "USAGE", value); }
                     catch (Exception ex) when (ex is RedisException or RedisCommandException) { if (kind == RedisType.String) bytes = db.StringLength(value); }
                 }
-                yield return new(new(id, g.Code, name, type, bytes, ttl, g.Clearable), raw, remote ? db : null);
+                yield return new(new(id, g.Code, name, type, bytes, ttl, g.Clearable), value);
             }
         }
     }
@@ -156,7 +152,6 @@ public sealed class CacheGroups(IConfiguration cfg, IEnumerable<IConnectionMulti
     {
         var entry = Find(id);
         if (!entry.Item.Clearable) throw new Fault(ErrorCodes.CacheProtected);
-        if (entry.Redis != null) return new(entry.Redis.KeyDelete(entry.Raw.ToString()!) ? 1 : 0);
         cache.Remove(entry.Raw);
         return new(1);
     }

@@ -1,28 +1,26 @@
-using System.Collections.Concurrent;
+using System.Threading.RateLimiting;
 
 namespace LuXiu.Core;
 
-/// <summary>单进程开发模式使用的命名互斥锁。</summary>
+/// <summary>同一进程内按命名空间和资源独占，空闲分区由标准限流器回收。</summary>
 public sealed class MemoryDistributedLock(IConfiguration configuration) : IDistributedLock
 {
-    // 与 Redis 使用相同的隔离边界。仅保留持有中的租约，避免按企业累积已释放的锁。
-    private static readonly ConcurrentDictionary<(string Namespace, string Resource), byte> Locks = new();
+    private static readonly PartitionedRateLimiter<string> Locks = PartitionedRateLimiter.Create<string, string>(
+        key => RateLimitPartition.GetConcurrencyLimiter(key, _ => new() { PermitLimit = 1, QueueLimit = 0 }));
     private readonly string scope = configuration.RequiredText("Redis:Namespace");
 
-    /// <summary>非阻塞获取进程内租约。</summary>
+    /// <inheritdoc/>
     public ILockLease? TryAcquire(string resource)
     {
-        var key = (scope, resource);
-        return Locks.TryAdd(key, 0) ? new Lease(key) : null;
+        var lease = Locks.AttemptAcquire($"{scope}:lock:{resource}");
+        if (lease.IsAcquired) return new Lease(lease);
+        lease.Dispose();
+        return null;
     }
 
-    private sealed class Lease((string Namespace, string Resource) key) : ILockLease
+    private sealed class Lease(RateLimitLease lease) : ILockLease
     {
-        private int disposed;
         public CancellationToken Lost => CancellationToken.None;
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref disposed, 1) == 0) Locks.TryRemove(key, out _);
-        }
+        public void Dispose() => lease.Dispose();
     }
 }

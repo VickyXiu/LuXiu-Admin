@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
 
 /// <summary>身份认证与个人账户接口。</summary>
 [Route("api/v1")]
@@ -12,12 +13,15 @@ public sealed class AuthController(LoginEntry entry, AuthService auth) : Api
     [AllowAnonymous, HttpGet("auth/tenant-branding")]
     public Result<Branding> Brand(string? host, string? tenantCode) => Send(entry.Brand(Request.Host.Host, host, tenantCode));
 
-    /// <summary>获取一次性图形验证码。</summary>
-    [AllowAnonymous, HttpGet("auth/captcha")]
-    public Result<CaptchaImage> Captcha(string? tenantCode) => Send(entry.Captcha(Request.Host.Host, tenantCode, HttpContext.Connection.RemoteIpAddress?.ToString() ?? "local"));
+    /// <summary>获取一次性图形验证码或 ALTCHA v2 离线挑战。</summary>
+    /// <param name="tenantCode">企业编码，须与校验和登录请求的企业一致。</param>
+    [AllowAnonymous, HttpGet("auth/captcha"), EnableRateLimiting("captcha")]
+    public Result<CaptchaImage> Captcha(string? tenantCode) => Send(entry.Captcha(Request.Host.Host, tenantCode));
 
-    /// <summary>一次性校验滑块轨迹，换取登录凭证。</summary>
-    [AllowAnonymous, HttpPost("auth/captcha/verify"), RequestSizeLimit(96 * 1024)]
+    /// <summary>校验 ALTCHA v2 一次性载荷，换取仅供本次登录使用的通行码。</summary>
+    /// <param name="input">挑战标识与离线组件生成的完整 Base64 载荷。</param>
+    /// <param name="tenantCode">签发挑战时选择的企业编码。</param>
+    [AllowAnonymous, HttpPost("auth/captcha/verify"), RequestSizeLimit(20 * 1024)]
     public Result<CaptchaPass> Verify(CaptchaVerification input, [FromQuery] string? tenantCode) => Send(entry.Verify(Request.Host.Host, input, tenantCode));
 
     /// <summary>轮换刷新令牌并签发新访问令牌。</summary>

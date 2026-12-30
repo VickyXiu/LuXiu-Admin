@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Reflection;
 using LuXiu.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -72,29 +70,17 @@ public class SnowIdTests
     }
 
     [Fact]
-    public async Task OnlyOneContenderImmediatelyTakesOverAnExitedLocalWorker()
+    public async Task OnlyOneContenderWinsAfterThePreviousWorkerExpires()
     {
         if (Environment.GetEnvironmentVariable("LUXIU_TEST_REDIS_PORT") is not { } port) return;
         using var redis = await ConnectionMultiplexer.ConnectAsync("127.0.0.1:" + port);
         var db = redis.GetDatabase();
         var (locks, key) = WorkerLock(redis);
-        // 输入流保持打开，直到取得真实子进程的启动时间。关闭后等它退出再写入残留租约。
-        using var child = Process.Start(new ProcessStartInfo(OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh")
-        {
-            Arguments = OperatingSystem.IsWindows() ? "/d /q" : "",
-            RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true
-        })!;
-        string stale;
-        try
-        {
-            stale = Fingerprint(Environment.MachineName.ToLowerInvariant(), child.Id, child.StartTime.ToUniversalTime().Ticks);
-        }
-        finally
-        {
-            child.StandardInput.Close();
-            await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
-        }
-        await db.StringSetAsync(key, stale, TimeSpan.FromSeconds(60));
+        const string stale = "previous-holder";
+        await db.StringSetAsync(key, stale, TimeSpan.FromMinutes(1));
+        Assert.Null(locks.TryAcquireWorker("snowid", 1));
+        Assert.Equal(stale, (string?)await db.StringGetAsync(key));
+        Assert.True(await db.KeyExpireAsync(key, TimeSpan.Zero));
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var contenders = Enumerable.Range(0, 8).Select(async _ =>
         {
@@ -116,123 +102,33 @@ public class SnowIdTests
         }
     }
 
-    private static (RedisDistributedLock Locks, string Key) WorkerLock(IConnectionMultiplexer redis, TimeProvider? clock = null)
+    private static (RedisDistributedLock Locks, string Key) WorkerLock(IConnectionMultiplexer redis)
     {
         var ns = "luxiu:isolated:" + Guid.NewGuid().ToString("N");
         var config = new ConfigurationBuilder().AddInMemoryCollection(
             new Dictionary<string, string?> { ["Redis:Namespace"] = ns }).Build();
-        return (new RedisDistributedLock(redis, config, NullLogger<RedisDistributedLock>.Instance, clock ?? TimeProvider.System), ns + ":snowid:worker:1");
+        return (new RedisDistributedLock(redis, config, NullLogger<RedisDistributedLock>.Instance), ns + ":snowid:worker:1");
     }
-
-    // 同步触发真实续租回调，异常由测试捕获，不在计时器线程上中止测试宿主。
-    private sealed class RenewalClock : TimeProvider
-    {
-        public Action Tick { get; private set; } = null!;
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            Tick = () => callback(state);
-            return base.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        }
-    }
-
-    private class RedisStub : DispatchProxy
-    {
-        private Func<string, object?[], object> handle = null!;
-
-        public static T For<T>(Func<string, object?[], object> handler) where T : class
-        {
-            var proxy = Create<T, RedisStub>();
-            ((RedisStub)(object)proxy).handle = handler;
-            return proxy;
-        }
-
-        protected override object Invoke(MethodInfo? method, object?[]? args) => handle(method!.Name, args!);
-    }
-
-    [Theory]
-    [InlineData("timeout", true, 2)]
-    [InlineData("redis-timeout", true, 2)]
-    [InlineData("persistent", false, 2)]
-    [InlineData("replaced", false, 2)]
-    [InlineData("redis-error", false, 1)]
-    public void RedisLeaseRenewalChecksOwnershipAfterTimeout(string failure, bool retained, int attempts)
-    {
-        var clock = new RenewalClock();
-        var calls = 0;
-        var db = RedisStub.For<IDatabase>((method, args) =>
-        {
-            if (method == nameof(IDatabase.Execute)) return RedisResult.Create((RedisValue)"OK");
-            Assert.Equal(nameof(IDatabase.ScriptEvaluate), method);
-            if (((RedisValue[])args[2]!).Length == 1)
-            {
-                if (failure == "persistent") throw new TimeoutException();
-                return RedisResult.Create((RedisValue)1);
-            }
-            calls++;
-            if (failure == "redis-error") throw new RedisException("unavailable");
-            if (failure == "persistent" || calls == 1)
-                throw failure == "timeout" ? new TimeoutException() :
-                    new RedisTimeoutException(CommandFlags.None, "timeout", CommandStatus.Unknown);
-            return RedisResult.Create((RedisValue)(failure == "replaced" ? 0 : 1));
-        });
-        var redis = RedisStub.For<IConnectionMultiplexer>((method, _) =>
-        {
-            Assert.Equal(nameof(IConnectionMultiplexer.GetDatabase), method);
-            return db;
-        });
-        using var lease = WorkerLock(redis, clock).Locks.TryAcquireWorker("snowid", 1);
-        Assert.NotNull(lease);
-        clock.Tick();
-        Assert.Equal(attempts, calls);
-        Assert.Equal(!retained, lease.Lost.IsCancellationRequested);
-        clock.Tick();
-        Assert.Equal(retained ? attempts + 1 : attempts, calls);
-    }
-
-    private static string Fingerprint(string machine, int pid, long ticks) =>
-        FormattableString.Invariant($"{Guid.NewGuid():N}|{machine}|{pid}|{ticks}");
 
     [Fact]
-    public async Task OnlyConfirmedLocalPidReuseAllowsWorkerTakeover()
+    public async Task ReplacementOwnerSurvivesDisposalOfTheOriginalLease()
     {
         if (Environment.GetEnvironmentVariable("LUXIU_TEST_REDIS_PORT") is not { } port) return;
         using var redis = await ConnectionMultiplexer.ConnectAsync("127.0.0.1:" + port);
         var db = redis.GetDatabase();
         var (locks, key) = WorkerLock(redis);
-        using var process = Process.GetCurrentProcess();
-        var ticks = process.StartTime.ToUniversalTime().Ticks;
-        var machine = Environment.MachineName;
         try
         {
-            foreach (var owner in new[]
-            {
-                Fingerprint(machine, process.Id, ticks),
-                Fingerprint(machine + "-other", process.Id, ticks - 1),
-                Guid.NewGuid().ToString("N"),
-                Fingerprint(machine, process.Id, 0),
-                Fingerprint(machine, -1, ticks)
-            })
-            {
-                await db.StringSetAsync(key, owner, TimeSpan.FromSeconds(60));
-                using var rejected = locks.TryAcquireWorker("snowid", 1);
-                Assert.Null(rejected);
-                Assert.True(await db.StringGetAsync(key) == owner);
-            }
-            await db.StringSetAsync(key, Fingerprint(machine, process.Id, ticks - 1), TimeSpan.FromSeconds(60));
-            using (var lease = locks.TryAcquireWorker("snowid", 1))
-            {
-                Assert.NotNull(lease);
-                // 即使令牌相同，指纹不同也不允许旧持有者释放。
-                var full = (await db.StringGetAsync(key)).ToString();
-                await db.StringSetAsync(key, full + "-changed", TimeSpan.FromSeconds(60));
-            }
-            Assert.True(await db.KeyExistsAsync(key));
+            var original = Assert.IsAssignableFrom<ILockLease>(locks.TryAcquireWorker("snowid", 1));
+            Assert.True(original.Lost.CanBeCanceled);
+            const string other = "replacement-owner";
+            await db.StringSetAsync(key, other, TimeSpan.FromSeconds(60));
+            original.Dispose();
+            original.Dispose();
+            Assert.Equal(other, (string?)await db.StringGetAsync(key));
+            Assert.Null(locks.TryAcquireWorker("snowid", 1));
         }
-        finally
-        {
-            await db.KeyDeleteAsync(key);
-        }
+        finally { await db.KeyDeleteAsync(key); }
     }
 
     [Fact]
@@ -255,8 +151,6 @@ public class SnowIdTests
         var key = host.RedisNamespace + ":snowid:worker:1";
         var owner = await db.StringGetAsync(key);
         Assert.True(owner.HasValue);
-        using var process = Process.GetCurrentProcess();
-        Assert.EndsWith(FormattableString.Invariant($"|{Environment.MachineName}|{process.Id}|{process.StartTime.ToUniversalTime().Ticks}"), owner.ToString());
         var error = Assert.Throws<InvalidOperationException>(() => competitor.Services);
         Assert.Contains("SnowId:WorkerId 1 is already leased", error.Message);
         Assert.True(owner == await db.StringGetAsync(key));

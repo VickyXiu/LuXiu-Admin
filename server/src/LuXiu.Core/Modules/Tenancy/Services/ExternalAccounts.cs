@@ -7,9 +7,9 @@ namespace LuXiu.Core;
 
 /// <summary>外部身份、一次性授权状态和本人绑定。</summary>
 public sealed class ExternalAccounts(Database db, Access access, AuthService auth,
-    ISessions sessions, ILdapAuthenticator ldap, IOAuthProviderClient oauth, IDistributedLock locks, CaptchaWindow window, RuntimeSettings settings)
+    ISessions sessions, ILdapAuthenticator ldap, IOAuthProviderClient oauth, OidcClient oidc, IDistributedLock locks, RequestLimits limits, RuntimeSettings settings)
 {
-    private sealed record Pending(long TenantId, long ProviderId, int Version, string Verifier, long? UserId, string? Sid);
+    private sealed record Pending(long TenantId, long ProviderId, int Version, string Verifier, string Nonce, long? UserId, string? Sid);
     private static string RandomToken() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
     private static string StateKey(long tenantId, string state) => $"{tenantId}:oauth:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
 
@@ -74,16 +74,20 @@ public sealed class ExternalAccounts(Database db, Access access, AuthService aut
         return (provider, profile);
     }
 
-    internal AuthorizationLink Start(IWorkspace tenant, long providerId, string? sid)
+    private async Task<AuthorizationLink> Start(IWorkspace tenant, long providerId, string? sid, CancellationToken ct)
     {
         var provider = Provider(db.For(tenant), providerId, false);
         var nonce = RandomNumberGenerator.GetBytes(32);
         // 回调尚未登录，使用前八字节定位缓存分区，身份仍以受保护且一次性消费的记录为准。
         System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(nonce, tenant.Id);
         var state = WebEncoders.Base64UrlEncode(nonce);
-        var verifier = RandomToken();
-        var link = oauth.Authorize(provider.ProviderType, ProviderConfig.Parse(provider.ProviderType, provider.ConfigJson), state, verifier);
-        var pending = new Pending(tenant.Id, providerId, provider.Version, verifier, sid == null ? null : access.User.Id, sid);
+        var config = ProviderConfig.Parse(provider.ProviderType, provider.ConfigJson);
+        var verifier = provider.ProviderType == "OIDC" ? RandomToken() : "";
+        var expected = provider.ProviderType == "OIDC" ? OidcClient.Nonce() : "";
+        var link = provider.ProviderType == "OIDC"
+            ? await oidc.Authorize(config, state, verifier, expected, ct)
+            : oauth.Authorize(provider.ProviderType, config, state);
+        var pending = new Pending(tenant.Id, providerId, provider.Version, verifier, expected, sid == null ? null : access.User.Id, sid);
         sessions.SaveChallenge(StateKey(tenant.Id, state), db.Protect(JsonSerializer.Serialize(pending)), TimeSpan.FromMinutes(5));
         return new(link, state);
     }
@@ -113,8 +117,11 @@ public sealed class ExternalAccounts(Database db, Access access, AuthService aut
         ExternalProfile profile;
         try
         {
-            profile = await oauth.ExchangeAsync(provider.ProviderType, ProviderConfig.Parse(provider.ProviderType, provider.ConfigJson),
-                db.Unprotect(provider.SecretCipher), code, pending.Verifier, ct);
+            var config = ProviderConfig.Parse(provider.ProviderType, provider.ConfigJson);
+            var secret = db.Unprotect(provider.SecretCipher);
+            profile = provider.ProviderType == "OIDC"
+                ? await oidc.Exchange(config, secret, code, pending.Verifier, pending.Nonce, ct)
+                : await oauth.ExchangeAsync(provider.ProviderType, config, secret, code, ct);
         }
         catch (Exception) when (!ct.IsCancellationRequested) { throw new Fault(ErrorCodes.ExternalAuthFailed); }
         CheckTenant(db.Workspace(tenant.Id));
@@ -172,36 +179,34 @@ public sealed class ExternalAccounts(Database db, Access access, AuthService aut
 
     internal ProviderOptions Options(string host, string? code) => Available(Resolve(host, code));
 
-    private void Limit(string action, string? address) => window.Accept(settings, action + ":" + address);
-
-    internal Task<LoginResult> LoginDirectory(string host, string? address, LdapLoginInput input, CancellationToken ct)
+    internal async Task<LoginResult> LoginDirectory(string host, string? address, LdapLoginInput input, CancellationToken ct)
     {
         var tenant = Resolve(host, input.TenantCode);
-        Limit("ldap", address);
-        return DirectoryLogin(tenant, input, ct);
+        await limits.Issue(settings, "ldap:" + address, ct);
+        return await DirectoryLogin(tenant, input, ct);
     }
 
-    internal AuthorizationLink Authorize(string host, string? address, long providerId, AuthorizeInput? input, System.Security.Claims.ClaimsPrincipal principal)
+    internal async Task<AuthorizationLink> Authorize(string host, string? address, long providerId, AuthorizeInput? input, System.Security.Claims.ClaimsPrincipal principal, CancellationToken ct)
     {
         if (input?.Bind != true)
         {
             var target = Resolve(host, input?.TenantCode);
-            Limit("authorize", address);
-            return Start(target, providerId, null);
+            await limits.Issue(settings, "authorize:" + address, ct);
+            return await Start(target, providerId, null, ct);
         }
         auth.Authenticate(principal);
         RequireOwnAccount();
         if (access.User.MustChangePassword || access.Origin.MustChangePassword) throw new Fault(ErrorCodes.PasswordChangeRequired);
         var tenant = Resolve(host, input.TenantCode, access.Tenant.Id);
-        Limit("authorize", address);
-        return Start(tenant, providerId, principal.FindFirst("sid")?.Value ?? throw Fault.Login());
+        await limits.Issue(settings, "authorize:" + address, ct);
+        return await Start(tenant, providerId, principal.FindFirst("sid")?.Value ?? throw Fault.Login(), ct);
     }
 
-    internal Task<UserIdentity> BindDirectory(string? address, LdapLoginInput input, CancellationToken ct)
+    internal async Task<UserIdentity> BindDirectory(string? address, LdapLoginInput input, CancellationToken ct)
     {
         RequireOwnAccount();
-        Limit("ldap", address);
-        return BindDirectory(input, ct);
+        await limits.Issue(settings, "ldap:" + address, ct);
+        return await BindDirectory(input, ct);
     }
 
     internal List<UserIdentity> Bindings()

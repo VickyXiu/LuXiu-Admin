@@ -43,8 +43,8 @@ public sealed class SignatureGateway(RequestDelegate next)
             if (string.IsNullOrEmpty(target)) target = request.PathBase + request.Path + request.QueryString;
             string Header(string name) => request.Headers[name].ToString();
             var hash = digest.GetHashAndReset();
-            auth.Verify(Header("X-App-Key"), request.Method, target, Header("X-Timestamp"), Header("X-Nonce"),
-                hash, Header("X-Signature"), scope.Code, Header("X-Key-Id"));
+            await auth.VerifyAsync(Header("X-App-Key"), request.Method, target, Header("X-Timestamp"), Header("X-Nonce"),
+                hash, Header("X-Signature"), scope.Code, Header("X-Key-Id"), context.RequestAborted);
             signed = true;
             log.VerifyMs = (int)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             if (auth.Application!.Grants.FirstOrDefault(g => g.Code == scope.Code)?.TenantIds is { } ids &&

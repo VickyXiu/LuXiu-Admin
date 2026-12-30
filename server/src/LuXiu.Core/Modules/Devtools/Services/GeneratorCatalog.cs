@@ -141,12 +141,7 @@ public sealed partial class DevelopmentTools
     });
 
     /// <summary>保留原有即时预览入口，支持树与主子配置。</summary>
-    public CodePreview Preview(CodegenInput input)
-    {
-        if (input.TemplateCategory != "CRUD") return Render(input);
-        var source = PrepareSource(input);
-        return new([source.Model, source.Service, source.Controller, VuePage(input, source.Fields)]);
-    }
+    public CodePreview Preview(CodegenInput input) => Render(input, input.TemplateCategory == "CRUD");
 
     /// <summary>根据已保存的配置生成整套文件。</summary>
     public CodePreview Generate(long id) => Render(Catalog.Get<GeneratorTable>(id).Config);

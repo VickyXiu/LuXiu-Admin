@@ -1,62 +1,66 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using StackExchange.Redis;
 
 namespace LuXiu.Core;
 
-/// <summary>并发请求共享短期探测结果，数据库和缓存分别限时。</summary>
-public sealed class HealthProbe(IConfiguration cfg, IServiceScopeFactory scopes, IEnumerable<IConnectionMultiplexer> redis)
+/// <summary>由 HealthChecks 分别建立探测作用域并控制各自的超时时间。</summary>
+public sealed class DatabaseCheck(Database database) : IHealthCheck
 {
-    private readonly object gate = new();
-    private Task<HealthReport>? current;
-    private readonly IConfiguration options = cfg.GetSection("Operations:Health");
-
-    /// <summary>只返回依赖是否可用，不泄露连接信息。</summary>
-    public Task<HealthReport> Check()
+    /// <inheritdoc/>
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken)
     {
-        lock (gate)
-        {
-            if (current == null || current.IsCompleted && (!current.IsCompletedSuccessfully ||
-                DateTime.UtcNow >= current.Result.CheckedAt.AddMilliseconds(options.Number("ResultCacheMs", 0))))
-                current = Probe();
-            return current;
-        }
+        var db = database.Main.Db;
+        var connection = (System.Data.Common.DbConnection)db.Ado.Connection;
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = db.CurrentConnectionConfig.DbType == DbType.Oracle ? "SELECT 1 FROM dual" : "SELECT 1";
+        return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) == 1
+            ? HealthCheckResult.Healthy() : HealthCheckResult.Degraded();
     }
+}
 
-    private async Task<HealthReport> Probe()
+/// <summary>仅在启用共享缓存时检查当前节点到 Redis 的连通性。</summary>
+public sealed class RedisCheck(IEnumerable<IConnectionMultiplexer> connections) : IHealthCheck
+{
+    /// <inheritdoc/>
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken)
     {
-        var database = CheckDatabase();
-        var cache = CheckRedis();
-        await Task.WhenAll(database, cache);
-        var now = DateTime.UtcNow;
+        if (connections.SingleOrDefault() is { } client)
+            await client.GetDatabase().PingAsync().WaitAsync(cancellationToken);
+        return HealthCheckResult.Healthy();
+    }
+}
+
+/// <summary>探测结果必须是本节点的。并发探测由 HybridCache 合并，Redis 故障不影响结果读取。</summary>
+public sealed class HealthProbe(HealthCheckService checks, HybridCache cache, IConfiguration cfg)
+{
+    private readonly int duration = cfg.Number("Operations:Health:ResultCacheMs", 0);
+    private static readonly DateTime Started = ProcessStart();
+
+    private static DateTime ProcessStart()
+    {
         using var process = Process.GetCurrentProcess();
-        return new(database.Result && cache.Result ? "Healthy" : "Degraded", database.Result, cache.Result,
-            (now - process.StartTime.ToUniversalTime()).TotalSeconds, now);
+        return process.StartTime.ToUniversalTime();
     }
 
-    private async Task<bool> CheckDatabase()
-    {
-        try
+    /// <summary>仅返回可用性，不向匿名请求暴露连接或故障详情。</summary>
+    public Task<HealthReport> Check(CancellationToken cancellation = default) => duration == 0
+        ? Probe(cancellation).AsTask()
+        : cache.GetOrCreateAsync<HealthReport>("health:local", Probe, new HybridCacheEntryOptions
         {
-            using var scope = scopes.CreateScope();
-            using var timeout = new CancellationTokenSource(options.Number("DatabaseTimeoutMs"));
-            var db = scope.ServiceProvider.GetRequiredService<Database>().Main.Db;
-            var connection = (System.Data.Common.DbConnection)db.Ado.Connection;
-            await connection.OpenAsync(timeout.Token);
-            await using var command = connection.CreateCommand();
-            command.CommandText = db.CurrentConnectionConfig.DbType == DbType.Oracle ? "SELECT 1 FROM dual" : "SELECT 1";
-            return Convert.ToInt32(await command.ExecuteScalarAsync(timeout.Token)) == 1;
-        }
-        catch (Exception) { return false; }
-    }
+            Flags = HybridCacheEntryFlags.DisableDistributedCache,
+            Expiration = TimeSpan.FromMilliseconds(duration),
+            LocalCacheExpiration = TimeSpan.FromMilliseconds(duration)
+        }, cancellationToken: cancellation).AsTask();
 
-    private async Task<bool> CheckRedis()
+    private async ValueTask<HealthReport> Probe(CancellationToken cancellation)
     {
-        try
-        {
-            if (redis.SingleOrDefault() is { } client)
-                await client.GetDatabase().PingAsync().WaitAsync(TimeSpan.FromMilliseconds(options.Number("RedisTimeoutMs")));
-            return true;
-        }
-        catch (Exception) { return false; }
+        var result = await checks.CheckHealthAsync(cancellation);
+        var now = DateTime.UtcNow;
+        var database = result.Entries["database"].Status == HealthStatus.Healthy;
+        var redis = result.Entries["redis"].Status == HealthStatus.Healthy;
+        return new(database && redis ? "Healthy" : "Degraded", database, redis, (now - Started).TotalSeconds, now);
     }
 }

@@ -26,12 +26,9 @@ public sealed class InboxChannelSender : INotificationChannelSender
 }
 
 /// <summary>仅向运维允许的精确来源发送回调，禁用重定向和 Cookie。</summary>
-public sealed class WebhookChannelSender(RuntimeSettings settings, SecretValues secrets) : INotificationChannelSender
+public sealed class WebhookChannelSender(RuntimeSettings settings, SecretValues secrets, IHttpClientFactory clients) : INotificationChannelSender
 {
-    private static readonly HttpClient Client = new(new SocketsHttpHandler
-    {
-        AllowAutoRedirect = false, UseCookies = false, UseProxy = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
-    });
+    internal const string ClientName = "notification-webhook";
 
     /// <summary>回调渠道。</summary>
     public string Channel => "WEBHOOK";
@@ -52,7 +49,8 @@ public sealed class WebhookChannelSender(RuntimeSettings settings, SecretValues 
         {
             Content = JsonContent.Create(new { rule.BusinessType, recipientId = recipient.Id.ToString(), title, path })
         };
-        using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
+        using var client = clients.CreateClient(ClientName);
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
         return response.IsSuccessStatusCode;
     }
 }

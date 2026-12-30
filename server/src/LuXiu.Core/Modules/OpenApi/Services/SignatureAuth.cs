@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 namespace LuXiu.Core;
 
 /// <summary>开放应用签名认证和租户绑定。</summary>
-public sealed class SignatureAuth(Database db, Access access, IDataProtectionProvider keys, IRequestWindow window, TimeProvider clock)
+public sealed class SignatureAuth(Database db, Access access, IDataProtectionProvider keys, ISessions sessions, RequestLimits limits, TimeProvider clock)
 {
     /// <summary>已定位的应用，仅用于记录调用结果。</summary>
     public OpenApiApp? Application { get; private set; }
@@ -27,8 +27,8 @@ public sealed class SignatureAuth(Database db, Access access, IDataProtectionPro
     }
 
     /// <summary>核对签名和应用状态，消费随机串后校验端点授权。</summary>
-    public void Verify(string key, string method, string target, string timestamp, string nonce,
-        byte[] bodyHash, string signature, string required, string? keyId = null)
+    public async Task VerifyAsync(string key, string method, string target, string timestamp, string nonce,
+        byte[] bodyHash, string signature, string required, string? keyId, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         SignatureRules.Validate(timestamp, nonce, now.ToUnixTimeSeconds());
@@ -60,7 +60,10 @@ public sealed class SignatureAuth(Database db, Access access, IDataProtectionPro
         if (!SignatureRules.Matches(secret, method, target, timestamp, nonce, bodyHash, signature))
             throw new Fault(ErrorCodes.OpenInvalid);
         if (app.Status != 1 || app.ExpireTime <= now.UtcDateTime) throw new Fault(ErrorCodes.OpenInactive);
-        window.Accept(tenant.Id, key, nonce, app.RateLimitPerMin, now.ToUnixTimeMilliseconds());
+        // 防重放与流量配额分离，已验签的随机串即使被限流，也不能再次使用。
+        if (!sessions.TryUse($"{tenant.Id}:open:{key}:{nonce}", TimeSpan.FromMinutes(10)))
+            throw new Fault(ErrorCodes.OpenReplay);
+        await limits.Signed(tenant.Id, key, app.RateLimitPerMin, ct);
         if (!app.AllowedScopes.Contains(required, StringComparer.Ordinal)) throw new Fault(ErrorCodes.OpenScope);
         Endpoint = OpenCatalog.All.Single(e => e.Code == required);
         if ((tenant.Id == LuXiu.Core.Store.System) != (Endpoint.Realm == "SYSTEM")) throw new Fault(ErrorCodes.OpenScope);
@@ -68,7 +71,7 @@ public sealed class SignatureAuth(Database db, Access access, IDataProtectionPro
         Policy = db.Context.Effective<EndpointPolicy>(p => p.Code == required).SingleOrDefault();
         if (Policy?.Enabled != true) throw new Fault(ErrorCodes.OpenDisabled);
         if (Policy.Maintenance) throw new Fault(ErrorCodes.OpenMaintenance);
-        if (Policy.RateLimitPerMin is int cap) window.Accept(tenant.Id, key + ":" + required, nonce, cap, now.ToUnixTimeMilliseconds());
+        if (Policy.RateLimitPerMin is int cap) await limits.Signed(tenant.Id, key + ":" + required, cap, ct);
         access.LoadApplication(tenant, app, Endpoint);
     }
 }

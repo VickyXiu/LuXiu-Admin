@@ -250,11 +250,11 @@ public static class ErrorCodes
     public const string NotificationFilterInvalid = "NOTIFICATION_FILTER_INVALID";
     /// <summary>通知跳转地址无效。</summary>
     public const string NotificationTargetInvalid = "NOTIFICATION_TARGET_INVALID";
-    /// <summary>请输入图形验证码。</summary>
+    /// <summary>请完成人机校验。</summary>
     public const string CaptchaRequired = "CAPTCHA_REQUIRED";
-    /// <summary>验证码错误，请换一张重试。</summary>
+    /// <summary>人机校验失败，请重新验证。</summary>
     public const string CaptchaInvalid = "CAPTCHA_INVALID";
-    /// <summary>验证码已过期或已使用，请换一张。</summary>
+    /// <summary>验证已过期或已使用，请重新验证。</summary>
     public const string CaptchaExpired = "CAPTCHA_EXPIRED";
     /// <summary>请提供刷新令牌。</summary>
     public const string RefreshTokenRequired = "REFRESH_TOKEN_REQUIRED";

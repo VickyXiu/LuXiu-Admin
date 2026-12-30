@@ -584,6 +584,11 @@ public class EnvironmentConfigurationTests
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         using var second = await http.GetAsync("/api/v1/auth/captcha");
         Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+        Assert.True(second.Headers.RetryAfter?.Delta > TimeSpan.Zero);
+        Assert.Equal("1", second.Headers.GetValues("RateLimit-Limit").Single());
+        Assert.Equal("0", second.Headers.GetValues("RateLimit-Remaining").Single());
+        Assert.True(int.Parse(second.Headers.GetValues("RateLimit-Reset").Single()) >= 1);
+        Assert.Equal(ErrorCodes.TooManyRequests, (await second.Content.ReadFromJsonAsync<JsonNode>())!["code"]!.ToString());
         var log = new AuditLog { TenantId = Store.System, Id = Yitter.IdGenerator.YitIdHelper.NextId(), LogType = "RUNTIME",
             CreatedAt = DateTime.UtcNow, TraceId = Guid.NewGuid().ToString("N"), StatusCode = 500 };
         var spool = server.Services.GetRequiredService<RuntimeLogSpool>();

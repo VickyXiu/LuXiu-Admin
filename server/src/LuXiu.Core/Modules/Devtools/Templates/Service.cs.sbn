@@ -1,0 +1,110 @@
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using LuXiu.Core;
+namespace {{ ns }};
+
+{{ if !writable ~}}
+public sealed class {{ entity }}Service(Access access)
+{
+    public Page<@{{ entity }}> List(Query query)
+    {
+        var store = {{ if model.Tenant }}access.Current{{ else }}access.IsSystem ? access.Current : throw Fault.Denied(){{ end }};
+        return query.Read(store.Rows<@{{ entity }}>(){{ if model.Tenant }}.Where("tenant_id = @tenant", new { tenant = store.TenantId }){{ end }}{{ if model.SoftDelete }}.Where("is_deleted = 0"){{ end }}, "{{ sort }}");
+    }
+}
+{{ else ~}}
+public sealed record {{ entity }}Command(@{{ entity }} Value{{ if detail }}, List<@{{ detail.Name }}> Details{{ end }});
+public sealed class {{ entity }}Service({{ entity }}Repository repository)
+{
+    private Store store => repository.Store;
+    public Page<@{{ entity }}> List(Query q) => q.Read(repository.Rows());
+{{ if tree ~}}
+
+    public sealed record Node(@{{ entity }} Value, string Label, List<Node> Children);
+    private static string Code(@{{ entity }} row) => Convert.ToString(row.@{{ key }}) ?? "";
+    private static string Parent(@{{ entity }} row) => Convert.ToString(row.@{{ parent }}) ?? "";
+    private static Dictionary<string, @{{ entity }}> ValidateTree(IEnumerable<@{{ entity }}> values)
+    {
+        var index = new Dictionary<string, @{{ entity }}>();
+        foreach (var row in values)
+            if (Code(row) is "" or "0" || !index.TryAdd(Code(row), row)) throw Fault.Conflict();
+        foreach (var row in index.Values)
+        {
+            var visited = new HashSet<string> { Code(row) };
+            var next = Parent(row);
+            while (next is not ("" or "0"))
+            {
+                if (!visited.Add(next) || !index.TryGetValue(next, out var ancestor)) throw Fault.Conflict();
+                next = Parent(ancestor);
+            }
+        }
+        return index;
+    }
+
+    public List<Node> Tree()
+    {
+        var rows = ValidateTree(repository.Rows().ToList());
+        var children = rows.Values.ToLookup(r => Parent(r) == "0" ? "" : Parent(r));
+        List<Node> Build(string id) => children[id].Select(r => new Node(r, Convert.ToString(r.@{{ label }}) ?? "", Build(Code(r)))).ToList();
+        return Build("");
+    }
+{{ end ~}}
+{{ if detail ~}}
+
+    private List<@{{ detail.Name }}> Details(long id) =>
+        store.Rows<@{{ detail.Name }}>().Where(d => d.@{{ fk }} == id).ToList();
+{{ end ~}}
+
+    private @{{ entity }} Find(long id) => repository.Rows().First(row => row.Id == id) ?? throw Fault.Missing();
+    public {{ entity }}Command Detail(long id) => new(Find(id){{ if detail }}, Details(id){{ end }});
+
+    public {{ entity }}Command Save({{ entity }}Command command) => store.Atomic(() =>
+    {
+        var input = command.Value;
+        var row = input.Id == 0 ? new @{{ entity }}() : Find(input.Id);
+{{ for field in model.Properties ~}}
+{{ if field.Editable ~}}
+        row.@{{ field.Name }} = input.@{{ field.Name }};
+{{ end ~}}
+{{ end ~}}
+        repository.Write(row, input.Version);
+{{ if tree ~}}
+        ValidateTree(repository.Rows().ToList());
+{{ end ~}}
+{{ if detail ~}}
+        if (command.Details == null) throw Fault.Conflict();
+        var id = row.Id;
+        var prior = Details(id).ToDictionary(x => x.Id);
+        foreach (var source in command.Details)
+        {
+            if (source.Id != 0 && !prior.ContainsKey(source.Id)) throw Fault.Conflict();
+            var item = source.Id == 0 ? new @{{ detail.Name }}() : prior[source.Id];
+            prior.Remove(source.Id);
+{{ for field in detail.Properties ~}}
+{{ if field.Editable ~}}
+            item.@{{ field.Name }} = source.@{{ field.Name }};
+{{ end ~}}
+{{ end ~}}
+            item.@{{ fk }} = id;
+            repository.Write(item, source.Version);
+        }
+        foreach (var stale in prior.Values) repository.Remove(stale);
+{{ end ~}}
+        return Detail(row.Id);
+    });
+
+    public bool Delete(long id) => store.Atomic(() =>
+    {
+        var row = Find(id);
+{{ if tree ~}}
+        if (repository.Rows().ToList().Any(r => Parent(r) == Code(row))) throw Fault.Conflict();
+{{ end ~}}
+{{ if detail ~}}
+        foreach (var item in Details(id)) repository.Remove(item);
+{{ end ~}}
+        repository.Remove(row);
+        return true;
+    });
+}
+{{ end ~}}

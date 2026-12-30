@@ -1,8 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace LuXiu.Core;
@@ -11,17 +9,18 @@ namespace LuXiu.Core;
 public interface IOAuthProviderClient
 {
     /// <summary>构造公开授权地址。</summary>
-    string Authorize(string type, ProviderConfig config, string state, string verifier);
+    string Authorize(string type, ProviderConfig config, string state);
     /// <summary>通过服务端令牌端点及用户信息端点验证身份。</summary>
-    Task<ExternalProfile> ExchangeAsync(string type, ProviderConfig config, string secret, string code, string verifier, CancellationToken ct);
+    Task<ExternalProfile> ExchangeAsync(string type, ProviderConfig config, string secret, string code, CancellationToken ct);
 }
 
-/// <summary>企业微信、钉钉、飞书与标准授权码及 UserInfo 端点。</summary>
+/// <summary>企业微信、钉钉与飞书授权码端点。OIDC 独立执行元数据和签名校验。</summary>
 public sealed class OAuthProviderClient(HttpClient http) : IOAuthProviderClient
 {
     /// <inheritdoc/>
-    public string Authorize(string type, ProviderConfig c, string state, string verifier)
+    public string Authorize(string type, ProviderConfig c, string state)
     {
+        if (type is not ("WECOM" or "DINGTALK" or "FEISHU")) throw ProviderConfig.Invalid();
         Dictionary<string, string?> args = new() { ["state"] = state, ["redirect_uri"] = c.RedirectUri };
         if (type == "WECOM")
         {
@@ -36,11 +35,6 @@ public sealed class OAuthProviderClient(HttpClient http) : IOAuthProviderClient
             args["response_type"] = "code";
             if (c.Scope.Length > 0) args["scope"] = c.Scope;
             if (type == "DINGTALK") args["prompt"] = "consent";
-            if (type == "OIDC")
-            {
-                args["code_challenge_method"] = "S256";
-                args["code_challenge"] = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
-            }
         }
         return QueryHelpers.AddQueryString(c.AuthorizeUrl, args);
     }
@@ -56,8 +50,9 @@ public sealed class OAuthProviderClient(HttpClient http) : IOAuthProviderClient
 
     /// <inheritdoc/>
     public async Task<ExternalProfile> ExchangeAsync(string type, ProviderConfig c, string secret, string code,
-        string verifier, CancellationToken ct)
+        CancellationToken ct)
     {
+        if (type is not ("WECOM" or "DINGTALK" or "FEISHU")) throw ProviderConfig.Invalid();
         using var request = new HttpRequestMessage(HttpMethod.Post, c.TokenUrl);
         if (type == "WECOM")
         {
@@ -71,8 +66,7 @@ public sealed class OAuthProviderClient(HttpClient http) : IOAuthProviderClient
         {
             Dictionary<string, string> args = new() { ["client_id"] = c.ClientId, ["client_secret"] = secret,
                 ["grant_type"] = "authorization_code", ["code"] = code, ["redirect_uri"] = c.RedirectUri };
-            if (type == "OIDC") args["code_verifier"] = verifier;
-            request.Content = type == "FEISHU" ? JsonContent.Create(args) : new FormUrlEncodedContent(args);
+            request.Content = JsonContent.Create(args);
         }
         var token = (await Read(request, ct)).GetProperty(type == "DINGTALK" ? "accessToken" : "access_token").GetString();
         if (string.IsNullOrWhiteSpace(token)) throw new Fault(ErrorCodes.ExternalAuthFailed);
@@ -89,7 +83,7 @@ public sealed class OAuthProviderClient(HttpClient http) : IOAuthProviderClient
             "WECOM" => Field("userid") ?? Field("UserId"),
             "FEISHU" => Field("open_id"),
             "DINGTALK" => Field("openId") ?? Field("unionId"),
-            _ => Field("sub") ?? Field("id")
+            _ => throw ProviderConfig.Invalid()
         };
         if (string.IsNullOrWhiteSpace(id)) throw new Fault(ErrorCodes.ExternalAuthFailed);
         var name = UserIdentity.NameForDisplay(id, Field("name")) ?? UserIdentity.NameForDisplay(id, Field("nick"));

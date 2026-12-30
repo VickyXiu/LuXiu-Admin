@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Http.Resilience;
 using System.Reflection;
 namespace LuXiu.Application;
 
@@ -42,7 +43,17 @@ public static class BusinessModules
         services.AddScoped<IApprovalSchedule, OaSchedule>();
         services.AddScoped<OaDispatcher>();
         services.AddHttpClient(OaDispatcher.ClientName, http => http.Timeout = TimeSpan.FromSeconds(10))
-            .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(PublicHttp.Handler);
+            .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(PublicHttp.Handler)
+            .AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods())
+            .SelectPipelineByAuthority();
+        // 投递的重试与幂等由业务队列负责，HTTP 管道不得重放 POST。
+        services.AddHttpClient(WebhookChannelSender.ClientName).RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false, UseCookies = false, UseProxy = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+            })
+            .AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods())
+            .SelectPipelineByAuthority();
         services.AddScoped<OaReader>();
         services.AddScoped<OaProcesses>();
         services.AddScoped<OaDelegates>();

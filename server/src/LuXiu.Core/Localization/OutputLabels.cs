@@ -157,7 +157,7 @@ public sealed class OutputLabels
         {
             ("notice.content_format", "HTML") => Text("notice.richText"),
             ("notice.content_format", "PLAIN") => Text("notice.plainText"),
-            ("captcha.mode", "SLIDE") => English ? "Slider puzzle" : "滑块拼图",
+            ("captcha.mode", "ALTCHA") => English ? "Offline verification (ALTCHA)" : "离线人机校验（ALTCHA）",
             ("captcha.mode", "ANIMATED") => English ? "Animated captcha" : "动态图形验证码",
             ("captcha.mode", "ARITHMETIC") => English ? "Arithmetic captcha" : "算术验证码",
             ("captcha.mode", "TURNSTILE") => "Cloudflare Turnstile",

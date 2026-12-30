@@ -7,7 +7,7 @@ public static class WebApiRegistration
     /// <summary>配置跨域、控制器、序列化与 Swagger 文档。</summary>
     public static void AddWebApi(this IServiceCollection services, IConfiguration cfg)
     {
-        services.AddCors(options => options.AddDefaultPolicy(p => p.WithOrigins(HostConfiguration.Origins(cfg)).AllowAnyHeader().AllowAnyMethod().WithExposedHeaders("Retry-After")));
+        services.AddCors(options => options.AddDefaultPolicy(p => p.WithOrigins(HostConfiguration.Origins(cfg)).AllowAnyHeader().AllowAnyMethod().WithExposedHeaders("Retry-After", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset")));
         var zone = cfg.Zone("Json:TimeZone");
         services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o =>
         {

@@ -55,7 +55,7 @@ internal static class InterfaceTitles
             ("POST", "audit/archive-settings/reset") => "Restore global archive settings",
             ("POST", "ops/tasks/{id}/reset") => "Restore global task schedule",
             (_, "auth/tenant-branding") => "Get tenant branding and sign-in options",
-            (_, "auth/captcha/verify") => "Verify slider CAPTCHA",
+            (_, "auth/captcha/verify") => "Verify an offline ALTCHA challenge",
             ("POST", "site-settings/login-background") => "Upload login background",
             ("GET", "site-settings/login-background/{id}") => "Read public login background",
             (_, "auth/captcha") => "Request a CAPTCHA",

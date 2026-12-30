@@ -40,9 +40,9 @@ public partial class ApiTests
     [InlineData(" 林青 ", "小林", "林青")]
     public async Task OAuthNamesOnlyUseNonEmptyNameOrNickname(string? name, string? nick, string expected)
     {
-        using var http = new HttpClient(new OAuthEndpoints(new { sub = ExternalSubject, name, nick }));
+        using var http = new HttpClient(new OAuthEndpoints(new { open_id = ExternalSubject, name, nick }));
         var config = new ProviderConfig { TokenUrl = "https://id.example.org/token", UserInfoUrl = "https://id.example.org/user" };
-        var profile = await new OAuthProviderClient(http).ExchangeAsync("OIDC", config, "test", "code", "verifier", default);
+        var profile = await new OAuthProviderClient(http).ExchangeAsync("FEISHU", config, "test", "code", default);
         Assert.Equal(ExternalSubject, profile.ExternalId);
         Assert.Empty(profile.Account);
         Assert.Equal(expected, profile.Name);
@@ -122,12 +122,13 @@ public partial class ApiTests
     [Fact]
     public async Task ExternalAuthOAuthReplayAndBinding()
     {
-        using var isolated = new Host { TestServices = s => s.AddHttpClient<IOAuthProviderClient, OAuthProviderClient>()
-            .ConfigurePrimaryHttpMessageHandler(() => new OAuthEndpoints(new { sub = ExternalSubject })) };
+        using var authority = new OidcFixture(ExternalSubject);
+        using var isolated = new Host { TestServices = s => s.AddHttpClient<OidcClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => authority) };
         var p = new ApiTests(isolated);
         var tenant = await p.NewOwner();
         var tenantCode = tenant["code"]!.ToString();
-        var config = JsonSerializer.Serialize(new { clientId = "example", authorizeUrl = "https://id.example.org/login",
+        var config = JsonSerializer.Serialize(new { issuer = OidcFixture.Issuer, clientId = "example", scope = "openid", authorizeUrl = "https://id.example.org/login",
             tokenUrl = "https://id.example.org/token", userInfoUrl = "https://id.example.org/user", redirectUri = "https://client.example.org/auth" });
         var input = new ProviderInput("OIDC", "oidc", "Identity", config, isolated.Password, Enabled: true, SortNo: 0);
         await p.Call("auth-providers", input with { ConfigJson = config.Replace("id.example.org", "127.0.0.1") }, 400);
@@ -137,10 +138,30 @@ public partial class ApiTests
         {
             var link = await p.Call(path + "/authorize", new { tenantCode, bind });
             var state = link["state"]!.ToString();
-            Assert.Contains(state, link["authorizeUrl"]!.ToString());
+            var url = new Uri(link["authorizeUrl"]!.ToString());
+            Assert.Equal("/login", url.AbsolutePath);
+            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(url.Query);
+            Assert.Equal(state, query["state"].ToString());
+            Assert.Equal("S256", query["code_challenge_method"].ToString());
+            authority.ExpectedChallenge = query["code_challenge"].ToString();
+            authority.Nonce = query["nonce"].ToString();
+            Assert.False(string.IsNullOrEmpty(authority.Nonce));
+            Assert.NotEqual(state, authority.Nonce);
             return new { code, state };
         }
         var action = path + "/callback";
+        Assert.True((await p.Call("auth-providers/" + Id(row) + "/test", new { }))["ok"]!.GetValue<bool>());
+        foreach (var invalid in new[] { "missing-token", "unsigned", "wrong-key", "issuer", "audience", "expired",
+            "missing-iat", "missing-subject", "missing-nonce", "wrong-nonce", "wrong-party", "userinfo-subject" })
+        {
+            authority.Scenario = invalid;
+            var before = authority.UserInfoRequests;
+            var bad = await Callback("invalid");
+            Assert.Equal(ErrorCodes.ExternalAuthFailed, (await p.Call(action, bad, 401))["code"]!.ToString());
+            Assert.Equal(before + (invalid == "userinfo-subject" ? 1 : 0), authority.UserInfoRequests);
+            Assert.Equal(ErrorCodes.OAuthStateInvalid, (await p.Call(action, bad, 400))["code"]!.ToString());
+        }
+        authority.Scenario = "";
         var first = await Callback("unlinked");
         await p.Call(action, first, 403);
         await p.Call(action, first, 400);
@@ -158,6 +179,10 @@ public partial class ApiTests
         Assert.Equal("", item["externalName"]!.ToString());
         Assert.Equal(ExternalSubject, item["externalId"]!.ToString());
         var binding = Id(item);
+        var changedIssuer = input with { ConfigJson = config.Replace("id.example.org", "login.example.org"),
+            Version = Number(row, "version"), Secret = "" };
+        Assert.Equal(ErrorCodes.ProviderInUse,
+            (await p.Call("auth-providers/" + Id(row), changedIssuer, 409, "PUT"))["code"]!.ToString());
         using (var scope = isolated.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<Database>();

@@ -1,9 +1,4 @@
-using Lazy.SlideCaptcha.Core;
-using Lazy.SlideCaptcha.Core.Generator;
-using Lazy.SlideCaptcha.Core.Resources;
-using Lazy.SlideCaptcha.Core.Resources.Handler;
-using Lazy.SlideCaptcha.Core.Resources.Provider;
-using Lazy.SlideCaptcha.Core.Validator;
+using Microsoft.Extensions.Http.Resilience;
 
 /// <summary>应用服务注册。</summary>
 public static class ServiceRegistration
@@ -50,20 +45,6 @@ public static class ServiceRegistration
         services.AddScoped<Bootstrap>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<ICaptchaRenderer, CaptchaRenderer>();
-        // 挑战使用 ISessions 原子消费，仅注册拼图资源、生成器与轨迹验证器。
-        services.Configure<CaptchaOptions>(options =>
-        {
-            var root = Path.Combine(AppContext.BaseDirectory, "CaptchaBackgrounds");
-            options.Backgrounds = Directory.EnumerateFiles(root, "*.jpg").Select(path => new Resource("file", path)).ToList();
-        });
-        services.AddSingleton<IResourceProvider, OptionsResourceProvider>();
-        services.AddSingleton<IResourceProvider, EmbeddedResourceProvider>();
-        services.AddSingleton<IResourceHandler, FileResourceHandler>();
-        services.AddSingleton<IResourceHandler, EmbeddedResourceHandler>();
-        services.AddScoped<IResourceHandlerManager, CachedResourceHandlerManager>();
-        services.AddScoped<IResourceManager, DefaultResourceManager>();
-        services.AddScoped<ICaptchaImageGenerator, DefaultCaptchaImageGenerator>();
-        services.AddScoped<IValidator, BasicValidator>();
         services.AddScoped<Captchas>();
         services.AddHttpContextAccessor();
         services.AddSingleton<ClientMetadataParser>();
@@ -84,6 +65,13 @@ public static class ServiceRegistration
             client.Timeout = TimeSpan.FromSeconds(10);
             client.MaxResponseContentBufferSize = 262144;
         }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(PublicHttp.Handler);
+        services.AddHttpClient<OidcClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+            client.MaxResponseContentBufferSize = 262144;
+        }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(sp => PublicHttp.OidcHandler(sp.GetRequiredService<IConfiguration>()))
+            .AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods())
+            .SelectPipelineByAuthority();
         services.AddScoped<DictionaryService>();
         services.AddScoped<IDictionaryReferences, OrganizationReferences>();
         services.AddScoped<Organizations>();
@@ -111,7 +99,10 @@ public static class ServiceRegistration
         services.AddScoped<ExpiryReminders>();
         services.AddScoped<ReminderPreferences>();
         services.AddScoped<AccountLinks>();
-        services.AddHttpClient("challenge", c => c.Timeout = TimeSpan.FromSeconds(5)).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddHttpClient("challenge", c => c.Timeout = TimeSpan.FromSeconds(5))
+            .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+            .AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods())
+            .SelectPipelineByAuthority();
         services.AddScoped<ManagementLists>();
         services.AddScoped<Menus>();
         services.AddScoped<LogArchives>();

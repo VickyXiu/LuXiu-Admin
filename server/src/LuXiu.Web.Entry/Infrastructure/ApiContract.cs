@@ -64,5 +64,24 @@ public sealed class ApiContract(IConfiguration cfg) : IOperationFilter
                 }
             });
         }
+
+        // 只对实际计入签发窗口或签名配额的端点声明限流响应头。
+        if ((action.ActionDescriptor.EndpointMetadata.OfType<OpenScopeAttribute>().Any() ||
+             action.RelativePath is "api/v1/auth/captcha" or "api/v1/auth/forgot" or "api/v1/auth/ldap" or
+                 "api/v1/auth/oauth/{providerId}/authorize" or "api/v1/account/bindings/ldap" or "api/v1/account/email") &&
+            operation.Responses?["429"] is OpenApiResponse limited)
+        {
+            static OpenApiHeader Count(string description) => new()
+            {
+                Description = description, Schema = new OpenApiSchema { Type = JsonSchemaType.Integer }
+            };
+            limited.Headers = new Dictionary<string, IOpenApiHeader>
+            {
+                ["Retry-After"] = Count("再次尝试前需要等待的秒数"),
+                ["RateLimit-Limit"] = Count("触发限制的窗口配额"),
+                ["RateLimit-Remaining"] = Count("当前剩余配额"),
+                ["RateLimit-Reset"] = Count("距离配额恢复的秒数")
+            };
+        }
     }
 }

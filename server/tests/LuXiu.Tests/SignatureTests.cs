@@ -37,6 +37,13 @@ public partial class ApiTests
             using var res = await client.SendAsync(req);
             var result = JsonNode.Parse(await res.Content.ReadAsStringAsync())!;
             Assert.True((int)res.StatusCode == status, $"{res.StatusCode} {result["code"]}");
+            if (status == 429)
+            {
+                Assert.True(res.Headers.RetryAfter?.Delta > TimeSpan.Zero);
+                Assert.Equal("3", res.Headers.GetValues("RateLimit-Limit").Single());
+                Assert.Equal("0", res.Headers.GetValues("RateLimit-Remaining").Single());
+                Assert.True(int.Parse(res.Headers.GetValues("RateLimit-Reset").Single()) >= 1);
+            }
             return result;
         }
         await Signed("orgs", 401, offset: -310);

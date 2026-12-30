@@ -3,7 +3,7 @@
 /// <param name="Password">登录密码。</param>
 /// <param name="TenantId">租户标识。</param>
 /// <param name="CaptchaId">一次性验证码标识。</param>
-/// <param name="CaptchaCode">滑块验证签发的通行码、动态图形字符或算术结果。</param>
+/// <param name="CaptchaCode">ALTCHA 离线校验签发的通行码、动态图形字符或算术结果。</param>
 public record LoginRequest(string Account, string Password, long? TenantId, string? CaptchaId, string? CaptchaCode)
 {
     /// <summary>企业编码，未指定企业时进入宿主域。</summary>

@@ -1,6 +1,9 @@
+using Scriban;
+using Scriban.Runtime;
+
 namespace LuXiu.Core;
 
-/// <summary>为采用通用审计基类的表生成租户过滤、树约束及主子事务。</summary>
+/// <summary>只渲染随程序集发布的可信模板，请求中的标识符和字段说明始终作为数据传入。</summary>
 public sealed partial class DevelopmentTools
 {
     private static readonly HashSet<string> CommonColumns = typeof(EntityBaseTenant).GetProperties()
@@ -9,270 +12,93 @@ public sealed partial class DevelopmentTools
 
     private static bool Reserved(string key) => CommonColumns.Contains(key);
 
-    private CodePreview Render(CodegenInput raw)
+    private static readonly IReadOnlyDictionary<string, Template> Templates = LoadTemplates();
+
+    private static Dictionary<string, Template> LoadTemplates()
+    {
+        const string prefix = "LuXiu.Templates.";
+        var assembly = typeof(DevelopmentTools).Assembly;
+        var templates = new Dictionary<string, Template>(StringComparer.Ordinal);
+        foreach (var resource in assembly.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal)))
+        {
+            using var reader = new StreamReader(assembly.GetManifestResourceStream(resource)!);
+            var template = Template.Parse(reader.ReadToEnd(), resource);
+            if (template.HasErrors) throw new InvalidOperationException(string.Join(Environment.NewLine, template.Messages));
+            templates.Add(resource[prefix.Length..], template);
+        }
+        return templates;
+    }
+
+    private static string Fill(string name, object data)
+    {
+        var context = new TemplateContext { StrictVariables = true, MemberRenamer = member => member.Name };
+        var globals = new ScriptObject();
+        globals.Import(data, renamer: context.MemberRenamer);
+        context.PushGlobal(globals);
+        return Templates[name].Render(context);
+    }
+
+    private sealed record ModelShape(string Name, string Table, bool Tenant, bool Audited, bool Versioned,
+        bool SoftDelete, Property[] Properties);
+
+    private static ModelShape Describe(CodegenInput input, GeneratorSource source, bool writable, string? foreignKey = null)
+    {
+        bool Has(string column) => input.Columns.Any(c => c.ColumnName == column);
+        var audit = CommonColumns.Where(c => c != "tenant_id").All(Has);
+        var properties = source.Properties.Where(p => !writable || !Reserved(p.Column) ||
+                !audit && p.Column is not ("id" or "version" or "tenant_id" or "is_deleted"))
+            .Select(p => p.Column == foreignKey ? p with { Editable = false } : p).ToArray();
+        return new(input.EntityName, input.TableName, source.Tenant, audit, Has("version"), source.SoftDelete, properties);
+    }
+
+    private CodePreview Render(CodegenInput raw, bool previewOnly = false)
     {
         var (input, child, source, detailSource) = Validate(raw);
         var entity = input.EntityName;
         var module = input.ModuleName;
         var ns = "LuXiu.Generated.@" + module.Replace('-', '_');
-        var tenant = input.Columns.Any(c => c.ColumnName == "tenant_id");
         var tree = input.TemplateCategory == "TREE";
-        bool Has(CodegenInput cfg, string key) => cfg.Columns.Any(c => c.ColumnName == key);
-        bool HasBase(CodegenInput cfg) => CommonColumns.Where(name => name != "tenant_id").All(name => Has(cfg, name));
-        string Prop(CodegenInput cfg, string? name) => Reserved(name!) ? Pascal(name!) :
+        var writable = !previewOnly && input.Columns.Any(c => c.ColumnName == "id");
+        if (!writable && (tree || child != null)) throw new Fault(ErrorCodes.CodegenFieldInvalid);
+        static string Prop(CodegenInput cfg, string? name) => Reserved(name!) ? Pascal(name!) :
             cfg.Columns.Single(c => c.ColumnName == name).PropertyName;
-        string JsonProp(string? name) => JsonNamingPolicy.CamelCase.ConvertName(Prop(input, name));
-        var childName = child?.EntityName;
+        var key = tree ? Prop(input, input.TreeCodeColumn) : "";
+        var parent = tree ? Prop(input, input.TreeParentCodeColumn) : "";
+        var label = tree ? Prop(input, input.TreeNameColumn) : "";
         var fk = child == null ? "" : Prop(child, input.SubTableFkName);
-        var detailFields = detailSource?.Fields.Where(f => f.InForm && f.Prop != JsonNamingPolicy.CamelCase.ConvertName(fk)).ToArray();
-        var page = VuePage(input, source.Fields, tree ? JsonProp(input.TreeCodeColumn) : null,
-            tree ? JsonProp(input.TreeParentCodeColumn) : null, detailFields);
-        var files = new List<CodeFile> { source.Model, source.Service, source.Controller, page };
-
-        (CodeFile Model, string Assignments) Model(CodegenInput cfg, string to, string from)
-        {
-            var file = cfg == input ? source.Model : detailSource!.Model;
-            var lines = file.Content.Split('\n');
-            var properties = new List<string>();
-            var assignments = new List<string>();
-            var basis = tenant ? "EntityBaseTenant" : "EntityBase";
-            var auditable = HasBase(cfg);
-            if (!auditable)
-            {
-                basis = "EntityBaseId";
-                if (tenant)
-                {
-                    basis += ", ITenantIdFilter";
-                    properties.Add("    [SugarColumn(ColumnName = \"tenant_id\")] public long TenantId { get; set; }");
-                }
-                if (Has(cfg, "is_deleted"))
-                {
-                    basis += ", ISoftDelete";
-                    properties.Add("    [SugarColumn(ColumnName = \"is_deleted\")] public bool IsDeleted { get; set; }");
-                }
-                properties.Add(Has(cfg, "version")
-                    ? "    [SugarColumn(ColumnName = \"version\")] public int Version { get; set; }"
-                    : "    [SugarColumn(IsIgnore = true)] public int Version { get; set; }");
-            }
-            foreach (var c in cfg.Columns.Where(c => !Reserved(c.ColumnName) ||
-                !auditable && c.ColumnName is not ("id" or "version" or "tenant_id" or "is_deleted")))
-            {
-                var index = Array.FindIndex(lines, line => line.Contains("ColumnName = \"" + c.ColumnName + "\""));
-                properties.Add(lines[index]);
-                properties.Add(lines[index + 1]);
-                if (!Reserved(c.ColumnName) && !lines[index].Contains("JsonIgnore") && Present(c.InForm) && (cfg == input || c.ColumnName != input.SubTableFkName))
-                    assignments.Add($"{to}.@{c.PropertyName} = {from}.@{c.PropertyName};");
-            }
-            var body = $$"""
-                using System;
-                using LuXiu.Core;
-                using SqlSugar;
-                namespace {{ns}};
-                [SugarTable("{{cfg.TableName}}")]
-                public sealed class @{{cfg.EntityName}} : {{basis}}
-                {
-                {{string.Join("\n", properties)}}
-                }
-                """;
-            return (file with { Content = body }, string.Join("\n        ", assignments));
-        }
-
-        if (!Has(input, "id") || child != null && !Has(child, "id"))
-        {
-            if (input.TemplateCategory == "CRUD") return new(files.ToArray());
-            throw new Fault(ErrorCodes.CodegenFieldInvalid);
-        }
-        string Storage(CodegenInput cfg)
-        {
-            var type = "@" + cfg.EntityName;
-            if (HasBase(cfg)) return $$"""
-                public void Write({{type}} row, int version)
-                {
-                    if (row.Id == 0) Store.Add(row); else Store.Save(row, version);
-                }
-                public void Remove({{type}} row) => Store.Remove(row);
-                """;
-            var guard = (tenant ? " && x.TenantId == tenantId" : "") +
-                (Has(cfg, "version") ? " && x.Version == version" : "") +
-                (Has(cfg, "is_deleted") ? " && !x.IsDeleted" : "");
-            var remove = Has(cfg, "is_deleted")
-                ? "row.IsDeleted = true; Write(row, row.Version);"
-                : $$"""
-                    var version = row.Version;
-                    var tenantId = Store.TenantId;
-                    if (Store.Db.Deleteable<{{type}}>().Where(x => x.Id == row.Id{{guard}}).ExecuteCommand() != 1)
-                        throw Fault.Conflict();
-                    """;
-            return $$"""
-                public void Write({{type}} row, int version)
-                {
-                    {{(tenant ? "var tenantId = Store.TenantId; row.TenantId = tenantId;" : "")}}
-                    if (row.Id == 0)
-                    {
-                        row.Id = Yitter.IdGenerator.YitIdHelper.NextId();
-                        Store.Db.Insertable(row).ExecuteCommand();
-                        return;
-                    }
-                    {{(Has(cfg, "version") ? "row.Version = version + 1;" : "")}}
-                    if (Store.Db.Updateable(row).Where(x => x.Id == row.Id{{guard}}).ExecuteCommand() != 1)
-                        throw Fault.Conflict();
-                }
-                public void Remove({{type}} row)
-                {
-                    {{remove}}
-                }
-                """;
-        }
-        var (model, assign) = Model(input, "row", "input");
-        files[0] = model;
-        var detail = "";
-        var replace = "";
-        var cascade = "";
-        if (child != null)
-        {
-            var (childModel, map) = Model(child, "item", "source");
-            files.Add(childModel);
-            detail = $$"""
-                private List<@{{childName}}> Details(long id) => store.Rows<@{{childName}}>().Where(d => d.@{{fk}} == id).ToList();
-                """;
-            cascade = "foreach (var item in Details(id)) repository.Remove(item);";
-            replace = $$"""
-                if (command.Details == null) throw Fault.Conflict();
-                var id = row.Id;
-                var prior = Details(id).ToDictionary(x => x.Id);
-                foreach (var source in command.Details)
-                {
-                    if (source.Id != 0 && !prior.ContainsKey(source.Id)) throw Fault.Conflict();
-                    var item = source.Id == 0 ? new @{{childName}}() : prior[source.Id];
-                    prior.Remove(source.Id);
-                    {{map}}
-                    item.@{{fk}} = id;
-                    repository.Write(item, source.Version);
-                }
-                foreach (var stale in prior.Values) repository.Remove(stale);
-                """;
-        }
-
-        var treeMembers = "";
-        var verify = "";
-        var protect = "";
-        if (tree)
-        {
-            var key = Prop(input, input.TreeCodeColumn);
-            var parent = Prop(input, input.TreeParentCodeColumn);
-            var label = Prop(input, input.TreeNameColumn);
-            treeMembers = $$"""
-                public sealed record Node(@{{entity}} Value, string Label, List<Node> Children);
-                private static string Code(@{{entity}} row) => Convert.ToString(row.@{{key}}) ?? "";
-                private static string Parent(@{{entity}} row) => Convert.ToString(row.@{{parent}}) ?? "";
-                private static Dictionary<string, @{{entity}}> ValidateTree(IEnumerable<@{{entity}}> values)
-                {
-                    var index = new Dictionary<string, @{{entity}}>();
-                    foreach (var row in values)
-                        if (Code(row) is "" or "0" || !index.TryAdd(Code(row), row)) throw Fault.Conflict();
-                    foreach (var row in index.Values)
-                    {
-                        var visited = new HashSet<string> { Code(row) };
-                        var next = Parent(row);
-                        while (next is not ("" or "0"))
-                        {
-                            if (!visited.Add(next) || !index.TryGetValue(next, out var ancestor)) throw Fault.Conflict();
-                            next = Parent(ancestor);
-                        }
-                    }
-                    return index;
-                }
-                public List<Node> Tree()
-                {
-                    var rows = ValidateTree(store.Rows<@{{entity}}>().ToList());
-                    var children = rows.Values.ToLookup(r => Parent(r) == "0" ? "" : Parent(r));
-                    List<Node> Build(string id) => children[id].Select(r => new Node(r, Convert.ToString(r.@{{label}}) ?? "", Build(Code(r)))).ToList();
-                    return Build("");
-                }
-                """;
-            verify = "ValidateTree(store.Rows<@" + entity + ">().ToList());";
-            protect = "if (store.Rows<@" + entity + ">().ToList().Any(r => Parent(r) == Code(row))) throw Fault.Conflict();";
-        }
-
-        files[1] = files[1] with { Content = $$"""
-            using System;
-            using System.Linq;
-            using System.Collections.Generic;
-            using LuXiu.Core;
-            namespace {{ns}};
-            public sealed record {{entity}}Command(@{{entity}} Value{{(child == null ? "" : ", List<@" + childName + "> Details")}});
-            public sealed class {{entity}}Service({{entity}}Repository repository)
-            {
-                private Store store => repository.Store;
-                public Page<@{{entity}}> List(Query q) => q.Read(repository.Rows());
-                {{treeMembers}}
-                {{detail}}
-                private @{{entity}} Find(long id) => repository.Rows().First(row => row.Id == id) ?? throw Fault.Missing();
-                public {{entity}}Command Detail(long id) => new(Find(id){{(child == null ? "" : ", Details(id)")}});
-                public {{entity}}Command Save({{entity}}Command command) => store.Atomic(() =>
-                {
-                    var input = command.Value;
-                    var row = input.Id == 0 ? new @{{entity}}() : Find(input.Id);
-                    {{assign}}
-                    repository.Write(row, input.Version);
-                    {{verify}}
-                    {{replace}}
-                    return Detail(row.Id);
-                });
-                public bool Delete(long id) => store.Atomic(() =>
-                {
-                    var row = Find(id);
-                    {{protect}}
-                    {{cascade}}
-                    repository.Remove(row);
-                    return true;
-                });
-            }
-            """ };
-        var treeAction = tree ? $$"""
-                [HttpGet("tree"), RequirePermission("{{module}}.view")]
-                public IActionResult Tree() => Ok(Send(service.Tree()));
-            """ : "";
-        files[2] = files[2] with { Content = files[2].Content.TrimEnd().TrimEnd('}') + "\n" + $$"""
-            {{treeAction}}
-                [HttpGet("{id:long}"), RequirePermission("{{module}}.view")]
-                public IActionResult Detail(long id) => Ok(Send(service.Detail(id)));
-                [HttpPost, RequirePermission("{{module}}.manage")]
-                public Result<{{entity}}Command> Save({{entity}}Command input) => Send(service.Save(input));
-                [HttpDelete("{id:long}"), RequirePermission("{{module}}.manage")]
-                public Result<bool> Delete(long id) => Send(service.Delete(id));
-            }
-            """ };
-
+        var model = Describe(input, source, writable);
+        var detail = child == null ? null : Describe(child, detailSource!, writable, input.SubTableFkName);
+        var models = detail == null ? new[] { model } : [model, detail];
+        var data = new { ns, module, entity, model, detail, models, writable, tree, key, parent, label, fk,
+            sort = input.Columns[0].PropertyName };
         var path = $"server/{module}/{entity}";
-        files.Add(new(path + "Repository.cs", "csharp", $$"""
-            using LuXiu.Core;
-            using SqlSugar;
-            namespace {{ns}};
-            public sealed class {{entity}}Repository(Access access)
-            {
-                public Store Store => {{(tenant ? "access.Current" : "access.IsSystem ? access.Current : throw Fault.Denied()")}};
-                public ISugarQueryable<@{{entity}}> Rows() => Store.Rows<@{{entity}}>();
-                {{Storage(input)}}
-                {{(child == null ? "" : Storage(child))}}
-            }
-            """));
-        files.Add(new(path + "Module.cs", "csharp", $$"""
-            using Microsoft.Extensions.DependencyInjection;
-            namespace {{ns}};
-            public static class {{entity}}Module
-            {
-                public static IServiceCollection Add{{entity}}(this IServiceCollection services) =>
-                    services.AddScoped<{{entity}}Repository>().AddScoped<{{entity}}Service>();
-            }
-            """));
-        var route = "/" + module + "/" + entity;
+        var treeParent = JsonNamingPolicy.CamelCase.ConvertName(parent);
+        var fields = source.Fields.Select(f => tree && f.Prop == treeParent ? f with { ControlType = "TreeSelector" } : f);
+        var details = detailSource?.Fields.Where(f => f.InForm && f.Prop != JsonNamingPolicy.CamelCase.ConvertName(fk));
+        var page = Fill("Page.vue.sbn", new
+        {
+            tree, sub = child != null, treeKey = JsonNamingPolicy.CamelCase.ConvertName(key), treeParent,
+            fields = JsonSerializer.Serialize(fields, JsonSerializerOptions.Web),
+            details = JsonSerializer.Serialize(details, JsonSerializerOptions.Web)
+        });
+        var files = new List<CodeFile>
+        {
+            new(path + ".cs", "csharp", Fill("Model.cs.sbn", data)),
+            new(path + "Service.cs", "csharp", Fill("Service.cs.sbn", data)),
+            new(path + "Controller.cs", "csharp", Fill("Controller.cs.sbn", data)),
+            new($"web/src/modules/{module}/{entity}Page.vue", "vue", page)
+        };
+        if (!writable) return new([.. files]);
+        if (detail != null) files.Add(new($"server/{module}/{detail.Name}.cs", "csharp",
+            Fill("Model.cs.sbn", new { ns, model = detail, writable })));
+        files.Add(new(path + "Repository.cs", "csharp", Fill("Repository.cs.sbn", data)));
+        files.Add(new(path + "Module.cs", "csharp", Fill("Module.cs.sbn", data)));
         files.Add(new(path + ".menu.json", "json", JsonSerializer.Serialize(new
         {
-            code = module + "." + entity, routePath = route, title = entity, menuType = "ROUTE",
+            code = module + "." + entity, routePath = "/" + module + "/" + entity, title = entity, menuType = "ROUTE",
             superAdminOnly = false, permissionCode = module + ".view",
             buttons = new[] { new { code = module + "." + entity + ".manage", permissionCode = module + ".manage" } }
         }, JsonSerializerOptions.Web)));
-        return new(files.ToArray());
+        return new([.. files]);
     }
 }

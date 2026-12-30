@@ -10,9 +10,14 @@
 | --- | --- |
 | 运行时与框架 | `.NET 10`（`net10.0`、`Nullable=enable`）、`ASP.NET Core Web API`、`System.Text.Json 11.0.1` |
 | 数据访问与多库 | `SqlSugarCore 5.1.4.222`（支持 MySQL / SQL Server / SQLite / Oracle / PostgreSQL，反射自动建表与列/索引/注释同步） |
-| 缓存与实时通信 | `StackExchange.Redis 3.6.0`、`Microsoft.AspNetCore.SignalR.StackExchangeRedis 10.0.16` |
+| Redis 与实时通信 | `StackExchange.Redis 3.6.0`、`Microsoft.AspNetCore.SignalR.StackExchangeRedis 10.0.16` |
+| 分布式锁 | `DistributedLock.Redis 1.1.1`（`Medallion.Threading.Redis`，自动续租和失锁通知），进程内独占使用 `System.Threading.RateLimiting` |
+| 业务缓存与节点失效 | `Microsoft.Extensions.Caching.Hybrid 11.1.0`、`Microsoft.Extensions.Caching.StackExchangeRedis 10.0.16`、`ZiggyCreatures.FusionCache 2.11.0`、`ZiggyCreatures.FusionCache.Backplane.StackExchangeRedis 2.11.0`、`ZiggyCreatures.FusionCache.Serialization.SystemTextJson 2.11.0` |
+| 流量与健康检查 | `Microsoft.AspNetCore.App` 内置 `Microsoft.AspNetCore.RateLimiting`、`HealthChecks`、`IHttpClientFactory`，另用 `RedisRateLimiting 1.2.1`、`Microsoft.Extensions.Http.Resilience 11.1.0`（`Polly.Core 8.7.0`） |
+| OIDC 认证源 | `Microsoft.IdentityModel.Protocols.OpenIdConnect 8.26.0`（发现文档、JWKS、ID 令牌校验） |
+| 代码生成 | `Scriban 7.7.0`，模板随程序集嵌入，预览与 ZIP 下载共用同一渲染流程 |
 | 认证、安全与目录 | `Microsoft.AspNetCore.Authentication.JwtBearer 10.0.16`、`System.DirectoryServices.Protocols 11.0.1`（LDAP）、`Microsoft.Bcl.Cryptography 10.0.16`、`zxcvbn-core 7.0.92`、`HtmlSanitizer 11.0.103` |
-| 验证码与客户端识别 | `Lazy.Captcha.Core 2.2.11`、`Lazy.SlideCaptcha.Core 2.0.1`、`UAParser 3.1.47`、`IP2Region.Net 3.0.2`（纯离线 IP 地区库） |
+| 验证码与客户端识别 | `Lazy.Captcha.Core 2.2.11`、`Altcha 1.2.0`（ALTCHA v2 离线人机校验，已移除 `Lazy.SlideCaptcha.Core 2.0.1`）、`UAParser 3.1.47`、`IP2Region.Net 3.0.2`（纯离线 IP 地区库） |
 | 文档、日志与工具 | `Swashbuckle.AspNetCore 11.0.1`（OpenAPI 3.0.4）、`Serilog.AspNetCore 11.0.1`（Console/File）、`Yitter.IdGenerator 1.0.15`（雪花 ID）、`MiniExcel 2.0.1`、`MailKit 5.2.0`、`AngleSharp 1.11.3`、`Cronos 0.13.0` |
 | 自动化测试 | `xUnit 2.9.3`、`Microsoft.AspNetCore.Mvc.Testing 10.0.16`、`Microsoft.NET.Test.Sdk 18.13.0` |
 
@@ -59,6 +64,16 @@ Modules/<模块>/
 - **自动建表与种子同步**：启动持有分布式锁 `schema:bootstrap`，反射扫描非抽象 `[SugarTable]` 实体自动比对并同步物理表、列定义、索引及 MySQL 列注释（默认只增改、不自动删表/删列，二次启动零 DDL）；反射扫描种子模块按 `[SeedOrder]` 与确定性主键同步主库全局基线。
 - **全局基线 + 租户增量覆盖**：主库维护全局单份内置基线（`TenantId = 0`），租户修改仅写增量覆盖行（`TenantId = T`）并支持一键恢复默认，配合 `(globalRev, tenantRev)` 双层缓存修订号自动失效。
 - **发号器与节点租约**：应用与 SqlSugar 共用 `Yitter.IdGenerator`，启动抢占 `{Redis.Namespace}:{SnowId.WorkerPrefix}:worker:{WorkerId}`（60s 租约 / 20s 续期），多节点须配置不同 `SnowId:WorkerId`。
+
+---
+
+## 基础设施运行约定
+
+- **租约**。正常停机立即释放节点号。进程异常退出后等待 Redis 键过期，最长约 60 秒。运行中收到 `HandleLostToken` 时发号节点请求停机，业务任务中止后续工作。仅单进程开发与测试可启用内存模式。
+- **缓存**。字典、参数和译文使用 FusionCache 本机缓存及共享 Redis，键含全局与企业修订号，清理时由 Redis 背板通知其他节点。导入预览和区划同步状态只使用当前部署的权威存储层。HybridCache 在本机合并并发探针和 OIDC 公开文档读取。`/health` 显示可用性，`/health/live` 表示进程存活，依赖异常时 `/health/ready` 返回 503。
+- **限流与回调**。验证码、找回密码及外部授权使用固定窗口，签名应用及其端点使用 60 秒滑动窗口。超限返回 429 及 `Retry-After`、`RateLimit-Limit`、`RateLimit-Remaining`、`RateLimit-Reset`，等待时间单位为秒。Webhook、OA 投递、令牌交换和外部验证的 POST 请求禁用传输层自动重试。
+- **登录校验**。`captcha.mode` 默认 `ARITHMETIC`，另支持 `ANIMATED`、`ALTCHA` 和 `TURNSTILE`。选用 [ALTCHA v2](https://github.com/altcha-org/altcha-lib-dotnet) 时，由本地组件求解 `GET /api/v1/auth/captcha` 的 `data.challenge`，把 `captchaId` 和完整的 Base64 `payload` 提交至 `POST /api/v1/auth/captcha/verify`。使用返回的 `captchaId` 与 `captchaCode` 完成一次登录，三个请求的企业上下文必须相同。挑战和通行码均一次有效。
+- **OIDC**。认证源 `configJson` 要求 `issuer`、`clientId`、`redirectUri` 和包含 `openid` 的 `scope`。默认读取颁发者的 `.well-known/openid-configuration`，可用 `metadataAddress` 指向自定义发现文档。跨源端点需显式配置 `authorizeUrl`、`tokenUrl`、`userInfoUrl` 或 `jwksUri` 对应的完整地址。内网没有发现服务时，改用 `jwks` 公钥对象及 `authorizeUrl`、`tokenUrl`，可选 `userInfoUrl`。私网 HTTPS 来源须由宿主逐一列入 `Oidc:TrustedOrigins`（例如 `Oidc__TrustedOrigins__0=https://login.corp.example`）。保留证书校验并禁用重定向。客户端密钥只通过认证源的 `secret` 字段设置，不能写入 `configJson`。
 
 ---
 

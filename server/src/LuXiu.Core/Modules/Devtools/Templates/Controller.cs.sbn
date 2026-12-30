@@ -1,0 +1,26 @@
+using LuXiu.Core;
+using Microsoft.AspNetCore.Mvc;
+namespace {{ ns }};
+
+[Route("api/v1/{{ module }}/{{ entity }}")]
+public sealed class {{ entity }}Controller({{ entity }}Service service) : Api
+{
+    [HttpGet, RequirePermission("{{ module }}.view")]
+    public Result<Page<@{{ entity }}>> List([FromQuery] Query query) => Send(service.List(query));
+{{ if tree ~}}
+
+    [HttpGet("tree"), RequirePermission("{{ module }}.view")]
+    public IActionResult Tree() => Ok(Send(service.Tree()));
+{{ end ~}}
+{{ if writable ~}}
+
+    [HttpGet("{id:long}"), RequirePermission("{{ module }}.view")]
+    public IActionResult Detail(long id) => Ok(Send(service.Detail(id)));
+
+    [HttpPost, RequirePermission("{{ module }}.manage")]
+    public Result<{{ entity }}Command> Save({{ entity }}Command input) => Send(service.Save(input));
+
+    [HttpDelete("{id:long}"), RequirePermission("{{ module }}.manage")]
+    public Result<bool> Delete(long id) => Send(service.Delete(id));
+{{ end ~}}
+}

@@ -1,4 +1,5 @@
-using Lazy.SlideCaptcha.Core.Generator;
+using Altcha;
+using System.Text.Json;
 using LuXiu.Core;
 using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json.Nodes;
@@ -6,16 +7,6 @@ using Xunit;
 
 public partial class ApiTests
 {
-    private sealed class RecordingSlide(DefaultCaptchaImageGenerator generator, Action<int> capture) : ICaptchaImageGenerator
-    {
-        public CaptchaImageData Generate()
-        {
-            var data = generator.Generate();
-            capture(data.X);
-            return data;
-        }
-    }
-
     private static int SingleDigitResult(string text)
     {
         Assert.Matches(@"\A[0-9][+-][0-9]\z", text);
@@ -38,19 +29,13 @@ public partial class ApiTests
     }
 
     [Fact]
-    public async Task ArithmeticCaptchaIsDefaultAndExplicitSlideChecksTrackAndSingleUse()
+    public async Task ArithmeticIsDefaultAndOfflineAltchaIsBoundToTheChallengeTenantAndSingleUse()
     {
-        int target = 0;
         var renderer = new RecordingRenderer();
         using var isolated = new Host
         {
             UseDefaultCaptcha = true,
-            TestServices = s =>
-            {
-                s.AddScoped<ICaptchaImageGenerator>(sp => new RecordingSlide(
-                    ActivatorUtilities.CreateInstance<DefaultCaptchaImageGenerator>(sp), x => target = x));
-                s.AddSingleton<ICaptchaRenderer>(renderer);
-            }
+            TestServices = s => s.AddSingleton<ICaptchaRenderer>(renderer)
         };
         var probe = new ApiTests(isolated);
         const string verify = "auth/captcha/verify";
@@ -76,63 +61,67 @@ public partial class ApiTests
         await probe.Call("auth/login", input, 400);
 
         await probe.EditSetting("captcha.mode", "LOCAL", 400);
-        var selected = await probe.EditSetting("captcha.mode", "SLIDE");
+        await probe.EditSetting("captcha.mode", "SLIDE", 400);
+        var selected = await probe.EditSetting("captcha.mode", "ALTCHA");
         Assert.Equal("ARITHMETIC", selected["builtInValue"]!.ToString());
-        Assert.Equal(new[] { "SLIDE", "ANIMATED", "ARITHMETIC", "TURNSTILE" },
+        Assert.Equal(new[] { "ALTCHA", "ANIMATED", "ARITHMETIC", "TURNSTILE" },
             selected["allowedValues"]!.AsArray().Select(value => value!.ToString()));
-        Assert.Equal("SLIDE", (await probe.Call("auth/tenant-branding"))["captchaMode"]!.ToString());
-
-        static void AssertColorImage(SkiaSharp.SKBitmap bitmap)
+        Assert.Equal("ALTCHA", (await probe.Call("auth/tenant-branding"))["captchaMode"]!.ToString());
+        async Task<(string Id, Payload Payload)> ChallengeForLogin(string query = "")
         {
-            Assert.NotNull(bitmap);
-            // 忽略透明区域和近灰色像素，避免把透明拼块或灰度占位图当成有效底图。
-            Assert.Contains(bitmap.Pixels, pixel => pixel.Alpha == 255 &&
-                (Math.Abs(pixel.Red - pixel.Green) >= 8 || Math.Abs(pixel.Green - pixel.Blue) >= 8 ||
-                 Math.Abs(pixel.Blue - pixel.Red) >= 8));
+            var reply = await probe.Call("auth/captcha" + query);
+            Assert.Equal("ALTCHA", reply["mode"]!.ToString());
+            Assert.Null(reply["imageBase64"]);
+            Assert.Null(reply["sliderImageBase64"]);
+            var parameters = reply["challenge"]!["parameters"]!;
+            Assert.Null(parameters["counter"]);
+            foreach (var name in new[] { "algorithm", "nonce", "salt", "cost", "keyLength", "keyPrefix", "keySignature", "expiresAt" })
+                Assert.False(string.IsNullOrWhiteSpace(parameters[name]?.ToString()), name);
+            Assert.False(string.IsNullOrWhiteSpace(reply["challenge"]!["signature"]?.ToString()));
+            var challenge = reply["challenge"]!.Deserialize<Challenge>(AltchaJson.SerializerOptions)!;
+            Assert.Equal("PBKDF2/SHA-256", challenge.Parameters.Algorithm);
+            Assert.True(challenge.Parameters.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var solution = AltchaPow.SolveChallenge(new SolveChallengeOptions { Challenge = challenge }, limit.Token);
+            return (reply["captchaId"]!.ToString(), new() { Challenge = challenge, Solution = solution });
         }
-        async Task<string> Challenge()
+        static object Attempt(string captchaId, Payload solution) => new
         {
-            var image = await probe.Call("auth/captcha");
-            Assert.Equal("SLIDE", image["mode"]!.ToString());
-            Assert.Null(image["sliderX"]);
-            using var background = SkiaSharp.SKBitmap.Decode(Convert.FromBase64String(image["imageBase64"]!.ToString().Split(',')[1]));
-            using var piece = SkiaSharp.SKBitmap.Decode(Convert.FromBase64String(image["sliderImageBase64"]!.ToString().Split(',')[1]));
-            AssertColorImage(background);
-            AssertColorImage(piece);
-            Assert.Equal((background.Width, background.Height), (Number(image, "backgroundWidth"), Number(image, "backgroundHeight")));
-            Assert.Equal((piece.Width, piece.Height), (Number(image, "sliderWidth"), Number(image, "sliderHeight")));
-            Assert.InRange(Number(image, "sliderY"), 0, background.Height - piece.Height);
-            Assert.InRange(target, 1, background.Width - piece.Width);
-            await Task.Delay(350);
-            return image["captchaId"]!.ToString();
-        }
-        object Attempt(string captchaId, int end, bool flat = false) => new
-        {
-            captchaId, tracks = Enumerable.Range(0, 16).Select(i => new { x = end * i / 15, y = flat ? 0 : i % 3, t = i * 22 })
+            captchaId, payload = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(solution, AltchaJson.SerializerOptions))
         };
-        var first = await Challenge();
-        await probe.Call(verify, Attempt(first, target - 10), 400);
-        await probe.Call(verify, Attempt(first, target), 400);
-        var second = await Challenge();
-        await probe.Call(verify, Attempt(second, target, true), 400);
-        var third = await Challenge();
-        var pass = await probe.Call(verify, Attempt(third, target));
-        Assert.Equal(third, pass["captchaId"]!.ToString());
+        var first = await ChallengeForLogin();
+        var second = await ChallengeForLogin();
+        Assert.Equal(ErrorCodes.CaptchaInvalid, (await probe.Call(verify, Attempt(first.Id, second.Payload), 400))["code"]!.ToString());
+        Assert.Equal(ErrorCodes.CaptchaExpired, (await probe.Call(verify, Attempt(first.Id, first.Payload), 400))["code"]!.ToString());
+        var pass = await probe.Call(verify, Attempt(second.Id, second.Payload));
+        Assert.Equal(second.Id, pass["captchaId"]!.ToString());
         Assert.Equal(60, Number(pass, "expiresIn"));
-        await probe.Call(verify, Attempt(third, target), 400);
-        var login = LoginInput(third, pass["captchaCode"]!.ToString());
+        await probe.Call(verify, Attempt(second.Id, second.Payload), 400);
+        var login = LoginInput(second.Id, pass["captchaCode"]!.ToString());
         probe.Token(await probe.Call("auth/login", login));
         await probe.Call("auth/login", login, 400);
+        var malformed = await probe.Call("auth/captcha");
+        var invalid = await probe.Call(verify, new { captchaId = malformed["captchaId"]!.ToString(), payload = "!" }, 400);
+        Assert.Equal(ErrorCodes.CaptchaInvalid, invalid["code"]!.ToString());
         var tenant = await probe.CreateTenant(1, isolated.Password);
-        var fourth = await Challenge();
-        await probe.Call(verify + "?tenantCode=" + tenant["code"], Attempt(fourth, target), 400);
-        var systemPass = await probe.Call(verify, Attempt(fourth, target));
+        var third = await ChallengeForLogin();
+        await probe.Call(verify + "?tenantCode=" + tenant["code"], Attempt(third.Id, third.Payload), 400);
+        var systemPass = await probe.Call(verify, Attempt(third.Id, third.Payload));
         var tenantLogin = new { tenantId = Id(tenant), account = "owner", password = isolated.Password,
-            captchaId = fourth, captchaCode = systemPass["captchaCode"]!.ToString() };
+            captchaId = third.Id, captchaCode = systemPass["captchaCode"]!.ToString() };
         var rejected = await probe.Call("auth/login", tenantLogin, 400);
         Assert.Equal(ErrorCodes.CaptchaExpired, rejected["code"]!.ToString());
         var tenantBrand = await probe.Call("auth/tenant-branding?tenantCode=" + tenant["code"]);
-        Assert.Equal("SLIDE", tenantBrand["captchaMode"]!.ToString());
+        Assert.Equal("ALTCHA", tenantBrand["captchaMode"]!.ToString());
+        var query = "?tenantCode=" + tenant["code"];
+        var fourth = await ChallengeForLogin(query);
+        var tenantPass = await probe.Call(verify + query, Attempt(fourth.Id, fourth.Payload));
+        var owner = await probe.Call("auth/login", new
+        {
+            tenantId = Id(tenant), account = "owner", password = isolated.Password,
+            captchaId = fourth.Id, captchaCode = tenantPass["captchaCode"]!.ToString()
+        });
+        Assert.Equal(Id(tenant), owner["user"]!["tenantId"]!.ToString());
     }
 
     [Theory]

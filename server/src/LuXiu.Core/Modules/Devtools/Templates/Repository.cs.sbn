@@ -1,0 +1,50 @@
+using LuXiu.Core;
+using SqlSugar;
+namespace {{ ns }};
+
+public sealed class {{ entity }}Repository(Access access)
+{
+    public Store Store => {{ if !model.Tenant }}access.IsSystem ? access.Current : throw Fault.Denied(){{ else }}access.Current{{ end }};
+    public ISugarQueryable<@{{ entity }}> Rows() => Store.Rows<@{{ entity }}>();
+{{ for item in models ~}}
+
+    public void Write(@{{ item.Name }} row, int version)
+    {
+{{ if item.Audited ~}}
+        if (row.Id == 0) Store.Add(row); else Store.Save(row, version);
+{{ else ~}}
+{{ if item.Tenant ~}}
+        var tenantId = Store.TenantId;
+        row.TenantId = tenantId;
+{{ end ~}}
+        if (row.Id == 0)
+        {
+            row.Id = Yitter.IdGenerator.YitIdHelper.NextId();
+            Store.Db.Insertable(row).ExecuteCommand();
+            return;
+        }
+{{ if item.Versioned ~}}
+        row.Version = version + 1;
+{{ end ~}}
+        if (Store.Db.Updateable(row).Where(x => x.Id == row.Id{{ if item.Tenant }} && x.TenantId == tenantId{{ end }}{{ if item.Versioned }} && x.Version == version{{ end }}{{ if item.SoftDelete }} && !x.IsDeleted{{ end }}).ExecuteCommand() != 1)
+            throw Fault.Conflict();
+{{ end ~}}
+    }
+
+    public void Remove(@{{ item.Name }} row)
+    {
+{{ if item.Audited ~}}
+        Store.Remove(row);
+{{ else if item.SoftDelete ~}}
+        row.IsDeleted = true;
+        Write(row, row.Version);
+{{ else ~}}
+{{ if item.Tenant ~}}
+        var tenantId = Store.TenantId;
+{{ end ~}}
+        if (Store.Db.Deleteable<@{{ item.Name }}>().Where(x => x.Id == row.Id{{ if item.Tenant }} && x.TenantId == tenantId{{ end }}{{ if item.Versioned }} && x.Version == row.Version{{ end }}).ExecuteCommand() != 1)
+            throw Fault.Conflict();
+{{ end ~}}
+    }
+{{ end ~}}
+}

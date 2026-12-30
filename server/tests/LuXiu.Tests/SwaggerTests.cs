@@ -4,6 +4,39 @@ using Xunit;
 public partial class ApiTests
 {
     [Fact]
+    public async Task SwaggerDocumentsOfflineChallengeAndRateLimitHeaders()
+    {
+        var document = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!;
+        var schemas = document["components"]!["schemas"]!;
+        var routes = document["paths"]!;
+        const string path = "/api/v1/auth/captcha";
+        Assert.Null(schemas["CaptchaPoint"]);
+        Assert.Contains("ALTCHA", routes[path]!["get"]!["summary"]!.ToString());
+        var verify = routes[path + "/verify"]!["post"]!;
+        Assert.Equal("#/components/schemas/CaptchaVerification",
+            verify["requestBody"]!["content"]!["application/json"]!["schema"]!["$ref"]!.ToString());
+        Assert.Equal("#/components/schemas/CaptchaPassResult",
+            verify["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]!.ToString());
+        Assert.Equal(new[] { "captchaId", "payload" }, schemas["CaptchaVerification"]!["required"]!.AsArray().Select(p => p!.ToString()));
+        var body = schemas["CaptchaVerification"]!["properties"]!;
+        Assert.Equal(2, body.AsObject().Count);
+        Assert.Equal(16384, body["payload"]!["maxLength"]!.GetValue<int>());
+        var image = schemas["CaptchaImage"]!["properties"]!;
+        Assert.Equal(new[] { "captchaId", "challenge", "expiresIn", "imageBase64", "mode" }, image.AsObject().Select(p => p.Key).Order());
+        Assert.Equal("#/components/schemas/Challenge", image["challenge"]!["$ref"]!.ToString());
+        Assert.Equal(new[] { "parameters", "signature" }, schemas["Challenge"]!["required"]!.AsArray().Select(p => p!.ToString()));
+        Assert.Equal(new[] { "algorithm", "cost", "expiresAt", "keyLength", "keyPrefix", "keySignature", "nonce", "salt" },
+            schemas["ChallengeParameters"]!["required"]!.AsArray().Select(p => p!.ToString()));
+        foreach (var (route, method) in new[] { (path, "get"), ("/api/v1/auth/forgot", "post"),
+            ("/api/v1/auth/oauth/{providerId}/authorize", "post"), ("/api/v1/open/overview", "get") })
+        {
+            var headers = routes[route]![method]!["responses"]!["429"]!["headers"]!;
+            foreach (var name in new[] { "Retry-After", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset" })
+                Assert.Equal("integer", headers[name]!["schema"]!["type"]!.ToString());
+        }
+    }
+
+    [Fact]
     public async Task SwaggerDocumentsOptionalArchiveTimeAndTranslationTargets()
     {
         var document = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!;

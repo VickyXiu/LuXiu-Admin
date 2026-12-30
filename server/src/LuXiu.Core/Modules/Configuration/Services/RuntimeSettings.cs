@@ -1,34 +1,31 @@
-using Microsoft.Extensions.Caching.Memory;
 using System.Globalization;
 
 namespace LuXiu.Core;
 
 /// <summary>按当前域的全局基线及租户覆盖读取策略。跨实例通过主库版本核对，缓存中只保存密文。</summary>
-public sealed class RuntimeSettings(Database db, IConfiguration cfg, SecretValues secrets, IMemoryCache cache)
+public sealed class RuntimeSettings(Database db, IConfiguration cfg, SecretValues secrets, BusinessCache cache)
 {
     /// <summary>当前参数所属的租户。</summary>
     public long TenantId => db.Context.Owner;
-    private sealed record Snapshot(Dictionary<string, Parameter> Values);
+    private sealed record CachedValue(long TenantId, bool IsSecret, string DefaultValue);
+    private sealed record Snapshot(Dictionary<string, CachedValue> Values);
     private Snapshot? snapshot;
 
     private Snapshot Load()
     {
         var store = db.Context;
-        Snapshot Read() => new(store.Effective<Parameter>().Where(p => p.BuiltIn).ToDictionary(p => p.Code));
+        Snapshot Read() => new(store.Effective<Parameter>().Where(p => p.BuiltIn)
+            .ToDictionary(p => p.Code, p => new CachedValue(p.TenantId, p.IsSecret, p.DefaultValue)));
         if (store.Db.Ado.Transaction != null || store.Global.Db.Ado.Transaction != null) return Read();
-        var key = (store.Owner, typeof(Snapshot), store.Revision!.Stamp(store.Owner));
-        return cache.GetOrCreate(key, entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(cfg.Number("Redis:DictionaryCacheSeconds"));
-            return Read();
-        })!;
+        var key = cache.Key(store.Owner, $"params:{store.Revision!.Stamp(store.Owner)}");
+        return cache.Read(key, cfg.Number("Redis:DictionaryCacheSeconds"), Read);
     }
 
     /// <summary>开启新的读取轮次，下一次访问会重新核对数据库修订号。</summary>
     public void Refresh() => snapshot = null;
 
     private long snapshotOwner;
-    private Parameter? Row(string code)
+    private CachedValue? Row(string code)
     {
         if (snapshotOwner != db.Context.Owner) { snapshotOwner = db.Context.Owner; Refresh(); }
         return (snapshot ??= Load()).Values.GetValueOrDefault(code);

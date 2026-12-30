@@ -101,7 +101,7 @@ public sealed class ParameterSeed(IConfiguration cfg) : IModuleSeed
     [
         new("org.root_type", null, "开户根组织类型", ["101","201","301","401","501"], "201", Tenant: false),
         new(AmapKey, null, "高德地图 Web 服务 Key", [], "", Tenant: true, Secret: true),
-        new("captcha.mode", null, "验证码模式", ["SLIDE", "ANIMATED", "ARITHMETIC", "TURNSTILE"], "ARITHMETIC", Tenant: false),
+        new("captcha.mode", null, "验证码模式", ["ALTCHA", "ANIMATED", "ARITHMETIC", "TURNSTILE"], "ARITHMETIC", Tenant: false),
         new("captcha.site_key", null, "外部验证站点键", [], "", Tenant: false),
         new("captcha.secret", null, "外部验证密钥", [], "", Tenant: false, Secret: true),
         new("captcha.verify_url", null, "外部验证地址", [], "https://challenges.cloudflare.com/turnstile/v0/siteverify", Tenant: false),

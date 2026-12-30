@@ -20,6 +20,10 @@ public partial class ApiTests
             "<t-textarea ", "<t-date-picker ", "<t-switch ", "<t-upload ", "<TiptapEditor ", "<ListPagination ",
             "watch(() => props.command", "emit('save'", "min-h-0", "overflow-auto" })
             Assert.Contains(part, vue);
+        Assert.Contains("{{ t('common.add') }}", vue);
+        Assert.Contains("{{ display(listFields[colIndex], row.value) }}", vue);
+        Assert.DoesNotContain("{{ if ", vue);
+        Assert.DoesNotContain("{%{", vue);
         Assert.DoesNotContain("\"prop\":\"id\"", vue);
         Assert.DoesNotContain("\"prop\":\"tenantId\"", vue);
         if (category == "TREE")
@@ -45,7 +49,12 @@ public partial class ApiTests
         else Assert.DoesNotContain("detailRows", vue);
         // 按需导出真实生成产物，供离线 Vue 编译与类型检查复用。
         if (Environment.GetEnvironmentVariable("LUXIU_CODEGEN_OUTPUT") is { Length: > 0 } directory)
+        {
             File.WriteAllText(Path.Combine(directory, category + "Page.vue"), vue);
+            var backend = Directory.CreateDirectory(Path.Combine(directory, category));
+            foreach (var file in files.Where(f => f!["path"]!.ToString().EndsWith(".cs", StringComparison.Ordinal)))
+                File.WriteAllText(Path.Combine(backend.FullName, Path.GetFileName(file!["path"]!.ToString())), file["content"]!.ToString());
+        }
     }
 
     [Fact]

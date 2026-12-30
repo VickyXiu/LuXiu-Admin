@@ -1,9 +1,9 @@
-using Microsoft.Extensions.Caching.Memory;
+using System.Security.Cryptography;
 
 namespace LuXiu.Core;
 
 /// <summary>按语种和字段批量加载动态译文。</summary>
-public sealed class Translations(Database db, IMemoryCache cache, IDictionaryRevision revision, IConfiguration cfg)
+public sealed class Translations(Database db, BusinessCache cache, IDictionaryRevision revision, IConfiguration cfg)
 {
     // Cache only immutable projections. The shared revision also invalidates translations on other nodes.
     private readonly Dictionary<long, string> stamps = [];
@@ -31,15 +31,13 @@ public sealed class Translations(Database db, IMemoryCache cache, IDictionaryRev
     }
 
     /// <summary>查询启用语种。</summary>
-    public ActiveLanguage[] Active() => cache.GetOrCreate((db.Context.Owner, "languages", Stamp), entry =>
-    {
-        entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(cfg.Number("Localization:CacheSeconds"));
-        return Catalog().Where(l => l.Active).OrderByDescending(l => l.IsDefault).ThenBy(l => l.Id)
+    public ActiveLanguage[] Active() => cache.Read(cache.Key(db.Context.Owner, $"lang:{Stamp}:active"),
+        cfg.Number("Localization:CacheSeconds"), () => Catalog().Where(l => l.Active)
+            .OrderByDescending(l => l.IsDefault).ThenBy(l => l.Id)
             .Select(l => new ActiveLanguage(l.Code, l.Name, l.Direction, l.DateFormat, l.TimeFormat, l.WeekStart)
             {
                 IsDefault = l.IsDefault, PublishedVersion = l.PublishedVersion
-            }).ToArray();
-    })!;
+            }).ToArray());
 
     /// <summary>解析请求的有效语种。</summary>
     public string Resolve(IEnumerable<string> preferences, IReadOnlyCollection<string> excluded) =>
@@ -48,21 +46,16 @@ public sealed class Translations(Database db, IMemoryCache cache, IDictionaryRev
     private Dictionary<long, string> Lookup(string entity, string field, string language, IEnumerable<long> ids)
     {
         var result = new Dictionary<long, string>();
-        List<long> missing = [];
-        var generation = Stamp;
-        foreach (var id in ids.Distinct())
+        // 每批一次缓存往返，固定顺序让相同目标集共享命中，空结果也按修订号失效。
+        foreach (var batch in ids.Distinct().Order().Chunk(500))
         {
-            if (!cache.TryGetValue((db.Context.Owner, generation, language, entity, field, id), out string? value)) missing.Add(id);
-            else if (!string.IsNullOrWhiteSpace(value)) result[id] = value;
-        }
-        foreach (var batch in missing.Chunk(500))
-        {
-            var rows = db.Context.Effective<LangText>(x => x.LangCode == language && x.EntityName == entity &&
-                x.FieldName == field && batch.Contains(x.EntityId));
-            foreach (var row in rows)
-                if (!string.IsNullOrWhiteSpace(row.Content)) result[row.EntityId] = row.Content;
-            foreach (var id in batch)
-                cache.Set((db.Context.Owner, generation, language, entity, field, id), result.GetValueOrDefault(id, ""), TimeSpan.FromSeconds(cfg.Number("Localization:CacheSeconds")));
+            var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { language, entity, field, batch })));
+            var key = cache.Key(db.Context.Owner, $"lang:{Stamp}:{hash}");
+            var rows = cache.Read(key, cfg.Number("Localization:CacheSeconds"), () =>
+                db.Context.Effective<LangText>(x => x.LangCode == language && x.EntityName == entity &&
+                    x.FieldName == field && batch.Contains(x.EntityId))
+                    .Where(x => !string.IsNullOrWhiteSpace(x.Content)).ToDictionary(x => x.EntityId, x => x.Content));
+            foreach (var (id, value) in rows) result[id] = value;
         }
         return result;
     }

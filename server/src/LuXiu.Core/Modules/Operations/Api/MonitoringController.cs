@@ -6,7 +6,7 @@ public sealed class MonitoringController(HealthProbe probe, CacheGroups cache, I
 {
     /// <summary>检查数据库与缓存连通性。</summary>
     [AllowAnonymous, HttpGet("/health")]
-    public Task<HealthReport> Health() => probe.Check();
+    public Task<HealthReport> Health() => probe.Check(HttpContext.RequestAborted);
 
     /// <summary>查看业务缓存分组数量和清理权限。</summary>
     [HttpGet("cache/groups"), RequirePermission("ops.view")]
@@ -30,7 +30,7 @@ public sealed class MonitoringController(HealthProbe probe, CacheGroups cache, I
     [ProducesResponseType<HealthReport>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<HealthReport>> Ready()
     {
-        var status = await probe.Check();
+        var status = await probe.Check(HttpContext.RequestAborted);
         return StatusCode(status.Database && status.Redis ? 200 : 503, status);
     }
 

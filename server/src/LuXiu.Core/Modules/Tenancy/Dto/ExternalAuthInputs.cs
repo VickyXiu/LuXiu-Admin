@@ -2,7 +2,9 @@ using System.ComponentModel.DataAnnotations;
 
 namespace LuXiu.Core;
 
-/// <summary>认证源配置。密钥为空或六个星号时保留原密文。</summary>
+/// <summary>认证源配置。密钥为空或六个星号时保留原密文。
+/// OIDC 的 configJson 要求 issuer、clientId、redirectUri 和包含 openid 的 scope。默认通过发现文档读取端点及公钥，
+/// 可用 metadataAddress 指定发现地址。离线模式提供 jwks 公钥对象、authorizeUrl、tokenUrl，可选 userInfoUrl。</summary>
 public record ProviderInput(string ProviderType, string Code, string Name, string ConfigJson, string? Secret = null,
     string? Icon = null, [Required] bool? Enabled = null, [Required] int? SortNo = null, string? Remark = null, int? Version = null);
 /// <summary>连通性检查结果。</summary>

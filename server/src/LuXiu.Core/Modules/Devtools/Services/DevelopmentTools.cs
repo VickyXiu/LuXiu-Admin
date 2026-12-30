@@ -51,7 +51,10 @@ public sealed partial class DevelopmentTools(Database db, ISchemaPlan plan, ICon
         _ => "string"
     }) + (c.IsNullable ? "?" : "");
 
-    private sealed record GeneratorSource(CodeFile Model, CodeFile Service, CodeFile Controller, PageField[] Fields);
+    private sealed record Property(string Column, string Name, string Type, bool Primary, bool Hidden, bool Editable);
+    private sealed record PageField(string Prop, string Label, string ControlType, string QueryType, bool InList,
+        bool InForm, bool Reference);
+    private sealed record GeneratorSource(Property[] Properties, PageField[] Fields, bool Tenant, bool SoftDelete);
 
     /// <summary>按物理列校验映射，共用同一份后端模型和可见字段配置。</summary>
     private GeneratorSource PrepareSource(CodegenInput input)
@@ -65,7 +68,7 @@ public sealed partial class DevelopmentTools(Database db, ISchemaPlan plan, ICon
             throw new Fault(ErrorCodes.CodegenFieldInvalid);
         var fields = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { entity };
         var names = new HashSet<string>();
-        var properties = new List<string>();
+        var properties = new List<Property>();
         var hiddenColumns = plan.ExpectedTables(true)
             .Where(t => t.GetCustomAttributes(typeof(SugarTable), false).OfType<SugarTable>().Any(a => a.TableName == table.TableName))
             .SelectMany(t => t.GetProperties())
@@ -82,48 +85,9 @@ public sealed partial class DevelopmentTools(Database db, ISchemaPlan plan, ICon
             if (Regex.IsMatch(col.ColumnName, "password|secret|token|connection|security_stamp|encrypted|hash|access_key|payload|changes_json|^ip$", RegexOptions.IgnoreCase))
                 hiddenColumns.Add(col.ColumnName);
             var hidden = hiddenColumns.Contains(col.ColumnName);
-            var attr = hidden ? "System.Text.Json.Serialization.JsonIgnore, " : "";
-            properties.Add($"    [{attr}SugarColumn(ColumnName = \"{col.ColumnName}\", IsPrimaryKey = {meta.IsPrimaryKey.ToString().ToLowerInvariant()})]\n" +
-                $"    public {PropertyType(meta)} @{col.PropertyName} {{ get; set; }} = default!;");
+            properties.Add(new(col.ColumnName, col.PropertyName, PropertyType(meta), meta.IsPrimaryKey, hidden,
+                !hidden && !Reserved(col.ColumnName) && !meta.IsPrimaryKey && Present(col.InForm)));
         }
-        var ns = "LuXiu.Generated.@" + module.Replace('-', '_');
-        var path = $"server/{module}/{entity}";
-        var model = $$"""
-            using System;
-            using SqlSugar;
-            namespace {{ns}};
-            [SugarTable("{{table.TableName}}")]
-            public sealed class @{{entity}}
-            {
-            {{string.Join("\n", properties)}}
-            }
-            """;
-        var tenant = table.Columns.Any(c => c.ColumnName == "tenant_id");
-        var predicates = (tenant ? ".Where(\"tenant_id = @tenant\", new { tenant = store.TenantId })" : "") +
-            (table.Columns.Any(c => c.ColumnName == "is_deleted") ? ".Where(\"is_deleted = 0\")" : "");
-        var service = $$"""
-            using LuXiu.Core;
-            namespace {{ns}};
-            public sealed class {{entity}}Service(Access access)
-            {
-                public Page<@{{entity}}> List(Query query)
-                {
-                    var store = {{(tenant ? "access.Current" : "access.IsSystem ? access.Current : throw Fault.Denied()")}};
-                    return query.Read(store.Rows<@{{entity}}>(){{predicates}}, "{{input.Columns[0].PropertyName}}");
-                }
-            }
-            """;
-        var controller = $$"""
-            using LuXiu.Core;
-            using Microsoft.AspNetCore.Mvc;
-            namespace {{ns}};
-            [Route("api/v1/{{module}}/{{entity}}")]
-            public sealed class {{entity}}Controller({{entity}}Service service) : Api
-            {
-                [HttpGet, RequirePermission("{{module}}.view")]
-                public Result<Page<@{{entity}}>> List([FromQuery] Query query) => Send(service.List(query));
-            }
-            """;
         var pageFields = input.Columns.Where(c => !hiddenColumns.Contains(c.ColumnName) && !Reserved(c.ColumnName))
             .Select(c =>
             {
@@ -133,7 +97,7 @@ public sealed partial class DevelopmentTools(Database db, ISchemaPlan plan, ICon
                     c.QueryType, Present(c.InList) && !column.IsPrimaryKey, Present(c.InForm) && !column.IsPrimaryKey,
                     c.ColumnName.EndsWith("_id", StringComparison.OrdinalIgnoreCase));
             }).ToArray();
-        return new(new(path + ".cs", "csharp", model), new(path + "Service.cs", "csharp", service),
-            new(path + "Controller.cs", "csharp", controller), pageFields);
+        return new([.. properties], pageFields, table.Columns.Any(c => c.ColumnName == "tenant_id"),
+            table.Columns.Any(c => c.ColumnName == "is_deleted"));
     }
 }
