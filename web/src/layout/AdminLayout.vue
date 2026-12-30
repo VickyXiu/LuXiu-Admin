@@ -58,10 +58,10 @@ const mobile = useMediaQuery('(max-width: 900px)')
 const { isFullscreen, isSupported, toggle: toggleFullscreen } = useFullscreen()
 const fullscreenLabel = computed(() => t(isFullscreen.value ? 'workspace.exitFullscreen' : 'workspace.fullscreen'))
 const accountName = computed(() => who.value?.realName || who.value?.account || t('common.account'))
-const identity = computed(() => session.tenant?.name)
+const identity = computed(() => session.isSystem ? t('workspace.platform') : session.tenant?.name)
 const menu = computed(() => session.menuUnavailable
-  ? fallbackMenu(!!session.tenant?.isPlatform, session.allowed)
-  : contextMenu(session.menus, !!session.tenant?.isPlatform, session.allowed))
+  ? fallbackMenu(session.isSuperAdmin, session.allowed)
+  : contextMenu(session.menus, session.isSuperAdmin, session.allowed))
 const retrying = ref(false)
 async function retryMenus() {
   if (retrying.value) return

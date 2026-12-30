@@ -10,7 +10,7 @@ type Session = ReturnType<typeof useSessionStore>
 export function canMaintainOptions(session: Session, code: string) {
   if (!code || !session.tenant || !session.allowed('dict.manage')) return false
   const entries = Object.hasOwn(session.dicts, code) ? session.dicts[code] : []
-  return !entries.some(item => isEnumDictionary(item) || (!session.tenant?.isPlatform && item.isTenant === 'N'))
+  return !entries.some(item => isEnumDictionary(item) || (!session.isSystem && item.isTenant === 'N'))
 }
 
 // 即使选项为空也能按编码精确定位类型。仅在有权限的下拉展开时按需查询。
@@ -44,9 +44,11 @@ async function updateDictionary(session: Session, row: Row, dictionary: Row | un
       (!dictionary && builtin(detail)) || (dictionary && detail.dictTypeId !== dictionary.id)) {
     throw new Error(t('workspace.denied'))
   }
-  if ('isDefault' in change && (detail.status !== 1 || detail.isDefault)) {
+  if ((dictionary && row.ownerScope && detail.ownerScope !== row.ownerScope) ||
+      ('isDefault' in change && (detail.status !== 1 || detail.isDefault))) {
     throw new Error(t('error.VERSION_CONFLICT'))
   }
   const body = payload(resource, { ...detail, ...change }, { version:row.version ?? detail.version }, dictionary)
+  if (dictionary) body.ownerScope = session.isSystem ? 'SYSTEM' : 'TENANT'
   await request(path, { method:'PUT', body })
 }

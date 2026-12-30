@@ -61,14 +61,14 @@ it('一次请求使用已合并的回退链和当前语种方向，缺项仍用�
 it('英文登录资源按明确继承的键补译，保留自定义译文及业务回退值', async () => {
   mocks.resource.mockResolvedValue({ direction: 'LTR', fallbackCode: 'zh-CN',
     fallbackKeys: ['identity.login.enterTenantCode', 'common.cancel', 'billing.label'], texts: {
-    'identity.login.tenant': 'Staff portal', 'identity.login.enterTenantCode': '请输入企业编码',
+    'identity.login.welcome': 'Staff portal', 'identity.login.enterTenantCode': '请输入企业编码',
     'common.cancel': '取消', 'billing.label': '本地账单',
   } })
   await activateLocale('en-US')
   expect(mocks.resource.mock.calls).toEqual([['en-US']])
   expect(document.documentElement.lang).toBe('en-US')
   expect(document.documentElement.dir).toBe('ltr')
-  expect(t('identity.login.tenant')).toBe('Staff portal')
+  expect(t('identity.login.welcome')).toBe('Staff portal')
   expect(t('common.cancel')).toBe('Cancel')
   expect(t('identity.login.enterTenantCode')).toBe('Enter your company code')
   expect(t('billing.label')).toBe('本地账单')
@@ -80,7 +80,7 @@ it('英文登录资源按明确继承的键补译，保留自定义译文及业�
 
 it('界面键符合 LocaleRules.messageKey，双语文案和占位符逐一对应', () => {
   const params = (s: string) => (s.match(/\{[\w.-]+\}/g) ?? []).sort()
-  expect(Object.keys(defaultTexts)).toHaveLength(3209)
+  expect(Object.keys(defaultTexts)).toHaveLength(3201)
   expect(Object.keys(englishFallbacks).sort()).toEqual(Object.keys(defaultTexts).sort())
   for (const [key, value] of Object.entries(defaultTexts)) {
     expect(key.length, key).toBeLessThanOrEqual(160)
@@ -99,7 +99,7 @@ const previousErrors = [
   'CREDENTIAL_ALREADY_ISSUED', 'CSRF_INVALID', 'CURRENT_PASSWORD_INVALID', 'DICTIONARY_OPTION_UNAVAILABLE',
   'DUPLICATE', 'DUPLICATE_KEY', 'ENDPOINT_NOT_OPEN', 'FILE_FORMAT_NOT_ALLOWED', 'FILE_PREVIEW_UNSUPPORTED',
   'FILE_TOO_LARGE', 'FILE_UNAVAILABLE', 'FORBIDDEN', 'GRANT_CONFIRMATION_REQUIRED', 'IDEMPOTENCY_CONFLICT',
-  'IMPERSONATION_READ_ONLY', 'IMPORT_CONTENT_CHANGED', 'IMPORT_DEPENDENCY', 'INTERNAL_ERROR', 'INVALID_ARGUMENT', 'INVALID_CLIENT',
+  'IMPORT_CONTENT_CHANGED', 'IMPORT_DEPENDENCY', 'INTERNAL_ERROR', 'INVALID_ARGUMENT', 'INVALID_CLIENT',
   'INVALID_CREDENTIALS', 'INVALID_DEPT_TREE', 'INVALID_IP_RULE', 'INVALID_LINK', 'INVALID_STATE', 'IP_NOT_ALLOWED',
   'METHOD_NOT_ALLOWED', 'NOT_FOUND', 'PASSWORD_CHANGE_REQUIRED', 'PERMISSION_DEPENDENCY', 'RATE_LIMIT_EXCEEDED',
   'REPEAT_SUBMIT', 'REQUEST_IN_PROGRESS', 'REQUEST_TOO_LARGE', 'RESOURCE_IN_USE', 'STORAGE_MOVE_REQUIRED', 'STORAGE_QUOTA_EXCEEDED',
@@ -214,10 +214,10 @@ const v1Errors = [
   'ENDPOINT_NOT_FOUND', 'FIELD_FORMAT_INVALID', 'FIELD_REQUIRED', 'FIELD_TOO_LONG',
   'FILE_PREVIEW_UNSUPPORTED','FILE_TRANSFER_INVALID','FILE_TRASH_EXPIRED','FILE_VISIBILITY_INVALID','LOGIN_WAIT','TEMPORARY_EXPIRED','PASSWORD_SCORE_INVALID','FLAG_INVALID', 'FORBIDDEN', 'INTERNAL_ERROR', 'LOGIN_FAILED',
   'MENU_EXTERNAL_URL_INVALID', 'MENU_HAS_CHILDREN', 'MENU_PARENT_CYCLE', 'MENU_PARENT_INVALID', 'MENU_PROTECTED',
-  'MENU_ROUTE_INVALID', 'MENU_SCOPE_INVALID', 'MENU_TYPE_INVALID', 'METHOD_NOT_ALLOWED',
+  'MENU_ROUTE_INVALID', 'MENU_TYPE_INVALID', 'METHOD_NOT_ALLOWED',
   'MODEL_VALIDATION_FAILED', 'NEW_PASSWORD_REQUIRED', 'NOT_FOUND', 'ORG_IN_USE',
   'ORG_PARENT_CYCLE', 'ORG_TYPE_INVALID', 'PAGE_INVALID', 'PAGE_SIZE_INVALID',
-  'PASSWORD_CHANGE_REQUIRED', 'PASSWORD_LENGTH_INVALID', 'PASSWORD_UNCHANGED', 'PLATFORM_TENANT_PROTECTED',
+  'PASSWORD_CHANGE_REQUIRED', 'PASSWORD_LENGTH_INVALID', 'PASSWORD_UNCHANGED',
   'POSITION_IN_USE', 'REQUEST_BODY_INVALID', 'REQUEST_ERROR', 'ROLE_CUSTOM_ORGS_REQUIRED',
   'ROLE_DISABLED', 'ROLE_GRANT_FORBIDDEN', 'ROLE_IN_USE', 'ROLE_ORG_INVALID',
   'ROLE_PERMISSION_EMPTY', 'ROLE_SCOPE_FORBIDDEN', 'ROLE_SCOPE_INVALID', 'ROLE_SELF_EDIT_FORBIDDEN',
@@ -234,8 +234,8 @@ const businessErrors = [...new Set([...previousErrors, ...v1Errors])]
 
 it('全部业务错误在中文保留具体原因，空白或缺失时用登记文案，英文优先本地译文', async () => {
   const keys = businessErrors.map(code => 'error.' + code)
-  expect(v1Errors).toHaveLength(244)
-  expect(keys).toHaveLength(281)
+  expect(v1Errors).toHaveLength(242)
+  expect(keys).toHaveLength(278)
   expect(Object.keys(defaultTexts).filter(k => k.startsWith('error.')).sort()).toEqual(keys.sort())
   mocks.resource.mockResolvedValue({ direction: 'LTR', fallbackKeys: [], texts: {} })
   const message = '请给第 3 行指定上级部门 {field}'

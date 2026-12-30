@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RollbackIcon } from 'tdesign-icons-vue-next'
+import { settingSource, useOverrides } from '../configuration/overrides'
 import CodeSegments from '../../components/CodeSegments.vue'
 import { Button as TButton, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
 import SysDict from '../../components/SysDict.vue'
@@ -23,12 +25,13 @@ import { endpointsFor, policyLabel } from './governance'
 
 const props = defineProps<{ catalog?:boolean }>()
 const session = useSessionStore()
-const platform = computed(() => !!session.tenant?.isPlatform)
+const platform = computed(() => session.isSystem)
 const manage = computed(() => session.allowed('settings.manage') && !props.catalog)
 const view = computed(() => session.allowed('openapi.view'))
 const directory = useSnapshot<OpenEndpoint[]>('/open-api/endpoints')
 const policies = useSnapshot<EndpointPolicy[]>('/open-api/settings')
 const { busy, perform, toggleStatus } = useRecordAction()
+const { canReset, restore } = useOverrides(busy)
 const loading = computed(() => directory.loading.value || policies.loading.value)
 const keyword = ref('')
 const realm = ref('')
@@ -65,6 +68,13 @@ async function toggle(policy: EndpointPolicy, enabled: boolean) {
 const code = ref('')
 const policyName = computed(() => directory.data.value?.find(item => item.code === code.value)?.description?.trim())
 const draft = ref<Row>()
+const defaults = ref<OpenDefaults>()
+function showDefaults(settings: OpenDefaults) {
+  defaults.value = settings
+  error.value = undefined
+  const { rateLimitPerMin, keyLifetimeDays, idempotencyMinutes, retryLimit, batchLimit, version } = settings
+  draft.value = { rateLimitPerMin, keyLifetimeDays, idempotencyMinutes, retryLimit, batchLimit, version } satisfies Partial<OpenDefaultsInput>
+}
 const error = shallowRef<Error>()
 const recordModes = localizedLabels({ SUMMARY:'wave.summaryMode', METADATA:'wave.metadataMode' })
 const payloads = localizedLabels({
@@ -94,9 +104,13 @@ function edit(policy?:EndpointPolicy) {
     return
   }
   void perform(async () => {
-    const { rateLimitPerMin,keyLifetimeDays,idempotencyMinutes,retryLimit,batchLimit,version } =
-      await request<OpenDefaults>('/open-api/defaults')
-    draft.value = {rateLimitPerMin,keyLifetimeDays,idempotencyMinutes,retryLimit,batchLimit,version} satisfies Partial<OpenDefaultsInput>
+    showDefaults(await request<OpenDefaults>('/open-api/defaults'))
+  })
+}
+function resetDefaults() {
+  return restore<OpenDefaults>('open-api/defaults', defaults.value, result => {
+    showDefaults(result)
+    return refresh()
   })
 }
 function save() {
@@ -136,7 +150,8 @@ const { visible, pagination } = useLocalPagination(() => rows.value, [keyword, r
   <section class="panel">
     <AdaptiveTable :data="visible" row-key="code" :data-card-below="view ? 1040 : 780" :empty-text="t(loading ? 'common.loading' : 'common.noRecords')">
       <RecordColumn col-key="code" :title="t('openapi.endpointCode')" width="260" :ellipsis="false">
-        <template #default="{row}"><b class="wrap-anywhere">{{ row.code }}</b><small v-if="row.description">{{ row.description }}</small></template>
+        <template #default="{row}"><b class="wrap-anywhere">{{ row.code }}</b><small v-if="row.description">{{ row.description }}</small>
+          <small v-if="row.policy && !session.isSystem">{{ settingSource(row.policy) }}</small></template>
       </RecordColumn>
       <RecordColumn v-if="view" :title="t('openapi.methodPath')" :ellipsis="false">
         <template #default="{row}">
@@ -162,15 +177,23 @@ const { visible, pagination } = useLocalPagination(() => rows.value, [keyword, r
         <template #default="{row}">{{ session.dicts.open_record_mode?.find(item=>item.value === row.policy?.recordMode)?.label?.trim() || recordModes[row.policy?.recordMode] || '—' }}</template>
       </RecordColumn>
       <RecordColumn v-if="manage" fixed="right" class-name="operation-column" :ellipsis="false" :title="t('common.actions')" width="78">
-        <template #default="{row}"><TableActionIcon action="edit" :label="t('common.edit')" :disabled="busy || loading || !row.policy || !!policies.error.value" @click="edit(row.policy)" /></template>
+        <template #default="{row}">
+          <TableActionIcon v-if="!session.isSystem" action="restore" :label="t('workspace.reset')" :disabled="loading || !!policies.error.value || !canReset('open-api/settings',row.policy)" @click="restore('open-api/settings',row.policy,refresh)" />
+          <TableActionIcon action="edit" :label="t('common.edit')" :disabled="busy || loading || !row.policy || !!policies.error.value" @click="edit(row.policy)" /></template>
       </RecordColumn>
     </AdaptiveTable>
     <ListPagination jumper v-bind="pagination" />
   </section>
-  <DynamicFormDialog v-if="draft" v-model="draft" open :title="code ? t('wave.policy') + ' · ' + (policyName || code) : t('wave.apiDefaults')"
+  <DynamicFormDialog v-if="draft" :key="String(defaults?.isOverridden)" v-model="draft" open :title="code ? t('wave.policy') + ' · ' + (policyName || code) : t('wave.apiDefaults')"
     :fields="fields" :pending="busy" :error="error" :confirm-label="t('common.save')" @submit="save" @close="draft = undefined">
-    <template v-if="code && policyName" #before-fields>
-      <p class="full-line muted wrap-anywhere">{{ t('openapi.endpointCode') }} · {{ code }}</p>
+    <template #before-fields>
+      <div v-if="!code && defaults && !session.isSystem" class="full-line inline-actions">
+        {{ settingSource(defaults) }}
+        <t-button theme="default" variant="outline" :disabled="!canReset('open-api/defaults',defaults)" @click="resetDefaults">
+          <template #icon><RollbackIcon /></template>{{ t('workspace.reset') }}
+        </t-button>
+      </div>
+      <p v-if="code && policyName" class="full-line muted wrap-anywhere">{{ t('openapi.endpointCode') }} · {{ code }}</p>
     </template>
   </DynamicFormDialog>
 </template>

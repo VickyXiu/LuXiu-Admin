@@ -17,7 +17,7 @@ const props = defineProps<{ dictionary: DictType; numeric: boolean }>()
 const emit = defineEmits<{ close: []; saved: [value: string] }>()
 const session = useSessionStore()
 const epoch = session.epoch
-const ownerScope = session.tenant?.isPlatform ? 'SYSTEM' : 'TENANT'
+const ownerScope = session.isSystem ? 'SYSTEM' : 'TENANT'
 const draft = reactive({
   label: '', value: '', orderNo: undefined as number | undefined,
   status: initialStatus(session.dicts.common_status),

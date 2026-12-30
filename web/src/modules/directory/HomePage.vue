@@ -58,7 +58,7 @@ function accountShare(enabled?: number | null, total?: number | null) {
   return enabled != null && total != null && total > 0 ? enabled / total : undefined
 }
 const enabledShare = computed(() => accountShare(data.value?.statistics?.enabledUsers, data.value?.statistics?.users))
-const plan = computed(() => session.tenant?.isPlatform === false ? data.value?.tenantPackage : undefined)
+const plan = computed(() => !session.isSystem ? data.value?.tenantPackage : undefined)
 const planShare = computed(() => accountShare(plan.value?.enabledUsers, plan.value?.totalUsers))
 const reports = computed(() => (data.value?.quickReports ?? []).filter(report => report.id && /^[1-9]\d*$/.test(report.id)).slice(0, 6))
 const groupIcons: Record<Business, string> = {
@@ -68,9 +68,9 @@ const groupIcons: Record<Business, string> = {
   OA_FINISHED: 'ri:checkbox-circle-line', OA_REMINDER: 'ri:time-line',
 }
 const unread = computed(() => activity.unreadCount.value ?? data.value?.unread?.unreadCount)
-const canReadHistory = computed(() => ['platform.tenants.view','platform.tenants.manage','settings.view','settings.manage'].some(session.allowed))
+const canReadHistory = computed(() => ['system.tenants.view','system.tenants.manage','settings.view','settings.manage'].some(session.allowed))
 
-const expiry = computed(() => session.tenant?.isPlatform && session.allowed('platform.tenants.view')
+const expiry = computed(() => session.isSystem && session.allowed('system.tenants.view')
   ? data.value?.tenantExpiry : undefined)
 
 const tabId = useId()
@@ -80,7 +80,7 @@ const identityLine = computed(() => {
   return [tenant, org === tenant ? undefined : org, session.current?.account].filter(Boolean).join(' · ')
 })
 type FocusTab = 'pending' | 'notices' | 'alerts'
-const tabs = computed<FocusTab[]>(() => session.tenant?.isPlatform ? ['pending','alerts'] : ['pending','notices','alerts'])
+const tabs = computed<FocusTab[]>(() => session.isSystem ? ['pending','alerts'] : ['pending','notices','alerts'])
 const selected = ref<FocusTab>('pending')
 function moveTab(event: KeyboardEvent) {
   if (event.key === 'Home') selected.value = 'pending'
@@ -175,7 +175,7 @@ function moveTab(event: KeyboardEvent) {
               </div>
             </div>
           </div>
-          <section v-if="!session.tenant?.isPlatform" v-show="selected === 'notices'" class="notices" role="tabpanel" tabindex="0"
+          <section v-if="!session.isSystem" v-show="selected === 'notices'" class="notices" role="tabpanel" tabindex="0"
           :id="tabId + '-panel-notices'" :aria-labelledby="tabId + '-notices'">
           <header>
             <router-link :to="noticeInbox"><List class="action-glyph" aria-hidden="true" />{{ t('dashboard.all') }}</router-link>

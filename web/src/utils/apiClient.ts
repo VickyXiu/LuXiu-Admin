@@ -365,7 +365,7 @@ function renew(context: AbortController) {
   })
   return renewing
 }
-const publicPath = (path: string) => ['/auth/providers', '/auth/ldap', '/auth/forgot', '/auth/recover', '/auth/confirm-email', '/auth/login', '/auth/refresh', '/auth/tenant-branding', '/auth/captcha', '/auth/captcha/verify'].includes(path)
+const publicPath = (path: string) => ['/auth/providers', '/auth/ldap', '/auth/forgot', '/auth/recover', '/auth/confirm-email', '/auth/login', '/auth/refresh', '/auth/tenant-branding', '/auth/tenants', '/auth/captcha', '/auth/captcha/verify'].includes(path)
 
 // Shared middleware also applies to typed endpoints called directly with client.GET/POST.
 const client = createClient<paths>({ credentials: 'omit', fetch: request => globalThis.fetch(request) })

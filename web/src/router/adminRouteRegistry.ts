@@ -34,7 +34,7 @@ const noticeLink = (mine: boolean, to: Pick<RouteLocationNormalized, 'params' | 
 }
 
 export const adminRoutes: RouteRecordRaw[] = [
-  { path: 'tenant-packages', component: records, props: { resource: 'tenant-packages' }, meta: { titleKey: 'platform.packages.title', anyPermission: ['platform.packages.view','platform.packages.manage'] } },
+  { path: 'tenant-packages', component: records, props: { resource: 'tenant-packages' }, meta: { titleKey: 'platform.packages.title', anyPermission: ['system.packages.view','system.packages.manage'] } },
   { path: 'regions', component: () => import('../modules/settings/RegionsPage.vue'), meta: { titleKey: 'regions.title', permission: 'settings.manage' } },
   { path: 'auth-providers', component: () => import('../modules/settings/AuthProvidersPage.vue'), meta: { titleKey: 'authx.title', anyPermission: ['settings.view','settings.manage'] } },
   { path: 'site-settings', component: () => import('../modules/settings/SiteSettings.vue'), meta: { titleKey: 'site.settings', anyPermission: ['settings.view','settings.manage'] } },
@@ -54,7 +54,7 @@ export const adminRoutes: RouteRecordRaw[] = [
   { path: 'open-api/apps', component: () => import('../modules/openapi/AppCatalog.vue'), meta: { titleKey: 'openapi.apps.title', intentQuery:'detail', permission: 'openapi.view' } },
   { path: 'open-api/calls', component: () => import('../modules/openapi/CallRecords.vue'), meta: { titleKey: 'openapi.callRecords.title', permission: 'openapi.view' } },
   { path: 'devtools/codegen', component: () => import('../modules/devtools/pages/DatabasePreviewPage.vue'), meta: { titleKey: 'devtools.codegen.title', permission: 'ops.view' } },
-  { path: 'devtools/icons', component: () => import('../modules/devtools/pages/IconLibraryPage.vue'), meta: { menuCode:'icon-library', scope:'COMMON', titleKey:'devtools.icons.title', permission:'ops.view', navigationIcon:ImageIcon } },
+  { path: 'devtools/icons', component: () => import('../modules/devtools/pages/IconLibraryPage.vue'), meta: { menuCode:'icon-library', titleKey:'devtools.icons.title', permission:'ops.view', navigationIcon:ImageIcon } },
   { path: 'devtools/form-builder', component: () => import('../modules/devtools/pages/FormBuilderPage.vue'), meta: { titleKey: 'devtools.formBuilder.title', permission: 'ops.view' } },
   { path: 'languages', component: settings, props: { resource: 'languages' }, meta: { titleKey: 'localization.system.title', permission: 'languages.manage' } },
   { path: 'lang-texts', component: settings, props: { resource: 'lang-texts' }, meta: { titleKey: 'settings.translations', permission: 'languages.manage' } },
@@ -77,7 +77,7 @@ export const adminRoutes: RouteRecordRaw[] = [
   { path: 'notices/:id(\\d+)', component: notices, beforeEnter: to => noticeLink(!useSessionStore().allowed('notice.view'), to) },
   { path: 'account', component: () => import('../modules/identity/pages/ProfilePage.vue'), meta: { titleKey: 'common.account' } },
   { path: 'menus', component: records, props: { resource: 'menus' }, meta: { titleKey: 'menus.title', permission: 'menus.manage' } },
-  { path: 'tenants', component: records, props: { resource: 'tenants' }, meta: { titleKey: 'platform.tenants.title', intentQuery: 'expiryBucket', anyPermission: ['platform.tenants.view','platform.tenants.manage'] } },
+  { path: 'tenants', component: records, props: { resource: 'tenants' }, meta: { titleKey: 'platform.tenants.title', intentQuery: 'expiryBucket', anyPermission: ['system.tenants.view','system.tenants.manage'] } },
   { path: 'orgs', component: records, props: { resource: 'orgs' }, meta: { titleKey: 'organization.departments.title', anyPermission: ['dept.view','dept.manage'] } },
   { path: 'positions', component: records, props: { resource: 'positions' }, meta: { titleKey: 'organization.positions.title', anyPermission: ['position.view','position.manage'] } },
   { path: 'roles', component: records, props: { resource: 'roles' }, meta: { titleKey: 'organization.roles.title', anyPermission: ['role.view','role.manage'] } },

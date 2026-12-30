@@ -20,7 +20,7 @@ import { useUnsavedForm } from '../../hooks/useUnsavedForm'
 import { menuTitle } from '../../layout/contextMenu'
 import { ApiError, displayError, collectPaginatedItems, request, type Row } from '../../utils/apiClient'
 import { dictionaryChoices, t } from '../localization/messages'
-import { employeeAvatar, builtin, dictionaries, flatten, hasDirectoryId, hints, tenantSections, userSections, userTab, labelKey, numeric, payload, menuHierarchy, scopedMenus, platformTenant, resources, secrets, visibleFields, writable, type Resource } from './resources'
+import { employeeAvatar, builtin, dictionaries, flatten, hasDirectoryId, hints, tenantSections, userSections, userTab, labelKey, numeric, payload, menuHierarchy, scopedMenus, resources, secrets, visibleFields, writable, type Resource } from './resources'
 import ChangeRecord from './ChangeRecord.vue'
 import MultiLangInput from '../localization/MultiLangInput.vue'
 import { useContentTranslations } from '../localization/contentTranslations'
@@ -47,11 +47,10 @@ function adjustOrgType(draft: Row) {
   error.value = t('editor.reselectOrgType')
 }
 const translations = useContentTranslations(resource)
-const canSystem = session.tenant?.isPlatform && session.allowed('dict.manage')
+const canSystem = session.isSystem && session.allowed('dict.manage')
 const model = ref<Row>({})
 const initial = ref('')
-const platform = !!session.tenant?.isPlatform
-const admin = !platform && (session.current?.isSuperAdmin || session.current?.accountType === 888)
+const admin = !session.isSystem && (session.current?.isSuperAdmin || session.current?.accountType === 888)
 const canProtect = !!canSystem && !!session.current?.isSuperAdmin
 const flagFields = ['sysFlag','isTenant']
 const binaryFields = [...flagFields,'visible','keepAlive','affixTab','isDefault']
@@ -126,7 +125,7 @@ async function init() {
     }
     for (const key of resources[resource].fields.split(' ')) {
       if (key in row && !secrets.includes(key)) value[key] = row[key]
-      else if (!existing && binaryFields.includes(key)) {
+      else if (!existing && (binaryFields.includes(key) || key === 'superAdminOnly')) {
         // Tenant-created dictionary types cannot be system-protected.
         if (key === 'sysFlag' && !canProtect) value[key] = 'N'
         else if (flagFields.includes(key)) {
@@ -187,7 +186,7 @@ async function init() {
     }
     if (resource === 'roles' || resource === 'tenant-packages') {
       const menus = await request<Menu[]>('/' + resource + '/grantable-menus')
-      menuTree.value = resource === 'roles' ? scopedMenus(menus, !!session.tenant?.isPlatform) : menus
+      menuTree.value = resource === 'roles' ? scopedMenus(menus, session.isSystem) : menus
       // 保留历史失效项直至管理员明确移除，不能在编辑其他字段时静默撤权。
       value.menuIds ??= []
       value.permissionScopes ??= []
@@ -196,11 +195,9 @@ async function init() {
       const all = await collectPaginatedItems<Menu>((page, pageSize) => request('/menus', { query: { page, pageSize } }), undefined, session.pagination.maxSize)
       parents.value = all
       const parent = all.find(item => item.id === props.parentId)
-      // 新建子菜单时平台父级确定了可见范围，不能把子项开放给企业。
-      if (!existing && parent?.scope === 'PLATFORM') value.scope = parent.scope
+      // 子菜单不得突破父项的超管限制。
+      if (!existing && parent?.superAdminOnly) value.superAdminOnly = true
       choices.parentId = named(flatten(menuHierarchy(all), existing?.id).filter(item => ['ROUTE','GROUP'].includes(item.menuType)))
-      choices.scope = dictionaryChoices(session.dicts.menu_scope).filter(item =>
-        platform ? parent?.scope !== 'PLATFORM' || item.value === 'PLATFORM' : item.value === 'COMMON')
       choices.menuType = dictionaryChoices(session.dicts.menu_type).filter(item =>
         item.value !== 'REPORT' || session.allowed('report.view') || value.menuType === 'REPORT')
       if (session.allowed('report.view')) {
@@ -211,8 +208,8 @@ async function init() {
     }
     if (resource === 'dict-items') {
       choices.tagType = dictionaryChoices(session.dicts.dict_tag_type)
-      // 归属由当前工作空间决定，字典类型允许企业扩展并不代表平台能代建企业项。
-      if (!existing) value.ownerScope = platform ? 'SYSTEM' : 'TENANT'
+      // 编辑全局项也只写入当前企业的增量覆盖。
+      value.ownerScope = session.isSystem ? 'SYSTEM' : 'TENANT'
     }
     // Preserve inaccessible associations without letting the select render their raw values.
     for (const key of ['orgId','extraOrgIds','customOrgIds','roleIds','posId','posIds']) {
@@ -248,6 +245,9 @@ function selectField(key: string, selected: Row[string]) {
   draft[key] = selected
   if (key === 'orgId' && draft.extraOrgIds) draft.extraOrgIds = draft.extraOrgIds.filter((id:string) => id !== selected)
   if (key === 'extraOrgIds') draft.extraOrgIds = (selected ?? []).filter((id:string) => id !== draft.orgId)
+  if (resource === 'menus' && key === 'parentId' && !existing && parents.value.some(item => item.id === selected && item.superAdminOnly)) {
+    draft.superAdminOnly = true
+  }
   if (resource === 'orgs' && key === 'parentId') adjustOrgType(draft)
   if (key === 'menuType') {
     if (selected !== 'REPORT') delete draft.reportId
@@ -268,6 +268,10 @@ function selectField(key: string, selected: Row[string]) {
   }
 }
 function placeholder(key: string) {
+  if (existing && (key === 'connection' || key === 'slaveConnections')) {
+    const configured = key === 'connection' ? detail.value?.hasConnection : detail.value?.hasSlaveConnections
+    return configured ? '•••••• · ' + t('space.keep') : t('parameters.unconfigured')
+  }
   if (secrets.includes(key)) return t(existing ? 'space.keep' : key.endsWith('Password') ? 'space.generate' : 'space.' + key)
   if (key === 'code' && resource === 'dict-items') return ''
   if (key === 'remark' && resource === 'tenants') return t('editor.tenantRemark')
@@ -282,20 +286,22 @@ function required(key: string) {
   if (key === 'customOrgIds') return model.value.dataScope === 5
   if (key === 'connection') return !existing && model.value.dbType != null && model.value.dbType !== 2
   if (key === 'routePath') return model.value.menuType === 'ROUTE'
-  if (binaryFields.includes(key) || ['menuType','scope','openMode','url','reportId'].includes(key)) return true
+  if (binaryFields.includes(key) || ['menuType','superAdminOnly','openMode','url','reportId'].includes(key)) return true
   if (key === 'permissionCode') return model.value.menuType === 'BUTTON'
   return ['account','name','realName','adminAccount','configId','label','value','title'].includes(key) &&
     !(resource === 'tenants' && key === 'title') || !!dictionaries[key]
 }
 function locked(key: string) {
+  if (key === 'superAdminOnly' && parents.value.some(item => item.id === model.value.parentId && item.superAdminOnly)) return true
+  if (resource === 'dict-items' && key === 'value' && !session.isSystem && existing && (existing.ownerScope === 'SYSTEM' || existing.isOverridden)) return true
   if (key === 'isTenant' && !canSystem && existing) return true
   if (resource === 'dict-types' && (key === 'sysFlag' || key === 'status')) return existing?.sysFlag === 'Y' || detail.value?.sysFlag === 'Y'
   if (!existing) return false
-  if (resource === 'tenants') return ['tenantType','configId','dbType'].includes(key) || (platformTenant(existing) && ['status','code','expireTime'].includes(key))
+  if (resource === 'tenants') return ['tenantType','configId','dbType'].includes(key)
   if (resource === 'menus' && builtin(existing)) return !['title','sortNo','visible','keepAlive','affixTab'].includes(key)
-  if (resource === 'menus' && ['scope','menuType','permissionCode'].includes(key)) return true
+  if (resource === 'menus' && ['superAdminOnly','menuType','permissionCode'].includes(key)) return true
   if (resource === 'users') return key === 'account' || (key === 'status' && existing.id === session.current?.userId)
-  return resource !== 'dict-items' && builtin(existing) && ['code','isTenant','scope','menuType','permissionCode','routePath'].includes(key)
+  return resource !== 'dict-items' && builtin(existing) && ['code','isTenant','superAdminOnly','menuType','permissionCode','routePath'].includes(key)
 }
 const preview = ref<Row>()
 const conflict = ref(false)
@@ -404,7 +410,7 @@ async function save() {
     else body.posId = null
   }
   for (const key of fields.value) {
-    if (required(key) && empty(body[key])) {
+    if (required(key) && (key === 'superAdminOnly' ? typeof body[key] !== 'boolean' : empty(body[key]))) {
       error.value = t('form.required', { label: t(fieldLabel(key)) })
       await showFieldError(key)
       return
@@ -506,7 +512,7 @@ async function commit(body:Row) {
               </AdaptiveSelect>
               <BinaryChoice v-else-if="binaryFields.includes(key)" v-model="model[key]" code="yes_no" :flag="flagFields.includes(key)"
                 :positive-only="key==='isTenant' && !canSystem" :disabled="pending || locked(key)" :aria-label="t(fieldLabel(key))" />
-              <t-switch role="switch" :aria-checked="!!model[key]" v-else-if="key==='isAdmin'" v-model="model[key]"
+              <t-switch role="switch" :aria-checked="!!model[key]" v-else-if="key==='isAdmin' || key==='superAdminOnly'" v-model="model[key]"
                 :disabled="locked(key)" :aria-label="t(fieldLabel(key))" />
               <t-input-number v-native-field v-else-if="['orderNo','sortNo'].includes(key)" v-model="model[key]" :aria-label="t(fieldLabel(key))" :min="0" :decimal-places="0" />
               <t-date-picker v-native-field :popup-props="{ overlayClassName: 'form-date-options' }" v-else-if="key === 'joinDate'" v-model="model.joinDate" clearable

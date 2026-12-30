@@ -96,7 +96,7 @@ async function submit() {
       <span v-for="(part, index) in identity" :key="part" class="inline-block max-w-full wrap-anywhere">{{ index ? ' · ' : '' }}{{ part }}</span>
     </p>
     <template v-if="session.current && !session.current.mustChangePassword && original">
-      <t-button v-if="session.current.originTenantId === session.tenant?.id" :disabled="saving" @click="clearPreference" variant="outline" theme="default"><template #icon><component :is="Delete" /></template>{{ t('wave.preferenceClear') }}</t-button>
+      <t-button v-if="session.inOriginTenant" :disabled="saving" @click="clearPreference" variant="outline" theme="default"><template #icon><component :is="Delete" /></template>{{ t('wave.preferenceClear') }}</t-button>
       <ProfileAvatar :url="session.current.avatar" :name="session.current.realName || profile.realName || session.current.account || ''" :disabled="saving" @saved="setAvatar" />
       <form class="form-grid" @submit.prevent="update">
         <h2 class="full-line">{{ t('profile.details') }}</h2>
@@ -125,7 +125,7 @@ async function submit() {
         <t-button theme="primary" type="submit" :loading="saving"><template #icon><component :is="Check" /></template>{{ t('entry.save') }}</t-button>
       </div>
     </form>
-    <AccountBindings v-if="session.current && !session.current.mustChangePassword && session.tenant && session.current.originTenantId===session.tenant.id"
+    <AccountBindings v-if="session.current && !session.current.mustChangePassword && session.tenant && session.inOriginTenant"
       :tenant-code="session.tenant.code" :disabled="saving || changed() || !!(oldPassword || newPassword || repeat)" />
   </section>
 </template>

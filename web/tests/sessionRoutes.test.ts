@@ -10,6 +10,7 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { createRoutes } from '../src/router'
 import { useSessionStore } from '../src/modules/identity/stores/sessionStore'
 import { loadApiConfiguration, request, setAccessToken, hasAccessToken } from '../src/utils/apiClient'
+import { activeLanguages } from '../src/modules/localization/activeLanguages'
 import { localeState, t } from '../src/modules/localization/messages'
 import AdminLayout from '../src/layout/AdminLayout.vue'
 
@@ -18,8 +19,8 @@ const http = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
 const result = (data: unknown) => Response.json({ code: 'OK', data, traceId: 'sample' })
 const current = (id: string, limited = false) => ({
   watermarkConfig: {enabled:true,gapX:140,gapY:100,fontSize:17,opacity:12},
-  originTenantId: id, userId: '9007199254740993', account: 'Demo', tenant: { id, isPlatform: id === '1' }, isSuperAdmin: true,
-  permissions: ['platform.tenants.view','role.view'], canSwitchTenant: true, mustChangePassword: limited,
+  tenantId: id, originTenantId: id, userId: '9007199254740993', account: 'Demo', tenant: { id }, isSuperAdmin: id === '0', actingTenant: null,
+  permissions: ['system.tenants.view','role.view'], canSwitchTenant: true, mustChangePassword: limited,
 })
 beforeEach(async () => {
   http.mockReset()
@@ -45,7 +46,7 @@ it('prevents a second sign-out and cancels late 401s before they can replay an o
   const session = useSessionStore(pinia)
   const router = createRoutes(pinia, createMemoryHistory())
   setAccessToken('first', 'renew')
-  http.mockResolvedValueOnce(result(current('1'))).mockResolvedValueOnce(result([])).mockResolvedValueOnce(result({}))
+  http.mockResolvedValueOnce(result(current('0'))).mockResolvedValueOnce(result([])).mockResolvedValueOnce(result({}))
   await router.push('/login')
   expect(router.currentRoute.value.path).toBe('/home')
   let readResponse!: (response: Response) => void
@@ -71,10 +72,10 @@ it('keeps the menu trail above the tab strip, omitting both during mandatory pas
   const router = createRoutes(pinia, createMemoryHistory())
   const session = useSessionStore(pinia)
   setAccessToken('first')
-  const node = {visible:true,scope:'PLATFORM',sortNo:1,menuType:'GROUP'}
+  const node = {visible:true,superAdminOnly:true,sortNo:1,menuType:'GROUP'}
   const menus = [{...node,id:'7',title:'Operations',children:[{...node,id:'8',title:'Clients',
     children:[{...node,id:'9',title:'Tenants',menuType:'ROUTE',routePath:'/tenants'}]}]}]
-  http.mockResolvedValueOnce(result(current('1'))).mockResolvedValueOnce(result(menus)).mockResolvedValueOnce(result({}))
+  http.mockResolvedValueOnce(result(current('0'))).mockResolvedValueOnce(result(menus)).mockResolvedValueOnce(result({}))
   await router.push('/tenants')
   vi.stubGlobal('matchMedia', () => ({ matches:true, addEventListener() {}, removeEventListener() {} }))
   const warnHandler=vi.fn()
@@ -101,7 +102,7 @@ it('keeps the signed-in identity on the watermark across profile and tenant chan
   const router = createRoutes(pinia, createMemoryHistory())
   const session = useSessionStore(pinia)
   setAccessToken('first')
-  http.mockResolvedValueOnce(result(current('1'))).mockResolvedValueOnce(result([])).mockResolvedValueOnce(result({}))
+  http.mockResolvedValueOnce(result(current('0'))).mockResolvedValueOnce(result([])).mockResolvedValueOnce(result({}))
   await router.push('/home')
   vi.stubGlobal('matchMedia', () => ({ matches:false, addEventListener() {}, removeEventListener() {} }))
   const view = shallowMount(AdminLayout, { global:{ plugins:[pinia, router], provide:layoutRoute(router), stubs:{ BrandWatermark:false } } })
@@ -113,7 +114,7 @@ it('keeps the signed-in identity on the watermark across profile and tenant chan
     expect(layer.props('watermarkContent')).toMatchObject([{fontSize:17,fontColor:expect.stringContaining('rgb')}])
     expect(layer.attributes('style')).toContain('position: fixed')
     let enabled = false
-    http.mockImplementation(async url => result(url === '/api/v1/auth/me' ? { ...current('1'), watermarkConfig:{ ...current('1').watermarkConfig, enabled } } : {}))
+    http.mockImplementation(async url => result(url === '/api/v1/auth/me' ? { ...current('0'), watermarkConfig:{ ...current('0').watermarkConfig, enabled } } : {}))
     await session.refreshDefaults()
     expect(view.findComponent({name:'TWatermark'}).exists()).toBe(false)
     enabled = true
@@ -146,7 +147,7 @@ it.each([
   const router = createRoutes(pinia, createMemoryHistory())
   const session = useSessionStore(pinia)
   setAccessToken('first')
-  http.mockResolvedValueOnce(result({ ...current('1'), logoutMode })).mockResolvedValueOnce(result([])).mockResolvedValueOnce(result({}))
+  http.mockResolvedValueOnce(result({ ...current('0'), logoutMode })).mockResolvedValueOnce(result([])).mockResolvedValueOnce(result({}))
   await router.push('/home')
   vi.stubGlobal('matchMedia', () => ({ matches:false, addEventListener() {}, removeEventListener() {} }))
   const confirm = vi.spyOn(dialogs,'confirmAction').mockRejectedValueOnce('cancel')
@@ -193,11 +194,11 @@ it('restricts the initial password session to the account and installs the newly
   const session = useSessionStore(pinia)
   const router = createRoutes(pinia, createMemoryHistory())
   setAccessToken('first')
-  http.mockResolvedValueOnce(result(current('1', true)))
+  http.mockResolvedValueOnce(result(current('0', true)))
   await router.push('/tenants')
   expect(router.currentRoute.value.path).toBe('/account')
   expect(http.mock.calls).toHaveLength(3)
-  http.mockResolvedValueOnce(result({ accessToken: 'changed', refreshToken: 'new-password' })).mockResolvedValueOnce(result(current('1')))
+  http.mockResolvedValueOnce(result({ accessToken: 'changed', refreshToken: 'new-password' })).mockResolvedValueOnce(result(current('0')))
     .mockResolvedValueOnce(result([])).mockResolvedValueOnce(result({}))
   await session.changePassword({ newPassword: 'sample' })
   expect(session.refreshToken).toBe('new-password')
@@ -208,7 +209,7 @@ it('restricts the initial password session to the account and installs the newly
 it('discards previous queries, menus, options and late responses including 401 on switch', async () => {
   const pinia = createPinia()
   const session = useSessionStore(pinia)
-  http.mockResolvedValueOnce(result({ accessToken: 'first', refreshToken: 'first-r' })).mockResolvedValueOnce(result(current('1')))
+  http.mockResolvedValueOnce(result({ accessToken: 'first', refreshToken: 'first-r' })).mockResolvedValueOnce(result(current('0')))
     .mockResolvedValueOnce(result([{ id: '1' }])).mockResolvedValueOnce(result({ first: [] }))
   await session.login({ account: 'Demo', password: 'sample' })
   expect(session.refreshToken).toBe('first-r')
@@ -218,7 +219,9 @@ it('discards previous queries, menus, options and late responses including 401 o
   const previous = queryScope.value
   queryClient.setQueryData(['page', previous, 'private'], ['first tenant'])
   const old = request('/tenants')
-  http.mockResolvedValueOnce(result({ accessToken: 'second', refreshToken: 'second-r' })).mockResolvedValueOnce(result(current('2')))
+  http.mockResolvedValueOnce(result({ accessToken: 'second', refreshToken: 'second-r' }))
+    .mockResolvedValueOnce(result({ ...current('2'), originTenantId:'0', isSuperAdmin:true,
+      actingTenant:{ id:'2',name:'Branch' }, permissions:['system.tenants.view','role.view','menus.manage','role.manage'] }))
     .mockResolvedValueOnce(result([{ id: '2' }])).mockResolvedValueOnce(result({ second: [] }))
   await session.changeTenant('2')
   expect(session.refreshToken).toBe('second-r')
@@ -229,7 +232,11 @@ it('discards previous queries, menus, options and late responses including 401 o
   expect(session.listSearch).toEqual({})
   expect(session.menus).toEqual([{ id: '2' }])
   expect(session.dicts).toEqual({ second: [] })
-  expect(session.allowed('platform.tenants.view')).toBe(false)
+  expect(session.isSuperAdmin).toBe(true)
+  expect(session.isSystem).toBe(false)
+  expect(session.actingTenant?.name).toBe('Branch')
+  expect(session.allowed('system.tenants.view')).toBe(true)
+  expect(session.allowed('role.manage')).toBe(true)
   expect(session.allowed('role.view')).toBe(true)
   const headers = new Headers(http.mock.calls.at(-1)![1]!.headers)
   expect(headers.get('Accept-Language')).toBe('en-US')
@@ -237,7 +244,23 @@ it('discards previous queries, menus, options and late responses including 401 o
   expect(headers.has('X-XSRF-TOKEN')).toBe(false)
   const router = createRoutes(pinia, createMemoryHistory())
   await router.push('/tenants')
-  expect(router.currentRoute.value.path).toBe('/home')
+  expect(router.currentRoute.value.path).toBe('/tenants')
+  activeLanguages.value = [{ code:'fr-FR',name:'Branch language',direction:'LTR' }]
+  localeState.texts = { 'common.save':'Branch-only translation' }
+  const branchScope = queryScope.value
+  http.mockResolvedValueOnce(result({ accessToken: 'host', refreshToken: 'host-r', user: current('0') }))
+    .mockResolvedValueOnce(result([{ id: '3' }])).mockResolvedValueOnce(result({ host: [] }))
+  await session.changeTenant('0')
+  expect(http.mock.calls.filter(([url]) => url.endsWith('/auth/change-tenant'))
+    .map(([,opts]) => JSON.parse(String(opts?.body)))).toEqual([{tenantId:'2'},{tenantId:'0'}])
+  expect(session.refreshToken).toBe('host-r')
+  expect(activeLanguages.value.map(row => row.code)).not.toContain('fr-FR')
+  expect(localeState.texts).toEqual({})
+  expect(session.isSystem).toBe(true)
+  expect(session.actingTenant).toBeFalsy()
+  expect(session.menus).toEqual([{id:'3'}])
+  expect(session.dicts).toEqual({host:[]})
+  expect(queryScope.value).not.toBe(branchScope)
   http.mockResolvedValueOnce(result(true))
   await session.logout()
   expect(session.refreshToken).toBe('')
@@ -258,7 +281,7 @@ it('uses employee defaults without settings access and drops stale titles and si
   let finish!: (response: Response) => void
   http.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
   const late = session.refreshDefaults()
-  const next = { ...employee, tenant:{id:'3', title:'Brand', logo:'/brand.png'}, defaultPageSize:7, maxPageSize:11 }
+  const next = { ...employee, tenantId:'3', tenant:{id:'3', title:'Brand', logo:'/brand.png'}, defaultPageSize:7, maxPageSize:11 }
   http.mockResolvedValueOnce(result({accessToken:'other',user:next}))
     .mockResolvedValueOnce(result([])).mockResolvedValueOnce(result({}))
   await session.changeTenant('3')

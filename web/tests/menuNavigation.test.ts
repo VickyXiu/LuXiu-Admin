@@ -14,7 +14,7 @@ import { menuIcon } from '../src/modules/menu/iconRegistry'
 import { externalTarget } from '../src/modules/menu/targets'
 
 function entry(id:string, title:string, menuType:Menu['menuType'], fields:Partial<Menu>):Menu {
-  return { id, code:title, title, menuType, sortNo:5, visible:true, scope:'COMMON', ...fields }
+  return { id, code:title, title, menuType, sortNo:5, visible:true, superAdminOnly:false, ...fields }
 }
 const frame = entry('2','manual','EXTERNAL',{ url:'https://help.example.org/manual', openMode:'EMBED' })
 const link = entry('3','docs','EXTERNAL',{ url:'https://help.example.org/docs', openMode:'NEW_WINDOW' })
@@ -94,14 +94,14 @@ it('Ctrl+K 按最近访问顺序展示最多六项，支持上下循环、回车
 })
 
 it.each([
-  ['PLATFORM','tenants'], ['COMMON','roles'], ['COMMON','notices'],
-] as const)('%s/%s 仅在侧栏与搜索注册列表入口', (scope,resource) => {
+  [true,'tenants'], [false,'roles'], [false,'notices'],
+] as const)('%s/%s 仅在侧栏与搜索注册列表入口', (superAdminOnly,resource) => {
   const list = '/' + resource
   const path = list + '/new'
-  const platform = scope === 'PLATFORM'
+  const platform = superAdminOnly
   const runtime = contextMenu([
-    entry('1',resource,'ROUTE',{scope,routePath:list}),
-    entry('2','create','ROUTE',{scope,routePath:path}),
+    entry('1',resource,'ROUTE',{superAdminOnly,routePath:list}),
+    entry('2','create','ROUTE',{superAdminOnly,routePath:path}),
   ],platform,() => true)
   for (const tree of [fallbackMenu(platform,() => true),runtime]) {
     const leaves = destinations(tree)
@@ -162,7 +162,7 @@ it('递归过滤无权限、跨域和无效菜单目标', () => {
   ] })
   expect(contextMenu([invalid],false,code => !code)).toEqual([])
   expect(contextMenu([group],true,() => true)).toHaveLength(1)
-  expect(contextMenu([{...group,scope:'PLATFORM'}],false,() => true)).toEqual([])
+  expect(contextMenu([{...group,superAdminOnly:true}],false,() => true)).toEqual([])
 })
 
 function sidebar(path: string, delayed = false) {

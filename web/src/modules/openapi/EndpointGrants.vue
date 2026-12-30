@@ -16,7 +16,7 @@ import { policyLabel, targetField, type Endpoint } from './governance'
 const props = defineProps<{ endpoints:Endpoint[]; scopes:string[]; readonly?:boolean; pending?:boolean }>()
 const grants = defineModel<OpenGrant[]>({required:true})
 const session = useSessionStore()
-const platform = !!session.tenant?.isPlatform
+const platform = session.isSystem
 const selected = computed(() => props.scopes.map(code => {
   const endpoint = props.endpoints.find(e => e.code === code)
   const grant = grants.value.find(g => g.code === code)

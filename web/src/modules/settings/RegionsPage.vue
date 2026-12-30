@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RollbackIcon } from 'tdesign-icons-vue-next'
+import { settingSource, useOverrides } from '../configuration/overrides'
 import { Button as TButton, Input as TInput, Option as TOption } from 'tdesign-vue-next'
 import { vNativeField } from '../../components/nativeField'
 import { computed, ref } from 'vue'
@@ -38,7 +40,9 @@ const emptyRoot = computed(() => !flat.value && branches.value.get('0')?.length 
 const expanded = ref(new Set<string>())
 const fetching = ref(new Set<string>())
 const error = ref('')
-const { busy,perform } = useRecordAction()
+const { busy, perform } = useRecordAction()
+const { canReset, restore } = useOverrides(busy)
+const source = computed(() => provinces.value[0] ?? branches.value.get('0')?.[0])
 const visible = computed(() => {
   // 跨层级查询返回全部匹配节点，按页渲染，避免一次挂载数万条乡镇街道。
   if (flat.value) return branches.value.get('0')?.slice((page.value-1)*size.value, page.value*size.value) ?? []
@@ -78,7 +82,7 @@ function refresh() {
   fetching.value.clear()
   branches.value.clear()
   expanded.value.clear()
-  void load()
+  return load()
 }
 onPageVisit(refresh)
 function search() {
@@ -97,12 +101,20 @@ function inspect(id:string) {
 }
 function synced() {
   filters.value = {}
-  search()
+  applied.value = {}
+  provinces.value = []
+  return refresh()
 }
 </script>
 <template>
   <PageHeader :title="t('regions.title')">
     <template #actions>
+      <template v-if="!session.isSystem">
+        <span v-if="source" class="muted">{{ settingSource(source) }}</span>
+        <t-button theme="default" variant="outline" :disabled="fetching.size > 0 || !canReset('regions',source)" @click="restore('regions',source,synced)">
+          <template #icon><RollbackIcon /></template>{{ t('workspace.reset') }}
+        </t-button>
+      </template>
       <RegionSync v-if="session.allowed('settings.manage')" ref="sync" :provinces="provinces" @synced="synced" />
       <t-button theme="default" variant="outline" :aria-label="t('common.refresh')" :disabled="busy" @click="refresh"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>
     </template>

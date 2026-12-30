@@ -21,8 +21,8 @@ vi.mock('../src/utils/apiClient', async original => ({
 
 const columns = { code: 'common.code', phone: 'profile.phone' }
 const toolsFor = (path = '/users') => useTableTools(path, columns, 'user.view')
-function signIn(userId:string, tenantId:string, permissions:string[], isPlatform=false) {
-  useSessionStore().current = {userId,tenant:{id:tenantId,isPlatform},permissions} as Identity
+function signIn(userId:string, tenantId:string, permissions:string[], isSystem=false) {
+  useSessionStore().current = {userId,tenantId,isSuperAdmin:isSystem,tenant:{id:tenantId},permissions} as Identity
 }
 beforeEach(() => {
   localStorage.clear()
@@ -122,7 +122,7 @@ it('折叠不丢筛选，刷新与导出分离，下载期间防连点并保持�
 })
 
 it('平台导出仅遵守现有管理权限，错误响应不保存为工作簿且可重试', async () => {
-  signIn('4','1',['platform.tenants.view'],true)
+  signIn('4','0',['system.tenants.view'],true)
   const tools = useTableTools('/tenant-settings/defaults', columns, 'settings.manage')
   const view = mount(TableRightToolbar, { props: { tools, filters: { keyword: 'email' } } })
   expect(tools.canExport).toBe(false)

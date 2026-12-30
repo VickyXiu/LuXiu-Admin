@@ -1,6 +1,8 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import type { FormField } from '../../components/DynamicFormDialog.vue'
 import { collectPaginatedItems, displayError, request, type Row } from '../../utils/apiClient'
+import type { TranslationMenuOption } from '../../types/v1.generated'
+import { relationName } from '../../utils/displayFormatters'
 import { flatten, menuHierarchy } from '../directory/resources'
 import { useSessionStore } from '../identity/stores/sessionStore'
 import { dictionaryChoices, localeState, t } from '../localization/messages'
@@ -14,8 +16,8 @@ export const translationLabel = (name: string) => translationOptions(true).find(
   ?? (preset(name) ? '—' : t('translation.custom'))
 
 type Choice = { value: string; label: string }
-function retain(options: Choice[], value?: string) {
-  return !value || options.some(item => item.value === value) ? options : [{ value, label: '—', disabled:true }, ...options]
+function retain(options: Choice[], value?: string, label = '—') {
+  return !value || options.some(item => item.value === value) ? options : [{ value, label, disabled:true }, ...options]
 }
 
 export function useTranslationTargets(form: Ref<Row>) {
@@ -30,8 +32,8 @@ export function useTranslationTargets(form: Ref<Row>) {
   const selected = computed(() => preset(kind.value))
   const canReadDicts = computed(() => ['dict.manage','dict.view'].some(code => session.allowed(code)))
   const allowed = computed(() => {
-    if (kind.value === 'SysErrorCode') return session.allowed('languages.manage')
-    return kind.value === 'SysMenu' ? session.allowed('menus.manage') : canReadDicts.value
+    if (kind.value === 'SysErrorCode' || kind.value === 'SysMenu') return session.allowed('languages.manage')
+    return canReadDicts.value
   })
   const savedCustomId = ref<string>()
 
@@ -51,11 +53,12 @@ export function useTranslationTargets(form: Ref<Row>) {
   }
 
   watch([form, group], ([draft], [previous]) => {
-    if (draft === previous) draft.entityId = undefined
+    if (draft === previous) { draft.entityId = undefined; delete draft.targetLabel }
   }, { flush: 'sync' })
   watch([form, kind], ([draft, name], [previous]) => {
     if (draft !== previous) return
     savedCustomId.value = undefined
+    delete draft.targetLabel
     delete draft.dictTypeId
     draft.entityName = selected.value?.value
     draft.entityId = name === 'SysErrorCode' ? '0' : undefined
@@ -82,9 +85,10 @@ export function useTranslationTargets(form: Ref<Row>) {
         return
       }
       if (name === 'SysMenu') {
-        const menus = await list('/menus')
+        const menus = await request<TranslationMenuOption[]>('/lang-texts/menu-options', { signal })
+        menus.sort((a, b) => a.sortNo - b.sortNo)
         if (!signal.aborted) targets.value = flatten(menuHierarchy(menus)).map(row => ({
-          value: row.id, label: row.title?.trim() ? '　'.repeat(row.depth) + row.title.trim() : '—',
+          value: row.id, label: '　'.repeat(row.depth) + (relationName(row.id, row.title) || '—'),
         }))
         return
       }
@@ -139,7 +143,7 @@ export function useTranslationTargets(form: Ref<Row>) {
       result.push({ key: 'entityId', kind: 'select', required: true, loading: loading.value,
         label: t(menu ? 'translation.menuTarget' : dictionaryItem ? 'translation.item' : 'facet.types'),
         placeholder: t(first ? 'translation.firstType' : menu ? 'translation.searchMenu' : dictionaryItem ? 'translation.searchItem' : 'translation.searchType'),
-        disabled: !!first, options: retain(targets.value, draft.entityId) })
+        disabled: !!first, options: retain(targets.value, draft.entityId, relationName(draft.entityId, draft.targetLabel)) })
     }
     const language = base.find(field => field.key === 'langCode')!
     result.push({ ...language, label: t('translation.language'), options: retain(language.options ?? [], draft.langCode) },

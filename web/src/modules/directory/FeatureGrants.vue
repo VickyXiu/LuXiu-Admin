@@ -28,7 +28,7 @@ const emit = defineEmits<{ close:[]; saved:[] }>()
 const path = '/tenants/' + props.id + '/feature-grants'
 const session = useSessionStore()
 const tab = ref('grants')
-const manage = session.allowed('platform.tenants.manage')
+const manage = session.allowed('system.tenants.manage')
 const { busy, perform } = useRecordAction()
 const { rows, page, size, total, error, retry, load, changeSize } = usePaginatedQuery<TenantFeatureGrantHistory>(() => path + '/history', () => ({}))
 const packages = ref<TenantPackage[]>([])

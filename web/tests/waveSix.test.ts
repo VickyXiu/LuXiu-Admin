@@ -27,10 +27,10 @@ const modal = { props:['modelValue'],template:'<div v-if="modelValue" class="mod
 const global = { stubs:{ TableRightToolbar:true, ListPagination:true, PageDialog:modal } }
 const policy = {enabled:true, maintenance:false, version:4, recordMode:'SUMMARY',rateLimitPerMin:30}
 const tenant = { realm:'TENANT',code:'orgs.read',supportsDepartments:true,policy }
-const platform = { realm:'PLATFORM',code:'platform.tenant.detail',supportsTenants:true,policy }
+const platform = { realm:'SYSTEM',code:'system.tenant.detail',supportsTenants:true,policy }
 const options = [tenant,platform]
-function login(isPlatform:boolean,...permissions:string[]) {
-  useSessionStore().current = { userId:'1',tenant:{id,isPlatform},permissions } as Identity
+function login(isSystem:boolean,...permissions:string[]) {
+  useSessionStore().current = { userId:'1',tenantId:isSystem?'0':id,isSuperAdmin:isSystem,tenant:{id:isSystem?'0':id},permissions } as Identity
 }
 async function click(view:VueWrapper, label:string) {
   await clickAction(view,label)
@@ -147,6 +147,26 @@ it('loads both realms for platform settings, edits one versioned policy and keep
   await click(view,t('wave.apiDefaults'))
   await save(view)
   expect(api).toHaveBeenCalledWith('/open-api/defaults',{method:'PUT',body:defaults})
+})
+it('refreshes both the effective defaults and the endpoint list after company reset',async () => {
+  login(false,'settings.manage','openapi.view')
+  const initial = {keyLifetimeDays:90, idempotencyMinutes:10, batchLimit:25, rateLimitPerMin:155, retryLimit:0,version:7}
+  api.mockImplementation(async path => {
+    if (path.endsWith('/endpoints')) return [tenant]
+    if (path.endsWith('/settings')) return [{ ...policy,code:tenant.code }]
+    if (path.endsWith('/defaults/reset')) return { ...initial,version:8,rateLimitPerMin:80,isOverridden:false,canReset:false }
+    return { ...initial,isOverridden:true,canReset:true }
+  })
+  const view = mount(OpenPolicies,{global})
+  await flushPromises()
+  await click(view,t('wave.apiDefaults'))
+  const reset = () => view.get('.modal .inline-actions button')
+  await reset().trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/open-api/defaults/reset',{method:'POST'})
+  expect(reset().attributes('disabled')).toBeDefined()
+  expect(view.getComponent({name:'DynamicFormDialog'}).props('modelValue')).toMatchObject({version:8,rateLimitPerMin:80})
+  expect(api.mock.calls.filter(([url]) => url === '/open-api/settings')).toHaveLength(2)
 })
 it('switches an endpoint without clearing maintenance, quota or logging policy',async () => {
   login(true,'settings.manage')

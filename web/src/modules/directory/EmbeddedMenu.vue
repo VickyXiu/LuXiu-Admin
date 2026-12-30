@@ -7,7 +7,7 @@ import { t } from '../localization/messages'
 
 const props = defineProps<{ id:string }>()
 const session = useSessionStore()
-const item = computed(() => destinations(contextMenu(session.menus,!!session.tenant?.isPlatform,session.allowed))
+const item = computed(() => destinations(contextMenu(session.menus,session.isSuperAdmin,session.allowed))
   .find(row => row.path === '/external/' + props.id && row.frameUrl))
 </script>
 <template>

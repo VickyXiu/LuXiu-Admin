@@ -20,7 +20,7 @@ const props = defineProps<{ shortcuts: Shortcut[] }>()
 const emit = defineEmits<{ saved: [shortcuts: Shortcut[]] }>()
 const session = useSessionStore()
 const options = computed(() => {
-  const menu = contextMenu(session.menus, !!session.tenant?.isPlatform, session.allowed)
+  const menu = contextMenu(session.menus, session.isSuperAdmin, session.allowed)
   return new Map(destinations(menu).filter(item => item.code && item.path !== '/home').map(item => [item.code!, item]))
 })
 const codes = computed(() => props.shortcuts.filter(s => options.value.get(s.code)?.path === s.routePath).map(s => s.code))

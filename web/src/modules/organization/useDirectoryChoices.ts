@@ -15,7 +15,7 @@ type Choice = { value:string; label:string; disabled?:boolean }
 export function useDirectoryChoices(kind:DirectoryKind, active:MaybeRefOrGetter<boolean>) {
   const session = useSessionStore()
   const canRead = computed(() => {
-    if (kind === 'tenant') return !!session.tenant?.isPlatform && ['platform.tenants.view','platform.tenants.manage'].some(session.allowed)
+    if (kind === 'tenant') return session.isSuperAdmin && ['system.tenants.view','system.tenants.manage'].some(session.allowed)
     if (kind === 'org') return ['dept.view','dept.manage','user.view','user.manage','role.manage'].some(session.allowed)
     return ['dept.manage','user.view'].some(session.allowed)
   })
@@ -27,7 +27,7 @@ export function useDirectoryChoices(kind:DirectoryKind, active:MaybeRefOrGetter<
       if (kind === 'tenant') {
         const rows = await collectPaginatedItems<Tenant>((page,pageSize) =>
           request<PageResponse<Tenant>>('/tenants',{signal,query:{page,pageSize}}), undefined, session.pagination.maxSize)
-        return rows.flatMap(row => row.id && !row.isPlatform ? [{value:row.id, label:relationName(row.id,row.name) || '—'}] : [])
+        return rows.flatMap(row => row.id && row.id !== '0' ? [{value:row.id, label:relationName(row.id,row.name) || '—'}] : [])
       }
       if (kind === 'org') {
         const rows = flatten(await request<Row[]>('/orgs/tree',{signal}))

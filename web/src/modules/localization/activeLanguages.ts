@@ -5,10 +5,11 @@ import { localeState, t } from './messages'
 import type { ActiveLanguage, LanguageBundle, PreferredLanguage } from '../../types/v1.generated'
 
 export type Language = Pick<ActiveLanguage,'publishedVersion'|'isDefault'> & { [K in 'code' | 'name' | 'direction']-?: NonNullable<ActiveLanguage[K]> }
-export const activeLanguages = shallowRef<Language[]>([
+const builtInLanguages: Language[] = [
   { code: 'zh-CN', name: t('space.chinese'), direction: 'LTR' },
   { code: 'en-US', name: 'English', direction: 'LTR' },
-])
+]
+export const activeLanguages = shallowRef(builtInLanguages)
 
 export function applyLanguage(code: unknown) {
   const language = activeLanguages.value.find(item => item.code === code)
@@ -22,7 +23,10 @@ export function applyLanguage(code: unknown) {
 }
 
 let revision = 0
-export function invalidateLanguages() { ++revision }
+export function invalidateLanguages() {
+  ++revision
+  activeLanguages.value = builtInLanguages
+}
 
 function query(tenantId?: string, tenantCode?: string) {
   return { host:location.hostname, ...(tenantCode ? {tenantCode} : {tenantId:tenantId || undefined}) }

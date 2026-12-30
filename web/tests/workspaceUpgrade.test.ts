@@ -93,7 +93,7 @@ it('keeps the session locked on password errors and unlocks only after successfu
 })
 it('propagates menu flags and hides empty live message and pending badges', async () => {
   const nodes = contextMenu(['/home','/messages'].map((routePath,i)=>({
-    id:String(i),title:routePath,code:routePath,scope:'COMMON',visible:true,menuType:'ROUTE',
+    id:String(i),title:routePath,code:routePath,superAdminOnly:false,visible:true,menuType:'ROUTE',
     sortNo:i,routePath,keepAlive:true,affixTab:!i,
   })),true,()=>true)
   expect(nodes[0]).toMatchObject({keepAlive:true,affixTab:true})
@@ -111,6 +111,43 @@ it('propagates menu flags and hides empty live message and pending badges', asyn
   await nextTick()
   expect(host.findAll('sup')).toHaveLength(1)
   host.unmount()
+})
+
+it('lists switchable companies without a host option, then returns to the original system from the managed company', async () => {
+  const pinia = createPinia()
+  const session = useSessionStore(pinia)
+  const confirm = vi.fn().mockResolvedValue(true)
+  const router = createRouter({ history:createMemoryHistory(), routes:[{ path:'/', component:{} }] })
+  await router.push('/')
+  const host = { userId:'2', realName:'Operator', isSuperAdmin:true, tenantId:'0', originTenantId:'0',
+    tenant:{ id:'0', name:'System', code:'' }, canSwitchTenant:true } as Identity
+  const branch = { id:'72', code:'branch', name:'Branch' }
+  session.current = host
+  const change = vi.spyOn(session,'changeTenant').mockImplementation(async id => {
+    session.current = id === '0' ? host : { ...host, tenantId:branch.id, tenant:branch, actingTenant:branch }
+    return session.current
+  })
+  vi.mocked(request).mockResolvedValueOnce([host.tenant,branch])
+  const view = mount(TenantSwitcher, { props:{confirm}, global:{plugins:[pinia,router]}, attachTo:document.body })
+  try {
+    await view.get('.tenant-chip').trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('/tenants/switchable')
+    const picker = view.getComponent(AdaptiveSelect)
+    expect(picker.props('modelValue')).toBe('')
+    expect(selectOptions(picker).map(item => item.value)).toEqual(['72'])
+    picker.vm.$emit('update:modelValue','72')
+    await nextTick()
+    document.querySelector<HTMLButtonElement>('.t-dialog__footer .t-button--theme-primary')!.click()
+    await flushPromises()
+    expect(view.get('.tenant-chip').attributes('title')).toContain(branch.name)
+    expect(view.get('.tenant-chip').text()).toContain(t('platform.exitImpersonation'))
+    await view.get('.tenant-chip').trigger('click')
+    await flushPromises()
+    expect(change.mock.calls.map(([id]) => id)).toEqual(['72','0'])
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(view.get('.tenant-chip').text()).toBe(t('workspace.platform'))
+  } finally { view.unmount() }
 })
 
 it('only locks desktop scrolling and blocks Ctrl+K while a modal is actually visible', async () => {
@@ -244,7 +281,7 @@ it('loads pinned links on demand, caches only enabled menus and switches navigat
   const session=useSessionStore(pinia)
   session.current={userId:'7',tenant:{id:'9'},permissions:['role.view']} as Identity
   const menu = (name:string,keepAlive:boolean) => ({
-    id:name,title:name,code:name,menuType:'ROUTE' as const,routePath:'/'+name,scope:'COMMON' as const,
+    id:name,title:name,code:name,menuType:'ROUTE' as const,routePath:'/'+name,superAdminOnly:false as const,
     visible:true,sortNo:1,keepAlive,affixTab:true,
   })
   session.menus=[menu('home',true),{...menu('group',false),menuType:'GROUP',children:[menu('roles',false)]}]

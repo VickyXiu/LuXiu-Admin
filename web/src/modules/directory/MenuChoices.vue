@@ -122,7 +122,7 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
               :data-menu-id="item.id" @change="toggle(item, !!$event)">
               <MenuTypeBadge :type="item.menuType" />
               <span class="choice-text">
-                <span>{{ menuTitle(item) }} <small v-if="item.adminOnly">{{ t('permissions.adminOnly') }}</small></span>
+                <span>{{ menuTitle(item) }} <small v-if="item.superAdminOnly">{{ t('menus.superAdminOnly') }}</small></span>
                 <code v-if="showCodes" dir="ltr">{{ item.permissionCode || item.code }}</code>
               </span>
             </t-checkbox>
@@ -136,7 +136,7 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
                   @change="toggle(action, !!$event)">
                   <MenuTypeBadge type="BUTTON" :selected="checked.has(action.id)" />
                   <span class="choice-text">
-                    <span>{{ menuTitle(action) }} <small v-if="action.adminOnly">{{ t('permissions.adminOnly') }}</small></span>
+                    <span>{{ menuTitle(action) }} <small v-if="action.superAdminOnly">{{ t('menus.superAdminOnly') }}</small></span>
                     <code v-if="showCodes" dir="ltr">{{ action.permissionCode || action.code }}</code>
                   </span>
                 </t-checkbox>

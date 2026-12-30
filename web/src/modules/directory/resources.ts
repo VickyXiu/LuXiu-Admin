@@ -3,9 +3,9 @@ import { inScope } from '../../layout/contextMenu'
 import type { Menu, useSessionStore } from '../identity/stores/sessionStore'
 
 export const resources = {
-  'tenant-packages': { title:'platform.packages.title', manage:'platform.packages.manage',
+  'tenant-packages': { title:'platform.packages.title', manage:'system.packages.manage',
     fields:'code name status remark menuIds', columns:'name code menuIds status remark' },
-  tenants: { title: 'platform.tenants.title', manage: 'platform.tenants.manage',
+  tenants: { title: 'platform.tenants.title', manage: 'system.tenants.manage',
     fields: 'name code tenantType status expireTime packageId remark dbType configId connection slaveConnections host logo title viceTitle watermark copyright icp adminAccount adminRealName adminPassword',
     columns: 'name code tenantType host expireTime status' },
   orgs: { title: 'organization.departments.title', manage: 'dept.manage',
@@ -18,8 +18,8 @@ export const resources = {
     fields: 'account realName nickName initialPassword phone email gender languageCode jobNum joinDate orgId extraOrgIds posId posIds managerUserId employeeStatus employmentType sortNo status remark roleIds isAdmin',
     columns: 'realName jobNum orgName posNames gender phone employeeStatus status' },
   menus: { title: 'menus.title', manage: 'menus.manage',
-    fields: 'title code parentId scope menuType titleKey routePath component url openMode reportId icon permissionCode visible keepAlive affixTab sortNo status',
-    columns: 'title code scope menuType routePath permissionCode status' },
+    fields: 'title code parentId superAdminOnly menuType titleKey routePath component url openMode reportId icon permissionCode visible keepAlive affixTab sortNo status',
+    columns: 'title code superAdminOnly menuType routePath permissionCode status' },
   'dict-types': { title: 'facet.types', manage: 'dict.manage',
     fields: 'name code sysFlag isTenant orderNo status remark', columns: 'name code sysFlag isTenant status' },
   'dict-items': { title: 'configuration.dictionaryItems.title', manage: 'dict.manage',
@@ -29,6 +29,7 @@ export const resources = {
 export type Resource = keyof typeof resources
 
 const shared: Record<string, string> = {
+  superAdminOnly: 'menus.superAdminOnly',
   languageCode: 'localization.default',
   url:'menus.url', openMode:'menus.openMode', reportId:'menus.report',
   packageId:'platform.packages.title', leaderName:'wave.leader', leaderUserId:'wave.leader', posId:'editor.primaryPosition', posIds:'wave.positions', posNames:'wave.positions', isAdmin:'wave.admin', permissionScopes:'wave.scopes',
@@ -56,7 +57,6 @@ export const dictionaries: Record<string, string> = {
 }
 export const numeric = ['status', 'tenantType', 'dbType', 'gender', 'dataScope']
 export const secrets = ['connection','slaveConnections','initialPassword','adminPassword']
-export const platformTenant = (row: Row) => row.isPlatform === true
 export function hasDirectoryId(id: unknown) {
   return typeof id === 'string' ? /^[1-9]\d*$/.test(id) : typeof id === 'number' && Number.isSafeInteger(id) && id > 0
 }
@@ -66,11 +66,11 @@ export function writable(session: ReturnType<typeof useSessionStore>, resource: 
   if (resource === 'dict-types' || resource === 'dict-items') {
     if (isEnumDictionary(row) || isEnumDictionary(type)) return false
     if (!session.allowed('dict.manage')) return false
-    if (session.tenant?.isPlatform) return resource === 'dict-types' || !row || row.ownerScope === 'SYSTEM'
+    if (session.isSystem) return resource === 'dict-types' || !row || row.ownerScope === 'SYSTEM'
     if (resource === 'dict-types') return !row || row.ownerScope === 'TENANT' && row.tenantId === session.tenant?.id
-    return type?.isTenant === 'Y' && (!row || row.ownerScope === 'TENANT')
+    return type?.isTenant === 'Y'
   }
-  return session.allowed(resources[resource].manage)
+  return (resource !== 'menus' || session.isSuperAdmin) && session.allowed(resources[resource].manage)
 }
 export function employeeAvatar(row: Row, canView: boolean) {
   return row.avatar && canView ? '/api/v1/users/' + row.id + '/avatar?v=' + row.version : ''
@@ -104,9 +104,9 @@ export function payload(resource: Resource, model: Row, target?: Row, type?: Row
   return body
 }
 
-export function scopedMenus(rows: Menu[], platform: boolean): Menu[] {
-  return rows.filter(row => inScope(row, platform) && row.status !== 2).map(row =>
-    ({ ...row, children:scopedMenus(row.children ?? [], platform) }))
+export function scopedMenus(rows: Menu[], superAdmin: boolean): Menu[] {
+  return rows.filter(row => inScope(row, superAdmin) && row.status !== 2).map(row =>
+    ({ ...row, children:scopedMenus(row.children ?? [], superAdmin) }))
 }
 
 export function menuHierarchy(rows: Row[]) {

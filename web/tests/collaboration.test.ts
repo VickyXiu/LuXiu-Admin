@@ -67,7 +67,7 @@ const global = { stubs: { RouterLink: RouterLinkStub, ListPagination: true } }
 beforeEach(() => {
   vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   setActivePinia(createPinia())
-  useSessionStore().current = { userId: id, tenant: { isPlatform: false }, permissions: ['notice.view','notice.edit','notice.create'] } as Identity
+  useSessionStore().current = { userId: id, tenantId:id, tenant:{id}, isSuperAdmin:false, permissions: ['notice.view','notice.edit','notice.create'] } as Identity
   localeState.code = 'en-US'
   useSessionStore().dicts = { notify_category:[{ value:'NOTICE', label:t('messages.category.NOTICE') }] }
   api.mockReset()
@@ -142,7 +142,7 @@ it('uses server totals and retries summary failures without exposing platform da
   await flushPromises()
   expect(view.text()).toContain('19')
   expect(view.find('.expiry-card').exists()).toBe(false)
-  useSessionStore().current = { ...useSessionStore().current!, tenant: { id, name:'Platform', code:'p', isPlatform:true }, permissions:['platform.tenants.view'] }
+  useSessionStore().current = { ...useSessionStore().current!, tenantId:'0',isSuperAdmin:true,tenant:{id:'0',name:'System',code:''}, permissions:['system.tenants.view'] }
   await flushPromises()
   expect(view.findAllComponents(RouterLinkStub).filter(link => link.props('to').toString().startsWith('/tenants?')).map(link => link.props('to')))
     .toEqual(['EXPIRED', 'EXPIRING_7D', 'EXPIRING_30D', 'UPDATED_TODAY'].map(k => '/tenants?expiryBucket=' + k))
@@ -150,7 +150,7 @@ it('uses server totals and retries summary failures without exposing platform da
 })
 it('combines the feeds into tabs and shows expiry only for authorized platform users', async () => {
   const session = useSessionStore()
-  session.current = { ...session.current!, tenant: { id, name: 'Platform', code: 'p', isPlatform: true }, permissions: [] }
+  session.current = { ...session.current!, tenantId:'0',isSuperAdmin:true,tenant:{id:'0',name:'System',code:''}, permissions: [] }
   api.mockResolvedValue({ ...summary, identity:{...summary.identity,tenantName:'DemoCorp',orgName:'DemoCorp'}, todos: { total: 0, groups: [], items: [] }, statistics: { tenants: 0 } })
   const view = mount(HomePage, { global })
   await flushPromises()
@@ -162,7 +162,7 @@ it('combines the feeds into tabs and shows expiry only for authorized platform u
   expect(view.find('.secondary-column > .shortcuts:first-child').exists()).toBe(true)
   expect(view.get('.primary-column').text()).toContain(t('workbench.pendingHint'))
   expect(view.find('.expiry-card, .notices, .package-card').exists()).toBe(false)
-  session.current = { ...session.current!, permissions: ['platform.tenants.view'] }
+  session.current = { ...session.current!, permissions: ['system.tenants.view'] }
   await flushPromises()
   expect(view.findAll('.secondary-column > .shortcuts ~ .expiry-card .expiry-grid a')).toHaveLength(4)
   expect(view.get('.expiry-grid [data-bucket="EXPIRED"] strong').text()).toBe('2')
@@ -172,7 +172,7 @@ it('combines the feeds into tabs and shows expiry only for authorized platform u
 
 it('renders the four expiry counts proportionally and keeps an empty track for zero counts', async () => {
   const session = useSessionStore()
-  session.current = { ...session.current!, tenant: { id, name: 'Platform', code: 'p', isPlatform: true }, permissions: ['platform.tenants.view'] }
+  session.current = { ...session.current!, tenantId:'0',isSuperAdmin:true,tenant:{id:'0',name:'System',code:''}, permissions: ['system.tenants.view'] }
   const tenantExpiry = { ...summary.tenantExpiry, expiring30DaysCount: 5, updatedTodayCount: 1 }
   api.mockResolvedValueOnce({ ...summary, tenantExpiry })
     .mockResolvedValueOnce({ ...summary, tenantExpiry: { ...tenantExpiry, expiredCount: 0, expiring7DaysCount: 0, expiring30DaysCount: 0, updatedTodayCount: 0 } })
@@ -231,7 +231,7 @@ it('switches feeds by click and keyboard without fetching again and retains noti
 
 it('round trips shortcuts by current visible menu code in the selected order', async () => {
   const menus = ['/notices','/messages'].map((routePath,i) => ({
-    id: String(i), code:'code' + i, title:routePath, routePath, visible:true, scope:'COMMON', menuType:'ROUTE', sortNo:i,
+    id: String(i), code:'code' + i, title:routePath, routePath, visible:true, superAdminOnly:false, menuType:'ROUTE', sortNo:i,
   })) as Menu[]
   useSessionStore().menus = menus
   api.mockResolvedValueOnce({ ...summary, shortcuts: menus }).mockResolvedValueOnce([...menus].reverse())
@@ -319,8 +319,8 @@ it('reapplies expiry links but preserves tab filters and reads back after a vers
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('scrollTo', vi.fn())
   const session = useSessionStore()
-  session.current = { ...session.current!, tenant: { id, name:'Platform', code:'p', isPlatform:true },
-    permissions:['platform.tenants.view','platform.tenants.manage'] }
+  session.current = { ...session.current!, tenantId:'0',isSuperAdmin:true,tenant:{id:'0',name:'System',code:''},
+    permissions:['system.tenants.view','system.tenants.manage'] }
   session.dicts.tenant_expiry_bucket = [{value:'EXPIRED',label:'Expired contracts'}]
   let workspace!: ReturnType<typeof useWorkspaceTabs>
   const Host = defineComponent({
@@ -549,7 +549,7 @@ it('shows the tenant plan, server expiry days and scoped reports in the supplied
   expect(view.findAllComponents(RouterLinkStub).filter(link=>link.element.closest('.quick-reports')).map(link=>link.props('to')))
     .toEqual(quickReports.slice(0,6).map(r=>'/reports?reportId='+r.id))
   const session=useSessionStore()
-  session.current={...session.current!,tenant:{...session.tenant!,isPlatform:true}}
+  session.current={...session.current!,tenantId:'0',isSuperAdmin:true,tenant:{...session.tenant!,id:'0'}}
   await flushPromises()
   expect(view.find('.package-card').exists()).toBe(false)
   view.unmount()

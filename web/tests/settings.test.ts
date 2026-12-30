@@ -118,7 +118,7 @@ beforeEach(() => {
     yes_no:[{value:'1',label:'Yes'},{value:'2',label:'No'}],
     translation_target:[{value:'SysMenu',label:'Menu'},{value:'SysDictType',label:'Dictionary'},{value:'SysDictData',label:'Dictionary item label'},{value:'SysErrorCode',label:'Error'},{value:'custom',label:'Custom'}],
   }
-  useSessionStore().current = { userId: '1', tenant: { id, isPlatform: true },
+  useSessionStore().current = { userId: '1', tenantId:'0',isSuperAdmin:true,tenant:{id:'0'},
     directPermissions:['file.view','file.manage'], permissions: ['languages.manage','settings.manage','file.view','file.manage','settings.manage'] } as Identity
   localeState.code = 'en-US'
   api.mockReset()
@@ -163,7 +163,7 @@ it('selects an enabled language, reloads both caches and honors the menu transla
   expect(localeState.code).toBe('ar')
   expect(document.documentElement.dir).toBe('rtl')
   const menu = { title: 'Custom', titleKey: 'storage.title', hasCustomTranslation: true, visible: true,
-    menuType: 'ROUTE', scope: 'PLATFORM', routePath: '/storage-configs' } as Menu
+    menuType: 'ROUTE', superAdminOnly:true, routePath: '/storage-configs' } as Menu
   const store = useSessionStore()
   api.mockResolvedValueOnce([menu]).mockResolvedValueOnce({ a: [{ label: 'Updated', value: '1' }] })
   await store.reloadTranslations()
@@ -280,7 +280,7 @@ it.each(['languages','storage-configs'] as const)('protects default %s and shows
     expect(view.get('.row-status-switch').classes()).toContain('t-is-disabled')
     await view.get('.row-status-switch').trigger('click')
     expect(confirm).not.toHaveBeenCalled()
-    useSessionStore().current = { userId:'1', tenant:{id,isPlatform:true}, permissions:['languages.view','settings.view'] } as Identity
+    useSessionStore().current = { userId:'1', tenantId:'0',isSuperAdmin:true,tenant:{id:'0'}, permissions:['languages.view','settings.view'] } as Identity
     await flushPromises()
     expect(view.find('.row-status-switch').exists()).toBe(false)
     expect(view.get('.t-table tbody .t-tag').text()).toBe(t('status.ENABLED'))
@@ -313,13 +313,13 @@ it('saves languages and refreshes the active language list, menu and dictionary'
 it('edits a translated error message without coercing zero or dropping the version', async () => {
   const row = { id, entityId:'0', entityName:'SysErrorCode', fieldName:'DUPLICATE', langCode:'en-US', content:'Old', version:4 }
   api.mockResolvedValueOnce(page(...original)).mockResolvedValueOnce({version:1,texts:{}}).mockResolvedValueOnce({version:1,texts:{}}).mockResolvedValueOnce(page(row))
-    .mockResolvedValueOnce({}).mockResolvedValueOnce(page()).mockResolvedValueOnce([]).mockResolvedValueOnce({})
-    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce(row).mockResolvedValueOnce([]).mockResolvedValueOnce({}).mockResolvedValueOnce(page()).mockResolvedValueOnce([]).mockResolvedValueOnce({})
   const view = mount(SettingsPage, { global, props: { resource:'lang-texts' } })
   await flushPromises()
   await button(view,'bundle.business').trigger('click')
   await flushPromises()
   await button(view,'common.edit').trigger('click')
+  await flushPromises()
   await view.get('textarea').setValue('Updated')
   await view.get('.form-grid').trigger('submit')
   await flushPromises()
@@ -340,9 +340,9 @@ it('keeps tenant values read-only without settings.manage and hides file mutatio
     view.unmount()
   }
 })
-it.each([true,false])('localizes the region group and never resubmits a masked Amap key (platform=%s)', async isPlatform => {
-  useSessionStore().current!.tenant.isPlatform = isPlatform
-  const row = {id, name:'Amap key',code:'region.amap_key',groupCode:'region',isSecret:true,hasSecretValue:true,
+it.each([true,false])('localizes the region group and never resubmits a masked Amap key (platform=%s)', async isSystem => {
+  Object.assign(useSessionStore().current!, {tenantId:isSystem?'0':id,isSuperAdmin:isSystem,tenant:{id:isSystem?'0':id}})
+  const row = {id, name:'Amap key',isTenantOverridable:true,code:'region.amap_key',groupCode:'region',isSecret:true,hasSecretValue:true,
     defaultValue:'******',valueType:'STRING',builtIn:true,version:2}
   api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce(row)
   const view = mount(SettingsPage, {global,props:{resource:'parameters'}})
@@ -364,7 +364,7 @@ it.each([
   ['zh-CN',true], ['zh-CN',false], ['en-US',true], ['en-US',false],
 ] as const)('shows localized parameter choices and saves only the code (%s, platform=%s)', async (language, platform) => {
   localeState.code = language
-  useSessionStore().current!.tenant.isPlatform = platform
+  Object.assign(useSessionStore().current!, {tenantId:platform?'0':id,isSuperAdmin:platform,tenant:{id:platform?'0':id}})
   const optionLabels = { IMMEDIATE:t('parameters.immediate'), NEXT_LOGIN:t('parameters.nextLogin') }
   const row = { id, name:'Session policy', code:'auth.session_limit_apply', groupCode:'auth', valueType:'STRING',
     allowedValues:['NEXT_LOGIN','IMMEDIATE'], optionLabels, defaultValue:'NEXT_LOGIN', builtInValue:'IMMEDIATE',
@@ -592,8 +592,29 @@ it('validates server-provided ranges, enums, reminder days and extension lists o
   expect(reminderDays('2, 30，2, 36500')).toEqual([36500,30,2])
   for (const value of ['','1.5','30,','0','36501']) expect(reminderDays(value)).toEqual([])
 })
+it('distinguishes private parameters from company overrides and reloads inherited values after reset',async()=>{
+  const store = useSessionStore()
+  store.current = {...store.current!,tenantId:'20',isSuperAdmin:false,tenant:{...store.tenant!,id:'20'}}
+  const inherited = {id,tenantId:'0',code:'site.custom',name:'Global',source:'SYSTEM',isTenantOverridable:true,builtIn:true}
+  const local = {...inherited,id:'99',code:'site.local',tenantId:'20',name:'Private',builtIn:false,source:'TENANT'}
+  const override = {...inherited,source:'TENANT',isOverridden:true,canReset:true}
+  vi.spyOn(dialogs,'confirmAction').mockResolvedValue(undefined)
+  api.mockResolvedValueOnce(page(override,local)).mockResolvedValueOnce(inherited).mockResolvedValueOnce(page(inherited,local))
+  const view = mount(SettingsPage,{global,props:{resource:'parameters'}})
+  await flushPromises()
+  const rows = () => view.findAll('tbody tr')
+  const reset = (index:number) => rows()[index].findAll('button').find(el => actionName(el) === t('workspace.reset'))!
+  expect(rows()[1].text()).toContain(t('settings.private'))
+  expect(reset(1).attributes('disabled')).toBeDefined()
+  await reset(0).trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/parameters/' + id + '/reset',{method:'POST'})
+  expect(reset(0).attributes('disabled')).toBeDefined()
+  expect(rows()[0].text()).toContain(t('wave.sourceSYSTEM'))
+  view.unmount()
+})
 it('keeps built-in parameter metadata without a restore action',async()=>{
-  api.mockResolvedValueOnce(page({id,code:'item',builtIn:true,source:'PLATFORM',version:5,name:'Number',builtInValue:'9',defaultValue:'7'}))
+  api.mockResolvedValueOnce(page({id,code:'item',builtIn:true,source:'SYSTEM',version:5,name:'Number',builtInValue:'9',defaultValue:'7'}))
   const view=mount(SettingsPage,{global,props:{resource:'parameters'}})
   await flushPromises()
   expect(tableColumn(view, 'groupCode').title).toBe(t('menus.group'))
@@ -610,7 +631,7 @@ it('keeps built-in parameter metadata without a restore action',async()=>{
     expect(Number(col.minWidth)).toBeLessThan(200)
     expect(col.ellipsis).toBeTruthy()
   }
-  expect(view.text()).toContain(t('wave.sourcePLATFORM'))
+  expect(view.text()).toContain(t('wave.sourceSYSTEM'))
   expect(view.findAll('button').map(actionName)).not.toContain(t('common.restore'))
   view.unmount()
 })
@@ -665,11 +686,11 @@ it('loads an available personal preference and the published bundle without aski
   expect(localeState.texts).toEqual({})
 })
 it.each([
-  ['menus','SysMenu','title','TENANT'], ['dict-types','SysDictType','name','TENANT'],
+  ['dict-types','SysDictType','name','TENANT'],
   ...['TENANT','SYSTEM',''].map(scope => ['dict-items','SysDictData','label',scope]),
 ])('saves tenant %s translations through /content-translations for %s.%s (%s)', async(resource,entityName,fieldName,ownerScope)=>{
   const session = useSessionStore()
-  session.current = {...session.current!,tenant:{...session.tenant!,isPlatform:false},permissions:['dict.manage','menus.manage']}
+  session.current = {...session.current!,tenantId:id,isSuperAdmin:false,tenant:{...session.tenant!,id},permissions:['dict.manage','languages.manage']}
   api.mockResolvedValueOnce([{langCode:'zh-CN',content:'Previous'}]).mockResolvedValueOnce([])
   const editor = useContentTranslations(resource)
   const row = {id,tenantId:id,ownerScope,[fieldName]:'Source'}
@@ -833,14 +854,17 @@ const groupId = '9100000000000000123'
 const targetId = '9100000000000000124'
 const item = { id:targetId, dictTypeId:groupId, label:'Open', value:'0', ownerScope:'SYSTEM' }
 async function translations(row?: Row, readTargets = true, isEnum = false) {
-  if (readTargets) useSessionStore().current!.permissions.push('menus.manage','dict.manage')
+  if (readTargets) useSessionStore().current!.permissions.push('dict.manage')
   api.mockImplementation(async (path, options) => {
     if (options?.method) return {}
     if (path === '/languages') return page(...original)
     if (path === '/lang-texts') return row ? page(row) : page()
+    if (row && path === '/lang-texts/' + row.id) return row
     if (path === '/lang-texts/error-options') return Object.keys(translatableErrors).map(key=>({ value:key.slice('error.'.length), label:t(key) }))
-    if (path === '/menus') return page({ id:groupId, title:'Tools',code:'tools' },
-      { id:targetId, parentId:groupId, title:'Orders', code:'orders' })
+    if (path === '/lang-texts/menu-options') return [
+      { id:targetId, parentId:groupId, title:'Orders', sortNo:2 },
+      { id:groupId, parentId:'0', title:'Tools', sortNo:1 },
+    ]
     if (path === '/dict-types') return page({ id:groupId,name:'Order status',code:'status',isEnum })
     if (path === '/dict-items/' + targetId) return item
     if (path === '/dict-items') return page({...item,isEnum,source:isEnum?'ENUM':'SYSTEM'},{...item,id,ownerScope:'TENANT'})
@@ -887,8 +911,8 @@ it.each([
   const labels=selectOptions(select(key)).map(o => o.label)
   if (type==='SysMenu') expect(labels).toEqual(['Tools','　Orders'])
   if (type==='SysErrorCode') {
-    expect(labels).toHaveLength(244)
-    expect(Object.keys(translatableErrors)).toHaveLength(244)
+    expect(labels).toHaveLength(242)
+    expect(Object.keys(translatableErrors)).toHaveLength(242)
     expect(labels).toContain(t('error.OA_SIGNATURE_REQUIRED'))
     expect(labels).toContain(t('error.OA_FLOW_INVALID'))
     expect(labels).toContain(t('error.DUPLICATE'))
@@ -957,12 +981,18 @@ it('recovers the dictionary parent and label without dirtying the saved target a
   view.unmount()
 })
 
-it('preserves missing and inaccessible IDs on edits and does not request restricted lists',async()=>{
-  const row={id,version:6,entityName:'SysMenu',entityId:targetId,fieldName:'title',langCode:'en-US',content:'Order'}
+it('uses language-managed menu options and targetLabel for company translations without menu administration',async()=>{
+  const session=useSessionStore()
+  session.current={...session.current!,tenantId:'9',tenant:{...session.tenant!,id:'9'},isSuperAdmin:false,permissions:['languages.manage']}
+  const row={id,version:6,entityName:'SysMenu',entityId:targetId,fieldName:'title',langCode:'en-US',content:'Order',targetLabel:'Orders'}
   const {view,select,submit}=await translations(row,false)
-  expect(selectOptions(select('translation.menuTarget'))[0].value).toBe(targetId)
+  expect(selectOptions(select('translation.menuTarget')).map(o=>o.label)).toEqual(['Tools','　Orders'])
+  expect(api).toHaveBeenCalledWith('/lang-texts/menu-options',{signal:expect.any(AbortSignal)})
+  expect(api).toHaveBeenCalledWith('/lang-texts/'+id)
   expect(api.mock.calls.some(([path])=>path==='/menus')).toBe(false)
-  expect(view.text()).toContain(t('translation.permission'))
+  expect(view.get('tbody').text()).toContain('Orders')
+  expect(view.text()).not.toContain(targetId)
+  expect(view.text()).not.toContain(t('translation.permission'))
   await submit()
   expect(api).toHaveBeenCalledWith('/lang-texts/'+id,expect.objectContaining({body:expect.objectContaining({entityId:targetId,version:6})}))
   view.unmount()
@@ -1021,7 +1051,7 @@ it('recognizes both seeded audit ID formats as built-in translations', () => {
   const languages = [{code:'zh-CN', name:'中文'}, {code:'en-US', name:'English'}]
   for (const english of [' (ID: {id})','(ID: {id})']) {
     const { terms, counts } = bundleTerms(languages, new Map([
-      ['zh-CN', {texts:{[key]:'（ID：{id}）'}}], ['en-US', {texts:{[key]:english}}],
+      ['zh-CN', {overriddenKeys:[],texts:{[key]:'（ID：{id}）'}}], ['en-US', {overriddenKeys:[],texts:{[key]:english}}],
     ]))
     const term = terms.find(row => row.key === key)!
     expect(term.statuses).toEqual(['builtin'])
@@ -1033,7 +1063,7 @@ it('recognizes both seeded audit ID formats as built-in translations', () => {
 it('counts built-ins, overrides and missing terms independently of the operator locale', () => {
   const total = Object.keys(defaultTexts).length
   for (const [code,baseline] of [['zh-CN','保存'],['en-US','Save'],['en-GB','Save'],['ja-JP','']]) {
-    const catalog = bundleTerms([{code,name:code}],new Map([[code,{texts:{'common.save':baseline,'common.edit':'Override'}}]]))
+    const catalog = bundleTerms([{code,name:code}],new Map([[code,{overriddenKeys:[],texts:{'common.save':baseline,'common.edit':'Override'}}]]))
     expect(catalog.counts).toEqual({builtin:baseline ? total-1 : 0, custom:1, missing:baseline ? 0 : total-1})
     const save = catalog.terms.find(row => row.key === 'common.save')!
     expect(save.cells[0].value).toBe(baseline)
@@ -1089,6 +1119,49 @@ it('keeps the same term and edit action when the bundle dialog switches between 
     await resize(1920, 1000)
     await view.get('[data-key="common.save"] .term-actions button').trigger('click')
     expect(view.get('.term-editor .mono').text()).toBe('common.save')
+  } finally { view.unmount() }
+})
+
+it('enables single-key reset only for overriddenKeys and reuses the new bundle version for whole-bundle reset', async () => {
+  const store = useSessionStore()
+  store.current = {...store.current!, tenantId:'20', isSuperAdmin:false, tenant:{...store.tenant!,id:'20'}}
+  localeState.code = 'zh-CN'
+  const draft = { code:'en-US', version:11, canReset:true, isOverridden:true, overriddenKeys:['common.save','common.edit'],
+    texts:{'common.save':'Submit changes','common.edit':'Modify'} }
+  const restored = {...draft,version:12,overriddenKeys:['common.edit'],texts:{'common.edit':'Modify'}}
+  api.mockImplementation(async (url, opts) => {
+    if (url === '/languages/en-US/draft') return draft
+    if (url === '/languages/en-US/bundle/reset') return opts?.query.key ? restored
+      : {...restored, version:13, canReset:false, isOverridden:false, overriddenKeys:[], texts:{}}
+    throw new Error('Unexpected request ' + url)
+  })
+  const view = mount(BundleEditor,{global,props:{ code:'en-US',languages:[bundleLanguages[0]] }})
+  try {
+    await flushPromises()
+    const {click,input} = bundleControls(view)
+    const reset = () => view.get<HTMLButtonElement>('[data-language="en-US"] button')
+    const all = () => button(view,'workspace.reset')
+    expect(all().attributes('disabled')).toBeUndefined()
+    await view.get('.bundle-tools input').setValue('common.cancel')
+    await click('common.edit')
+    expect(reset().element.disabled).toBe(true)
+    await reset().trigger('click')
+    expect(dialogs.confirmAction).not.toHaveBeenCalled()
+    await click('common.cancel')
+    await view.get('.bundle-tools input').setValue('common.save')
+    await click('common.edit')
+    expect(reset().element.disabled).toBe(false)
+    await reset().trigger('click')
+    await flushPromises()
+    expect(api).toHaveBeenLastCalledWith('/languages/en-US/bundle/reset',{method:'POST',query:{key:'common.save',version:11}})
+    expect(reset().element.disabled).toBe(true)
+    expect(input('en-US').element.value).toBe('Save')
+    await click('common.cancel')
+    await all().trigger('click')
+    await flushPromises()
+    expect(api).toHaveBeenLastCalledWith('/languages/en-US/bundle/reset',{method:'POST',query:{version:12}})
+    expect(all().attributes('disabled')).toBeDefined()
+    expect(api.mock.calls.filter(([url]) => url.endsWith('/draft'))).toHaveLength(1)
   } finally { view.unmount() }
 })
 

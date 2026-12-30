@@ -35,7 +35,7 @@ afterEach(()=>{
 
 it('matches the common developer menu contract',()=>{
   expect(adminRoutes.find(route=>route.path==='devtools/icons')?.meta).toMatchObject({
-    titleKey:'devtools.icons.title', menuCode:'icon-library', permission:'ops.view', navigationIcon:ImageIcon, scope:'COMMON',
+    titleKey:'devtools.icons.title', menuCode:'icon-library', permission:'ops.view', navigationIcon:ImageIcon,
   })
 })
 

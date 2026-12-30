@@ -17,7 +17,7 @@ const props = defineProps<{ row:Row; assignOnly?:boolean }>()
 const emit = defineEmits<{ changed:[]; close:[] }>()
 const session = useSessionStore()
 const { busy,perform } = useRecordAction()
-const platform = !!session.tenant?.isPlatform
+const platform = session.isSystem
 const path = '/users/' + props.row.id
 const self = session.current?.userId === props.row.id
 const manager = !self && session.allowed('user.manage')

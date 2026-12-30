@@ -11,7 +11,7 @@ function endpointLabel(item: Endpoint) {
 }
 export function endpointsFor(items:OpenEndpoint[], platform:boolean, allRealms = false) {
   return items.filter((item):item is Endpoint => !!item.code &&
-    (item.realm === (platform ? 'PLATFORM' : 'TENANT') || (platform && allRealms && item.realm === 'TENANT'))).map(endpointLabel)
+    (item.realm === (platform ? 'SYSTEM' : 'TENANT') || (platform && allRealms && item.realm === 'TENANT'))).map(endpointLabel)
 }
 export async function directory(platform:boolean, allRealms = false) {
   const rows = await request<OpenEndpoint[]>('/open-api/endpoints', platform ? {query:{allRealms:true}} : {})
@@ -24,7 +24,7 @@ export function policyLabel(policy?:EndpointPolicy) {
 }
 export function targetField(item:Endpoint): 'tenantIds' | 'orgIds' | undefined {
   if (item.realm === 'TENANT' && item.supportsDepartments) return 'orgIds'
-  if (item.realm === 'PLATFORM' && item.supportsTenants) return 'tenantIds'
+  if (item.realm === 'SYSTEM' && item.supportsTenants) return 'tenantIds'
 }
 export function grantError(input:Pick<AppInput,'allowedScopes'|'grants'>, options:Endpoint[]) {
   const allowed = new Map(options.map(item => [item.code,item]))

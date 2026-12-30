@@ -93,7 +93,7 @@ beforeEach(() => {
   queryClient.clear()
   setActivePinia(createPinia())
   const store = useSessionStore()
-  store.current = { userId:'1', tenant:{ id, isPlatform:true }, permissions:[
+  store.current = { userId:'1', tenantId:'0',isSuperAdmin:true,tenant:{id:'0'}, permissions:[
     ...Object.values(routes),'ops.manage','report.manage','print.manage','openapi.manage',
   ] } as Identity
   localeState.code = 'en-US'
@@ -126,7 +126,7 @@ it('protects all eleven routes and uses the binary report contract', () => {
 })
 it('uses local English titles for built-ins without overriding custom translations', () => {
   const item: Menu = { id, code:'audit-logs', routePath:'/audit-logs', visible:true, title:'审计日志', sortNo:1,
-    menuType:'ROUTE', scope:'PLATFORM', builtIn:true }
+    menuType:'ROUTE', superAdminOnly:true, builtIn:true }
   const label = () => contextMenu([item],true,() => true)[0].label
   expect(label()).toBe(t('monitor.audit'))
   item.titleKey = 'monitor.audit'
@@ -297,7 +297,7 @@ it('uses placeholders for missing table values and keeps zero and false visible'
 it.each(['en-US','zh-CN'])('limits the dataset access description to the current tenant in %s',async language=>{
   localeState.code = language
   const store = useSessionStore()
-  store.current = {...store.current!,tenant:{...store.tenant!,isPlatform:false}}
+  store.current = {...store.current!,tenantId:id,isSuperAdmin:false,tenant:{...store.tenant!,id}}
   const row = {id, name:'Local',code:'local',grantConfigured:false,grantedTenantIds:[],status:1}
   api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce([]).mockResolvedValueOnce(row).mockResolvedValueOnce([{id,name:'Studio',code:'studio'}])
   const view = mount(DefinitionPage,{global,props:{resource:'report-datasets'}})
@@ -588,6 +588,15 @@ it.each(['zh-CN','en-US'])('localizes audit actions across lists, details and re
 })
 it.each(['zh-CN','en-US'])('distinguishes shared controller actions and localizes signed routes in %s', language=>{
   localeState.code = language
+  for (const [resource, action] of [
+    ['Archive','RESET'], ['Parameters','RESET'], ['Languages','RESET'], ['Languages','RESTORE'],
+    ['ReportDatasets','RESET'], ['NotificationTemplates','RESET'], ['NotificationRules','RESET'],
+    ['Operations','RESETTASK'], ['OpenPolicies','RESETDEFAULTS'], ['OpenPolicies','RESET'],
+    ['Dict','RESETITEM'], ['Regions','RESET'],
+  ]) expect(actionLabel(action,resource)).toBe(t('workspace.reset'))
+  for (const resource of ['Users','Account','EmployeeAccount'])
+    expect(actionLabel('RESET',resource)).toBe(t('accounts.resetCredentials'))
+  for (const action of ['RESTORE','RESTOREBATCH']) expect(actionLabel(action,'Files')).toBe(t('files.restoreFile'))
   expect(actionLabel('READ','Notifications')).toBe(t('messages.markRead'))
   expect(actionLabel('READ','Preferences')).toBe(t('common.view'))
   expect(actionLabel('SCHEDULE','Operations')).toBe(t('operations.schedule.edit'))
@@ -598,7 +607,7 @@ it.each(['zh-CN','en-US'])('distinguishes shared controller actions and localize
   expect(actionLabel('TRANSFER','Rbac')).toBe(t('wave.transfer'))
   expect(actionLabel('TRANSFER','OaTasks')).toBe(t('oa.transfer'))
   expect(actionLabel('OPENTENANTDICTIONARYITEMUPDATE')).toBe(t('dictionary.editItem'))
-  expect(actionLabel('OPENPLATFORMTENANTGRANTSHISTORY')).toBe(t('platform.grantHistory.title'))
+  expect(actionLabel('OPENSYSTEMTENANTGRANTSHISTORY')).toBe(t('platform.grantHistory.title'))
 })
 it.each([
   ['zh-CN','代码生成表','表单定义','个人资料'],
@@ -886,6 +895,39 @@ it('clears a configured webhook only after explicit selection with the channel d
   expect(api.mock.calls[1][1]?.body).not.toHaveProperty('clearSavedUrl')
   view.unmount()
 })
+it('renders the five effective notification rules and resets the open company rule with its new version', async () => {
+  const store = useSessionStore()
+  store.current = { ...store.current!, tenantId:'19', isSuperAdmin:false, tenant:{ ...store.tenant!,id:'19' },
+    permissions:['settings.view','settings.manage'] }
+  store.dicts.yes_no = [{value:'1',label:'Yes'},{value:'2',label:'No'}]
+  const rules = ['NOTICE_APPROVAL','NOTICE_PUBLISH','NOTICE_RECEIPT','TENANT_EXPIRY','SYSTEM_ALERT']
+    .map((businessType,i) => ({...rule,businessType,isOverridden:i===0,canReset:i===0}))
+  const base = { ...rules[0], version:9, webhookUrl:null, webhookEnabled:false, hasWebhookUrl:false,
+    isOverridden:false, canReset:false, timeZoneId:'UTC' }
+  api.mockImplementation(async (url, options) => {
+    if (url === '/notification-rules') return [...rules]
+    if (url.endsWith('/reset')) return rules[0] = base
+    if (options?.method === 'PUT') return {...base,version:10}
+    throw new Error('Unexpected request ' + url)
+  })
+  const view = mount(NotificationRulesPage,{global})
+  await flushPromises()
+  expect(view.findAll('tbody tr')).toHaveLength(5)
+  expect(view.get('tbody tr').text()).toContain(t('settings.isOverridden'))
+  await click(view,'common.edit')
+  await click(view,'workspace.reset')
+  expect(api).toHaveBeenCalledWith('/notification-rules/NOTICE_APPROVAL/reset',{method:'POST'})
+  expect(api.mock.calls.filter(([url]) => url === '/notification-rules')).toHaveLength(2)
+  expect(view.getComponent(DynamicFormDialog).props('modelValue')).toMatchObject({ version:9, timeZoneId:'UTC', webhookUrl:'' })
+  expect(view.get('tbody tr').text()).toContain(t('space.sysFlag'))
+  expect(view.findAll('button').find(el => actionName(el) === t('workspace.reset'))?.attributes('disabled')).toBeDefined()
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/notification-rules/NOTICE_APPROVAL', {method:'PUT',body:expect.objectContaining({
+    version:9, timeZoneId:'UTC', webhookEnabled:false, webhookUrl:undefined,
+  })})
+})
+
 it('toggles only the rule enablement while preserving channels, work hours and webhook credentials',async () => {
   const store = useSessionStore()
   store.current = {...store.current!,permissions:['settings.manage']}
@@ -1167,7 +1209,7 @@ it('uses the shared audit endpoint for tenant sessions, masks by default and con
   const store = useSessionStore()
   const meta = adminRoutes.find(r => r.path === 'audit-logs')!.meta!
   expect(canOpenRoute(meta,store.allowed)).toBe(true)
-  store.current = {...store.current!,tenant:{...store.current!.tenant,isPlatform:false},permissions:['audit.view']}
+  store.current = {...store.current!,tenantId:id,isSuperAdmin:false,tenant:{...store.tenant!,id},permissions:['audit.view']}
   expect(canOpenRoute(meta,store.allowed)).toBe(true)
   const entry = {id,logType:'OPERATION',ip:'***',source:'ARCHIVE',traceId:'tid',
     changesJson:JSON.stringify([
@@ -1376,6 +1418,7 @@ it('shows entity differences and distinguishes inferred table associations',asyn
     relations:[{column:'org_id',relatedTable:'parentTable'}], missingColumns:['missing_one'],extraColumns:['extra_one']}])
   const view = mount(SchemaBrowser,{global})
   await flushPromises()
+  expect(api).toHaveBeenCalledWith('/operations/schema/tables',expect.objectContaining({signal:expect.any(AbortSignal)}))
   const metadata = view.get('.panel > header.panel-body')
   for (const term of ['missing_one','extra_one','parentTable','Department']) expect(metadata.text()).toContain(term)
 })
@@ -1620,7 +1663,7 @@ it('exports the API catalog using the metadata download endpoint',async () => {
 it('queries session detail separately and applies tenant and user limits to the list', async () => {
   const row = {sid:'session-test',account:'demo',browser:'Firefox',operatingSystem:'Windows',ipRegion:'QA Region',isIntranet:false,userId:'885239092219974',tenantId:id,tenantName:'Northwind',isCurrent:true}
   const store = useSessionStore()
-  store.current = {...store.current!,permissions:[...store.current!.permissions,'platform.tenants.view','user.view']}
+  store.current = {...store.current!,permissions:[...store.current!.permissions,'system.tenants.view','user.view']}
   api.mockImplementation(async path=>path==='/tenants'?page({id,name:'Northwind'}):path==='/users/options'?[{id:'32',name:'Alex'}]:path.endsWith('/session-test')?row:page(row))
   const view = mount(OperationsPage,{global,props:{online:true}})
   await flushPromises()

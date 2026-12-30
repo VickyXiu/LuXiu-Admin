@@ -12,7 +12,7 @@ import { ApiError, request, type Row } from '../src/utils/apiClient'
 import { t } from '../src/modules/localization/messages'
 import MultiLangInput from '../src/modules/localization/MultiLangInput.vue'
 import { localeState } from '../src/modules/localization/messages'
-import { labelKey, payload, platformTenant } from '../src/modules/directory/resources'
+import { labelKey, payload } from '../src/modules/directory/resources'
 import DirectoryPage from '../src/modules/directory/DirectoryPage.vue'
 import MenuIconPicker from '../src/modules/menu/MenuIconPicker.vue'
 import { customIcons } from '../src/modules/menu/customIcons'
@@ -43,24 +43,17 @@ async function click(view:VueWrapper,key:string) {
   await flushPromises()
 }
 const item = (id:string,menuType:Menu['menuType'],children:Menu[]=[]):Menu => ({
-  id, title:'Menu '+id, code:'M'+id, permissionCode:'test.'+id, scope:'COMMON', menuType, children, visible:true,sortNo:0,
+  id, title:'Menu '+id, code:'M'+id, permissionCode:'test.'+id, superAdminOnly:false, menuType, children, visible:true,sortNo:0,
 })
 const group = item('1','GROUP',[item('2','ROUTE',[item('3','BUTTON'),item('4','BUTTON')])])
 const role = { id:'88', name:'Sales', code:'SALES', menuIds:['1','2','3'], dataScope:4, sortNo:0, status:1, version:7 }
-function identity(permissions:string[],isPlatform=false,accountType=777) {
-  useSessionStore().current = { userId:'1',tenant:{id:'22',isPlatform}, accountType,permissions } as Identity
+function identity(permissions:string[],isSystem=false,accountType=777) {
+  useSessionStore().current = { userId:'1',tenantId:isSystem?'0':'22',isSuperAdmin:isSystem,tenant:{id:isSystem?'0':'22'}, accountType,permissions } as Identity
 }
 enableAutoUnmount(afterEach)
-it('protects platform tenants only when explicitly flagged by the server',()=>{
-  expect(platformTenant({id:'123',isPlatform:true})).toBe(true)
-  expect(platformTenant({id:'100000000000000',isPlatform:false})).toBe(false)
-  expect(platformTenant({id:'100000000000000'})).toBe(false)
-  expect(platformTenant({isPlatform:'false'})).toBe(false)
-})
 beforeEach(() => {
   vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   setActivePinia(createPinia())
-  useSessionStore().dicts.menu_scope = [{value:'COMMON',label:'General'},{value:'PLATFORM',label:'Platform'}]
   useSessionStore().dicts.menu_type = [{value:'EXTERNAL',label:'Website'},{value:'REPORT',label:'Report'}]
   useSessionStore().dicts.menu_open_mode = [{value:'EMBED',label:'In workspace'}]
   useSessionStore().dicts.yes_no = [{label:'Yes',value:'1'},{label:'No',value:'2'}]
@@ -257,7 +250,7 @@ it('shows readable role and organization assignments in record details',async()=
     }
   }
 })
-it.each([['users','user.manage'],['roles','role.manage'],['orgs','dept.manage'],['positions','position.manage'],['tenant-packages','platform.packages.manage'],['tenants','platform.tenants.manage']] as const)('confirms %s status updates with the current version',async(resource,permission)=>{
+it.each([['users','user.manage'],['roles','role.manage'],['orgs','dept.manage'],['positions','position.manage'],['tenant-packages','system.packages.manage'],['tenants','system.tenants.manage']] as const)('confirms %s status updates with the current version',async(resource,permission)=>{
   identity([permission],true)
   for (const status of [1,2]) {
     const row={...role,accountType:777,realName:'Walker',parentId:'2',status}
@@ -278,7 +271,6 @@ it.each([
   ['users','user.manage',{id:'1', accountType:777}],
   ['users','user.manage',{id:'2', accountType:777, isAdmin:true}],
   ['orgs','dept.manage',{id:'3',parentId:'0'}],
-  ['tenants','platform.tenants.manage',{id:'4',isPlatform:true}],
   ['menus','menus.manage',{id:'5',builtIn:true,parentId:'0',menuType:'GROUP'}],
 ] as const)('locks protected %s rows before confirmation',async (resource,permission,fields)=>{
   identity([permission],true)
@@ -298,7 +290,7 @@ it('switches only a writable dictionary item, keeping its type and raw label',as
   const row = {id:'91',ownerScope:'TENANT',label:'Raw',dictTypeId:'51',value:'open',status:1,version:9}
   const reload = vi.spyOn(useSessionStore(),'reloadDictionaries').mockResolvedValue(undefined)
   send.mockImplementation(async url => url === '/dict-items/91' ? row : page(
-    {...row,label:'Translation'}, {...row,id:'92',ownerScope:'PLATFORM'}))
+    {...row,label:'Translation'}, {...row,id:'92',ownerScope:'SYSTEM',source:'ENUM'}))
   const view = mount(DirectoryPage,{global,props:{resource:'dict-items',dictionary}})
   await flushPromises()
   expect(view.findAll('.row-status-switch')).toHaveLength(1)
@@ -309,8 +301,23 @@ it('switches only a writable dictionary item, keeping its type and raw label',as
   })})
   expect(reload).toHaveBeenCalledOnce()
 })
+it('requests global menus with both super-admin filter values and clears the filter',async()=>{
+  identity(['menus.manage'],true)
+  send.mockResolvedValue(page(item('1','GROUP')))
+  const view = mount(DirectoryPage,{global,props:{resource:'menus'}})
+  await flushPromises()
+  const control = view.findAllComponents(AdaptiveSelect).find(c=>c.props('ariaLabel')===t('menus.superAdminOnly'))!
+  for (const value of ['true','false',undefined]) {
+    control.vm.$emit('update:modelValue',value)
+    view.getComponent({name:'FilterToolbar'}).vm.$emit('search')
+    await flushPromises()
+    const last = send.mock.calls.filter(([url])=>url==='/menus').at(-1)!
+    expect(last[1]?.query.superAdminOnly).toBe(value)
+  }
+  expect(send.mock.calls.filter(([url])=>url==='/menus')).toHaveLength(4)
+})
 it('retains a renamed built-in menu title in the tenant list and after refreshing permissions',async()=>{
-  identity(['menus.manage'])
+  identity(['menus.manage'],true)
   const row = {...item('5','ROUTE'),title:'Studio Journal',titleKey:'monitor.audit',builtIn:true,
     code:'audit-logs',parentId:'0',status:1,version:4,keepAlive:true,affixTab:false,routePath:'/audit-logs'}
   send.mockResolvedValue(page(row))
@@ -337,24 +344,24 @@ it('uses original menu fields and keeps both tab flags and the displayed version
   })})
   expect(refresh).toHaveBeenCalledOnce()
 })
-it.each([true,false])('uses explicit menu permissions regardless of platform=%s',platform=>{
+it.each([true,false])('requires both the super administrator identity and menu permission (%s)',platform=>{
   identity([],platform,888)
   expect(useSessionStore().allowed('menus.manage')).toBe(false)
   identity(['menus.manage'],platform)
-  expect(useSessionStore().allowed('menus.manage')).toBe(true)
+  expect(useSessionStore().allowed('menus.manage')).toBe(platform)
 })
 
-it.each([true,false])('uses one menu editor with scoped destinations (platform=%s)',async platform=>{
-  identity(['menus.manage','report.view'],platform)
+it('uses a required boolean for super administrator menus and validates destinations',async ()=>{
+  identity(['menus.manage','report.view'],true)
   send.mockImplementation(async path=>path==='/reports'?page({id:'13',name:'Orders'}):page())
   const editor=mount(RecordEditor,{global,props:{resource:'menus'}})
   await flushPromises()
   const select=(value:string)=>editor.findAllComponents(AdaptiveSelect).find(s=>s.props('modelValue')===value)!
   const field=(key:string)=>editor.findAllComponents(AdaptiveSelect).find(s=>s.props('ariaLabel')===t(labelKey(key)))!
-  const scope=field('scope')
-  expect(scope.props('disabled')).toBe(false)
-  expect(scope.props('modelValue')).toBeUndefined()
-  expect(selectOptions(scope).map(o => o.value)).toEqual(platform?['COMMON','PLATFORM']:['COMMON'])
+  const only=editor.getComponent(TSwitch)
+  expect(only.props('disabled')).toBe(false)
+  expect(only.props('modelValue')).toBeUndefined()
+  expect(editor.text()).toContain(t('menus.superAdminOnly'))
   expect(selectOptions(field('menuType')).map(o => o.label)).toEqual(['Website','Report'])
   field('menuType').vm.$emit('update:modelValue','EXTERNAL')
   await flushPromises()
@@ -363,9 +370,9 @@ it.each([true,false])('uses one menu editor with scoped destinations (platform=%
   select('EXTERNAL').vm.$emit('update:modelValue','REPORT')
   await flushPromises()
   expect(editor.text()).toContain(t('menus.report'))
-  const fields={scope:'COMMON',url:'https://example.com',openMode:'EMBED',reportId:'13',routePath:'/stale'}
+  const fields={superAdminOnly:false,url:'https://example.com',openMode:'EMBED',reportId:'13',routePath:'/stale'}
   const external=payload('menus',{...fields,menuType:'EXTERNAL'})
-  expect(external).toMatchObject({url:fields.url,openMode:'EMBED'})
+  expect(external).toMatchObject({url:fields.url,openMode:'EMBED',superAdminOnly:false})
   expect(external).not.toHaveProperty('reportId')
   const report=payload('menus',{...fields,menuType:'REPORT'})
   expect(report).toMatchObject({reportId:'13'})
@@ -387,10 +394,10 @@ it('keeps protected menu deletion disabled and moves translation from the list t
   expect(send).not.toHaveBeenCalledWith('/lang-texts',expect.anything())
 })
 
-it('assembles paged menus into a tree and preselects only the route parent and constrained scope',async () => {
+it('assembles paged menus into a tree and inherits the selected route parent and its super administrator restriction',async () => {
   identity(['menus.manage'],true)
-  const root = { ...group,scope:'PLATFORM',children:[],parentId:'0',status:1 }
-  const child = { ...item('2','ROUTE'),scope:'PLATFORM',parentId:'1',status:1 }
+  const root = { ...group,superAdminOnly:true,children:[],parentId:'0',status:1 }
+  const child = { ...item('2','ROUTE'),superAdminOnly:true,parentId:'1',status:1 }
   send.mockImplementation(async (_,options) => ({ ...page(options?.query.page === 1 ? root : child),total:2 }))
   const view = mount(DirectoryPage,{global,props:{resource:'menus'}})
   await flushPromises()
@@ -401,7 +408,8 @@ it('assembles paged menus into a tree and preselects only the route parent and c
   const buttons = view.findAll('tbody tr button').filter(b => actionName(b) === t('menus.addChild'))
   await buttons[1].trigger('click')
   await flushPromises()
-  expect(view.getComponent(RecordEditor).findAllComponents(AdaptiveSelect).map(s => s.props('modelValue'))).toEqual(expect.arrayContaining(['2','PLATFORM',undefined]))
+  expect(view.getComponent(RecordEditor).findAllComponents(AdaptiveSelect).map(s => s.props('modelValue'))).toEqual(expect.arrayContaining(['2',undefined]))
+  expect(view.getComponent(RecordEditor).getComponent(TSwitch).props()).toMatchObject({ modelValue:true,disabled:true })
 })
 
 it('requires an explicit sort order and accepts zero for new positions',async()=>{
@@ -562,7 +570,7 @@ it('keeps nested page grants independent when selecting a branch or clearing a c
 })
 
 it('hides codes without changing search, keeps admin labels, and scopes batch actions to visible matches',async()=>{
-  const admin = {...item('3','BUTTON'),adminOnly:true,permissionCode:''}
+  const admin = {...item('3','BUTTON'),superAdminOnly:true,permissionCode:''}
   const menus = [item('1','GROUP',[item('2','ROUTE',[admin,item('4','BUTTON')])])]
   const view = mount(MenuChoices,{props:{menus,modelValue:[] as string[],
     'onUpdate:modelValue':(ids:string[])=>view.setProps({modelValue:ids})}})
@@ -573,7 +581,7 @@ it('hides codes without changing search, keeps admin labels, and scopes batch ac
   expect(view.find('code').exists()).toBe(false)
   expect(view.emitted('update:modelValue')).toBeUndefined()
   await view.get('input[type=text]').setValue('m3')
-  expect(view.get('[data-menu-id="3"]').text()).toContain(t('permissions.adminOnly'))
+  expect(view.get('[data-menu-id="3"]').text()).toContain(t('menus.superAdminOnly'))
   expect(view.get<HTMLInputElement>('[data-menu-id="1"] input').element.disabled).toBe(true)
   expect(view.find('[data-menu-id="4"]').exists()).toBe(false)
   await view.get('.row-batch').trigger('click')
@@ -609,7 +617,7 @@ it('keeps read-only matrix navigation and code visibility usable without allowin
 })
 
 it.each(['roles','tenant-packages','tenants'] as const)('opens %s details with view permission only and never renders connection strings',async resource => {
-  identity([resource === 'roles' ? 'role.view' : resource === 'tenants' ? 'platform.tenants.view' : 'platform.packages.view'],resource !== 'roles')
+  identity([resource === 'roles' ? 'role.view' : resource === 'tenants' ? 'system.tenants.view' : 'system.packages.view'],resource !== 'roles')
   const row = { ...role,tenantType:2,hasConnection:true,connection:'should-not-render',menuIds:['1','2','3','999'] }
   send.mockImplementation(async url => url.endsWith('/grantable-menus') ? [group] : url.endsWith('/88') ? row : page(row))
   const view = mount(DirectoryPage,{global,props:{resource}})
@@ -829,7 +837,8 @@ it.each([
   await flushPromises()
   const field=(key:string)=>editor.findAllComponents(AdaptiveSelect).find(s=>s.props('ariaLabel')===t(labelKey(key)))!
   if (resource==='menus') {
-    for (const [key,value] of Object.entries({scope:'COMMON',menuType:'ROUTE',parentId:'0'})) field(key).vm.$emit('update:modelValue',value)
+    editor.getComponent(TSwitch).vm.$emit('update:modelValue',false)
+    for (const [key,value] of Object.entries({menuType:'ROUTE',parentId:'0'})) field(key).vm.$emit('update:modelValue',value)
   }
   for (const key of resource==='menus' ? ['visible','keepAlive','affixTab'] : resource==='dict-types' ? ['sysFlag','isTenant'] : ['isDefault']) {
     const choices = editor.get('[data-field='+key+']')
@@ -880,6 +889,21 @@ it.each([
   await flushPromises()
   expect(send).toHaveBeenCalledWith(editing?'/dict-items/44':'/dict-items',{
     method:editing?'PUT':'POST',body:expect.objectContaining({ownerScope,dictTypeId:'1'}),
+  })
+})
+it('writes a company override against the inherited dictionary item without changing its identity',async()=>{
+  identity(['dict.manage'])
+  const item = {id:'44',tenantId:'0',dictTypeId:'1',orderNo:0,isDefault:false,ownerScope:'SYSTEM',
+    source:'SYSTEM',value:'CNY',label:'Currency',status:1,version:4}
+  send.mockImplementation(async url=>url==='/dict-items/44' ? item : [])
+  const view = mount(RecordEditor,{global,props:{resource:'dict-items',target:item,dictionary:{id:'1',isTenant:'Y'}}})
+  await flushPromises()
+  expect(view.get<HTMLInputElement>('[data-field=ownerScope] input').element.value).toBe(t('space.TENANT'))
+  await view.get('[data-field=label] input').setValue('Local currency')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(send).toHaveBeenCalledWith('/dict-items/44',{
+    method:'PUT',body:expect.objectContaining({ownerScope:'TENANT',dictTypeId:'1',value:'CNY',label:'Local currency',version:4}),
   })
 })
 it('loads tenant item translations, guards edits and retries a partial save without rewriting the record',async()=>{

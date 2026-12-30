@@ -10,6 +10,7 @@ import TableActionIcon from '../../components/TableActionIcon.vue'
 import { localeState } from '../localization/locale'
 import { computed, onMounted, reactive, ref, inject } from 'vue'
 import { readStatusDetail } from '../../hooks/useRecordAction'
+import { settingSource, useOverrides } from '../configuration/overrides'
 import { setDictionaryDefault, toggleDictionary } from './dictionaryStatus'
 import HistoryDialog from '../collaboration/HistoryDialog.vue'
 import EmployeeSessions from './EmployeeSessions.vue'
@@ -46,10 +47,10 @@ import { usePageGuard, pageStateKey } from '../../hooks/workspaceState'
 import { collectPaginatedItems, request, type Row } from '../../utils/apiClient'
 import { dateTime } from '../../utils/displayFormatters'
 import { useSessionStore } from '../identity/stores/sessionStore'
-import { dictionaryChoices, t } from '../localization/messages'
+import { binaryOptions, dictionaryChoices, t } from '../localization/messages'
 import RecordEditor from './RecordEditor.vue'
 import ChangeRecord from './ChangeRecord.vue'
-import { employeeAvatar, flatten, builtin, dictionaries, isEnumDictionary, labelKey, menuHierarchy, payload, platformTenant, resources, writable, type Resource } from './resources'
+import { employeeAvatar, flatten, builtin, dictionaries, isEnumDictionary, labelKey, menuHierarchy, payload, resources, writable, type Resource } from './resources'
 import { useRequestError } from '../../hooks/useRequestError'
 import { menuTitle } from '../../layout/contextMenu'
 
@@ -60,7 +61,7 @@ const resource = props.resource
 const session = useSessionStore()
 const config = resources[resource]
 const members = ref<Row>()
-const platform = !!session.tenant?.isPlatform
+const platform = session.isSystem
 const locksOpen = ref(false)
 const sessionsOpen = ref(false)
 const canListSessions = computed(() => resource === 'users' && session.allowed('user.sessions') &&
@@ -87,7 +88,7 @@ const fixedWidths: Record<string, number> = {
   ...(resource === 'users' && { orgName: 212 }),
   updatedAt: resource === 'users' ? 154 : 158, expireTime: 158,
   status: compactLabels ? 74 : 104, gender: compactLabels ? 70 : 104,
-  employeeStatus: compactLabels ? 88 : 128, scope: compactLabels ? 74 : 108,
+  employeeStatus: compactLabels ? 88 : 128, superAdminOnly: compactLabels ? 74 : 108,
   menuType: compactLabels ? 96 : 144, ownerScope: compactLabels ? 86 : 108,
   sortNo: 60, orderNo: 60, isDefault: compactLabels ? 68 : 86, menuIds: 114,
 }
@@ -111,7 +112,7 @@ if (resource === 'tenants') {
 const tree = resource === 'orgs' || resource === 'menus'
 async function readTree(signal: AbortSignal) {
   if (resource === 'orgs') return request<Row[]>('/orgs/tree', { signal })
-  const all = await collectPaginatedItems<Row>((page,pageSize) => request('/menus', { signal, query:{ page,pageSize } }),
+  const all = await collectPaginatedItems<Row>((page,pageSize) => request('/menus', { signal, query:{ page,pageSize,superAdminOnly: applied.value.superAdminOnly } }),
     undefined, session.pagination.maxSize)
   return menuHierarchy(all)
 }
@@ -131,8 +132,9 @@ const branches = computed(() => tree ? branchKeys<Row & { children?: Row[] }>(fi
 const { active } = useTreeExpansion(treeQuery, branches)
 const visible = computed(() => tree ? expandRows(filtered.value, active.value) : rows.value)
 function search() {
+  const changedDomain = resource === 'menus' && applied.value.superAdminOnly !== filters.superAdminOnly
   applied.value = { ...filters }
-  if (!tree) void load(1)
+  if (!tree || changedDomain) void load(1)
 }
 const departments = ref<FacetNode[]>([])
 const userOptions = ref<Record<string,Row[]>>({})
@@ -146,6 +148,7 @@ const hasDetails = ['tenants','tenant-packages','roles'].includes(resource)
 const importing = ref(false)
 const credential = ref<Row | null>(null)
 const pending = ref(false)
+const { canReset, restore } = useOverrides(pending)
 const canWrite = (row?: Row) => writable(session, resource, row, props.dictionary)
 const changed = () => !!renewal.value && expiry.value !== renewal.value.expireTime
 usePageGuard(changed, () => pending.value)
@@ -154,7 +157,7 @@ async function cancelRenewal() {
 }
 async function renew() {
   const row = renewal.value
-  if (!row || !expiry.value || pending.value || !canWrite(row) || platformTenant(row)) return
+  if (!row || !expiry.value || pending.value || !canWrite(row)) return
   pending.value = true
   try {
     await request('/tenants/' + row.id + '/expire-time', { method: 'PUT', body: { expireTime: expiry.value, version: row.version } })
@@ -166,7 +169,7 @@ async function renew() {
 const title = computed(() => props.dictionary ? props.dictionary.name + ' · ' + props.dictionary.code : t(config.title))
 const label = (row: Row) => row.name?.trim() || row.realName?.trim() || row.label?.trim() || row.title?.trim() || '—'
 const isRoot = (row: Row) => resource === 'orgs' && (!row.parentId || row.parentId === '0')
-const protectedRow = (row: Row) => isRoot(row) || (resource === 'tenants' && platformTenant(row)) ||
+const protectedRow = (row: Row) => isRoot(row) ||
   (resource === 'users' && (session.current?.userId === row.id || row.accountType !== 777)) || (resource === 'menus' && builtin(row))
 
 function reset() {
@@ -252,7 +255,7 @@ async function act(row: Row, action: 'resetAdmin' | 'sync' | 'delete' | 'status'
       const result = await request(url + '/reset-admin-password', {method:'POST'})
       credential.value = { username: result.account, tenantCode: row.code, temporaryPassword: result.temporaryPassword }
     }
-    if (action === 'sync' && session.allowed('platform.tenants.manage')) {
+    if (action === 'sync' && session.allowed('system.tenants.manage')) {
       const result = await request(url + '/sync', {method:'POST',body:{version:row.version}})
       MessagePlugin.success(t('wave.synced',{count:result.updatedCount}))
     }
@@ -316,6 +319,9 @@ onMounted(async () => {
         <ClearableInput v-model="filters.keyword" :prefix-icon="Search" :placeholder="t('space.search')" :aria-label="t('space.search')" />
         <SysDict v-model="filters.status" :code="statusCode" numeric mode="select" clearable
           :aria-label="t('common.status')" :placeholder="t('records.allStatus')" />
+        <AdaptiveSelect v-if="resource === 'menus'" v-model="filters.superAdminOnly" clearable
+          :placeholder="t('menus.superAdminOnly')" :aria-label="t('menus.superAdminOnly')"
+          :options="binaryOptions(session.dicts.yes_no, 'true', 'false')" />
         <SysDict v-if="resource === 'orgs'" v-model="filters.orgType" code="org_type" mode="select" clearable
           :aria-label="t('space.orgType')" :placeholder="t('space.orgType')" @change="search" />
         <template v-if="resource === 'users'">
@@ -373,7 +379,9 @@ onMounted(async () => {
               </template>
               <template v-else-if="['updatedAt','expireTime'].includes(key)">{{ dateTime(row[key]) }}</template>
               <MenuTypeBadge v-else-if="key === 'menuType' && row.menuType" :type="row.menuType" />
-              <template v-else-if="['ownerScope','scope'].includes(key)"><span v-if="row[key]" class="table-badge" :data-tone="row[key]">{{ t('space.' + row[key], {}, '—') }}</span><template v-else>—</template></template>
+              <span v-else-if="key === 'superAdminOnly'" :class="{ 'table-badge': row.superAdminOnly }">{{ t(row.superAdminOnly ? 'common.yes' : 'common.no') }}</span>
+              <span v-else-if="key === 'ownerScope' && resource === 'dict-items'" class="table-badge">{{ settingSource(row) }}</span>
+              <template v-else-if="key === 'ownerScope'"><span v-if="row[key]" class="table-badge" :data-tone="row[key]">{{ t('space.' + row[key], {}, '—') }}</span><template v-else>—</template></template>
               <template v-else-if="key === 'posNames'">{{ row.posNames?.join(' / ') || row.posName || '—' }}</template>
               <template v-else>{{ row[key] === '' ? '—' : row[key] ?? '—' }}</template>
             </template>
@@ -387,7 +395,9 @@ onMounted(async () => {
                   <TableActionIcon action="add" :label="t('menus.addChild')" v-if="resource === 'menus' && ['ROUTE','GROUP'].includes(row.menuType)" :disabled="pending" @click="editor = { parentId: row.id }" />
                   <TableActionIcon action="add" :label="t('departments.addChild')" v-if="resource === 'orgs'" :disabled="pending" @click="editor = { parentId: row.id }" />
                 </template>
-                <TableActionIcon action="grant" :label="t('platform.featureGrants.title')" v-if="resource === 'tenants' && !platformTenant(row)" @click="grantTenant = row" />
+                <TableActionIcon v-if="resource === 'dict-items' && !session.isSystem" action="restore" :label="t('workspace.reset')"
+                  :disabled="loading || !canWrite(row) || !canReset('dict-items',row)" @click="restore('dict-items',row,refresh)" />
+                <TableActionIcon action="grant" :label="t('platform.featureGrants.title')" v-if="resource === 'tenants'" @click="grantTenant = row" />
                 <TableActionIcon :action="resource === 'roles' ? 'grant' : 'detail'" :label="t(resource === 'roles' ? 'roles.permissions' : 'common.detail')" v-if="hasDetails || userDetails" @click="detailId = row.id" />
                 <TableActionIcon action="history" :label="t('space.changes')" @click="history = row" />
                 <TableActionIcon action="assign" :label="t('roles.users.assign')" v-if="resource === 'roles' && session.allowed('role.view')" @click="members = row" />
@@ -396,10 +406,10 @@ onMounted(async () => {
                 <TableActionIcon action="assign" :label="t('space.roleIds')" v-if="row.id && userAction('assign')" :disabled="pending || protectedRow(row) || !!assigning" @click="assigning = row" />
                 <template v-if="row.id && canWrite(row)">
                   <TableActionIcon action="merge" :label="t('wave.merge')" v-if="resource === 'orgs' && !isRoot(row)" :disabled="pending || row.status === 2" @click="beginMove(row)" />
-                  <TableActionIcon action="keys" :label="t('wave.resetAdmin')" v-if="resource === 'tenants' && !platformTenant(row)" :disabled="pending" @click="act(row,'resetAdmin')" />
-                  <TableActionIcon action="sync" :label="t('wave.sync')" v-if="resource === 'tenant-packages' && session.allowed('platform.tenants.manage')" :disabled="pending || row.status !== 1" @click="act(row,'sync')" />
+                  <TableActionIcon action="keys" :label="t('wave.resetAdmin')" v-if="resource === 'tenants'" :disabled="pending" @click="act(row,'resetAdmin')" />
+                  <TableActionIcon action="sync" :label="t('wave.sync')" v-if="resource === 'tenant-packages' && session.allowed('system.tenants.manage')" :disabled="pending || row.status !== 1" @click="act(row,'sync')" />
                   <TableActionIcon action="renew" :label="t('space.renew')" v-if="resource === 'tenants'" :disabled="pending || protectedRow(row)" @click="renewal = row; expiry = row.expireTime" />
-                  <TableActionIcon action="delete" :label="t('common.delete')" :hint="isRoot(row) ? t('departments.rootProtected') : undefined" :disabled="pending || protectedRow(row)" @click="act(row, 'delete')" />
+                  <TableActionIcon v-if="resource !== 'dict-items' || session.isSystem || (row.ownerScope === 'TENANT' && !row.isOverridden)" action="delete" :label="t('common.delete')" :hint="isRoot(row) ? t('departments.rootProtected') : undefined" :disabled="pending || protectedRow(row)" @click="act(row, 'delete')" />
                 </template>
               </RowActions>
             </template>

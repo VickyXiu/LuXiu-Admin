@@ -48,7 +48,7 @@ const expired = (row:OpenApiApp) => !!row.expireTime && Date.parse(row.expireTim
 function open(id?:string, view = false) {
   if (!view && !manage.value) return
   void perform(async () => {
-    endpoints.value = await directory(!!session.tenant?.isPlatform)
+    endpoints.value = await directory(session.isSystem)
     const app:OpenApiApp = id ? await request<OpenApiApp>(apps + '/' + id) : { status:initialStatus(session.dicts.common_status) }
     failure.value = undefined
     readonly.value = view

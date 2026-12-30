@@ -34,7 +34,7 @@ export function useBundleDrafts(props: { code?: string; languageName?: string; l
 
   async function compare(code: string, snapshot: LanguageBundle) {
     if (!snapshot.publishedVersion) {
-      published.set(code,{ texts:{} })
+      published.set(code,{ texts:{}, overriddenKeys:[] })
       unknown.delete(code)
       return
     }
@@ -47,6 +47,13 @@ export function useBundleDrafts(props: { code?: string; languageName?: string; l
       // 部分租户不能读取某语种的公开包；保留可用草稿，避免盲目发布。
       unknown.add(code)
     }
+  }
+
+  async function applyReset(code: string, result: LanguageBundle) {
+    drafts.set(code, result)
+    failures.delete(code)
+    published.delete(code)
+    await compare(code, result)
   }
 
   async function load(codes = ordered.value.map(lang => lang.code)) {
@@ -112,6 +119,6 @@ export function useBundleDrafts(props: { code?: string; languageName?: string; l
     return { successes, errors }
   }
 
-  return { drafts, primary, ordered, loading, failure, load, writeKey, includeInactive, pending, publish, unknown,
+  return { drafts, primary, ordered, loading, failure, load, writeKey, includeInactive, pending, publish, unknown, applyReset,
     retry: () => load([...new Set([...failures.keys(), ...unknown])]) }
 }

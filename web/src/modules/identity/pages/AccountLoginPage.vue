@@ -22,18 +22,18 @@ import AppearanceControls from '../../../components/AppearanceControls.vue'
 import { useSessionStore } from '../stores/sessionStore'
 import { siteLogoUrl, ApiError, displayError, isRequestCancelled, request } from '../../../utils/apiClient'
 
-type FieldKey = 'tenantId' | 'username' | 'password' | 'captcha'
+type FieldKey = 'username' | 'password' | 'captcha'
 
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
 const brand = computed(() => session.branding && { ...session.branding, ...session.brand })
-const choose = computed(() => brand.value?.allowTenantSelect && !brand.value.matched)
+const choose = computed(() => brand.value?.allowTenantSelect && !brand.value.matched && brand.value.tenants.length > 0)
 
 const tenantId = ref('')
 const initialCode = typeof route.query.tenantCode === 'string' ? route.query.tenantCode.trim() : undefined
 const selectedTenant = computed(() => brand.value?.tenants?.find(item => item.id === tenantId.value))
-const tenantCode = computed(()=>choose.value ? selectedTenant.value?.code : brand.value?.code || initialCode)
+const tenantCode = computed(() => brand.value?.matched ? brand.value.code : selectedTenant.value?.code)
 const providers = ref<ProviderOptions>({})
 const ldap = computed(()=>providers.value.providers?.filter(p=>p.providerType==='LDAP') ?? [])
 const oauth = computed(()=>oauthChoices(providers.value.providers ?? []))
@@ -46,12 +46,10 @@ const response = ref('')
 const errorState = ref<{ apiError?: ApiError; retryAfter?: number } | null>(null)
 const captchaFailure = ref<ApiError>()
 const busy = ref(false)
-const tenantIdInput = ref<{ focus?: () => void; $el?: HTMLElement }>()
 const usernameInput = ref<{ focus?: () => void; $el?: HTMLElement }>()
 const passwordInput = ref<{ focus?: () => void; $el?: HTMLElement }>()
 const captchaInput = ref<{ focus?: () => void; $el?: HTMLElement }>()
 const fieldErrorKeys = reactive<Record<FieldKey, string>>({
-  tenantId: '',
   username: '',
   password: '',
   captcha: '',
@@ -60,7 +58,6 @@ const fieldErrorKeys = reactive<Record<FieldKey, string>>({
 
 /** 字段级与页内错误均按翻译键实时派生，切换界面语言时现有错误提示即时刷新。 */
 const fieldErrors = computed<Record<FieldKey, string>>(() => ({
-  tenantId: fieldErrorKeys.tenantId ? t(fieldErrorKeys.tenantId) : '',
   username: fieldErrorKeys.username ? t(fieldErrorKeys.username) : '',
   password: fieldErrorKeys.password ? t(fieldErrorKeys.password) : '',
   captcha: captchaError.value,
@@ -113,7 +110,6 @@ const hasAnyError = computed(
   () =>
     Boolean(
       error.value ||
-        fieldErrorKeys.tenantId ||
         fieldErrorKeys.username ||
         fieldErrorKeys.password ||
         fieldErrorKeys.captcha,
@@ -134,7 +130,6 @@ function clearFieldError(field: FieldKey) {
 
 /** 重置全部字段级校验提示。 */
 function clearFieldErrors() {
-  fieldErrorKeys.tenantId = ''
   fieldErrorKeys.username = ''
   fieldErrorKeys.password = ''
   fieldErrorKeys.captcha = ''
@@ -156,10 +151,7 @@ watch(account, () => {
   accountMissing.value = false
   mailFailure.value = undefined
 })
-const enterprise = computed(() => {
-  const target = brand.value?.matched ? brand.value : brand.value?.tenants?.find(row => row.id === tenantId.value)
-  return !!tenantId.value && !!target && target.isPlatform === false
-})
+const enterprise = computed(() => !!tenantId.value && (brand.value?.matched || !!selectedTenant.value))
 async function forgotPassword() {
   if (!enterprise.value || sending.value || sent.value) return
   if (!account.value.trim()) {
@@ -233,8 +225,11 @@ async function init() {
   loading.value = true
   errorState.value = null
   try {
-    await session.loadBranding(controller.signal,initialCode)
-    tenantId.value = brand.value?.matched || initialCode ? brand.value?.tenantId ?? '' : ''
+    await session.loadBranding(controller.signal)
+    const initial = choose.value && initialCode
+      ? brand.value?.tenants.find(item => item.code === initialCode) : undefined
+    if (initial) await session.loadBranding(controller.signal, initial.code)
+    tenantId.value = brand.value?.matched ? brand.value.tenantId ?? '' : initial?.id ?? ''
     if (!external.value) await challenge()
     if (session.epoch > 0) void loadLanguages(controller.signal,tenantId.value,false,tenantCode.value || undefined).catch(() => {})
   } catch (e) {
@@ -243,8 +238,8 @@ async function init() {
   finally { loading.value = false }
 }
 async function selectTenant() {
-  clearFieldError('tenantId')
-  if (!choose.value || !tenantCode.value) return
+  if (!choose.value) return
+  const previous = brand.value?.tenantId
   loading.value=true
   errorState.value=null
   captcha.value=undefined
@@ -256,16 +251,16 @@ async function selectTenant() {
     if (!external.value) await challenge()
   } catch (e) {
     if (!controller.signal.aborted) {
-      tenantId.value=''
+      tenantId.value = previous && previous !== '0' ? previous : ''
       errorState.value={apiError:e instanceof ApiError?e:undefined}
     }
   } finally { loading.value=false }
 }
-watch([tenantCode,()=>choose.value ? tenantId.value : brand.value?.tenantId,()=>!!brand.value],async (_,__,cleanup)=>{
+watch([tenantCode,tenantId],async (_,__,cleanup)=>{
   providers.value={}
   method.value=''
   directory.value=false
-  if (!brand.value || (choose.value && (!tenantId.value || !tenantCode.value))) return
+  if (!enterprise.value) return
   const pending=new AbortController()
   cleanup(()=>pending.abort())
   try {
@@ -306,13 +301,12 @@ async function login(pass?: CaptchaPass) {
   }
   clearFieldErrors()
   errorState.value = null
-  if (choose.value && !tenantId.value) fieldErrorKeys.tenantId = 'space.selectTenant'
   if (!username.value.trim()) fieldErrorKeys.username = 'identity.login.enterUsername'
   if (!password.value) fieldErrorKeys.password = 'identity.login.enterPassword'
   if (!directory.value && external.value && !response.value) fieldErrorKeys.captcha = 'wave.challenge'
   else if (!directory.value && !external.value && !slide.value && brand.value.captchaEnabled && (!captcha.value || !response.value.trim())) fieldErrorKeys.captcha = 'identity.login.captchaRequired'
   if (hasAnyError.value) {
-    const target = fieldErrorKeys.tenantId ? tenantIdInput : fieldErrorKeys.username ? usernameInput :
+    const target = fieldErrorKeys.username ? usernameInput :
       fieldErrorKeys.password ? passwordInput : captchaInput
     target.value?.focus?.()
     return
@@ -376,21 +370,17 @@ async function login(pass?: CaptchaPass) {
         </header>
         <form class="login-form grid gap-4" novalidate @submit.prevent="login()">
           <div class="login-fields grid min-w-0 gap-4">
-            <div v-if="choose" class="login-field" :class="{ 'has-error': fieldErrors.tenantId }">
+            <div v-if="choose" class="login-field">
               <label for="login-tenant">{{ t('space.tenant') }}</label>
-              <AdaptiveSelect id="login-tenant" v-model="tenantId" ref="tenantIdInput" size="large" filterable
+              <AdaptiveSelect id="login-tenant" v-model="tenantId" clearable value-on-clear="" size="large" filterable
                 :filter="matchesNamedOption" :title="relationName(tenantId, selectedTenant?.name)"
-                :disabled="busy || loading || fetchingCode" :placeholder="t('space.selectTenant')" :aria-label="t('space.tenant')"
-                aria-required="true" :aria-invalid="fieldErrors.tenantId ? 'true' : 'false'"
-                :aria-describedby="fieldErrors.tenantId ? 'login-tenant-error' : undefined" @change="selectTenant">
+                :disabled="busy || loading || fetchingCode" :placeholder="t('identity.login.hostHint')" :aria-label="t('space.tenant')"
+                @change="selectTenant">
                 <t-option v-for="item in brand?.tenants" :key="item.id" :value="item.id"
                   :label="relationName(item.id, item.name) || '—'" :data-code="item.code">
                   {{ relationName(item.id, item.name) || '—' }}<span v-if="item.code" class="option-code"> · {{ item.code }}</span>
                 </t-option>
               </AdaptiveSelect>
-              <Transition name="form-feedback">
-                <p v-if="fieldErrors.tenantId" id="login-tenant-error" class="field-error" role="alert">{{ fieldErrors.tenantId }}</p>
-              </Transition>
             </div>
             <section v-if="oauth.length" class="other-login" :aria-label="t('authx.other')">
               <div class="external-buttons">

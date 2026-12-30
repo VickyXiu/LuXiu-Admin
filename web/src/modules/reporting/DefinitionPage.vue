@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { settingSource, useOverrides } from '../configuration/overrides'
 import { Alert as TAlert, Button as TButton, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
 import RowStatusSwitch from '../../components/RowStatusSwitch.vue'
 import TableActionIcon from '../../components/TableActionIcon.vue'
@@ -38,6 +39,7 @@ else labels.datasetId = 'reports.dataset'
 Object.assign(labels, { status:'common.status', updatedAt:'audit.updatedAt' })
 const list = ref<InstanceType<typeof PagedRecords>>()
 const { busy, perform, toggleStatus } = useRecordAction()
+const { canReset, restore } = useOverrides(busy)
 const edit = shallowRef<{ row?: Row; grants?: boolean }>()
 const form = ref<Row>({})
 const failure = shallowRef<Error>()
@@ -235,7 +237,7 @@ const intro = computed(() => {
         :disabled="busy || loading || !row.id || retired(row)" :toggle="next => toggle(row,next)" />
     </template>
     <template #code="{row}">{{ datasets && row.builtIn ? '—' : row.code }}</template>
-    <template #sourceType="{row}">{{ sourceName(row.sourceType) }}</template>
+    <template #sourceType="{row}">{{ sourceName(row.sourceType) }}<small v-if="!session.isSystem" class="block muted">{{ settingSource(row) }}</small></template>
     <template #grantedTenantIds="{ row }">{{ isPublic(row) ? t('insights.public') : row.grantedTenantIds?.length || t('reports.notGranted') }}</template>
     <template #datasetId="{ row }">{{ datasetName(row.datasetId) }}</template>
     <template #lifecycle="{row}">
@@ -248,6 +250,8 @@ const intro = computed(() => {
       <SysDict v-model="filters.status" mode="select" code="common_status" numeric clearable :placeholder="t('common.status')" :aria-label="t('common.status')" />
     </template>
     <template #actions="{ row }">
+      <TableActionIcon v-if="datasets && !session.isSystem" action="restore" :label="t('workspace.reset')"
+        :disabled="!canReset('report-datasets',row)" @click="restore('report-datasets',row,() => list?.load())" />
       <TableActionIcon action="grant" :label="t('reports.tenantGrant')" v-if="datasets" :disabled="busy" @click="open(row,true)" />
       <template v-else-if="print">
         <TableActionIcon action="preview" :label="t('common.preview')" :disabled="busy" @click="snapshot = { row, history:false }" />

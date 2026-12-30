@@ -34,7 +34,7 @@ beforeEach(()=>{
   api.mockReset()
   vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}))
   vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
-  useSessionStore().current={userId:'1',tenant:{id:'1',isPlatform:false},permissions:['settings.manage']} as Identity
+  useSessionStore().current={userId:'1',tenantId:'1',isSuperAdmin:false,tenant:{id:'1'},permissions:['settings.manage']} as Identity
   useSessionStore().dicts = {
     auth_provider_type:[{value:'LDAP',label:'Directory service'}],
     yes_no:[{label:'Yes',value:1},{label:'No',value:2}],

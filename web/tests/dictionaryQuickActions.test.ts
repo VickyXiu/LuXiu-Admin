@@ -32,7 +32,7 @@ beforeEach(()=>{
   resetQueries()
   setActivePinia(createPinia())
   const session=useSessionStore()
-  session.current={userId:'82',tenant:{id:'19',isPlatform:false},permissions:['dict.manage']} as Identity
+  session.current={userId:'82',tenantId:'19',isSuperAdmin:false,tenant:{id:'19'},permissions:['dict.manage']} as Identity
   session.dicts={common_status:statuses,yes_no:yesNo,[code]:[initial]}
   api.mockReset()
   vi.spyOn(MessagePlugin,'success').mockImplementation(async ()=>({close:vi.fn()}))
@@ -99,8 +99,8 @@ it('offers both actions when the list is empty and links to the exact type in an
 
 it.each([false,true])('validates required values, persists the correct owner and fills the original selection (multiple %s)',async multiple=>{
   const session=useSessionStore()
-  const isPlatform=!multiple
-  session.current={...session.current!,tenant:{...session.tenant!,isPlatform}}
+  const isSystem=!multiple
+  session.current={...session.current!,tenantId:isSystem?'0':'19',isSuperAdmin:isSystem,tenant:{...session.tenant!,id:isSystem?'0':'19'}}
   const result={id:'202',label:'Travel',value:multiple?'7':'TRAVEL',status:1}
   api.mockImplementation(async path=>path==='/dict-types'?catalog():path==='/dicts/all'?{...session.dicts,[code]:[initial,result]}:result)
   const view=mount(SysDict,{global,props:{...opts,multiple,numeric:multiple,modelValue:multiple?[0]:'0'}})
@@ -117,7 +117,7 @@ it.each([false,true])('validates required values, persists the correct owner and
   expect(modal.getComponent(SysDict).props('modelValue')).toBeUndefined()
   const input=(key:string)=>modal.get('input[aria-label="'+t(key)+'"]')
   expect(input('space.ownerScope').attributes('readonly')).toBeDefined()
-  expect((input('space.ownerScope').element as HTMLInputElement).value).toBe(t(isPlatform?'space.SYSTEM':'space.TENANT'))
+  expect((input('space.ownerScope').element as HTMLInputElement).value).toBe(t(isSystem?'space.SYSTEM':'space.TENANT'))
   await input('space.label').setValue(' Travel ')
   await input('dictionary.stored').setValue(multiple?'invalid':result.value)
   modal.getComponent(TInputNumber).vm.$emit('update:modelValue',0)
@@ -133,7 +133,7 @@ it.each([false,true])('validates required values, persists the correct owner and
   await flushPromises()
   expect(api.mock.calls.map(([path])=>path)).toEqual(['/dict-types','/dict-items','/dicts/all'])
   expect(api.mock.calls[1][1]).toEqual({method:'POST',body:{
-    dictTypeId:type.id,ownerScope:isPlatform?'SYSTEM':'TENANT',label:'Travel',value:result.value,orderNo:0,isDefault:false,status:1,
+    dictTypeId:type.id,ownerScope:isSystem?'SYSTEM':'TENANT',label:'Travel',value:result.value,orderNo:0,isDefault:false,status:1,
   }})
   expect(session.dicts[code]).toContainEqual(result)
   expect(view.emitted('change')).toEqual([[multiple?[0,7]:'TRAVEL']])

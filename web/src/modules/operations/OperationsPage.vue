@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { settingSource, useOverrides } from '../configuration/overrides'
 import { Button as TButton, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
 import LogTimeFilter from './LogTimeFilter.vue'
 import { clientLabels, clientWidths, logLabel, readable, taskLabel } from './logPresentation'
@@ -53,6 +54,7 @@ function onlineDetail(sid:string) {
 }
 const list = ref<InstanceType<typeof PagedRecords>>()
 const { busy, perform } = useRecordAction()
+const { canReset, restore } = useOverrides(busy)
 async function act(row: Row, kind:'kick'|'trigger'|'status', status?:number) {
   if (!manage.value || (kind === 'trigger' && !canRun(row)) || (kind === 'kick' && row.isCurrent)) return
   const epoch = session.epoch
@@ -92,7 +94,7 @@ async function act(row: Row, kind:'kick'|'trigger'|'status', status?:number) {
         {{ statusKeys[row.status] ? t(statusKeys[row.status]) : '—' }}
       </t-tag>
     </template>
-    <template #name="{row}">{{ taskLabel(row.code,row.name) }}</template>
+    <template #name="{row}">{{ taskLabel(row.code,row.name) }}<small v-if="!session.isSystem" class="block muted">{{ settingSource(row) }}</small></template>
     <template #lastMessage="{row}"><TaskMessage :message="row.lastMessage" /></template>
     <template #lastStatus="{row}"><TaskResult :status="row.lastStatus" /></template>
     <template #instanceLocal="{row}">{{ t(row.instanceLocal ? 'wave.local' : 'wave.cluster') }}</template>
@@ -102,6 +104,8 @@ async function act(row: Row, kind:'kick'|'trigger'|'status', status?:number) {
     <template #actions="{ row }">
       <TableActionIcon action="detail" :label="t('common.detail')" v-if="online" :disabled="busy" @click="onlineDetail(row.sid)" />
       <TableActionIcon action="end" :label="t('operations.onlineUsers.end')" v-if="online && manage" :disabled="busy || row.isCurrent" @click="act(row,'kick')" />
+      <TableActionIcon v-if="!online && !session.isSystem" action="restore" :label="t('workspace.reset')"
+        :disabled="!canReset('ops/tasks', row)" @click="restore('ops/tasks',row,refresh)" />
       <TableActionIcon action="history" :label="t('operations.history.title')" v-if="!online" @click="history = row" />
       <template v-if="!online && manage">
         <TableActionIcon action="schedule" :label="t('operations.schedule.edit')" :disabled="busy" @click="editor = row" />

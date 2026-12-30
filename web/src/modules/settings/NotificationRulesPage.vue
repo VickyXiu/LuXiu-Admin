@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RollbackIcon } from 'tdesign-icons-vue-next'
+import { settingSource, useOverrides } from '../configuration/overrides'
 import { Button as TButton, Checkbox as TCheckbox, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
 import RowStatusSwitch from '../../components/RowStatusSwitch.vue'
 import TableActionIcon from '../../components/TableActionIcon.vue'
@@ -28,6 +30,7 @@ const session = useSessionStore()
 const manage = computed(() => session.allowed('settings.manage'))
 const { data, loading, error, load } = useSnapshot<Rule[]>(path)
 const { busy, perform, toggleStatus } = useRecordAction()
+const { canReset, restore } = useOverrides(busy)
 const editing = shallowRef<Rule>()
 const draft = ref<RuleDraft>()
 const failure = shallowRef<Error>()
@@ -50,6 +53,14 @@ function edit(rule: Rule) {
   if (!manage.value || busy.value || !rule.businessType) return
   draft.value = ruleDraft(rule)
   editing.value = rule
+}
+function resetRule() {
+  return restore<Rule>('notification-rules', editing.value, async result => {
+    editing.value = result
+    draft.value = ruleDraft(result)
+    failure.value = undefined
+    await load()
+  })
 }
 function close() {
   editing.value = undefined
@@ -104,14 +115,14 @@ const { visible, pagination } = useLocalPagination(() => data.value)
   </PageHeader>
   <NotificationTemplates v-if="templates" ref="templateList" />
   <template v-else>
-  <div v-if="manage && !session.allowed('settings.view') && !session.tenant?.isPlatform" class="toolbar">
+  <div v-if="manage && !session.allowed('settings.view') && !session.isSystem" class="toolbar">
     <div class="inline-actions toolbar-actions"><SettingsOptions enterprise editable /></div>
   </div>
   <ListQueryError :error="error" retryable @retry="load()" />
   <section class="panel rule-list">
     <AdaptiveTable :loading="loading" :data="visible" row-key="businessType" data-card-below="780" :empty-text="t('common.noRecords')">
       <RecordColumn :title="t('settings.bizType')" min-width="155">
-        <template #default="{ row }"><b>{{ business(row.businessType) }}</b></template>
+        <template #default="{ row }"><b>{{ business(row.businessType) }}</b><small v-if="!session.isSystem" class="block muted">{{ settingSource(row) }}</small></template>
       </RecordColumn>
       <RecordColumn :title="t('common.status')" min-width="108">
         <template #default="{ row }">
@@ -157,8 +168,16 @@ const { visible, pagination } = useLocalPagination(() => data.value)
     </AdaptiveTable>
     <ListPagination jumper v-bind="pagination" />
   </section>
-  <DynamicFormDialog v-if="editing && draft" v-model="draft" open width="min(720px, calc(100dvw - 32px))" :title="business(editing.businessType)"
+  <DynamicFormDialog v-if="editing && draft" :key="String(editing.isOverridden)" v-model="draft" open width="min(720px, calc(100dvw - 32px))" :title="business(editing.businessType)"
     :columns="2" :fields="fields" :pending="busy" :error="failure" :confirm-label="t('common.save')" @submit="save" @close="close">
+    <template v-if="!session.isSystem" #before-fields>
+      <div class="full-line inline-actions">
+        {{ settingSource(editing) }}
+        <t-button theme="default" variant="outline" :disabled="!canReset('notification-rules',editing)" @click="resetRule">
+          <template #icon><RollbackIcon /></template>{{ t('workspace.reset') }}
+        </t-button>
+      </div>
+    </template>
     <template #after-fields>
       <t-checkbox v-if="editing.hasWebhookUrl" class="clear-webhook"
         v-model="draft.clearSavedUrl" :disabled="busy || draft.webhookEnabled !== false || !!draft.webhookUrl?.trim()">{{ t('notificationRules.clearUrl') }}</t-checkbox>

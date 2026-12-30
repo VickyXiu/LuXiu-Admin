@@ -13,7 +13,7 @@ export function useContentTranslations(resource: string) {
   const session = useSessionStore()
   const source = shallowRef<Row>({})
   const field = fields[resource]
-  const enterprise = computed(() => !session.tenant?.isPlatform && (resource === 'menus' || resource === 'dict-items' ||
+  const enterprise = computed(() => !session.isSystem && (resource === 'menus' || resource === 'dict-items' ||
     resource === 'dict-types' && (!source.value.id ||
       source.value.ownerScope === 'TENANT' && source.value.tenantId === session.tenant?.id)))
   const allowed = computed(() => !!field && session.allowed(enterprise.value

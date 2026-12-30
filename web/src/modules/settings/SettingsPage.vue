@@ -25,9 +25,10 @@ import { useSessionStore } from '../identity/stores/sessionStore'
 import { isChineseLocale, t } from '../localization/messages'
 import { activeLanguages, refreshLanguageOptions, type Language } from '../localization/activeLanguages'
 import { collectPaginatedItems, displayError, request, type Row } from '../../utils/apiClient'
-import { dateTime, fileSize } from '../../utils/displayFormatters'
+import { dateTime, fileSize, relationName } from '../../utils/displayFormatters'
 import { usePaginatedQuery } from '../../hooks/usePaginatedQuery'
 import { useTableTools } from '../../hooks/useTableTools'
+import { settingSource, useOverrides } from '../configuration/overrides'
 import { useRecordAction } from '../../hooks/useRecordAction'
 import { onPageVisit } from '../collaboration/activity'
 import RecordExport from '../../components/RecordExport.vue'
@@ -102,6 +103,11 @@ async function loadFileTargets() {
 const storageLabel = (code: string) => session.dicts.storage_provider?.find(item => item.value === code)?.label ?? '—'
 const bundle = ref<Pick<Language, 'code' | 'name'>>()
 const { busy: pending, confirmUpdate, toggleStatus } = useRecordAction()
+const { canReset, restore } = useOverrides(pending)
+const resetResource = resource === 'parameters' || resource === 'languages' || resource === 'lang-texts' ? resource : undefined
+const canEdit = (row?: Row) => canWrite.value && (resource !== 'parameters' || session.isSystem || !row ||
+  row.isTenantOverridable === true || (!row.builtIn && row.tenantId === session.current?.tenantId && !row.isOverridden))
+const targetName = (row: Row) => relationName(row.entityId, row.targetLabel) || '—'
 const saving = ref(false)
 const edit = ref<{ row?: Row }>()
 const form = ref<Row>({})
@@ -112,6 +118,9 @@ const probe = shallowRef<StorageProbe & { provider: string }>()
 const translations = texts ? useTranslationTargets(form) : undefined
 const fields = computed(() => {
   const base = formFields(resource, form.value, edit.value?.row, choices.value, session.dicts)
+  if (resource === 'parameters' && !session.isSystem && edit.value?.row?.builtIn) {
+    for (const field of base) if (field.key !== 'defaultValue') field.disabled = true
+  }
   return translations ? translations.fields(base) : base
 })
 const title = computed(() => files ? t('files.add') :
@@ -176,7 +185,10 @@ function display(key: string, row: Row) {
   }
   if (key === 'groupCode') return parameterGroupLabel(value)
   if (key === 'visibility') return session.dicts.file_visibility?.find(option => option.value === value)?.label?.trim() || '—'
-  if (key === 'source') return value ? t('wave.source' + value, {}, '—') : '—'
+  if (key === 'source') {
+    if (value === 'TENANT' && !row.isOverridden) return settingSource(row)
+    return value ? t('wave.source' + value, {}, '—') : '—'
+  }
   if (key === 'builtInValue' && row.isSecret) return value ? t('parameters.configured') : '—'
   if (key === 'publishedVersion') return String(value ?? '—')
   if (key === 'sizeBytes') return fileSize(value)
@@ -197,13 +209,13 @@ function display(key: string, row: Row) {
   return value || '—'
 }
 async function start(row?: Row) {
-  if (!canWrite.value || pending.value) return
+  if (!canEdit(row) || pending.value) return
   if (files) void policy.load()
-  if (row && resource === 'parameters') {
+  if (row && (resource === 'parameters' || texts)) {
     pending.value = true
     try {
       const detail = await request<Row>(itemPath(row))
-      if (detail?.id !== row.id) throw new Error(t('client.failed'))
+      if (detail?.id !== row.id || !canEdit(detail)) throw new Error(t('client.failed'))
       row = detail
     }
     catch (error) { showRequestError(error); return }
@@ -212,6 +224,7 @@ async function start(row?: Row) {
   failure.value = undefined
   const draft = initialForm(resource, row, session.dicts)
   if (translations && row) {
+    draft.targetLabel = targetName(row)
     const epoch = session.epoch
     pending.value = true
     try { await translations.prepare(draft) }
@@ -245,7 +258,7 @@ async function changed(code?: string) {
     try {
       if (languages) {
         catalog.value = []
-        await refreshLanguageOptions()
+        await refreshLanguageOptions(undefined, session.current?.tenantId)
       }
       await session.reloadTranslations()
     } catch (e) { showRequestError(e) }
@@ -253,7 +266,7 @@ async function changed(code?: string) {
 }
 const itemPath = (row: Row) => path + '/' + encodeURIComponent(row.id)
 async function save() {
-  if (!edit.value || saving.value || !canWrite.value) return
+  if (!edit.value || saving.value || !canEdit(edit.value.row)) return
   const row = edit.value.row
   saving.value = true
   failure.value = undefined
@@ -273,7 +286,7 @@ async function save() {
   }
   finally { saving.value = false }
 }
-const protectedRow = (row: Row) => row.builtIn || (languages && row.isDefault) || (storage && row.isDefault)
+const protectedRow = (row: Row) => row.builtIn || (!!resetResource && !session.isSystem && (row.tenantId !== session.current?.tenantId || row.isOverridden)) || (languages && row.isDefault) || (storage && row.isDefault)
 async function toggle(row: Row, enabled: boolean) {
   if (!canWrite.value || row.isDefault || !row.id || (!languages && !storage)) return
   const draft = initialForm(resource, row, session.dicts)
@@ -340,7 +353,7 @@ async function action(row: Row, kind: 'probe' | 'delete') {
       </t-button>
       <t-button theme="default" variant="outline" v-if="files && (session.allowed('file.view') || fileAction('purge') || fileAction('restore'))" @click="trash=true; policy.load()"><template #icon><Delete /></template>{{ t('wave.trash') }}</t-button>
       <t-button theme="default" variant="outline" v-if="resource === 'parameters' && session.allowed('settings.manage')" @click="$router.push('/open-api/settings')"><template #icon><Setting /></template>{{ t('openapi.settings.title') }}</t-button>
-      <SettingsOptions v-if="resource === 'parameters'" :enterprise="!session.tenant?.isPlatform" :editable="canWrite" @saved="load()" />
+      <SettingsOptions v-if="resource === 'parameters'" :enterprise="!session.isSystem" :editable="canWrite" @saved="load()" />
       <RecordExport v-if="resource === 'parameters'"
         :path="'/exports/' + resource" :name="resource" :filters="filters" :disabled="loading" />
       <TableRightToolbar :tools="tools" :loading="loading" @refresh="refresh" />
@@ -384,7 +397,13 @@ async function action(row: Row, kind: 'probe' | 'delete') {
             :disabled="!row.id || row.isDefault || pending || saving || loading" :toggle="next => toggle(row, next)" />
           <RowDefaultRadio v-else-if="key === 'isDefault'" :name="row.name" :selected="row.isDefault === true"
             :disabled="!canSetDefault(row)" @select="setDefault(row)" />
-          <span v-else-if="key === 'entityName'" class="table-badge"  :data-tone="row.entityName">{{ translationLabel(row.entityName) }}</span>
+          <template v-else-if="key === 'entityName'">
+            <span class="table-badge" :data-tone="row.entityName">{{ translationLabel(row.entityName) }}</span>
+            <small class="block muted" :title="targetName(row)">{{ targetName(row) }}</small>
+          </template>
+          <template v-else-if="!session.isSystem && ((languages && key === 'name') || (texts && key === 'content'))">
+            {{ display(key, row) }}<small class="block muted">{{ settingSource(row) }}</small>
+          </template>
           <span v-else-if="typeof row[key] === 'boolean' || key === 'valueType'" class="table-badge"
             :data-tone="row[key] === true ? 'yes' : undefined">{{ display(key, row) }}</span>
           <CodeSegments v-else-if="resource === 'parameters' && key === 'code'" class="setting-value" :value="row.code" />
@@ -406,10 +425,12 @@ async function action(row: Row, kind: 'probe' | 'delete') {
             </RowActions>
           </FileAccess>
           <RowActions v-else-if="!files">
-            <TableActionIcon action="edit" :label="t('common.edit')" v-if="canWrite" :disabled="pending" @click="start(row)" />
+            <TableActionIcon action="edit" :label="t('common.edit')" v-if="canWrite" :disabled="pending || !canEdit(row)" @click="start(row)" />
+            <TableActionIcon v-if="resetResource && !session.isSystem" action="restore" :label="t('workspace.reset')"
+              :disabled="loading || !canReset(resetResource, row)" @click="restore(resetResource, row, () => changed(row.code))" />
             <TableActionIcon action="bundle" :label="t('wave.bundle')" v-if="languages && canWrite" :disabled="loadingCatalog" @click="openBundle(row)" />
             <TableActionIcon action="test" :label="t('storage.test')" v-if="storage && canWrite" :disabled="pending" @click="action(row,'probe')" />
-            <TableActionIcon action="delete" :label="t('common.delete')" v-if="canWrite" :disabled="pending || protectedRow(row)" @click="action(row,'delete')" />
+            <TableActionIcon action="delete" :label="t('common.delete')" v-if="canWrite && !(texts && !session.isSystem && protectedRow(row))" :disabled="pending || protectedRow(row)" @click="action(row,'delete')" />
           </RowActions>
         </template>
       </RecordColumn>
@@ -433,6 +454,7 @@ async function action(row: Row, kind: 'probe' | 'delete') {
   <DynamicFormDialog v-if="edit" v-model="form" open :title="title" :fields="fields" :columns="files || texts ? 1 : 2"
     :pending="saving" :error="failure" :confirm-disabled="files && !file" :confirm-icon="files ? Upload : Check" :confirm-label="t(files ? 'common.upload' : 'common.save')" @close="close" @submit="save">
     <template #before-fields>
+      <p v-if="texts && edit.row" class="full-line muted">{{ t('translation.target') }} · {{ targetName(edit.row) }}</p>
       <UploadPolicy v-if="files" :policy="policy" />
       <div v-if="files" class="flex min-w-0 flex-wrap items-center gap-2">
         <input ref="filePicker" type="file" hidden :aria-label="t('files.local')" :disabled="saving || !policy.limits.value" @change="selectFile" />

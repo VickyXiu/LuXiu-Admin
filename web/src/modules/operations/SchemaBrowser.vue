@@ -13,7 +13,7 @@ import { onPageVisit, useSnapshot } from '../collaboration/activity'
 import { t } from '../localization/messages'
 import type { TableDiff } from '../../types/v1.generated'
 
-const { data, error, loading, load } = useSnapshot<TableDiff[]>('/ops/schema/tables')
+const { data, error, loading, load } = useSnapshot<TableDiff[]>('/operations/schema/tables')
 onPageVisit(() => load())
 const selected = ref('')
 const tables = computed(() => (data.value || []).map(row => ({

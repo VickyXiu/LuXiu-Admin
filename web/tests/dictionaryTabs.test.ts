@@ -259,7 +259,7 @@ it('字典类型开关独立于整行选择按钮，更新后保留当前选中�
   vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   const session = useSessionStore()
   const reload = vi.spyOn(session,'reloadDictionaries').mockResolvedValue(undefined)
-  session.current = { ...session.current!,tenant:{...session.current!.tenant, isPlatform:true} }
+  session.current = { ...session.current!,tenantId:'0',isSuperAdmin:true,tenant:{...session.tenant!,id:'0'} }
   await flushPromises()
   const target = host.findAll('.type-row')[1]
   expect(target.find('.choose .row-status-switch').exists()).toBe(false)
@@ -291,7 +291,7 @@ it('字典启停取原始详情并保留列表版本，拒绝枚举和跨类型�
   send.mockResolvedValueOnce({ ...item,isEnum:true })
   await expect(toggleDictionary(session,item,types[0])).rejects.toThrow()
   session.current!.isSuperAdmin = true
-  session.current!.tenant.isPlatform = true
+  session.current = { ...session.current!,tenantId:'0',isSuperAdmin:true,tenant:{...session.tenant!,id:'0'} }
   session.current!.permissions.push('dict.manage')
   send.mockResolvedValueOnce({ ...types[0],sysFlag:'N',status:2,version:4 }).mockResolvedValueOnce({})
   await toggleDictionary(session,{ ...types[0],status:2 })

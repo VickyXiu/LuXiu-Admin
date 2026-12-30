@@ -5,7 +5,7 @@ import { vNativeField } from '../../components/nativeField'
 import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import { computed, ref, watch } from 'vue'
 import { createReusableTemplate, useElementSize } from '@vueuse/core'
-import { CheckIcon as Check, CloseIcon as Close, BookIcon as Collection, Edit1Icon as EditPen, ViewListIcon as List, AddIcon as Plus, SendIcon as Promotion, SearchIcon as Search, ErrorCircleIcon as Warning } from 'tdesign-icons-vue-next'
+import { RollbackIcon, CheckIcon as Check, CloseIcon as Close, BookIcon as Collection, Edit1Icon as EditPen, ViewListIcon as List, AddIcon as Plus, SendIcon as Promotion, SearchIcon as Search, ErrorCircleIcon as Warning } from 'tdesign-icons-vue-next'
 import TableActionIcon from '../../components/TableActionIcon.vue'
 import { PageDialog } from '../../components/PageOverlays'
 import ListPagination from '../../components/ListPagination.vue'
@@ -14,7 +14,10 @@ import { usePageGuard } from '../../hooks/workspaceState'
 import { confirmFormClose } from '../../hooks/useUnsavedForm'
 import { useRequestError } from '../../hooks/useRequestError'
 import { useSessionStore } from '../identity/stores/sessionStore'
-import { t } from '../localization/messages'
+import { localeState, t } from '../localization/messages'
+import { selectLanguage } from '../localization/activeLanguages'
+import { useOverrides } from '../configuration/overrides'
+import type { LanguageBundle } from '../../types/v1.generated'
 import { languageLabel, useBundleDrafts } from './useBundleDrafts'
 import { builtInText, effectiveText, bundleTerms, isBuiltInKey, matchesTerm, type BundleLanguage, type Term, type TermStatus } from './bundleTerms'
 
@@ -23,7 +26,7 @@ const [DefineActions, BundleActions] = createReusableTemplate()
 const [DefineTranslation, Translation] = createReusableTemplate<{ cell: Term['cells'][number] }>()
 const emit = defineEmits<{ changed: [] }>()
 const { drafts, primary, ordered, loading, failure, load, writeKey, includeInactive, retry,
-  pending, publish, unknown } = useBundleDrafts(props)
+  pending, publish, unknown, applyReset } = useBundleDrafts(props)
 const incomplete = computed(() => loading.value || !!failure.value)
 const pendingNames = computed(() => pending.value.map(languageLabel).join(' · '))
 const publishError = ref('')
@@ -45,7 +48,24 @@ const busy = ref(false)
 const confirming = ref(false)
 const showError = useRequestError()
 const page = ref(1)
-const size = ref(useSessionStore().pagination.defaultSize)
+const session = useSessionStore()
+const size = ref(session.pagination.defaultSize)
+const { canReset, restore } = useOverrides(busy)
+function restoreBundle(code: string, key?: string) {
+  if (incomplete.value || (key !== undefined && key !== editor.value?.row?.key)) return
+  return restore<LanguageBundle>('bundle', drafts.get(code), async result => {
+    await applyReset(code, result)
+    const form = editor.value
+    if (form && key && form.row?.key === key) {
+      const value = effectiveText(code, key, result.texts)
+      form.values[code] = form.initial[code] = value
+      form.done = form.done.filter(item => item !== code)
+      form.errors = []
+    }
+    if (localeState.code === code) await selectLanguage(code, session.current?.tenantId)
+    emit('changed')
+  }, key)
+}
 const table = ref<{ $el: HTMLElement; setScrollTop: (value: number) => void }>()
 const { width } = useElementSize(computed(() => table.value?.$el))
 const combined = computed(() => !props.code || (width.value > 0 && width.value <= 820))
@@ -203,6 +223,10 @@ watch(() => props.languages, () => {
     <div class="bundle-top flex min-w-0 flex-wrap items-center justify-end gap-2" :class="{ 'toolbar-actions': !code }">
       <span v-if="pending.length" class="pending-names" :title="pendingNames">{{ pendingNames }}</span>
       <div class="inline-actions bundle-actions">
+        <t-button v-if="code && !session.isSystem" theme="default" variant="outline"
+          :disabled="incomplete || !canReset('bundle', drafts.get(code))" @click="restoreBundle(code)">
+          <template #icon><RollbackIcon /></template>{{ t('workspace.reset') }}
+        </t-button>
         <t-button theme="primary" :disabled="busy || incomplete" @click="edit()"><template #icon><Plus /></template>{{ t('wave.addKey') }}</t-button>
         <t-button theme="default" variant="outline" class="publish" :disabled="busy || loading || !pending.length" @click="publishChanges"><template #icon><Promotion /></template>
           {{ t('bundle.publishChanges') }} ({{ pending.length }})
@@ -302,7 +326,11 @@ watch(() => props.languages, () => {
             <b v-if="lang === primary && (!editor.row || editor.row.customKey)" aria-hidden="true">*</b>
           </span>
           <small v-if="!editor.values[lang.code]?.trim() && !builtInText(lang.code,editor.key)">{{ t('bundle.missing') }}</small>
-
+          <t-button v-if="editor.row && !session.isSystem" theme="default" variant="outline" size="small"
+            :disabled="incomplete || !canReset('bundle', drafts.get(lang.code), editor.row.key)"
+            @click="restoreBundle(lang.code, editor.row.key)">
+            <template #icon><RollbackIcon /></template>{{ t('workspace.reset') }}
+          </t-button>
         </header>
         <t-textarea v-native-field v-model="editor.values[lang.code]" :rows="2" :placeholder="t('translation.content')"
           :aria-label="languageLabel(lang)" :disabled="busy || editor.done.includes(lang.code)"

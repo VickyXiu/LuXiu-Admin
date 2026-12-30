@@ -38,7 +38,7 @@ beforeEach(()=>{
   api.mockReset()
   vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}))
   vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
-  useSessionStore().current={userId:'1',tenant:{id:'1',isPlatform:false},permissions:['settings.manage']} as Identity
+  useSessionStore().current={userId:'1',tenantId:'1',isSuperAdmin:false,tenant:{id:'1'},permissions:['settings.manage']} as Identity
 })
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks();MessagePlugin.closeAll()})
 it('resolves an existing region path exactly once, lazy loads enabled children and clears',async()=>{
@@ -245,7 +245,7 @@ it('recovers from a transient status error and shows the localized failure witho
 const key={businessType:'NOTICE_APPROVAL',channel:'EMAIL',language:'zh-CN'}
 const row={...key,enabled:true,variables:[{name:'title',description:'Subject'}],titleTemplate:'Original',bodyTemplate:'Body',version:6}
 async function templates(customized=true, channel='EMAIL', body='Sample'){
-  api.mockImplementation(async (url,o)=>url.endsWith('/preview')?{title:'Rendered',body}:url==='/notification-rules'?[]:o?.method?true:[{...row,channel,customized}])
+  api.mockImplementation(async (url,o)=>url.endsWith('/preview')?{title:'Rendered',body}:url==='/notification-rules'?[]:o?.method?true:[{...row,channel,id:'7601',customized,isOverridden:customized,canReset:customized}])
   const view=mount(NotificationRulesPage,{global})
   await flushPromises()
   await view.findAll('[role=tab]')[1].trigger('click')
@@ -291,7 +291,7 @@ it.each([true,false])('switches the exact notification template variant (customi
   await view.get('.row-status-switch').trigger('click')
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/notification-templates',{ method:'PUT',body:{
-    ...key,titleTemplate:row.titleTemplate,bodyTemplate:row.bodyTemplate,enabled:false,version:customized ? 6 : 0,
+    ...key,titleTemplate:row.titleTemplate,bodyTemplate:row.bodyTemplate,enabled:false,version:6,
   }})
 })
 it.each([true,false])('filters, inserts, previews and versions templates (customized=%s)',async customized=>{
@@ -316,13 +316,38 @@ it.each([true,false])('filters, inserts, previews and versions templates (custom
   expect(view.get('article').text()).toContain('Rendered')
   expect(api).toHaveBeenLastCalledWith('/notification-templates/preview',{method:'POST',body:{...key,titleTemplate:'{{title}}Original',bodyTemplate:'Body',variables:{}}})
   await clickAction(view,t('common.save'))
-  expect(api).toHaveBeenCalledWith('/notification-templates',{method:'PUT',body:expect.objectContaining({...key,version:customized?6:0,titleTemplate:'{{title}}Original'})})
-  expect(view.findAll('.table-action')).toHaveLength(1)
+  expect(api).toHaveBeenCalledWith('/notification-templates',{method:'PUT',body:expect.objectContaining({...key,version:6,titleTemplate:'{{title}}Original'})})
+  expect(view.get('[aria-label="'+t('workspace.reset')+'"]').attributes('disabled') !== undefined).toBe(!customized)
 })
+it('restores a notification template with its stable ID and reloads the exact template list', async () => {
+  const view = await templates(true)
+  await clickAction(view,t('workspace.reset'))
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/notification-templates/7601/reset',{method:'POST'})
+  expect(api.mock.calls.at(-1)?.[0]).toBe('/notification-templates')
+})
+
+it('restores the system regions, reloading the root and disabling a second reset', async () => {
+  let tenantId = '1'
+  api.mockImplementation(async url => {
+    if (url === statusPath) return {status:'IDLE'}
+    if (url === '/regions/reset') { tenantId = '0'; return true }
+    return [{...root,tenantId}]
+  })
+  const view = mount(RegionsPage,{global})
+  await flushPromises()
+  await clickAction(view,t('workspace.reset'))
+  await flushPromises()
+  expect(dialogs.confirmAction).toHaveBeenCalledWith(t('regions.confirmReset'),t('workspace.reset'),t('workspace.reset'))
+  expect(api.mock.calls.map(([url]) => url).filter(url => url !== statusPath)).toEqual(['/regions','/regions/reset','/regions'])
+  expect(api).toHaveBeenCalledWith('/regions/reset',{method:'POST'})
+  expect(view.findAll('button').find(el=>el.text()===t('workspace.reset'))?.attributes('disabled')).toBeDefined()
+})
+
 it('allows a viewer to preview but never save or restore',async()=>{
   useSessionStore().current!.permissions=['settings.view']
   const view=await templates()
-  expect(view.findAll('.table-action')).toHaveLength(1)
+  expect(view.get('[aria-label="'+t('workspace.reset')+'"]').attributes('disabled')).toBeDefined()
   await clickAction(view,t('common.view'))
   expect(view.get<HTMLTextAreaElement>('textarea').element.readOnly).toBe(true)
   expect(view.get('.modal').text()).toContain(t('common.close'))

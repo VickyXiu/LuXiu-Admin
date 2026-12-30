@@ -22,10 +22,10 @@ vi.mock('../src/utils/apiClient', async original => ({ ...await original<typeof 
   readPaginationConfiguration: () => ({ defaultSize: 10, maxSize: 100, options: [10, 100] }) }))
 const api = vi.mocked(request)
 const id = '912345678912345678'
-const local = { id: '1', isPlatform: false }
-const base = { id, userId: '2', tenant: local, permissions: ['dict.manage', 'role.manage', 'platform.tenants.manage'] }
+const local = { id: '1' }
+const base = { id, userId: '2', tenantId:local.id,isSuperAdmin:false,tenant: local, permissions: ['dict.manage', 'role.manage', 'system.tenants.manage'] }
 const option = { label: 'First', value: '0', tagType: 'success' }
-const menu = { id: '3', code: 'role', title: 'Roles', scope: 'COMMON', menuType: 'ROUTE', routePath: '/roles', visible: true, sortNo: 1 } as Menu
+const menu = { id: '3', code: 'role', title: 'Roles', superAdminOnly:false, menuType: 'ROUTE', routePath: '/roles', visible: true, sortNo: 1 } as Menu
 beforeEach(() => {
   setActivePinia(createPinia())
   const session = useSessionStore()
@@ -73,22 +73,23 @@ it.each([false,true])('uses the actual select and updates when tenant dictionari
   expect(view.emitted('change')?.at(-1)).toEqual([value])
   view.unmount()
 })
-it('hides platform routes and buttons in the tenant, and rejects enum and system item writes', () => {
+it('hides system routes and buttons in the tenant and only allows eligible dictionary overrides', () => {
   const session = useSessionStore()
-  const rows = [menu, { ...menu, menuType: 'BUTTON' }, { ...menu, scope: 'PLATFORM' },
-    { ...menu, permissionCode: 'platform.tenants.manage' }, { ...menu, routePath: '/unknown' }] as Menu[]
+  const rows = [menu, { ...menu, menuType: 'BUTTON' }, { ...menu, superAdminOnly:true },
+    { ...menu, permissionCode: 'system.tenants.manage' }, { ...menu, routePath: '/unknown' }] as Menu[]
   expect(contextMenu(rows, false, () => true).map(item => item.path)).toEqual(['/roles'])
   const item = { ownerScope: 'TENANT' }
   const type = { isTenant: 'Y' }
   expect(writable(session, 'dict-items', item, type)).toBe(true)
   expect(writable(session, 'dict-items', item, { ...type, isEnum: true })).toBe(false)
-  expect(writable(session, 'dict-items', { ownerScope: 'SYSTEM' }, type)).toBe(false)
+  expect(writable(session, 'dict-items', { ownerScope: 'SYSTEM' }, type)).toBe(true)
+  expect(writable(session, 'dict-items', { ownerScope: 'SYSTEM' }, {isTenant:'N'})).toBe(false)
   expect(writable(session, 'dict-types')).toBe(true)
   expect(writable(session, 'dict-types',{ownerScope:'SYSTEM'})).toBe(false)
   expect(writable(session, 'dict-types',{ownerScope:'TENANT',tenantId:local.id})).toBe(true)
   expect(writable(session, 'dict-types',{ownerScope:'TENANT',tenantId:'another'})).toBe(false)
   expect(writable(session, 'tenants')).toBe(false)
-  session.current = { ...session.current!, tenant:{ ...session.current!.tenant, isPlatform:true } }
+  session.current = { ...session.current!, tenantId:'0',isSuperAdmin:true,tenant:{...session.tenant!,id:'0'} }
   expect(writable(session, 'dict-items', item, type)).toBe(false)
   expect(writable(session, 'dict-items', { ownerScope: 'SYSTEM' }, type)).toBe(true)
 })
@@ -124,7 +125,7 @@ it('prefers enabled dictionary defaults on creation and keeps required enums emp
 it('role editor only checks the actual grants, omits platform children and requires custom departments', async () => {
   const row = { id, name: 'Example', code: 'test', version: 3, sortNo: 0, dataScope: 5, menuIds: ['3'], status: 1, customOrgIds: [] }
   api.mockResolvedValueOnce(row).mockResolvedValueOnce([{ id, name: 'Dept' }]).mockResolvedValueOnce([
-    { ...menu, children: [{ ...menu, menuType: 'BUTTON', title: 'Add', id: '4' }, { ...menu, scope: 'PLATFORM', id: '5', title: 'Blocked' }] },
+    { ...menu, children: [{ ...menu, menuType: 'BUTTON', title: 'Add', id: '4' }, { ...menu, superAdminOnly:true, id: '5', title: 'Blocked' }] },
   ])
   const view = mount(RecordEditor, { props: { resource: 'roles', target: row },
     global: { stubs: { PageDialog: { template: '<div><slot/><slot name="footer"/></div>' } } } })
@@ -173,7 +174,7 @@ async function newForm(resource: Resource, attachTo?:HTMLElement) {
 
 it.each([['menus','title'],['positions','name']] as const)('%s 新建时只在首个必填字段下报错并移入焦点', async (resource, key) => {
   useSessionStore().current = {
-    ...base, tenant:{...local,isPlatform:true}, permissions:['menus.manage','position.manage'],
+    ...base, tenantId:'0',isSuperAdmin:true,tenant:{...local,id:'0'}, permissions:['menus.manage','position.manage'],
   } as unknown as Identity
   const { view } = await newForm(resource, document.body)
   try {
@@ -200,7 +201,7 @@ it('审计主体名称与本地化类型相同时仅展示一份', async () => {
 })
 
 it('requires an administrator name and either a package or explicit menu grants when creating tenants',async()=>{
-  useSessionStore().current={...base,tenant:{...local,isPlatform:true}} as unknown as Identity
+  useSessionStore().current={...base,tenantId:'0',isSuperAdmin:true,tenant:{...local,id:'0'}} as unknown as Identity
   api.mockImplementation(async (path:string)=>path==='/tenant-packages/grantable-menus' ? [menu] :
     path==='/tenant-packages' ? {items:[],total:0,page:1,pageSize:10} : {id})
   const view=mount(RecordEditor,{props:{resource:'tenants'},
@@ -241,7 +242,7 @@ it('starts without a tenant type and only reveals connection fields for a dedica
 it('retains a dedicated tenant on edit and hides the new administrator section',async () => {
   const tenant = { id:'21', code:'west', name:'West', tenantType:2, status:2, version:8 }
   const session = useSessionStore()
-  session.current = { ...base, tenant:{...local,isPlatform:true} } as unknown as Identity
+  session.current = { ...base, tenantId:'0',isSuperAdmin:true,tenant:{...local,id:'0'} } as unknown as Identity
   api.mockResolvedValueOnce(tenant)
   const view = mount(RecordEditor, { props:{resource:'tenants',target:tenant},
     global:{stubs:{PageDialog:{template:'<div><slot/></div>'}}} })
@@ -267,7 +268,7 @@ it('prefers enabled defaults to suggestions and leaves scope empty when no role 
 
 it('applies a selected no option to menu flags and clears the missing grant error after package selection', async () => {
   const session = useSessionStore()
-  session.current = {...base,tenant:{...local,isPlatform:true}} as unknown as Identity
+  session.current = {...base,tenantId:'0',isSuperAdmin:true,tenant:{...local,id:'0'}} as unknown as Identity
   session.dicts.yes_no = [{value:'1',label:'Yes'}, {value:'2',label:'No',isDefault:true}]
   const {view} = await newForm('menus')
   for (const key of ['visible','keepAlive','affixTab']) {

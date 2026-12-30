@@ -54,13 +54,13 @@ async function click(view:VueWrapper, key:string) {
 }
 
 enableAutoUnmount(afterEach)
-function identity(permissions:string[], isPlatform=true) {
-  useSessionStore().current = { userId:'1', tenant:{ id, isPlatform }, permissions } as Identity
+function identity(permissions:string[], isSystem=true) {
+  useSessionStore().current = { userId:'1', tenantId:isSystem?'0':id,isSuperAdmin:isSystem,tenant:{id:isSystem?'0':id}, permissions } as Identity
 }
 beforeEach(() => {
   vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   setActivePinia(createPinia())
-  identity(['ops.view','ops.manage','platform.tenants.manage','audit.view','platform.packages.manage'])
+  identity(['ops.view','ops.manage','system.tenants.manage','audit.view','system.packages.manage'])
   localeState.code = 'en-US'
   api.mockReset()
   vi.stubGlobal('matchMedia', () => ({ matches:false, addEventListener() {}, removeEventListener() {} }))
@@ -250,6 +250,33 @@ it('retrieves and updates retention policy, then explicitly runs archive', async
   expect(api).toHaveBeenCalledWith('/audit/archive-settings/run',{method:'POST'})
   expect(view.get('.modal').text()).toContain(t('common.close'))
 })
+it('restores the archive policy in place, validates the time range and leaves the schedule unchanged on blank input',async () => {
+  identity(['ops.view','ops.manage','audit.view'],false)
+  const policy = { version:6,auditRetentionDays:60,runtimeRetentionDays:7,autoArchiveEnabled:true,
+    openApiRetentionDays:45,taskRetentionDays:30,auditEnabled:true,runtimeEnabled:true,openApiEnabled:false,taskEnabled:true,
+    runAt:'04:10',isOverridden:true,canReset:true }
+  api.mockImplementation(async path => path.endsWith('/reset') ? {...policy, version:8,runAt:'03:40',isOverridden:false,canReset:false}
+    : path.endsWith('settings') ? policy : path.endsWith('limits') ? { minDays:2,maxDays:360,sources:[] } : page())
+  const view = mount(EventLogPage,{global})
+  await flushPromises()
+  await click(view,'audit.archiveSettings')
+  await click(view,'workspace.reset')
+  expect(api).toHaveBeenCalledWith('/audit/archive-settings/reset',{method:'POST'})
+  expect(button(view,'workspace.reset').attributes('disabled')).toBeDefined()
+  const input = view.get<HTMLInputElement>('input[placeholder="HH:mm"]')
+  expect(input.element.value).toBe('03:40')
+  expect(input.element.required).toBe(false)
+  await input.setValue('24:00')
+  await view.get('form.form-grid').trigger('submit')
+  await flushPromises()
+  expect(view.text()).toContain(t('wave.runAtInvalid'))
+  expect(api.mock.calls.some(([,opt]) => opt?.method === 'PUT')).toBe(false)
+  await input.setValue('  ')
+  await view.get('form.form-grid').trigger('submit')
+  await flushPromises()
+  expect(api).toHaveBeenCalledWith('/audit/archive-settings',{method:'PUT',body:expect.objectContaining({version:8,runAt:null})})
+})
+
 it('restricts downloads to the notice attachment endpoint, even without file permissions', async () => {
   identity([],false)
   const blob = new Blob(['test'])
@@ -488,7 +515,7 @@ it('exports the submitted filters, ignoring later unsubmitted text changes', asy
 it.each([['zh-CN','公告预约发布扫描'],['en-US','Scheduled notice publication']])('shows the same task in the runtime list and detail in %s', async (code,name) => {
   localeState.code = code
   useSessionStore().dicts.access_realm = [
-    {value:'PLATFORM',label:code === 'zh-CN' ? '平台' : 'Platform'},
+    {value:'SYSTEM',label:code === 'zh-CN' ? '系统' : 'System'},
     {value:'TENANT',label:code === 'zh-CN' ? '企业' : 'Tenant'},
   ]
   const log = {id,logType:'RUNTIME',action:'SCHEDULED',resource:'notice_publish',detail:'SUCCESS'}
@@ -501,7 +528,7 @@ it.each([['zh-CN','公告预约发布扫描'],['en-US','Scheduled notice publica
   expect(log.resource).toBe('notice_publish')
   const realm = view.findAllComponents(AdaptiveSelect).find(s=>s.props('placeholder')===t('wave.realm'))!
   expect(selectOptions(realm).map(o => o.label)).toEqual(
-    code === 'zh-CN' ? ['平台','企业'] : ['Platform','Tenant'])
+    code === 'zh-CN' ? ['系统','企业'] : ['System','Tenant'])
   useSessionStore().dicts = {access_realm:[{value:'TENANT',label:'Custom realm'}]}
   await flushPromises()
   expect(selectOptions(realm).map(o => o.label)).toEqual(['Custom realm'])
@@ -519,7 +546,7 @@ it('queries runtime logs with time and level filters without exposing audit expo
 })
 
 it.each([undefined,'','   '])('keeps the tenant ID out of the grant dialog title with missing name %s',async name=>{
-  identity(['platform.tenants.view'])
+  identity(['system.tenants.view'])
   api.mockImplementation(async url => {
     if (url === '/tenants') return page({id,name,status:1})
     if (url.endsWith('grantable-menus')) return tree
@@ -537,7 +564,7 @@ it.each([undefined,'','   '])('keeps the tenant ID out of the grant dialog title
   view.unmount()
 })
 it.each([true,false])('opens tenant grants in place and respects write permission (%s)',async manage=>{
-  identity(['platform.tenants.view',...(manage ? ['platform.tenants.manage'] : [])])
+  identity(['system.tenants.view',...(manage ? ['system.tenants.manage'] : [])])
   api.mockImplementation(async url => {
     if (url === '/tenants') return page({id,name:'Customer',status:1})
     if (url.endsWith('grantable-menus')) return tree

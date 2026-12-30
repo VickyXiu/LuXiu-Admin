@@ -8,7 +8,7 @@ import { loadLanguages, invalidateLanguages } from '../../localization/activeLan
 import { localeState, t } from '../../localization/messages'
 
 export interface ListSearchState { filters: Row; page: number; size: number; requestedSize?: number }
-export interface Tenant { id: string; name: string; code: string; host?: string; isPlatform?: boolean; tenantType?: number; status?: number; logo?: string; title?: string; viceTitle?: string; watermark?: string; loginBackground?: string | null }
+export interface Tenant { id: string; name: string; code: string; host?: string; tenantType?: number; status?: number; logo?: string; title?: string; viceTitle?: string; watermark?: string; loginBackground?: string | null }
 export interface Branding extends Omit<Tenant, 'id'> {
   matched: boolean; tenantId?: string; allowTenantSelect: boolean; tenants: Tenant[]
   copyright?: string; icp?: string; captchaEnabled?: boolean; captchaMode?: string; siteKey?: string
@@ -18,17 +18,16 @@ export interface Identity extends Pick<MeInfo, 'siteTitle' | 'defaultPageSize' |
   gender?: number; hasAvatar?: boolean; emailVerified?: boolean
   userId: string; account: string; realName: string; nickName?: string; avatar?: string; phone?: string; email?: string
   accountType: number; isSuperAdmin: boolean; mustChangePassword: boolean; orgId?: string; orgName?: string
-  tenant: Tenant; originTenantId: string; canSwitchTenant: boolean; permissions: string[]
+  tenant: Tenant; tenantId: string; originTenantId: string; actingTenant?: Tenant | null; canSwitchTenant: boolean; permissions: string[]
 }
 export interface Menu {
   keepAlive?: boolean
   affixTab?: boolean
   url?: string; openMode?: string; reportId?: string
   status?: number
-  adminOnly?: boolean
   builtIn?: boolean
   hasCustomTranslation?: boolean
-  id: string; parentId?: string; component?: string; code: string; title: string; titleKey?: string; icon?: string; revoked?: boolean; scope: 'PLATFORM' | 'COMMON'
+  id: string; parentId?: string; component?: string; code: string; title: string; titleKey?: string; icon?: string; superAdminOnly: boolean
   menuType: 'GROUP' | 'ROUTE' | 'BUTTON' | 'EXTERNAL' | 'REPORT'; routePath?: string; permissionCode?: string; sortNo: number; visible: boolean; children?: Menu[]
 }
 export interface DictOption {
@@ -47,11 +46,18 @@ export function initialChoice<T extends boolean | string>(options: DictOption[] 
 type Dictionary = Record<string, DictOption[]>
 type Ticket = Omit<LoginResult, 'user'> & { user?: Identity }
 
+export function inPermissionDomain(code: string | undefined, superAdmin: boolean) {
+  return superAdmin || !(code?.startsWith('system.') || code === 'menus.manage')
+}
+
 export const useSessionStore = defineStore('session', () => {
   const current = shallowRef<Identity | null>(null)
   const refreshToken = computed(() => getRefreshToken())
   const tenant = computed(() => current.value?.tenant)
-  const inOriginTenant = computed(() => !!current.value && current.value.originTenantId === current.value.tenant.id)
+  const isSystem = computed(() => current.value?.tenantId === '0')
+  const isSuperAdmin = computed(() => current.value?.isSuperAdmin === true)
+  const actingTenant = computed(() => current.value?.actingTenant)
+  const inOriginTenant = computed(() => !!current.value && current.value.originTenantId === current.value.tenantId)
   const siteTitle = computed(() => tenant.value?.title?.trim() || current.value?.siteTitle?.trim())
   const pagination = computed(() => readPaginationConfiguration({
     defaultSize: current.value?.defaultPageSize, maxSize: current.value?.maxPageSize,
@@ -76,18 +82,19 @@ export const useSessionStore = defineStore('session', () => {
   // 隐含的列表查看权限不能用于下载、库选或文件写操作。
   function directlyAllowed(...codes:string[]) {
     const user = current.value
-    return !!user && !user.mustChangePassword && codes.some(code => user.directPermissions?.includes(code))
+    return !!user && !user.mustChangePassword && codes.some(code => inPermissionDomain(code, isSuperAdmin.value) && user.directPermissions?.includes(code))
   }
   function allowed(permission?: string) {
     const user = current.value
     if (!user) return false
     if (!permission) return true
-    if (user.mustChangePassword || (permission.startsWith('platform.') && !user.tenant.isPlatform)) return false
+    if (user.mustChangePassword || !inPermissionDomain(permission, isSuperAdmin.value)) return false
     return user.permissions?.includes(permission) === true
   }
   function clear() {
     epoch.value++
     invalidateLanguages()
+    localeState.texts = {}
     loading = undefined
     current.value = null
     menus.value = []
@@ -99,7 +106,10 @@ export const useSessionStore = defineStore('session', () => {
   }
   async function loadBranding(signal?: AbortSignal, tenantCode?: string) {
     const result = await request<Branding>('/auth/tenant-branding', { query: { host: location.hostname, tenantCode }, signal })
-    if (!signal?.aborted) branding.value = result
+    if (signal?.aborted) return
+    const choices = !result.matched && result.allowTenantSelect
+      ? result.tenants ?? await request<Tenant[]>('/auth/tenants', { signal }) : []
+    if (!signal?.aborted) branding.value = { ...result, tenants: choices.filter(item => item.id && item.id !== '0') }
   }
   function contextQuery<T>(path: '/menus/my' | '/dicts/all') {
     return queryClient.fetchQuery({
@@ -146,7 +156,7 @@ export const useSessionStore = defineStore('session', () => {
     const generation = epoch.value
     const me = await request<MeInfo>('/auth/me')
     if (generation !== epoch.value || revision !== defaultsRevision || !current.value) return
-    if (me?.tenant?.id !== active.tenant.id || me.userId !== active.userId) throw new Error(t('client.failed'))
+    if (me?.tenantId !== active.tenantId || me.tenant?.id !== active.tenantId || me.userId !== active.userId) throw new Error(t('client.failed'))
     const { siteTitle, defaultPageSize, maxPageSize, watermarkConfig } = me
     const policy: Partial<Identity> = {}
     if (me.logoutMode === 'BOTH' || me.logoutMode === 'CURRENT' || me.logoutMode === 'ALL') policy.logoutMode = me.logoutMode
@@ -161,9 +171,9 @@ export const useSessionStore = defineStore('session', () => {
     loading = (async () => {
       const user = supplied ?? await request<Identity>('/auth/me')
       if (revision !== epoch.value) return null
-      if (!user?.tenant?.id || !user.userId) throw new Error(t('client.failed'))
+      if (!user?.tenantId || user.tenant?.id !== user.tenantId || !user.userId) throw new Error(t('client.failed'))
       if (!current.value && !user.mustChangePassword) {
-        await loadLanguages(undefined, user.tenant.id, user.originTenantId === user.tenant.id).catch(() => {})
+        await loadLanguages(undefined, user.tenantId, user.originTenantId === user.tenantId).catch(() => {})
         if (revision !== epoch.value) return null
       }
       const [tree, dictionary] = user.mustChangePassword ? [[], {}] as const :
@@ -172,7 +182,7 @@ export const useSessionStore = defineStore('session', () => {
       menus.value = tree ? [...tree] : []
       menuUnavailable.value = tree === null
       dicts.value = dictionary
-      branding.value = { ...user.tenant, matched: true, tenantId: user.tenant.id, allowTenantSelect: false, tenants: [] }
+      branding.value = { ...user.tenant, matched: true, tenantId: user.tenantId, allowTenantSelect: false, tenants: [] }
       current.value = user
       return user
     })()
@@ -185,7 +195,7 @@ export const useSessionStore = defineStore('session', () => {
     const revision = epoch.value
     try {
       const user = await loadContext(ticket.user)
-      if (!user || (expected && user.tenant.id !== expected)) throw new Error(t('client.failed'))
+      if (!user || (expected && user.tenantId !== expected)) throw new Error(t('client.failed'))
       return user
     } catch (error) {
       if (revision === epoch.value) clear()
@@ -204,6 +214,7 @@ export const useSessionStore = defineStore('session', () => {
   }
   async function changeTenant(tenantId: string, enter?: (user: Identity) => Promise<unknown>) {
     if (!current.value?.canSwitchTenant || !tenantId || tenantId === tenant.value?.id) return
+    if (tenantId === '0' && !(isSuperAdmin.value && actingTenant.value)) return
     if (changing || loggingOut.value) return
     changing = true
     try {
@@ -227,7 +238,7 @@ export const useSessionStore = defineStore('session', () => {
     try {
       const user = current.value
       const generation = epoch.value
-      if (language && user && !user.mustChangePassword && user.originTenantId === user.tenant.id) {
+      if (language && user && !user.mustChangePassword && user.originTenantId === user.tenantId) {
         await request('/account/language', { method:'PUT', body: { code:language } })
         if (epoch.value !== generation) return false
       }
@@ -236,7 +247,7 @@ export const useSessionStore = defineStore('session', () => {
       return true
     } finally { loggingOut.value = false }
   }
-  return { current, tenant, inOriginTenant, siteTitle, brand, pagination, refreshDefaults, refreshToken, branding, menus, dicts, epoch, switching, loggingOut, loadBranding, allowed, directlyAllowed, clear, login, externalLogin, logout,
+  return { current, tenant, isSystem, isSuperAdmin, actingTenant, inOriginTenant, siteTitle, brand, pagination, refreshDefaults, refreshToken, branding, menus, dicts, epoch, switching, loggingOut, loadBranding, allowed, directlyAllowed, clear, login, externalLogin, logout,
     changeTenant, changePassword, refresh, reloadMenus, menuUnavailable, reloadDictionaries, reloadTranslations,
     listSearch }
 })

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RollbackIcon } from 'tdesign-icons-vue-next'
+import { settingSource, useOverrides } from '../configuration/overrides'
 import { Button as TButton, MessagePlugin } from 'tdesign-vue-next'
 import { PageDialog } from '../../components/PageOverlays'
 import { logLabel } from './logPresentation'
@@ -13,9 +15,12 @@ import { useSessionStore } from '../identity/stores/sessionStore'
 import { t } from '../localization/messages'
 
 const emit = defineEmits<{ archived:[] }>()
-const manage = useSessionStore().allowed('ops.manage')
+const session = useSessionStore()
+const manage = session.allowed('ops.manage')
+const current = ref<LogArchiveSetting>()
 const path = '/audit/archive-settings'
 const { busy, perform } = useRecordAction()
+const { canReset, restore } = useOverrides(busy)
 const open = ref(false)
 const form = ref<{[K in keyof ArchiveInput]?: ArchiveInput[K] | null}>({})
 const last = ref('')
@@ -30,20 +35,25 @@ const fields = computed<FormField[]>(() => [
     { key:key + 'Enabled', label:t(name), kind:'switch' },
     { key:key + 'RetentionDays', label:t(days), kind:'integer', min:limits.value.minDays, max:limits.value.maxDays, required:true },
   ]),
-  { key:'runAt', required:true, label:t('wave.runAt'), placeholder:'HH:mm', validate:v => !v || /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)) ? '' : t('wave.runAt') },
+  { key:'runAt', label:t('wave.runAt'), placeholder:'HH:mm',
+    validate:v => !String(v ?? '').trim() || /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v).trim()) ? '' : t('wave.runAtInvalid') },
   { key:'autoArchiveEnabled', label:t('monitor.autoArchive'), kind:'switch' },
 ])
 function edit() {
   void perform(async () => {
     const [settings, policy] = await Promise.all([request<LogArchiveSetting>(path), request<ArchiveLimits>(path + '/limits')])
-    const { auditRetentionDays, runtimeRetentionDays, autoArchiveEnabled, lastArchivedAt, version,
-      openApiRetentionDays, taskRetentionDays, auditEnabled, runtimeEnabled, openApiEnabled, taskEnabled, runAt } = settings
     limits.value = policy
-    form.value = { auditRetentionDays, runtimeRetentionDays, autoArchiveEnabled, version,
-      openApiRetentionDays, taskRetentionDays, auditEnabled, runtimeEnabled, openApiEnabled, taskEnabled, runAt }
-    last.value = dateTime(lastArchivedAt ?? undefined)
+    showSettings(settings)
     open.value = true
   })
+}
+function showSettings(settings: LogArchiveSetting) {
+  current.value = settings
+  const { auditRetentionDays, runtimeRetentionDays, autoArchiveEnabled, lastArchivedAt, version,
+    openApiRetentionDays, taskRetentionDays, auditEnabled, runtimeEnabled, openApiEnabled, taskEnabled, runAt } = settings
+  form.value = { auditRetentionDays, runtimeRetentionDays, autoArchiveEnabled, version,
+    openApiRetentionDays, taskRetentionDays, auditEnabled, runtimeEnabled, openApiEnabled, taskEnabled, runAt }
+  last.value = dateTime(lastArchivedAt ?? undefined)
 }
 function save() {
   if (!manage) return
@@ -53,7 +63,7 @@ function save() {
     return
   }
   void perform(async () => {
-    await request(path,{ method:'PUT', body:{ ...form.value } })
+    await request(path,{ method:'PUT', body:{ ...form.value, runAt:value.runAt?.trim() || null } })
     open.value = false
     MessagePlugin.success(t('common.saved'))
   })
@@ -76,9 +86,14 @@ function run() {
       <t-button theme="primary" @click="summary = undefined"><template #icon><CloseIcon /></template>{{ t('common.close') }}</t-button>
     </template>
   </PageDialog>
-  <DynamicFormDialog v-if="open" v-model="form" open :columns="2" :readonly="!manage" :title="t('audit.archiveTitle')" :fields="fields"
+  <DynamicFormDialog v-if="open" :key="String(current?.isOverridden)" v-model="form" open :columns="2" :readonly="!manage" :title="t('audit.archiveTitle')" :fields="fields"
     :pending="busy" @close="open = false" @submit="save">
     <template #before-fields>
+      <div v-if="current && !session.isSystem" class="full-line inline-actions">
+        {{ settingSource(current) }}
+        <t-button theme="default" variant="outline" :disabled="!canReset('audit/archive-settings',current)"
+          @click="restore('audit/archive-settings',current,showSettings)"><template #icon><RollbackIcon /></template>{{ t('workspace.reset') }}</t-button>
+      </div>
       <div class="full-line">{{ t('audit.archivedAt') }} · {{ last }} · {{ limits.timeZone }}
         <p>{{ t('audit.archiveLimits',{ min:limits.minDays, max:limits.maxDays, size:limits.batchSize, seconds:limits.maxRunSeconds }) }}<template v-if="limits.sources?.length"> · {{ limits.sources.map(logLabel).join(' / ') }}</template></p>
       </div>

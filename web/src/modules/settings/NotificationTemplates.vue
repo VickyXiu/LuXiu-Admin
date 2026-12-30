@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { settingSource, useOverrides } from '../configuration/overrides'
 import { Button as TButton, Input as TInput, Option as TOption, Switch as TSwitch, Tag as TTag, Textarea as TTextarea, MessagePlugin } from 'tdesign-vue-next'
 import { vNativeField } from '../../components/nativeField'
 import { CheckIcon as Check, CloseIcon as Close, AddIcon as Plus, RefreshIcon as RefreshRight, SearchIcon as Search, BrowseIcon as View } from 'tdesign-icons-vue-next'
@@ -27,6 +28,7 @@ const manage = computed(() => session.allowed('settings.manage'))
 const path = '/notification-templates'
 const { data, load, error, loading } = useSnapshot<NotificationTemplateView[]>(path)
 const { busy, perform, toggleStatus } = useRecordAction()
+const { canReset, restore } = useOverrides(busy)
 const filters = ref({language:localeState.code,channel:'',businessType:''})
 const types = ref<string[]>([])
 const channels = ref<string[]>([])
@@ -57,7 +59,7 @@ usePageGuard(dirty,()=>busy.value)
 watch(()=>[draft.value?.titleTemplate,draft.value?.bodyTemplate],()=>{ preview.value = undefined })
 function templateInput(row: NotificationTemplateView) {
   const {titleTemplate,bodyTemplate,enabled,remark} = row
-  return {...identity(row),titleTemplate,bodyTemplate,enabled,remark,version:row.customized ? row.version : 0}
+  return {...identity(row),titleTemplate,bodyTemplate,enabled,remark,version:row.version}
 }
 async function toggle(row: NotificationTemplateView, enabled: boolean) {
   if (!manage.value) return
@@ -135,7 +137,7 @@ const { visible, pagination } = useLocalPagination(() => data.value?.map(row => 
       <RecordColumn :title="t('common.language')" col-key="language" width="124" />
       <RecordColumn :title="t('templates.subject')" col-key="titleTemplate" min-width="208" />
       <RecordColumn :title="t('common.source')" width="134">
-        <template #default="{row}"><t-tag :theme="row.customized?'primary':'default'">{{ t(row.customized?'bundle.custom':'bundle.builtin') }}</t-tag></template>
+        <template #default="{row}"><t-tag :theme="row.customized?'primary':'default'">{{ session.isSystem && row.customized ? t('bundle.custom') : settingSource(row) }}</t-tag></template>
       </RecordColumn>
       <RecordColumn :title="t('common.status')" width="110">
         <template #default="{row}">
@@ -145,6 +147,8 @@ const { visible, pagination } = useLocalPagination(() => data.value?.map(row => 
       </RecordColumn>
       <RecordColumn fixed="right" class-name="operation-column" :ellipsis="false" :title="t('common.actions')" width="90">
         <template #default="{row}">
+          <TableActionIcon v-if="!session.isSystem" action="restore" :label="t('workspace.reset')"
+            :disabled="loading || !canReset('notification-templates',row)" @click="restore('notification-templates',row,search)" />
           <TableActionIcon :action="manage?'edit':'detail'" :label="t(manage?'common.edit':'common.view')" :disabled="busy" @click="open(row)" />
         </template>
       </RecordColumn>

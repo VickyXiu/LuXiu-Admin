@@ -67,7 +67,7 @@ async function load() {
           ? request<Row[]>('/orgs/tree').catch(() => []) : [],
       ])
       organizations.value = new Map(flatten(orgs).map(org => [org.id,org.name]))
-      menus.value = resource === 'roles' ? scopedMenus(tree,!!session.tenant?.isPlatform) : tree
+      menus.value = resource === 'roles' ? scopedMenus(tree,session.isSystem) : tree
     }
     record.value = row
   } catch (e) { error.value = displayError(e as Error) }
