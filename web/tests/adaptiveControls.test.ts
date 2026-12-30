@@ -282,7 +282,7 @@ describe('视口和容器自适应', () => {
       const item = view.get('.facet-aside [role=treeitem][aria-selected=true]')
       expect(item.element.textContent).toBe(name)
       const parts = item.get('span[dir=auto]').element.innerHTML.replace(/<!--.*?-->/g, '').split('<wbr>')
-      expect(parts).toEqual(['sys_', 'tenant_', 'feature_', 'grant_', 'history ·', ' SysTenantFeatureGrantHistory'])
+      expect(parts).toEqual(['sys_', 'tenant_', 'feature_', 'grant_', 'history ·', ' Sys', 'Tenant', 'Feature', 'Grant', 'History'])
       await item.trigger('click')
       expect(view.emitted('choose')).toEqual([[id]])
     } finally { view.unmount() }

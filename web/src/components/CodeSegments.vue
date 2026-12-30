@@ -5,6 +5,6 @@ defineProps<{ value?: string | null }>()
 
 <template>
   <span class="whitespace-normal wrap-anywhere [word-break:normal]" dir="ltr"><template
-    v-for="(part, index) in (value || '—').split(/(?<=[/._·-])/)" :key="index"
+    v-for="(part, index) in (value || '—').split(/(?<=[/._·-])|(?<=[a-z])(?=[A-Z])/)" :key="index"
   ><wbr v-if="index" />{{ part }}</template></span>
 </template>
