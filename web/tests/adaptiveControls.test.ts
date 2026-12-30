@@ -18,6 +18,7 @@ import templateSource from '../src/modules/reporting/TemplateDesigner.vue?raw'
 import previewSource from '../src/modules/devtools/components/CodePreviewDialog.vue?raw'
 import progressSource from '../src/modules/oa/ApprovalProgress.vue?raw'
 import PageHeader from '../src/components/PageHeader.vue'
+import PagedRecords from '../src/components/PagedRecords.vue'
 import { openPopup } from './controlQueries'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
@@ -266,6 +267,25 @@ describe('视口和容器自适应', () => {
       await frame()
       expect(wrapper.find('[class*="tree-row-enter"]').exists()).toBe(false)
     } finally { wrapper.unmount() }
+  })
+
+  it('桌面左树按下划线和中点提供换行点，保留完整表名、检索和选择值', async () => {
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches:false }))
+    const id = 'sys_tenant_feature_grant_history'
+    const name = id + ' · SysTenantFeatureGrantHistory'
+    const view = mount(FacetNavigation, {
+      props:{ title:'表名', modelValue:id, nodes:[{id,name}] }, attachTo:document.body,
+    })
+    try {
+      await view.get('.facet-search input').setValue('sys_tenant')
+      await flushPromises()
+      const item = view.get('.facet-aside [role=treeitem][aria-selected=true]')
+      expect(item.element.textContent).toBe(name)
+      const parts = item.get('span[dir=auto]').element.innerHTML.replace(/<!--.*?-->/g, '').split('<wbr>')
+      expect(parts).toEqual(['sys_', 'tenant_', 'feature_', 'grant_', 'history ·', ' SysTenantFeatureGrantHistory'])
+      await item.trigger('click')
+      expect(view.emitted('choose')).toEqual([[id]])
+    } finally { view.unmount() }
   })
 
   it('分类树收起期间方向键跳过仍在退场的子项', async () => {
@@ -544,46 +564,91 @@ describe('卡片列表与矩阵', () => {
     } finally { view.unmount() }
   })
 
-  it('手机工作区由页面滚动，长卡片不设上限，短表为分页保留视口底部', async () => {
+  it('手机分页列表仅滚动筛选和卡片，收放筛选、翻页与切回桌面时保持分页在区外', async () => {
     const tick = animationFrames()
     vi.stubGlobal('innerWidth', 390)
     vi.stubGlobal('innerHeight', 844)
-    vi.stubGlobal('visualViewport',Object.assign(new EventTarget(), { height:844 }))
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches:false }))
+    const scrollBy = vi.fn()
+    vi.stubGlobal('scrollBy', scrollBy)
+    const items = Array.from({ length:20 }, (_, i) => ({ id:String(i), name:'行 ' + i }))
+    const api = vi.spyOn(await import('../src/utils/apiClient'), 'request')
+      .mockResolvedValue({ items, total:60, page:1, pageSize:20 })
     const view = mount(defineComponent({
-      setup: () => () => h('main', {class:'workspace-page'}, [
-        h('section',{class:'panel'}, [
-          h(AdaptiveTable, {data:[{id:'1',name:'User'}]}, {default:()=>h(RecordColumn,{colKey:'name'})}),
+      setup: () => () => h('div', { class:'workspace' }, [
+        h('header', { class:'workspace-header' }),
+        h('div', { class:'workspace-main' }, [
+          h('div', { class:'workspace-top' }),
+          h('main', { class:'content' }, h('div', {class:'workspace-page'},
+            h(PagedRecords, { path:'/audit/logs', title:'monitor.audit', labels:{name:'common.name'} }, {
+              filters:() => Array.from({ length:14 }, (_, i) => h('input', { key:i })),
+            }))),
         ]),
-        h(ListPagination, {total:60,page:1,size:20}),
       ]),
-    }), {attachTo:document.body, global:{plugins:[createPinia()]}})
-    const table = view.get<HTMLElement>('.responsive-table').element
-    const pager = view.get<HTMLElement>('.pager').element
-    for (const height of [80,3260,80]) {
-      position(table,244,height,342)
-      position(table.parentElement!,244,height,342)
-      position(pager,244+height,72,342)
+    }), {attachTo:document.body, global:{plugins:[createPinia()], stubs:{transition:false}}})
+    const style = document.createElement('style')
+    try {
+      await flushPromises()
+      const table = view.get<HTMLElement>('.responsive-table').element
+      const pager = view.get<HTMLElement>('.pager').element
+      const region = view.get<HTMLElement>('[data-scroll-region]').element
+      expect(region.contains(table)).toBe(true)
+      expect(region.contains(view.get('.toolbar-fold').element)).toBe(true)
+      expect(region.nextElementSibling).toBe(pager)
+      expect(view.findAll('tbody tr')).toHaveLength(20)
+      // jsdom 不解析视口大小，显式应用样式表中的手机规则，检查唯一滚动区及分页占位。
+      style.textContent = recordsCss
+      document.head.append(style)
+      const mobile = Array.from(style.sheet!.cssRules).filter((rule):rule is CSSMediaRule =>
+        rule instanceof CSSMediaRule && rule.conditionText.replaceAll(' ', '') === '(max-width:900px)')
+      const rules = mobile.flatMap(rule => Array.from(rule.cssRules))
+      const frame = rules.find((rule):rule is CSSStyleRule => rule instanceof CSSStyleRule && view.element.matches(rule.selectorText))
+      expect(frame?.style.height).toBe('100dvh')
+      style.textContent += rules.map(item => item.cssText).join('\n')
+      expect(getComputedStyle(view.get('.workspace-main').element).minBlockSize).toBe('0px')
+      expect(getComputedStyle(region).overflowX).toBe('hidden')
+      expect(getComputedStyle(region).overflowY).toBe('auto')
+      expect(getComputedStyle(table.parentElement!).flexShrink).toBe('0')
+      expect(getComputedStyle(view.get('.toolbar-fold').element).flexShrink).toBe('0')
+      expect(getComputedStyle(region).minBlockSize).toBe('0px')
+      expect(getComputedStyle(pager).flexShrink).toBe('0')
+      for (const expanded of [true, false, true]) {
+        const toggle = view.get('.tools-controls [aria-expanded]')
+        if (toggle.attributes('aria-expanded') !== String(expanded)) {
+          region.scrollTop = 12000
+          await toggle.trigger('click')
+          if (expanded) expect(region.scrollTop).toBe(0)
+        }
+        await tick()
+        position(region,263,491,358)
+        position(table,expanded ? 838 : 263,12489,348)
+        position(pager,754,74,358)
+        window.dispatchEvent(new Event('resize'))
+        await tick()
+        await tick()
+        expect(view.get('.toolbar-fold').isVisible()).toBe(expanded)
+        expect(table.classList.contains('record-list')).toBe(true)
+        expect(table.style.height).toBe('')
+        expect(view.get<HTMLElement>('.t-table__content').element.style.maxHeight).toBe('')
+        expect(view.findAll('.pager.compact .t-pagination > .t-pagination__btn')).toHaveLength(2)
+        expect(view.find('.pager.compact .t-pagination > .t-pagination__jump').exists()).toBe(true)
+        region.scrollTop = 900
+        position(table, (expanded ? 838 : 263) - 900,12489,348)
+        revealPageStart(pager)
+        expect(Math.max(0, region.scrollTop)).toBe(expanded ? 567 : 0)
+        expect(scrollBy).not.toHaveBeenCalled()
+      }
+      expect(recordsCss).toMatch(/\.pager\.compact \.t-pagination__btn-prev\s*\{\s*grid-area:2/)
+      expect(recordsCss).toMatch(/\.pager\.compact \.t-pagination__btn-next\s*\{\s*grid-area:2/)
+      style.textContent = recordsCss
+      vi.stubGlobal('innerWidth',1920)
+      position(table,244,80,1328)
       window.dispatchEvent(new Event('resize'))
       await tick()
       await tick()
-      expect(table.classList.contains('record-list')).toBe(true)
-      expect(table.style.getPropertyValue('--card-room')).toBe('')
-      expect(table.style.minHeight).toBe('')
-      expect(recordsCss).toContain('.panel > .record-list > .t-table__content { overflow:clip visible }')
-      expect(view.get<HTMLElement>('.t-table__content').element.style.maxHeight).toBe('')
-      expect(view.findAll('.pager.compact .t-pagination > .t-pagination__btn')).toHaveLength(2)
-      expect(view.find('.pager.compact .t-pagination > .t-pagination__jump').exists()).toBe(true)
-    }
-    expect(recordsCss).toMatch(/\.pager\.compact \.t-pagination__btn-prev\s*\{\s*grid-area:2/)
-    expect(recordsCss).toMatch(/\.pager\.compact \.t-pagination__btn-next\s*\{\s*grid-area:2/)
-    vi.stubGlobal('innerWidth',1920)
-    position(table,244,80,1328)
-    window.dispatchEvent(new Event('resize'))
-    await tick()
-    await tick()
-    expect(table.style.minHeight).toBe('')
-    expect(table.classList.contains('record-list')).toBe(false)
-    view.unmount()
+      expect(table.classList.contains('record-list')).toBe(false)
+      expect(getComputedStyle(region).overflowY).not.toBe('auto')
+    } finally { style.remove(); view.unmount(); api.mockRestore() }
   })
 
   it('弹窗从桌面切换到 390×844 时按真实筛选与分页高度限制内部表格，再切回宽表', async () => {

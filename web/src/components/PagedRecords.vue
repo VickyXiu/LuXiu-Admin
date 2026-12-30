@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RefreshIcon as RefreshRight, SearchIcon as Search } from 'tdesign-icons-vue-next'
-import { ref, shallowRef } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 import { Button as TButton } from 'tdesign-vue-next'
 import { usePaginatedQuery } from '../hooks/usePaginatedQuery'
 import { useTableTools } from '../hooks/useTableTools'
@@ -44,6 +44,11 @@ function minimum(key: string, first: boolean) {
 }
 const tools = useTableTools(props.columnKey ?? props.path, Object.fromEntries(Object.entries(props.labels).slice(1)), undefined, props.defaultHidden)
 const filters = ref<Row>({ ...props.initialFilters })
+const scrollRegion = ref<HTMLElement>()
+// 手机列表底部也可以从页头展开查询，展开后让筛选项回到视口。
+watch(() => tools.showFilters, visible => {
+  if (visible && scrollRegion.value) scrollRegion.value.scrollTop = 0
+}, { flush: 'post' })
 const submitted = shallowRef<Row>({ ...props.initialFilters })
 const { rows, page, size, total, loading, error, retryable, emptyText, load, changeSize, retry } =
   usePaginatedQuery(() => props.path, () => ({ ...submitted.value, ...props.fixedFilters }))
@@ -66,39 +71,41 @@ defineExpose({ load, rows })
       <TableRightToolbar :tools="tools" :loading="loading" @refresh="load()" />
     </template>
   </PageHeader>
-  <slot name="feedback" />
-  <FilterToolbar :expanded="tools.showFilters" @search="search">
-    <ClearableInput v-if="!hideKeyword" v-model="filters.keyword" :placeholder="t('space.search')" :aria-label="t('space.search')" />
-    <slot name="filters" :filters="filters" />
-    <div class="inline-actions filter-actions">
-      <t-button theme="primary" type="submit"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
-      <t-button theme="default" variant="outline" @click="reset"><template #icon><RefreshRight /></template>{{ t('common.reset') }}</t-button>
-    </div>
-    <template v-if="$slots['toolbar-actions']" #actions>
-      <slot name="toolbar-actions" :filters="submitted" :loading="loading" />
-    </template>
-  </FilterToolbar>
-  <ListQueryError :error="error" :retryable="retryable" @retry="retry" />
-  <section class="panel">
-    <AdaptiveTable :class="{ 'dense-records': dense }" :loading="loading" :data="rows" :row-key="rowKey || 'id'" :empty-text="emptyText" data-card-below="780">
-      <template v-for="(key, i) in [keys[0], ...tools.visibleIds]" :key="key">
-        <RecordColumn :title="t(labels[key])" :col-key="key" :ellipsis="key !== 'status' && !wrapColumns?.includes(key)"
-          :width="fixedWidth(key)" :min-width="minimum(key, i === 0)"
-          :class-name="/^(code|appKey|traceId|requestPath|endpoint|scope|tableName)$/.test(key) ? 'mono' : ''">
-          <template #default="{ row, rowIndex }">
-            <slot v-if="rowIndex >= 0" :name="key" :row="row" :loading="loading">
-              <template v-if="row[key] == null || (typeof row[key] === 'string' && !row[key].trim())">—</template>
-              <SysDict v-else-if="key === 'status'" code="common_status" :model-value="row.status" />
-              <template v-else-if="timeField(key)">{{ dateTime(row[key]) }}</template>
-              <template v-else>{{ row[key] }}</template>
-            </slot>
-          </template>
-        </RecordColumn>
+  <div ref="scrollRegion" class="paged-records" data-scroll-region>
+    <slot name="feedback" />
+    <FilterToolbar :expanded="tools.showFilters" @search="search">
+      <ClearableInput v-if="!hideKeyword" v-model="filters.keyword" :placeholder="t('space.search')" :aria-label="t('space.search')" />
+      <slot name="filters" :filters="filters" />
+      <div class="inline-actions filter-actions">
+        <t-button theme="primary" type="submit"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
+        <t-button theme="default" variant="outline" @click="reset"><template #icon><RefreshRight /></template>{{ t('common.reset') }}</t-button>
+      </div>
+      <template v-if="$slots['toolbar-actions']" #actions>
+        <slot name="toolbar-actions" :filters="submitted" :loading="loading" />
       </template>
-      <RecordColumn v-if="actionsWidth" fixed="right" class-name="operation-column" :title="t('common.actions')" :width="actionsWidth" :ellipsis="false">
-        <template #default="{ row, rowIndex }"><RowActions v-if="rowIndex >= 0"><slot name="actions" :row="row" /></RowActions></template>
-      </RecordColumn>
-    </AdaptiveTable>
-  </section>
+    </FilterToolbar>
+    <ListQueryError :error="error" :retryable="retryable" @retry="retry" />
+    <section class="panel">
+      <AdaptiveTable :class="{ 'dense-records': dense }" :loading="loading" :data="rows" :row-key="rowKey || 'id'" :empty-text="emptyText" data-card-below="780">
+        <template v-for="(key, i) in [keys[0], ...tools.visibleIds]" :key="key">
+          <RecordColumn :title="t(labels[key])" :col-key="key" :ellipsis="key !== 'status' && !wrapColumns?.includes(key)"
+            :width="fixedWidth(key)" :min-width="minimum(key, i === 0)"
+            :class-name="/^(code|appKey|traceId|requestPath|endpoint|scope|tableName)$/.test(key) ? 'mono' : ''">
+            <template #default="{ row, rowIndex }">
+              <slot v-if="rowIndex >= 0" :name="key" :row="row" :loading="loading">
+                <template v-if="row[key] == null || (typeof row[key] === 'string' && !row[key].trim())">—</template>
+                <SysDict v-else-if="key === 'status'" code="common_status" :model-value="row.status" />
+                <template v-else-if="timeField(key)">{{ dateTime(row[key]) }}</template>
+                <template v-else>{{ row[key] }}</template>
+              </slot>
+            </template>
+          </RecordColumn>
+        </template>
+        <RecordColumn v-if="actionsWidth" fixed="right" class-name="operation-column" :title="t('common.actions')" :width="actionsWidth" :ellipsis="false">
+          <template #default="{ row, rowIndex }"><RowActions v-if="rowIndex >= 0"><slot name="actions" :row="row" /></RowActions></template>
+        </RecordColumn>
+      </AdaptiveTable>
+    </section>
+  </div>
   <ListPagination :total="total" :page="page" :size="size" @change="load" @size="changeSize" />
 </template>

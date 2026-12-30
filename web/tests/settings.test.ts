@@ -360,6 +360,18 @@ it.each([true,false])('localizes the region group and never resubmits a masked A
   expect(inputBody('parameters',{...form,defaultValue:'replacement'},row).defaultValue).toBe('replacement')
   view.unmount()
 })
+it.each(['离线人机校验（ALTCHA）', 'Offline verification (ALTCHA)'])('shows the full parameter default without an ellipsis: %s', async label => {
+  Object.assign(useSessionStore().current!, {tenantId:'0',isSuperAdmin:true,tenant:{id:'0'}})
+  api.mockResolvedValueOnce(page({ id, name:'Captcha', code:'captcha.mode', groupCode:'auth', valueType:'STRING',
+    allowedValues:['ALTCHA'], optionLabels:{ ALTCHA:label }, defaultValue:'ALTCHA', builtIn:true, version:1 }))
+  const view = mount(SettingsPage, { global, props:{ resource:'parameters' } })
+  await flushPromises()
+  expect(tableColumn(view,'defaultValue').ellipsis).toBe(false)
+  const cell = view.findAll('tbody .setting-value').find(item => item.text() === label)!
+  expect(cell.classes()).toContain('whitespace-normal')
+  expect(cell.element.closest('.t-text-ellipsis')).toBeNull()
+})
+
 it.each([
   ['zh-CN',true], ['zh-CN',false], ['en-US',true], ['en-US',false],
 ] as const)('shows localized parameter choices and saves only the code (%s, platform=%s)', async (language, platform) => {
@@ -629,7 +641,7 @@ it('keeps built-in parameter metadata without a restore action',async()=>{
     const col = tableColumn(view, key)
     expect(Number(col.minWidth)).toBeGreaterThanOrEqual(128)
     expect(Number(col.minWidth)).toBeLessThan(200)
-    expect(col.ellipsis).toBeTruthy()
+    expect(col.ellipsis).toBe(key === 'builtInValue')
   }
   expect(view.text()).toContain(t('wave.sourceSYSTEM'))
   expect(view.findAll('button').map(actionName)).not.toContain(t('common.restore'))

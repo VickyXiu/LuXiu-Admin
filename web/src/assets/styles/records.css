@@ -53,8 +53,8 @@
 .toolbar-fold:has(+ .panel) .toolbar,
 .toolbar:not([hidden],[aria-hidden=true]):has(+ .panel) { margin-block-end: 0; border-end-start-radius: 0; border-end-end-radius: 0; border-block-end: none; }
 .toolbar-fold:not([inert]) + .panel,
-.toolbar:not([hidden],[aria-hidden=true]) + .panel, .panel + .pager { border-start-start-radius: 0; border-start-end-radius: 0; border-block-start: none; }
-.panel:has(+ .pager) { border-end-start-radius: 0; border-end-end-radius: 0; border-block-end: 0; }
+.toolbar:not([hidden],[aria-hidden=true]) + .panel, :is(.panel,.paged-records) + .pager { border-start-start-radius: 0; border-start-end-radius: 0; border-block-start: none; }
+.panel:has(+ .pager), .paged-records > .panel { border-end-start-radius: 0; border-end-end-radius: 0; border-block-end: 0; }
 :is(.panel,.t-dialog,.form-card) > .toolbar,
 .t-dialog__body > .toolbar { padding-inline: 0; border: 0; margin: 0; }
 .panel:not(.form-card) > .toolbar { padding-inline: var(--panel-inset); }
@@ -63,8 +63,9 @@
   margin-inline: var(--panel-inset);
   inline-size: calc(100% - 2 * var(--panel-inset));
 }
+.paged-records { display:contents; }
 /* 工作区按实际页头、筛选和分页的自然高度分配余量。多段监控表仍随页面滚动。 */
-:where(.workspace-main:has(> .content > .workspace-page:not([hidden]) > :is(.facet-layout,.list-stack,.dictionary-layout,.oa-launch,.builder,.library,.standalone),
+:where(.workspace-main:has(> .content > .workspace-page:not([hidden]) > :is(.facet-layout,.list-stack,.paged-records,.dictionary-layout,.oa-launch,.builder,.library,.standalone),
                     > .content > .workspace-page:not([hidden]) > .panel > .responsive-table:not([data-auto-height]))) {
   display:flex; flex-direction:column;
   & > .workspace-top { flex:none; }
@@ -73,26 +74,26 @@
   }
 }
 :where(.workspace-page,.items,.list-stack,.facet-layout) > :is(.facet-content,.list-stack),
-:where(.workspace-page,.facet-content,.items) > .panel:has(> :is(.responsive-table:not([data-auto-height]),.icon-scroll,.workflow-list)) {
+:where(.workspace-page,.facet-content,.items,.paged-records) > .panel:has(> :is(.responsive-table:not([data-auto-height]),.icon-scroll,.workflow-list)) {
   display:flex; flex-direction:column; flex:1 1 auto; min-block-size:0;
 }
 :where(.workspace-page,.facet-content,.items) > :is(.facet-layout,.dictionary-layout,.standalone),
-:where(.workspace-page,.facet-content,.items) > .panel > :is(.responsive-table:not([data-auto-height]),.icon-scroll,.workflow-list) {
+:where(.workspace-page,.facet-content,.items,.paged-records) > .panel > :is(.responsive-table:not([data-auto-height]),.icon-scroll,.workflow-list) {
   flex:1 1 auto; min-block-size:0;
 }
-:where(.workspace-page,.facet-content,.items) > .panel > .responsive-table:not([data-auto-height]) {
+:where(.workspace-page,.facet-content,.items,.paged-records) > .panel > .responsive-table:not([data-auto-height]) {
   display:flex; flex-direction:column;
   & > .t-table__content { flex:1 1 auto; min-block-size:0; }
 }
-:where(.workspace-page,.facet-content,.items,.panel) > :is(.pager,.page-heading,.toolbar,.toolbar-fold,.panel-body,.start-toolbar,.panel-heading,.t-alert) { flex:none; }
+:where(.workspace-page,.facet-content,.items,.panel,.paged-records) > :is(.pager,.page-heading,.toolbar,.toolbar-fold,.panel-body,.start-toolbar,.panel-heading,.t-alert) { flex:none; }
 @media (width > 900px) {
   .workspace-main > .content, .workspace-main > .content > .workspace-page:not([hidden]),
-  :where(.workspace-page,.items,.facet-content) > :is(.list-stack,.facet-layout,.dictionary-layout,.panel:has(> .responsive-table:not([data-auto-height])),.library) {
+  :where(.workspace-page,.items,.facet-content,.paged-records) > :is(.list-stack,.facet-layout,.dictionary-layout,.panel:has(> .responsive-table:not([data-auto-height])),.library) {
     flex-basis:0; min-block-size:0;
   }
   .workspace-page .facet-layout { grid-template-rows:minmax(0,1fr); align-items:stretch; }
   .workspace-page .facet-content { min-block-size:0; }
-  :where(.workspace-page,.facet-content,.items) > .panel > :is(.responsive-table:not([data-auto-height]),.icon-scroll) {
+  :where(.workspace-page,.facet-content,.items,.paged-records) > .panel > :is(.responsive-table:not([data-auto-height]),.icon-scroll) {
     flex-basis:0;
   }
 }
@@ -222,7 +223,7 @@
   color: var(--muted);
   font-size: 13px;
 }
-.panel + .pager { border-block-start: 1px solid var(--hair); }
+:is(.panel,.paged-records) + .pager { border-block-start: 1px solid var(--hair); }
 /* 弹窗、抽屉与卡片内嵌列表只需要底栏分隔线，外框由容器负责。 */
 :is(.panel,.t-dialog__body) > .pager,
 .responsive-table + .pager, .term-list + .pager {
@@ -299,7 +300,7 @@
 @media (width <= 860px) {
   .toolbar-fold:has(+ .panel > .record-list) .toolbar,
   .toolbar:has(+ .panel > .record-list),
-  .panel:has(> .record-list) + .pager,
+  .panel:has(> .record-list) + .pager, .paged-records + .pager,
   .panel:not(.t-dialog__body *) > .record-list tbody tr,
   .panel > .term-list.combined .term-row { padding-inline: var(--panel-inset); }
 }
@@ -318,9 +319,18 @@
 .t-table.record-list .t-table__content { overflow-x:hidden; overflow-y:auto }
 .t-table.responsive-table:not(.record-list) > .t-table__content thead { position:sticky; top:0; z-index:3 }
 @media (max-width:900px) {
-  .workspace-page:not(:has(.table-maximized)) .panel > .record-list > .t-table__content { overflow:clip visible }
+  .workspace-page:not(:has(.table-maximized)) .panel > .record-list > .t-table__content,
+  .paged-records > .panel > .record-list > .t-table__content { overflow:clip visible }
   .workspace-page:not(:has(.table-maximized)) :is(.facet-layout,.dictionary-layout) { grid-template-rows:auto minmax(min-content,1fr); align-items:stretch; }
   .workspace:has(.workspace-page:not([hidden]) > .oa-launch) { grid-template-rows:48px minmax(0,1fr) }
+  /* 审计筛选展开时可能高于剩余视口。筛选与卡片共用滚动区，分页始终在区外。 */
+  .workspace:has(.workspace-page:not([hidden]) > .paged-records) { height:100dvh; }
+  .workspace-main:has(> .content > .workspace-page:not([hidden]) > .paged-records) { min-block-size:0; }
+  .workspace-page > .paged-records {
+    display:flex; flex-direction:column; flex:1 1 0; min-block-size:0; min-inline-size:0;
+    overflow-x:hidden; overflow-y:auto; overscroll-behavior-y:contain;
+  }
+  .workspace-page > .paged-records > .panel { display:block; flex:1 0 auto; }
 }
 .t-table.record-list :is(table,tbody,thead,thead tr) {
   display:block; inline-size:100% !important; min-inline-size:0 !important;

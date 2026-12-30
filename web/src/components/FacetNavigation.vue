@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Button as TButton, Tree as TTree, type TreeNodeModel } from 'tdesign-vue-next'
 import TableEmpty from './TableEmpty.vue'
+import CodeSegments from './CodeSegments.vue'
 import ClearableInput from './ClearableInput.vue'
 import { PageDialog } from './PageOverlays'
 import { computed, nextTick, onDeactivated, ref, watch } from 'vue'
@@ -110,7 +111,7 @@ function navigate(event: KeyboardEvent, node: TreeNodeModel) {
 <template>
   <t-button theme="default" variant="outline" v-if="mobile" class="facet-open" :aria-expanded="showing"
     :aria-label="t('facet.choose',{title}) + ' · ' + label" @click="showing = true"><template #icon><List /></template>
-    <span class="shrink-0 whitespace-nowrap">{{ title }}</span><b>{{ label }}</b><ArrowRight aria-hidden="true" />
+    <span class="shrink-0 whitespace-nowrap">{{ title }}</span><b><CodeSegments :value="label" dir="auto" /></b><ArrowRight aria-hidden="true" />
   </t-button>
   <component :is="mobile ? PageDialog : 'aside'" :class="mobile ? 'facet-dialog' : 'facet-aside'"
     v-bind="mobile ? {
@@ -153,7 +154,7 @@ function navigate(event: KeyboardEvent, node: TreeNodeModel) {
                 :aria-selected="modelValue === node.data.id" :disabled="node.disabled"
                 :aria-expanded="node.isLeaf() ? undefined : node.expanded" @keydown.left.right.prevent="navigate($event,node)">
                 <component v-if="node.isLeaf()" :is="modelValue === node.data.id ? FolderOpened : Folder" aria-hidden="true" />
-                <span>{{ node.label }}<small v-if="node.data.caption">{{ node.data.caption }}</small></span>
+                <span><CodeSegments :value="node.label" dir="auto" /><small v-if="node.data.caption">{{ node.data.caption }}</small></span>
                 <small v-if="node.data.count !== undefined" class="facet-count">{{ node.data.count }}</small>
               </button>
             </div>
@@ -214,7 +215,7 @@ function navigate(event: KeyboardEvent, node: TreeNodeModel) {
 .facet-line button { min-height: 36px; line-height: 1.38; display: flex; align-items: center; gap: 4px; font-size: 14px; text-align: start; overflow-wrap: anywhere; border-radius: 8px; }
 .facet-line button:focus-visible { outline-offset: -2px; }
 .facet-line [role=treeitem] { padding: 4px 8px 4px 4px; min-width: 0; flex: 1; }
-.facet-line button span { min-width: 0; white-space:normal; word-break:normal; }
+.facet-line button span, .facet-open b span { min-width: 0; white-space:normal; word-break:normal; overflow-wrap:break-word; }
 .facet-line small { display: block; line-height: 1.35; color: var(--quiet); font-weight: 400; font-size: 11px; }
 .facet-count { flex: none; margin-inline-start: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .facet-line svg, .facet-open svg { flex: none; width: 16px; height: 16px; }

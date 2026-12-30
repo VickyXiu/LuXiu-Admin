@@ -388,7 +388,7 @@ async function action(row: Row, kind: 'probe' | 'delete') {
   <section class="panel">
     <AdaptiveTable :loading="loading" :data="rows" row-key="id" :empty-text="emptyText" data-card-below="780">
       <RecordColumn v-for="key in columns" :key="key" :col-key="key" :title="t(columnKey(key))"
-        :ellipsis="!['active','status','isDefault'].includes(key) && !(resource === 'parameters' && ['name','code'].includes(key))" :align="key === 'isDefault' ? 'center' : undefined"
+        :ellipsis="!['active','status','isDefault'].includes(key) && !(resource === 'parameters' && ['name','code','defaultValue'].includes(key))" :align="key === 'isDefault' ? 'center' : undefined"
         :width="fixedWidths[key]" :min-width="flexibleWidths[key] ?? 86"
         :class-name="['code','endpoint','basePath','sha256'].includes(key) ? 'mono' : ''">
         <template #default="{ row }">
@@ -407,7 +407,7 @@ async function action(row: Row, kind: 'probe' | 'delete') {
           <span v-else-if="typeof row[key] === 'boolean' || key === 'valueType'" class="table-badge"
             :data-tone="row[key] === true ? 'yes' : undefined">{{ display(key, row) }}</span>
           <CodeSegments v-else-if="resource === 'parameters' && key === 'code'" class="setting-value" :value="row.code" />
-          <span v-else class="setting-value" :class="{ 'whitespace-normal wrap-anywhere': resource === 'parameters' && key === 'name' }">{{ display(key, row) }}</span>
+          <span v-else class="setting-value" :class="{ 'whitespace-normal wrap-anywhere [word-break:normal]': resource === 'parameters' && (key === 'name' || key === 'defaultValue') }">{{ display(key, row) }}</span>
         </template>
       </RecordColumn>
       <RecordColumn v-if="files || canWrite" fixed="right" class-name="operation-column" :title="t('common.actions')" :ellipsis="false"
