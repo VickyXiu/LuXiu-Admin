@@ -39,6 +39,7 @@ internal sealed class TaskProgress : EntityBaseTenant
             task.LastMessage = row?.LastMessage ?? "";
             if (row != null && row.DefinitionId == (task.OverrideId ?? task.Id) && row.DefinitionVersion == task.Version)
                 task.NextRunAt = row.NextRunAt;
+            else task.InheritedStart = !task.IsOverridden;
         }
         return tasks;
     }

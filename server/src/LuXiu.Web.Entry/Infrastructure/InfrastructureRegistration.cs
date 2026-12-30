@@ -94,7 +94,7 @@ public static class InfrastructureRegistration
         foreach (var setting in new[] { "Tenants:TickMs", "Notice:TickMs", "Files:CleanupIntervalMs",
             "Redis:DictionaryCacheSeconds", "Localization:CacheSeconds", "Notifications:ChannelTimeoutMs",
             "Notifications:RealtimeTimeoutMs", "Notifications:DeferredCheckMinutes", "RuntimeLog:RetryMs",
-            "RuntimeLog:ReplayBatchSize", "LogArchive:CheckIntervalMs", "Operations:Health:DatabaseTimeoutMs",
+            "RuntimeLog:ReplayBatchSize", "Operations:Health:DatabaseTimeoutMs",
             "Operations:Health:RedisTimeoutMs" })
             _ = cfg.Number(setting);
         _ = cfg.Number("Operations:Health:ResultCacheMs", 0);
@@ -112,7 +112,7 @@ public static class InfrastructureRegistration
         });
         services.AddScoped<SignatureAuth>();
         services.AddScoped<OpenExecution>();
-        services.AddDomainEvents(memory, builder.Environment.IsEnvironment("Testing"));
+        services.AddDomainEvents(cfg, memory ? null : HostConfiguration.RedisOptions(cfg));
         if (memory)
         {
             services.AddSingleton<IDistributedLock, MemoryDistributedLock>();

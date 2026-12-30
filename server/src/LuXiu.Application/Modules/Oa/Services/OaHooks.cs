@@ -5,7 +5,7 @@ using Yitter.IdGenerator;
 namespace LuXiu.Application;
 
 /// <summary>定义、版本和投递共用的回调配置保护与事件出箱。</summary>
-public sealed class OaHooks(SecretValues secrets)
+public sealed class OaHooks(SecretValues secrets, IEventPublisher publisher)
 {
     private static string Purpose(Store store, long definitionId) => $"oa:webhook:{store.Owner}:{definitionId}";
     private static Fault Invalid() => new(ErrorCodes.OaWebhookInvalid);
@@ -62,7 +62,7 @@ public sealed class OaHooks(SecretValues secrets)
         // 首次投递在提交后即可认领，避免 MySQL 整秒列把时间进位到下一秒。事件正文仍保留原始时间。
         var due = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerSecond));
         // 事件只含关联标识和状态，不传表单字段、评论、签名或人员资料。
-        store.AddRange(events.Where(e => rules.Events.Contains(e.Type)).Select(e =>
+        var deliveries = events.Where(e => rules.Events.Contains(e.Type)).Select(e =>
         {
             var id = YitIdHelper.NextId();
             return new OaDelivery
@@ -77,6 +77,8 @@ public sealed class OaHooks(SecretValues secrets)
                     row.Status, nodeKey = e.Key, taskId = e.TaskId?.ToString()
                 })
             };
-        }));
+        }).ToArray();
+        store.AddRange(deliveries);
+        foreach (var delivery in deliveries) publisher.Publish(store, new OaDeliveryRequested(delivery.Id));
     }
 }

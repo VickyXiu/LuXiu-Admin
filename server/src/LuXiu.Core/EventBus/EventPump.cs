@@ -1,107 +1,47 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 
 namespace LuXiu.Core;
 
-/// <summary>处理已提交的事件，并定期补投因中断或队列故障而未确认的记录。</summary>
-public sealed class EventPump : BackgroundService
+/// <summary>隔离测试的投递屏障。只跟踪已提交的测试消息，CAP 落库确认后唤醒等待者，不启动后台线程。</summary>
+public sealed class EventPump(IHostEnvironment environment)
 {
-    private readonly IServiceScopeFactory scopes;
-    private readonly RetryEventHandlerExecutor executor;
-    private readonly IEventQueue queue;
-    private readonly ILogger<EventPump> logger;
-    private readonly SemaphoreSlim consumer = new(1, 1);
-
-    internal EventPump(IServiceScopeFactory scopes, RetryEventHandlerExecutor executor, IEventQueue queue, ILogger<EventPump> logger)
+    // 内存 Broker 可以先完成订阅再更新发布记录。两个方向都落库后才能放行断言或关闭夹具。
+    private sealed class Acknowledgements
     {
-        this.scopes = scopes;
-        this.executor = executor;
-        this.queue = queue;
-        this.logger = logger;
+        internal readonly TaskCompletionSource Published = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource Consumed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private void Process(EventPointer pointer, int failures = 0)
-    {
-        using var scope = scopes.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<Database>();
-        db.SelectTenant(db.Workspace(pointer.TenantId));
-        var store = db.Context;
-        var row = store.Rows<OutboxMessage>().First(x => x.Id == pointer.Id && x.TenantId == pointer.TenantId && !x.Dead);
-        if (row == null) return;
-        if (failures > 0)
-        {
-            store.Db.Updateable<OutboxMessage>().SetColumns(x => new OutboxMessage { Dead = true, Attempts = failures })
-                .Where(x => x.Id == pointer.Id && x.TenantId == pointer.TenantId).ExecuteCommand();
-            return;
-        }
+    private readonly ConcurrentDictionary<string, Acknowledgements>? pending =
+        environment.IsEnvironment("Testing") ? new() : null;
 
-        store.Atomic(() =>
-        {
-            // 删除和处理同事务，其他节点的重复唤醒无法再次认领，失败回滚后还可重试。
-            if (store.Db.Deleteable<OutboxMessage>().Where(x => x.Id == pointer.Id && x.TenantId == pointer.TenantId && !x.Dead)
-                    .ExecuteCommand() == 0) return false;
-            scope.ServiceProvider.GetServices<ISubscription>().Single(s => s.Name == row.EventType)
-                .Dispatch(store, row.Payload);
-            return true;
-        });
+    internal void Track(string id) => pending?.TryAdd(id, new());
+
+    internal void Acknowledge(string id, bool published, bool failed = false)
+    {
+        if (pending == null || !pending.TryGetValue(id, out var signal)) return;
+        if (published) signal.Published.TrySetResult();
+        if (!published || failed) signal.Consumed.TrySetResult();
+        if (signal.Published.Task.IsCompleted && signal.Consumed.Task.IsCompleted) pending.TryRemove(new(id, signal));
     }
 
-    private Task Dispatch(EventPointer pointer, CancellationToken token) =>
-        executor.ExecuteAsync(pointer.Id, () => Process(pointer), n => Process(pointer, n), token);
-
-    private async Task Recover(CancellationToken token)
+    internal async Task WaitAsync(string id, CancellationToken token)
     {
-        using var scope = scopes.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<Database>();
-        foreach (var tenant in db.ActiveWorkspaces())
-        {
-            try
-            {
-                var store = db.For(tenant);
-                var rows = store.Rows<OutboxMessage>().Where(x => !x.Dead).OrderBy(x => x.Id)
-                    .Select(x => new { x.TenantId, x.Id }).Take(100).ToList();
-                foreach (var row in rows) await Dispatch(new(row.TenantId, row.Id), token);
-            }
-            catch (Exception ex) when (!token.IsCancellationRequested)
-            {
-                logger.LogError("Outbox recovery failed for tenant {Tenant} ({Type})", tenant.Id, ex.GetType().Name);
-            }
-        }
-    }
-
-    /// <summary>等待当前队列排空，并处理尚未入队的已提交记录。供集成测试使用。</summary>
-    public async Task DrainAsync(CancellationToken token = default)
-    {
-        await consumer.WaitAsync(token);
+        if (pending == null || !pending.TryGetValue(id, out var signal)) return;
         try
         {
-            while (queue.Pop() is { } pointer) await Dispatch(pointer, token);
-            await Recover(token);
+            await Task.WhenAll(signal.Published.Task, signal.Consumed.Task)
+                .WaitAsync(TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
         }
-        finally { consumer.Release(); }
+        finally { pending.TryRemove(new(id, signal)); }
     }
 
-    /// <summary>持续消费通知指针，队列不可用时仍按数据库发件箱恢复。</summary>
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    /// <summary>等待当前夹具已提交的消息完成消费或达到 CAP 失败阈值。</summary>
+    public async Task DrainAsync(CancellationToken token = default)
     {
-        var nextRecovery = DateTime.MinValue;
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try
-            {
-                if (DateTime.UtcNow >= nextRecovery)
-                {
-                    nextRecovery = DateTime.UtcNow.AddSeconds(30);
-                    await Recover(stoppingToken);
-                }
-                if (queue.Pop() is { } pointer) await Dispatch(pointer, stoppingToken);
-                else await Task.Delay(200, stoppingToken);
-            }
-            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
-            {
-                logger.LogError("Event consumer deferred ({Type})", ex.GetType().Name);
-                await Task.Delay(1000, stoppingToken);
-            }
-        }
+        // 处理原消息时可能在同一事务中登记下一次延迟投递。
+        while (pending is { IsEmpty: false })
+            await Task.WhenAll(pending.Keys.Select(id => WaitAsync(id, token))).ConfigureAwait(false);
     }
 }

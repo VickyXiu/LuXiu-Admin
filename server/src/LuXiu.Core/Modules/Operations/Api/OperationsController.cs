@@ -26,7 +26,8 @@ public sealed class OperationsController(Operations service, OnlineUsers users) 
     [ProducesResponseType<Result<ScheduledTask>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ErrorBody>(StatusCodes.Status503ServiceUnavailable)]
     [HttpPost("tasks/{id:long}/trigger"), RequirePermission("ops.manage")]
-    public Result<ScheduledTask> Trigger(long id, CancellationToken cancellation) => Send(Operations.Display(service.Trigger(id, cancellation), English));
+    public async Task<Result<ScheduledTask>> Trigger(long id, CancellationToken cancellation) =>
+        Send(Operations.Display(await service.Submit(id, null, cancellation), English));
     /// <summary>启用或停用定时任务。</summary>
     [HttpPut("tasks/{id:long}/status"), RequirePermission("ops.manage")]
     public Result<ScheduledTask> Status(long id, TaskStatusInput input) => Send(Operations.Display(service.SetStatus(id, input), English));
@@ -41,7 +42,8 @@ public sealed class OperationsController(Operations service, OnlineUsers users) 
 
     /// <summary>对本实例失败的运行日志补写重试一次。</summary>
     [HttpPost("tasks/{id:long}/logs/{logId:long}/retry"), RequirePermission("ops.manage")]
-    public Result<ScheduledTask> Retry(long id, long logId, CancellationToken stop) => Send(Operations.Display(service.Retry(id, logId, stop), English));
+    public async Task<Result<ScheduledTask>> Retry(long id, long logId, CancellationToken stop) =>
+        Send(Operations.Display(await service.Submit(id, logId, stop), English));
 
     /// <summary>重放该次执行的运行日志时间线，不重新执行任务。</summary>
     [HttpGet("tasks/{id:long}/logs/{logId:long}/replay"), RequirePermission("ops.view")]

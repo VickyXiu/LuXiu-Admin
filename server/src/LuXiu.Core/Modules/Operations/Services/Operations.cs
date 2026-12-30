@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using StackExchange.Redis;
@@ -6,9 +5,9 @@ using StackExchange.Redis;
 namespace LuXiu.Core;
 
 /// <summary>运行监控和白名单任务调度。</summary>
-public sealed partial class Operations(Database db, INoticeSchedule scheduler, IApprovalSchedule approvals, TenantExpiry expiry, ExpiryReminders reminders, ISessions sessions,
-    IEnumerable<IConnectionMultiplexer> connections, TimeProvider clock, IDistributedLock locks, LogArchives archives, RuntimeSettings settings, LocalFiles localFiles, TenantFiles files, IHostJobs jobs,
-    ISchemaPlan schema, ILogger<Operations> logger)
+public sealed partial class Operations(Database db, ISessions sessions, IEnumerable<IConnectionMultiplexer> connections,
+    TimeProvider clock, IDistributedLock locks, LogArchives archives, RuntimeSettings settings, ISchemaPlan schema,
+    IServiceProvider services, TaskRegistry registry)
 {
     private Store Main => db.Context;
 
@@ -60,58 +59,41 @@ public sealed partial class Operations(Database db, INoticeSchedule scheduler, I
         return Main.SaveSetting(task, input.Version);
     }
 
-    /// <summary>检查并执行到期任务。</summary>
-    public void Poll(CancellationToken cancellation, bool checkArchive = true)
+    // Quartz 已选择触发点，执行前仍需检查租户授权、计划版本和跨节点执行进度。
+    internal void Fire(long id, long definition, int version, DateTime? next, CancellationToken stop)
     {
-        foreach (var tenant in db.ActiveWorkspaces().OrderBy(t => t.Id == Store.System))
+        var task = TaskProgress.Read(Main).SingleOrDefault(t => t.Id == id);
+        if (task == null || task.Status != 1 || (task.OverrideId ?? task.Id) != definition ||
+            task.Version != version || WaitingForSlot(task, clock.GetUtcNow().UtcDateTime, next)) return;
+        if (task.Code == ScheduledTaskSeed.Archive && !archives.Settings.AutoArchiveEnabled) return;
+        try { Execute(task, "SCHEDULED", stop, scheduledNext: next); }
+        catch (Fault fault) when (fault.Code == ErrorCodes.TaskRunning && !stop.IsCancellationRequested)
         {
-            cancellation.ThrowIfCancellationRequested();
-            try { db.InTenant(tenant, () => PollCurrent(cancellation, checkArchive)); }
-            catch (Exception error) when (!cancellation.IsCancellationRequested)
-            {
-                // 单个独立库不可用时，其他租户和系统任务仍需调度。日志不包含连接信息。
-                logger.LogError("Task polling failed in domain {TenantId} ({ErrorType})", tenant.Id, error.GetType().Name);
-            }
+            // 竞争日志已经写入，不让 Quartz 对同一触发点再次执行。
         }
     }
 
-    private void PollCurrent(CancellationToken cancellation, bool checkArchive)
+    internal Task<ScheduledTask> Submit(long id, long? retryOf, CancellationToken stop)
     {
-        var now = clock.GetUtcNow().UtcDateTime;
-        foreach (var task in TaskProgress.Read(Main).Where(x => x.Status == 1))
-        {
-            if (!ScheduledTaskSeed.Known(task.Code)) continue;
-            try
-            {
-                var due = Due(task);
-                if (due > now) continue;
-                if (task.Code == ScheduledTaskSeed.Archive)
-                {
-                    var policy = archives.Settings;
-                    if (!policy.AutoArchiveEnabled || (!checkArchive && policy.RunAt != null)) continue;
-                }
-                if (due.HasValue && task.MisfirePolicy is "IGNORE" or "SKIP" && TaskSchedule.Next(task.CronExpression, due.Value, Zone) <= now)
-                {
-                    task.NextRunAt = Next(task);
-                    TaskProgress.Record(Main, task);
-                    continue;
-                }
-                Execute(task, "SCHEDULED", cancellation);
-            }
-            catch (Fault fault) when (fault.Code == ErrorCodes.TaskRunning && !cancellation.IsCancellationRequested)
-            {
-                // 其他实例已获得执行权，竞争记录由 Execute 写入。
-            }
-            catch (Exception error) when (!cancellation.IsCancellationRequested)
-            {
-                logger.LogError("Task {TaskCode} failed in domain {TenantId} ({ErrorType})",
-                    task.Code, Main.Owner, error.GetType().Name);
-            }
-        }
+        FindTask(id);
+        return registry.Submit(Main.Owner, id, retryOf, stop);
     }
 
-    private DateTime? Due(ScheduledTask task)
+    private bool WaitingForSlot(ScheduledTask task, DateTime now, DateTime? next)
     {
+        if (Due(task) is not { } due || due <= now) return false;
+        // MySQL 的 DATETIME 会将 2.5 秒等触发点进位。只校正当前 Quartz 间隔对应的半秒舍入差，
+        // 不放宽 Cron 或手动执行的时间边界，下一时隙仍由数据库进度和锁共同保护。
+        if (next == null || task.IntervalMs is not int ms || ms < 1000 || Main.Db.CurrentConnectionConfig.DbType != DbType.MySql)
+            return true;
+        var scheduled = next.Value.AddMilliseconds(-ms);
+        return scheduled > now || due > scheduled.AddMilliseconds(500);
+    }
+
+    internal DateTime? Due(ScheduledTask task)
+    {
+        // 首次继承的任务没有本企业进度，不能把系统刚刚完成的执行当作本企业已执行。
+        if (task.InheritedStart) return null;
         // 首次调度、重新启用或修改计划后，先遵循管理员设定的下次时间。
         if (!task.InstanceLocal || task.LastRunAt == null || task.UpdatedAt > task.LastRunAt)
             return task.NextRunAt;
@@ -228,7 +210,7 @@ public sealed partial class Operations(Database db, INoticeSchedule scheduler, I
 
     /// <summary>本实例标识。</summary>
     public static readonly string Node = $"{Environment.MachineName}-{Environment.ProcessId}";
-    private ScheduledTask Execute(ScheduledTask task, string trigger, CancellationToken cancellation, long? retryOf = null) =>
+    private ScheduledTask Execute(ScheduledTask task, string trigger, CancellationToken cancellation, long? retryOf = null, DateTime? scheduledNext = null) =>
         db.RunAsSystem(() =>
         {
             if (!ScheduledTaskSeed.Known(task.Code)) throw new Fault(ErrorCodes.TaskUnsupported);
@@ -253,10 +235,10 @@ public sealed partial class Operations(Database db, INoticeSchedule scheduler, I
                 using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lease.Lost);
                 if (task.Code == ScheduledTaskSeed.Archive)
                     stop.CancelAfter(TimeSpan.FromSeconds(settings.Number("log_archive.max_run_seconds")));
-                // 轮询和抢锁之间可能已有其他节点完成或暂停此任务，不能使用旧快照。
+                // Quartz 触发和抢锁之间可能已有其他节点完成或暂停此任务。
                 var fresh = FindTask(task.Id);
-                if (fresh.Version != task.Version || trigger == "SCHEDULED" &&
-                    (fresh.Status != 1 || Due(fresh) > startedAt.UtcDateTime))
+                if (fresh.Version != task.Version || fresh.OverrideId != task.OverrideId || trigger == "SCHEDULED" &&
+                    (fresh.Status != 1 || WaitingForSlot(fresh, startedAt.UtcDateTime, scheduledNext)))
                     throw new Fault(ErrorCodes.TaskRunning);
                 if (retryOf is long origin)
                 {
@@ -276,7 +258,7 @@ public sealed partial class Operations(Database db, INoticeSchedule scheduler, I
                     log.RetryOfId = origin;
                 }
                 if (local) localRun = fresh;
-                var result = Run(fresh, stop.Token, log.StartedAt);
+                var result = Run(fresh, stop.Token, log.StartedAt, scheduledNext);
                 log.Status = "SUCCESS";
                 log.Message = result.LastMessage;
                 return result;
@@ -319,49 +301,20 @@ public sealed partial class Operations(Database db, INoticeSchedule scheduler, I
         });
     }
 
-    private ScheduledTask Run(ScheduledTask task, CancellationToken cancellation, DateTime now)
+    private ScheduledTask Run(ScheduledTask task, CancellationToken cancellation, DateTime now, DateTime? scheduledNext)
     {
         if (!task.InstanceLocal && task.LastStatus == "RUNNING" && task.LastRunAt > now.AddMinutes(-10))
             throw new Fault(ErrorCodes.TaskRunning);
         task.LastRunAt = now;
         task.LastStatus = "RUNNING";
-        task.NextRunAt = task.Status == 1 ? TaskSchedule.Next(task.CronExpression, now, Zone) : null;
+        task.NextRunAt = task.Status == 1
+            ? scheduledNext > now ? scheduledNext : TaskSchedule.Next(task.CronExpression, now, Zone) : null;
         if (!task.InstanceLocal) TaskProgress.Record(Main, task);
         var started = Stopwatch.GetTimestamp();
         try
         {
             cancellation.ThrowIfCancellationRequested();
-            if (task.Code == ScheduledTaskSeed.Purge)
-            {
-                localFiles.Purge(Main.Owner, now);
-                files.PurgeDue(Main, now, cancellation);
-            }
-            if (Main.Owner == Store.System && task.Code == ScheduledTaskSeed.Expiry) reminders.Run(cancellation);
-            if (Main.Owner == Store.System && task.Code == ScheduledTaskSeed.Replay) jobs.Replay(cancellation);
-            if (task.Code == ScheduledTaskSeed.Mail) jobs.Deliver(cancellation).GetAwaiter().GetResult();
-            if (Main.Owner == Store.System && task.Code == ScheduledTaskSeed.Presence) Heartbeat();
-            if (task.Code == ScheduledTaskSeed.Revoke)
-                foreach (var tenant in db.ActiveWorkspaces())
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    var store = db.For(tenant);
-                    store.Db.Deleteable<OpenRequest>().Where(x => x.TenantId == tenant.Id &&
-                        x.ExpiresAt <= now).ExecuteCommand();
-                    foreach (var app in store.Rows<OpenApiApp>().Where(a => a.Status == 1 && a.ExpireTime <= now).ToList())
-                    {
-                        app.Status = 2;
-                        store.Save(app, app.Version);
-                    }
-                }
-            if (task.Code == ScheduledTaskSeed.Approval && db.RunAsSystem(() => approvals.Run(cancellation)) > 0)
-                throw new Fault(ErrorCodes.InternalError);
-            if (task.Code == ScheduledTaskSeed.Notices && scheduler.Run(cancellation) > 0) throw new Fault(ErrorCodes.InternalError);
-            task.LastMessage = task.Code switch
-            {
-                ScheduledTaskSeed.Expiry when Main.Owner == Store.System => JsonSerializer.Serialize(expiry.Summary(Main), JsonSerializerOptions.Web),
-                ScheduledTaskSeed.Archive => JsonSerializer.Serialize(archives.Run(cancellation), JsonSerializerOptions.Web),
-                _ => "OK"
-            };
+            task.LastMessage = services.GetRequiredKeyedService<TaskActions.Run>(task.Code)(now, cancellation);
             cancellation.ThrowIfCancellationRequested();
             task.LastStatus = "SUCCESS";
         }

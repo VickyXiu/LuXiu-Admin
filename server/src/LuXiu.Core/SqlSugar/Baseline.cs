@@ -107,5 +107,6 @@ public sealed partial class Store
             throw Fault.Conflict();
         if (Changes != null) Changes.Capture(row, Global.Get<T>(row.Id));
         Invalidate();
+        NotifySchedule(row);
     }
 }

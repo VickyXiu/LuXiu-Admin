@@ -4,7 +4,7 @@ using MySqlConnector;
 namespace LuXiu.Core;
 
 /// <summary>启动阶段分离连接重试、建库许可、版本升级与只读结构核验。</summary>
-internal sealed class StartupChecks(IConfiguration cfg)
+internal sealed class StartupChecks(IConfiguration cfg, CapDatabases messages)
 {
     private readonly IConfiguration init = cfg.GetSection("Database:Initialization");
     private readonly IConfiguration check = cfg.GetSection("Database:StartupCheck");
@@ -61,6 +61,8 @@ internal sealed class StartupChecks(IConfiguration cfg)
             EnsureTime();
             if (!apply && timer.Elapsed > limit) throw new TimeoutException("Database structure check timed out.");
         });
+        EnsureTime();
+        messages.Prepare(store, apply, lost);
         EnsureTime();
     }
 

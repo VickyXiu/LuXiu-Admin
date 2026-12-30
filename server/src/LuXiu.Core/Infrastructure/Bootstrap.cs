@@ -4,12 +4,12 @@ namespace LuXiu.Core;
 
 /// <summary>主库与独立租户库的启动初始化。</summary>
 public sealed class Bootstrap(Database db, IConfiguration cfg, IDistributedLock locks, IEnumerable<IModuleSeed> seeds,
-    ILogger<Bootstrap> logger)
+    ILogger<Bootstrap> logger, CapDatabases messages)
 {
     /// <summary>初始化表结构并补齐缺失种子。</summary>
     public void Initialize() => db.RunAsSystem(() =>
     {
-        var checks = new StartupChecks(cfg);
+        var checks = new StartupChecks(cfg, messages);
         using var lease = checks.AcquireLock(locks);
         var main = db.Main;
         void Prepare(Store store)

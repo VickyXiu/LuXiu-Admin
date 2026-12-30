@@ -5,9 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using LuXiu.Application;
 using LuXiu.Core;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 public partial class ApiTests
@@ -72,26 +70,44 @@ public partial class ApiTests
         Assert.All(stats["timeouts"]!.AsArray(), r => Assert.Equal(1, Number(r!, "count")));
     }
 
-    private sealed class OaReceiver : HttpMessageHandler, IHttpClientFactory
+    private sealed class OaReceiver(bool transient) : HttpMessageHandler
     {
         public List<(Uri? Url, string Timestamp, string Signature, string EventId, string Payload)> Requests { get; } = [];
-        public HttpClient CreateClient(string name) => new(this, false);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string Header(string name) => request.Headers.GetValues(name).Single();
             var payload = await request.Content!.ReadAsStringAsync(cancellationToken);
-            Requests.Add((request.RequestUri, Header("X-LuXiu-Timestamp"), Header("X-LuXiu-Signature"),
-                Header("X-LuXiu-Event-Id"), payload));
-            return new(Requests.Count == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Accepted)
-                { Content = new StringContent("private-response") };
+            lock (Requests)
+            {
+                Requests.Add((request.RequestUri, Header("X-LuXiu-Timestamp"), Header("X-LuXiu-Signature"),
+                    Header("X-LuXiu-Event-Id"), payload));
+                return new(transient && Requests.Count == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Accepted)
+                    { Content = new StringContent("private-response") };
+            }
         }
     }
 
+    private static Host CallbackHost(OaReceiver fake) => new()
+    {
+        TestServices = services => services.AddHttpClient(OaDispatcher.ClientName).ConfigurePrimaryHttpMessageHandler(() => fake)
+    };
+
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public async Task OaCallbackIsDueInTheCommitSecondWithoutLosingEventPrecision(int kind)
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public async Task OaCallbackIsDueInTheCommitSecondWithoutLosingEventPrecision(int kind, bool permanentFailure)
+    {
+        using var fake = new OaReceiver(permanentFailure);
+        using var isolated = CallbackHost(fake);
+        if (permanentFailure) Host.SetParameter(isolated.Services, "oa.webhook_retries", "0");
+        var system = new ApiTests(isolated);
+        using var http = system.api;
+        await system.VerifyFirstCallback(kind, fake, permanentFailure);
+    }
+
+    private async Task VerifyFirstCallback(int kind, OaReceiver fake, bool permanentFailure)
     {
         var team = await OaSetup(kind);
         var draft = OaDraft(team, OaTree(OaReview("step", [team.A])));
@@ -108,21 +124,50 @@ public partial class ApiTests
         var instant = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()).AddMilliseconds(875);
         var clock = new Future(instant);
         var processes = ActivatorUtilities.CreateInstance<OaProcesses>(services, clock);
-        processes.Start(new(long.Parse(Id(definition)), 1, "回调测试",
-            new() { ["amount"] = JsonSerializer.SerializeToElement(1) }, null, null, null));
-
-        using var fake = new OaReceiver();
-        var worker = ActivatorUtilities.CreateInstance<OaDispatcher>(services, fake, clock);
-        await worker.Deliver(store, default);
+        var input = new OaStartInput(long.Parse(Id(definition)), 1, "回调测试",
+            new() { ["amount"] = JsonSerializer.SerializeToElement(1) }, null, null, null);
+        var sent = MessageTable(store, true);
+        int Published() => store.Db.Ado.GetInt($"SELECT COUNT(*) FROM {sent}");
+        var before = Published();
+        Assert.Throws<InvalidOperationException>(() => store.Atomic<bool>(() =>
+        {
+            processes.Start(input);
+            Assert.Single(store.Rows<OaDelivery>().ToList());
+            Assert.True(Published() > before);
+            throw new InvalidOperationException("rollback");
+        }));
+        var pump = services.GetRequiredService<EventPump>();
+        await pump.DrainAsync();
+        Assert.Empty(fake.Requests);
+        Assert.Empty(store.Rows<OaDelivery>().ToList());
+        Assert.Equal(before, Published());
+        processes.Start(input);
+        await pump.DrainAsync();
         var first = Assert.Single(fake.Requests);
         Assert.Equal(instant.UtcDateTime, JsonNode.Parse(first.Payload)!["occurredAt"]!.GetValue<DateTime>());
-        Assert.Equal("RETRY", store.Rows<OaDelivery>().Single().Status);
-        await worker.Deliver(store, default);
+        var delivery = store.Rows<OaDelivery>().Single();
+        Assert.Equal(permanentFailure ? "FAILED" : "DELIVERED", delivery.Status);
+        Assert.Equal(permanentFailure ? "503" : "202", delivery.LastResult);
+        Assert.DoesNotContain("private-response", delivery.HistoryJson);
+        Assert.Null(delivery.NextAttemptAt);
+        Assert.Equal(1, delivery.Attempts);
+        // 传输重复确认不会触发第二次 HTTP 请求。
+        await services.GetRequiredService<IExternalDeliveryHandler<OaDeliveryRequested>>()
+            .Deliver(store, new(delivery.Id), default);
         Assert.Single(fake.Requests);
     }
 
     [Fact]
     public async Task OaCallbacksAreDurableSignedRedactedRetriedAndBoundToPublishedConfiguration()
+    {
+        using var fake = new OaReceiver(true);
+        using var isolated = CallbackHost(fake);
+        var system = new ApiTests(isolated);
+        using var http = system.api;
+        await system.VerifyCallbackRetries(fake);
+    }
+
+    private async Task VerifyCallbackRetries(OaReceiver fake)
     {
         var team = await OaSetup(2);
         var url = "https://oa.example.org/events";
@@ -156,22 +201,17 @@ public partial class ApiTests
         using var scope = host.Services.CreateScope();
         var db = OaDatabase(scope, team);
         var services = scope.ServiceProvider;
-        var clock = new TestClock();
-        using var fake = new OaReceiver();
-        var worker = new OaDispatcher(db, services.GetRequiredService<OaHooks>(), fake, clock,
-            services.GetRequiredService<IConfiguration>(), NullLogger<OaDispatcher>.Instance);
+        await services.GetRequiredService<EventPump>().DrainAsync();
         var store = db.Context;
         Assert.Equal(4, store.Rows<OaDelivery>().Count());
+        // 每次延迟重试均为独立的 CAP 持久消息，不会让消费线程一直等待。
+        var sent = MessageTable(store, true);
+        Assert.Equal(1, store.Db.Ado.GetInt($"SELECT COUNT(*) FROM {sent} WHERE Content LIKE '%cap-delaytime%' AND StatusName='Succeeded'"));
         Assert.DoesNotContain(secret, store.Get<OaDefinition>(long.Parse(def)).WebhookCipher!);
-        await worker.Deliver(store, default);
-        Assert.Equal(4, fake.Requests.Count);
-        Assert.Equal(1, store.Rows<OaDelivery>().Count(d => d.Status == "RETRY"));
-        clock.Offset = TimeSpan.FromMinutes(1);
-        await worker.Deliver(store, default);
-        await worker.Deliver(store, default);
         Assert.Equal(5, fake.Requests.Count);
-        Assert.Equal(fake.Requests[0].EventId, fake.Requests[^1].EventId);
-        Assert.Equal(fake.Requests[0].Payload, fake.Requests[^1].Payload);
+        var retried = Assert.Single(fake.Requests.GroupBy(x => x.EventId), group => group.Count() == 2);
+        Assert.Equal(retried.First().Payload, retried.Last().Payload);
+        Assert.All(store.Rows<OaDelivery>().ToList(), delivery => Assert.Null(delivery.NextAttemptAt));
         foreach (var (address, timestamp, signature, id, payload) in fake.Requests)
         {
             Assert.Equal(url, address!.AbsoluteUri);

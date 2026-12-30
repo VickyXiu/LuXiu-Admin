@@ -14,7 +14,6 @@ public static class ServiceRegistration
         services.AddScoped<Parameters>();
         services.AddScoped<ParameterManagement>();
         services.AddSingleton<RegionSyncWorker>();
-        services.AddHostedService(sp => sp.GetRequiredService<RegionSyncWorker>());
         services.AddScoped<RegionSync>();
         services.AddScoped<RegionDirectory>();
         services.AddHttpClient<AmapDistrictClient>((sp, client) =>
@@ -89,8 +88,7 @@ public static class ServiceRegistration
         services.AddScoped<ScheduleSettings>();
         services.AddScoped<DevelopmentTools>();
         services.AddSingleton<HealthProbe>();
-        services.AddHostedService<NoticeWorker>();
-        services.AddHostedService<ApprovalDeliveryWorker>();
+        services.AddTaskScheduling();
         services.AddScoped<TenantExpiry>();
         services.AddScoped<TenantFeatures>();
         services.AddScoped<AccountLocks>();

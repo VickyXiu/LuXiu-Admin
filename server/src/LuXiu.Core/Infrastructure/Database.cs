@@ -5,7 +5,7 @@ namespace LuXiu.Core;
 
 // A separate filtered handle for each tenant, including tenants sharing the main database.
 /// <summary>请求内的租户数据库路由与审计主体管理。</summary>
-public sealed class Database(IConfiguration cfg, IDataProtectionProvider protection, ISchemaPlan plan, Microsoft.Extensions.Logging.ILogger<Database> logger, IDictionaryRevision revision) : IDisposable
+public sealed class Database(IConfiguration cfg, IDataProtectionProvider protection, ISchemaPlan plan, Microsoft.Extensions.Logging.ILogger<Database> logger, IDictionaryRevision revision, TaskRegistry plans) : IDisposable
 {
     private readonly Dictionary<long, Store> stores = [];
     private readonly IDataProtector protector = protection.CreateProtector("LuXiu.Db.v1");
@@ -90,7 +90,7 @@ public sealed class Database(IConfiguration cfg, IDataProtectionProvider protect
     {
         if (!stores.TryGetValue(id, out var store))
         {
-            store = new Store(config(), id, plan) { Actor = actor, Changes = changes, Baseline = id == Store.System ? null : Main, Revision = revision };
+            store = new Store(config(), id, plan) { Actor = actor, Changes = changes, Baseline = id == Store.System ? null : Main, Revision = revision, ScheduleChanged = plans.Changed };
             stores.Add(id, store);
             ConfigureSession(store);
         }

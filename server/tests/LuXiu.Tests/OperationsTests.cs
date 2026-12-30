@@ -113,7 +113,7 @@ public partial class ApiTests
 
         // 在下一次整秒触发前 100ms 执行，MySQL 的秒精度列不能将开始时间进位到下一次触发。
         var next = origin.AddSeconds(period);
-        At(next.AddMilliseconds(-100)).Poll(default);
+        At(next.AddMilliseconds(-100)).Fire(task.Id, task.Id, task.Version, null, default);
         var first = main.Get<ScheduledTask>(task.Id);
         Assert.Equal(next.UtcDateTime, first.NextRunAt);
         Assert.True(first.LastRunAt < first.NextRunAt, $"last={first.LastRunAt:O}, next={first.NextRunAt:O}");
@@ -124,9 +124,9 @@ public partial class ApiTests
         Assert.Equal(first.NextRunAt, row["nextRunAt"]!.GetValue<DateTimeOffset>().UtcDateTime);
         Assert.Equal(first.LastRunAt, entry["startedAt"]!.GetValue<DateTimeOffset>().UtcDateTime);
 
-        At(next.AddMilliseconds(-1)).Poll(default);
+        At(next.AddMilliseconds(-1)).Fire(task.Id, task.Id, task.Version, null, default);
         Assert.Equal(1, main.Rows<ScheduledTaskLog>().Count(l => l.TaskId == task.Id));
-        At(next).Poll(default);
+        At(next).Fire(task.Id, task.Id, task.Version, null, default);
         Assert.Equal(2, main.Rows<ScheduledTaskLog>().Count(l => l.TaskId == task.Id));
         Assert.Equal(next.UtcDateTime, main.Get<ScheduledTask>(task.Id).LastRunAt);
 
@@ -242,7 +242,7 @@ public partial class ApiTests
             Assert.Equal(log.DurationMs, row.LastDurationMs);
         }
 
-        At(0).Poll(default);
+        foreach (var scheduled in local) At(0).Fire(scheduled.Id, scheduled.Id, scheduled.Version, null, default);
         foreach (var task in local)
         {
             Check(task.Id, "SCHEDULED", 0);
@@ -254,8 +254,8 @@ public partial class ApiTests
             other.NextRunAt = start.AddSeconds(75).UtcDateTime;
             main.Db.Updateable(other).ExecuteCommand();
         }
-        At(65).Poll(default);
-        At(66).Poll(default);
+        foreach (var scheduled in local) At(65).Fire(scheduled.Id, scheduled.Id, scheduled.Version, null, default);
+        foreach (var scheduled in local) At(66).Fire(scheduled.Id, scheduled.Id, scheduled.Version, null, default);
         foreach (var task in local)
         {
             Check(task.Id, "SCHEDULED", 65);
@@ -277,7 +277,7 @@ public partial class ApiTests
         Assert.Equal(failed.StartedAt, summary.LastRunAt);
         Assert.Equal(failed.StartedAt.AddMinutes(1), summary.NextRunAt);
         Assert.Equal("ERROR", summary.LastStatus);
-        At(140).Poll(default);
+        foreach (var scheduled in local) At(140).Fire(scheduled.Id, scheduled.Id, scheduled.Version, null, default);
         Check(replay.Id, "SCHEDULED", 140);
     }
 
@@ -328,7 +328,8 @@ public partial class ApiTests
         using (var scope = host.Services.CreateScope())
         {
             var sp = scope.ServiceProvider;
-            sp.GetRequiredService<Operations>().Poll(default);
+            var pausedId = long.Parse(Id(paused));
+            sp.GetRequiredService<Operations>().Fire(pausedId, pausedId, Number(paused, "version"), null, default);
             var store = sp.GetRequiredService<Database>().Main;
             Assert.Equal(Number(paused, "version"), store.Get<ScheduledTask>(long.Parse(Id(paused))).Version);
         }

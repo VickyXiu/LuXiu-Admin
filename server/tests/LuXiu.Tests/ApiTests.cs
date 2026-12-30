@@ -64,6 +64,7 @@ public sealed class Host : WebApplicationFactory<Program>
     private int redisPort;
     private string? main;
     internal Action<IServiceCollection>? TestServices { get; init; }
+    internal bool AutomaticTasks { get; init; }
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         Directory.CreateDirectory(Root);
@@ -109,13 +110,17 @@ public sealed class Host : WebApplicationFactory<Program>
         // 在 Bootstrap 建表前核对最终生效的配置，避免环境变量或旧连接串把测试引向固定库。
         builder.ConfigureServices((context, services) =>
         {
+            // Quartz 3 将日志提供器保存为进程静态值，多个夹具的 ILoggerFactory 却会各自释放。
+            // 只在多宿主测试进程内使用不随某一个宿主释放的日志工厂。
+            foreach (var registration in services.Where(d => d.ServiceType.FullName == "Quartz.Simpl.MicrosoftLoggingProvider").ToArray())
+                services.Remove(registration);
+            Quartz.Logging.LogContext.SetCurrentLogProvider(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
             services.PostConfigure<KeyManagementOptions>(options => options.XmlRepository = keyRing);
             if (!UseDefaultCaptcha) services.AddSingleton<IModuleSeed>(new DisableChallengeForFixture());
-            // 用例显式轮询到期项，避免后台竞争。实际 Testing 宿主仍使用配置的检查周期。
-            foreach (var service in services.Where(s => s.ImplementationType == typeof(NoticeWorker) ||
-                s.ImplementationType == typeof(ApprovalDeliveryWorker) ||
-                s.ImplementationType == typeof(NotificationWorker)).ToArray())
-                services.Remove(service);
+            // 默认仅阻止周期计划注册。手动执行、区划同步仍使用真实 Quartz 作业和作用域。
+            if (!AutomaticTasks)
+                foreach (var service in services.Where(s => s.ImplementationType == typeof(TaskPlanHost)).ToArray())
+                    services.Remove(service);
             Assert.Equal(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory),
                 Path.TrimEndingDirectorySeparator(context.HostingEnvironment.ContentRootPath));
             var cfg = context.Configuration;
@@ -189,7 +194,14 @@ public sealed class Host : WebApplicationFactory<Program>
             } while (cursor != "0");
             redisPort = 0;
         }
-        if (disposing && Directory.Exists(Root)) Directory.Delete(Root, true);
+        if (!disposing || !Directory.Exists(Root)) return;
+        // CAP 停止时最后一批 SQLite 异步读操作可能仍在释放文件句柄，网络卷的关闭通知还会稍后到达。
+        for (var attempt = 0; ; attempt++)
+        {
+            try { Directory.Delete(Root, true); break; }
+            catch (DirectoryNotFoundException) { break; }
+            catch (IOException) when (attempt < 20) { Thread.Sleep(50); }
+        }
     }
 }
 

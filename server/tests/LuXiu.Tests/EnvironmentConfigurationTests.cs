@@ -405,7 +405,7 @@ public class EnvironmentConfigurationTests
     public void MissingOrInvalidSettingsReportOnlyTheirPaths()
     {
         var cfg = Files("appsettings.json");
-        foreach (var key in new[] { "LogArchive:CheckIntervalMs", "RuntimeLog:RetryMs", "Notice:TickMs" })
+        foreach (var key in new[] { "TaskSchedule:PresenceMs", "RuntimeLog:RetryMs", "Notice:TickMs" })
         {
             cfg[key] = "bad-setting";
             var ex = Assert.Throws<InvalidOperationException>(() => cfg.Number(key));

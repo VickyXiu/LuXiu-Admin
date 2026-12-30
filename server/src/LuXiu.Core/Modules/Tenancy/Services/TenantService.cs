@@ -4,7 +4,7 @@ namespace LuXiu.Core;
 
 /// <summary>租户开户与生命周期管理。</summary>
 public sealed class TenantService(Database db, RefreshTickets tickets, IConfiguration cfg, IDistributedLock locks,
-    TenantFeatures features, Users users, Parameters parameters)
+    TenantFeatures features, Users users, Parameters parameters, CapDatabases messages)
 {
     private Store Main => db.Main;
 
@@ -108,7 +108,7 @@ public sealed class TenantService(Database db, RefreshTickets tickets, IConfigur
         t.Id = Yitter.IdGenerator.YitIdHelper.NextId();
         var root = CreateRoot(Main, cfg, t);
         admin.OrgId = root.Id;
-        var checks = new StartupChecks(cfg);
+        var checks = new StartupChecks(cfg, messages);
         using var lease = t.TenantType == 2 ? checks.AcquireLock(locks) : null;
         return Main.Atomic(() =>
         {
@@ -172,7 +172,7 @@ public sealed class TenantService(Database db, RefreshTickets tickets, IConfigur
         // A dedicated database may have been offline during the last schema upgrade.
         if (tenant.TenantType == 2 && !wasEnabled && Enabled(tenant))
         {
-            var checks = new StartupChecks(cfg);
+            var checks = new StartupChecks(cfg, messages);
             using var lease = checks.AcquireLock(locks);
             checks.Prepare(db.For(tenant), lease.Lost);
         }

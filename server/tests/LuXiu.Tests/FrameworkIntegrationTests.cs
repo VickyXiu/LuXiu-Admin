@@ -17,8 +17,8 @@ public class FoundationTests
         Assert.Equal(start.AddSeconds(5), TaskSchedule.Next("5000ms", start, zone));
         var regular = start.AddDays(-1);
         Assert.Equal(regular.AddSeconds(16), TaskSchedule.Next("15 * * * * *", regular, zone));
-        // 春季缺失的 02:30 由 Cronos 推迟到当天首个有效时刻。
-        Assert.Equal(start.AddSeconds(1), TaskSchedule.Next("0 30 2 * * *", start, zone));
+        // Quartz 跳过不存在的本地 02:30，下一触发点为次日 02:30 EDT。
+        Assert.Equal(new DateTime(2026, 3, 9, 6, 30, 0, DateTimeKind.Utc), TaskSchedule.Next("0 30 2 * * *", start, zone));
         var fall = new DateTime(2026, 11, 1, 5, 30, 0, DateTimeKind.Utc);
         Assert.Equal(fall.AddHours(25), TaskSchedule.Next("0 30 1 * * *", fall, zone));
         foreach (var invalid in new[] { "0ms", "61 * * * * *", "* * * * *", "0 0 0 31 2 *", "@daily" })

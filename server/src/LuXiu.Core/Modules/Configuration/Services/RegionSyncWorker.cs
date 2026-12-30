@@ -1,4 +1,4 @@
-using System.Threading.Channels;
+using Quartz;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Yitter.IdGenerator;
@@ -7,11 +7,11 @@ namespace LuXiu.Core;
 
 /// <summary>按租户持有同步租约，后台使用独立作用域，不保留请求上下文。</summary>
 public sealed class RegionSyncWorker(IServiceScopeFactory scopes, IDistributedLock locks, BusinessCache cache,
-    ILogger<RegionSyncWorker> logger) : BackgroundService
+    ILogger<RegionSyncWorker> logger, ISchedulerFactory factory, IHostApplicationLifetime lifetime)
 {
     private sealed record Snapshot(RegionSyncStatus State, string? Error = null);
-    private sealed record Job(long TenantId, Actor Actor, string Account, string TraceId, ILockLease Lease, RegionSyncStatus Initial);
-    private readonly Channel<Job> queue = Channel.CreateUnbounded<Job>();
+    private sealed record Job(long TenantId, Actor Actor, string Account, string TraceId, ILockLease Lease,
+        RegionSyncStatus Initial, CancellationTokenRegistration Pending);
 
     private static string Resource(long id) => $"regions:amap:{id}";
     private string Key(long id) => cache.Key(id, "regions:amap");
@@ -22,16 +22,28 @@ public sealed class RegionSyncWorker(IServiceScopeFactory scopes, IDistributedLo
     {
         var id = access.Tenant.Id;
         var lease = locks.TryAcquire(Resource(id)) ?? throw new Fault(ErrorCodes.RegionAmapBusy);
+        var initial = new RegionSyncStatus { Status = "RUNNING", MaxLevel = level, StartedAt = DateTime.UtcNow, ProvinceCodes = provinces, TotalBatches = 1 };
+        var stop = lifetime.ApplicationStopping;
+        var pending = stop.Register(lease.Dispose);
         try
         {
-            var initial = new RegionSyncStatus { Status = "RUNNING", MaxLevel = level, StartedAt = DateTime.UtcNow, ProvinceCodes = provinces, TotalBatches = 1 };
+            stop.ThrowIfCancellationRequested();
             var origin = access.Origin;
-            var job = new Job(id, new Actor(origin.Id, origin.RealName), origin.Account, traceId, lease, initial);
+            var job = new Job(id, new Actor(origin.Id, origin.RealName), origin.Account, traceId, lease, initial, pending);
+            var detail = JobBuilder.Create<SyncJob>().WithIdentity(Guid.NewGuid().ToString("N"), "region-sync")
+                .UsingJobData(new JobDataMap { [nameof(Job)] = job }).Build();
             Write(id, new(initial));
-            if (!queue.Writer.TryWrite(job)) throw new Fault(ErrorCodes.RegionAmapFailed);
+            var scheduler = factory.GetScheduler(stop).GetAwaiter().GetResult();
+            scheduler.ScheduleJob(detail, TriggerBuilder.Create().StartNow().Build(), stop).GetAwaiter().GetResult();
             return initial;
         }
-        catch { lease.Dispose(); throw; }
+        catch
+        {
+            pending.Dispose();
+            lease.Dispose();
+            Write(id, new(initial with { Status = "FAILED", FinishedAt = DateTime.UtcNow }, ErrorCodes.RegionAmapFailed));
+            throw;
+        }
     }
 
     internal RegionSyncStatus Status(long id, IErrorMessageLocalizer localizer, string language)
@@ -57,20 +69,17 @@ public sealed class RegionSyncWorker(IServiceScopeFactory scopes, IDistributedLo
         };
     }
 
-    /// <summary>并行处理不同租户的请求，停机时取消尚未提交的任务并释放租约。</summary>
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    private sealed class SyncJob(RegionSyncWorker worker, IHostApplicationLifetime lifetime) : IJob
     {
-        using var stop = stoppingToken.Register(() => queue.Writer.TryComplete());
-        await Parallel.ForEachAsync(queue.Reader.ReadAllAsync(), new ParallelOptions { MaxDegreeOfParallelism = 32 },
-            async (job, _) =>
-            {
-                try { await ExecuteJob(job, stoppingToken); }
-                catch (Exception ex)
-                {
-                    logger.LogError("Region sync for tenant {Tenant} failed to persist status ({Type})", job.TenantId, ex.GetType().Name);
-                }
-                finally { job.Lease.Dispose(); }
-            });
+        public async Task Execute(IJobExecutionContext context)
+        {
+            var job = (Job)context.MergedJobDataMap[nameof(Job)];
+            using var lease = job.Lease;
+            // 领取前由宿主在停机时释放，领取后由作业负责释放。
+            job.Pending.Dispose();
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, lifetime.ApplicationStopping);
+            await worker.ExecuteJob(job, stop.Token);
+        }
     }
 
     private async Task ExecuteJob(Job job, CancellationToken stopping)

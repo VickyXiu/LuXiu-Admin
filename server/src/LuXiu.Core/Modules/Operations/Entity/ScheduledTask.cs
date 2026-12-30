@@ -22,6 +22,7 @@ public sealed class ScheduledTask : BaselineEntry
     /// <summary>状态。</summary>
     [SugarColumn(ColumnName = "status")]
     public int Status { get; set; } = 1;
+    [SugarColumn(IsIgnore = true)] internal bool InheritedStart { get; set; }
     /// <summary>最近运行时间。</summary>
     [SugarColumn(ColumnName = "last_run_at", IsNullable = true)]
     public DateTime? LastRunAt { get; set; }

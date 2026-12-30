@@ -24,6 +24,17 @@ public sealed partial class Store : IDisposable
     public Store Global => Baseline ?? this;
     internal IDictionaryRevision? Revision { get; init; }
     private readonly HashSet<long> invalidations = [];
+    internal Action<long>? ScheduleChanged { get; init; }
+    private readonly HashSet<long> reschedule = [];
+
+    // 计划、归档开关或租户状态变化只在事务提交后通知调度器。执行摘要不走配置写入路径。
+    private void NotifySchedule(EntityBase row)
+    {
+        if (row is not (ScheduledTask or LogArchiveSetting or Tenant or Parameter { Code: "log_archive.zone" })) return;
+        var id = row is Tenant ? row.Id : Owner;
+        if (committed == null) ScheduleChanged?.Invoke(id);
+        else if (reschedule.Add(id)) AfterCommit(() => ScheduleChanged?.Invoke(id));
+    }
 
     /// <summary>事务提交后合并刷新指定域的配置修订号。</summary>
     public void Invalidate(long? target = null)
@@ -88,6 +99,7 @@ public sealed partial class Store : IDisposable
             foreach (var row in batch) PrepareInsert(row);
             Db.Insertable(batch).ExecuteCommand();
             if (batch[0] is BaselineEntry or InterfacePack or Menu or Region) Invalidate();
+            foreach (var row in batch) NotifySchedule(row);
         }
     }
 
@@ -98,6 +110,7 @@ public sealed partial class Store : IDisposable
         Db.Insertable(row).ExecuteCommand();
         Changes?.Capture(null, row);
         if (row is BaselineEntry or InterfacePack or Menu or Region) Invalidate();
+        NotifySchedule(row);
         return row;
     }
 
@@ -116,6 +129,7 @@ public sealed partial class Store : IDisposable
         if (cmd.ExecuteCommand() != 1) throw Fault.Conflict();
         Changes?.Capture(original, row);
         if (row is BaselineEntry or InterfacePack or Menu or Region) Invalidate();
+        NotifySchedule(row);
         return row;
     }
 
@@ -149,7 +163,7 @@ public sealed partial class Store : IDisposable
             Db.Ado.RollbackTran();
             throw;
         }
-        finally { committed = null; invalidations.Clear(); }
+        finally { committed = null; invalidations.Clear(); reschedule.Clear(); }
         foreach (var notify in callbacks) notify();
         return result;
     }

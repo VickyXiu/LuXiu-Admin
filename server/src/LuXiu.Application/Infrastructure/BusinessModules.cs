@@ -41,7 +41,8 @@ public static class BusinessModules
         services.AddScoped<OaDefinitions>();
         services.AddScoped<OaHooks>();
         services.AddScoped<IApprovalSchedule, OaSchedule>();
-        services.AddScoped<OaDispatcher>();
+        services.SubscribeDelivery<OaDeliveryRequested, OaDispatcher>();
+        // 重试边界在一次签名和一次投递历史之外，每次重试重新签名。底层 HTTP 不重放 POST。
         services.AddHttpClient(OaDispatcher.ClientName, http => http.Timeout = TimeSpan.FromSeconds(10))
             .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(PublicHttp.Handler)
             .AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods())

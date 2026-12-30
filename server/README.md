@@ -18,7 +18,10 @@
 | 代码生成 | `Scriban 7.7.0`，模板随程序集嵌入，预览与 ZIP 下载共用同一渲染流程 |
 | 认证、安全与目录 | `Microsoft.AspNetCore.Authentication.JwtBearer 10.0.16`、`System.DirectoryServices.Protocols 11.0.1`（LDAP）、`Microsoft.Bcl.Cryptography 10.0.16`、`zxcvbn-core 7.0.92`、`HtmlSanitizer 11.0.103` |
 | 验证码与客户端识别 | `Lazy.Captcha.Core 2.2.11`、`Altcha 1.2.0`（ALTCHA v2 离线人机校验，已移除 `Lazy.SlideCaptcha.Core 2.0.1`）、`UAParser 3.1.47`、`IP2Region.Net 3.0.2`（纯离线 IP 地区库） |
-| 文档、日志与工具 | `Swashbuckle.AspNetCore 11.0.1`（OpenAPI 3.0.4）、`Serilog.AspNetCore 11.0.1`（Console/File）、`Yitter.IdGenerator 1.0.15`（雪花 ID）、`MiniExcel 2.0.1`、`MailKit 5.2.0`、`AngleSharp 1.11.3`、`Cronos 0.13.0` |
+| 文档、日志与工具 | `Swashbuckle.AspNetCore 11.0.1`（OpenAPI 3.0.4）、`Serilog.AspNetCore 11.0.1`（Console/File）、`Yitter.IdGenerator 1.0.15`（雪花 ID）、`MiniExcel 2.0.1`、`MailKit 5.2.0`、`AngleSharp 1.11.3` |
+| 调度与即时作业 | [Quartz.Extensions.Hosting 3.22.17](https://www.nuget.org/packages/Quartz.Extensions.Hosting/3.22.17)（Quartz 与 Quartz.Extensions.DependencyInjection 同版），移除 Cronos 0.13.0 |
+| 事务消息与存储 | [DotNetCore.CAP 10.1.1](https://www.nuget.org/packages/DotNetCore.CAP/10.1.1)、DotNetCore.CAP.MySql 10.1.1、DotNetCore.CAP.SqlServer 10.1.1、DotNetCore.CAP.PostgreSql 10.1.1、[DotNetCore.CAP.Sqlite 10.0.2](https://www.nuget.org/packages/DotNetCore.CAP.Sqlite/10.0.2)，Oracle 沿用现有 SqlSugar 驱动接入 CAP 存储接口 |
+| 消息传输 | [DotNetCore.CAP.RedisStreams 10.1.1](https://www.nuget.org/packages/DotNetCore.CAP.RedisStreams/10.1.1)、[Savorboard.CAP.InMemoryMessageQueue 10.0.0](https://www.nuget.org/packages/Savorboard.CAP.InMemoryMessageQueue/10.0.0) |
 | 自动化测试 | `xUnit 2.9.3`、`Microsoft.AspNetCore.Mvc.Testing 10.0.16`、`Microsoft.NET.Test.Sdk 18.13.0` |
 
 ---
@@ -71,6 +74,11 @@ Modules/<模块>/
 
 - **租约**。正常停机立即释放节点号。进程异常退出后等待 Redis 键过期，最长约 60 秒。运行中收到 `HandleLostToken` 时发号节点请求停机，业务任务中止后续工作。仅单进程开发与测试可启用内存模式。
 - **缓存**。字典、参数和译文使用 FusionCache 本机缓存及共享 Redis，键含全局与企业修订号，清理时由 Redis 背板通知其他节点。导入预览和区划同步状态只使用当前部署的权威存储层。HybridCache 在本机合并并发探针和 OIDC 公开文档读取。`/health` 显示可用性，`/health/live` 表示进程存活，依赖异常时 `/health/ready` 返回 503。
+- **任务调度**。Quartz 随宿主启停，启动、租户状态切换、计划提交和 Redis 重连时根据生效配置重建或更新内存触发器。集群使用 Redis 通知其他节点。任务配置、租户进度与 `sys_scheduled_task_log` 执行历史仍由业务库保存。系统作业使用宿主域，业务巡检覆盖启用的共享库与独立库企业。每次执行重新校验计划、租户与租约，抢锁失败记作 `SKIPPED_LOCKED`。手动执行与区划同步使用即时作业。
+- **时间表达式**。按配置时区运行六段 Cron（秒在首位，星期日为 0 或 7）或毫秒间隔。下一次执行时间和错过触发点的处理均由 [Quartz](https://www.quartz-scheduler.net/documentation/quartz-3.x/tutorial/crontriggers.html) 计算。`DEFAULT` 使用 Quartz 智能策略，`FIRE_ONCE` 立即补一次，`SKIP` 和 `IGNORE` 跳到下一次。夏令时前移导致本地时刻不存在时，按下一有效时刻执行。归档任务不再读取 `LogArchive:CheckIntervalMs`。
+- **事务事件**。CAP 发布记录随业务写入同一物理库、同一事务。建表受 `schema:bootstrap` 和自动升级开关控制。启用 Redis 时使用独立命名空间下的 Streams 消费组，单机模式使用内存传输。两种传输都保留数据库收发记录、失败重试与过期清理。业务订阅与 `sys_event_receipt` 幂等凭据一起提交，后台回收超出消息保留期和恢复窗口的凭据。Redis 8.2 及以上使用 [XTRIM ACKED](https://redis.io/docs/latest/commands/xtrim/) 清理所有消费组均已确认的过期消息。更早的 Redis 版本需由运维按消费进度管理流容量。
+- **OA 回调**。审批与回调记录、CAP 事件原子提交。回调使用发布版本的签名配置，凭据不进入消息。命名 HTTP 客户端使用 Polly 超时与熔断，重试由 CAP 延迟消息按企业 `oa.webhook_retries` 配置执行，每次重新签名，以 `X-LuXiu-Event-Id` 标记同一业务事件，接收方应按此标识去重。
+- **已有实例切换**。新版本不扫描旧版发件箱或仅有业务记录的待投递审批回调。若有存量待处理事件，请在切换前由原服务排空。自动建表不会删除旧物理表。
 - **限流与回调**。验证码、找回密码及外部授权使用固定窗口，签名应用及其端点使用 60 秒滑动窗口。超限返回 429 及 `Retry-After`、`RateLimit-Limit`、`RateLimit-Remaining`、`RateLimit-Reset`，等待时间单位为秒。Webhook、OA 投递、令牌交换和外部验证的 POST 请求禁用传输层自动重试。
 - **登录校验**。`captcha.mode` 默认 `ARITHMETIC`，另支持 `ANIMATED`、`ALTCHA` 和 `TURNSTILE`。选用 [ALTCHA v2](https://github.com/altcha-org/altcha-lib-dotnet) 时，由本地组件求解 `GET /api/v1/auth/captcha` 的 `data.challenge`，把 `captchaId` 和完整的 Base64 `payload` 提交至 `POST /api/v1/auth/captcha/verify`。使用返回的 `captchaId` 与 `captchaCode` 完成一次登录，三个请求的企业上下文必须相同。挑战和通行码均一次有效。
 - **OIDC**。认证源 `configJson` 要求 `issuer`、`clientId`、`redirectUri` 和包含 `openid` 的 `scope`。默认读取颁发者的 `.well-known/openid-configuration`，可用 `metadataAddress` 指向自定义发现文档。跨源端点需显式配置 `authorizeUrl`、`tokenUrl`、`userInfoUrl` 或 `jwksUri` 对应的完整地址。内网没有发现服务时，改用 `jwks` 公钥对象及 `authorizeUrl`、`tokenUrl`，可选 `userInfoUrl`。私网 HTTPS 来源须由宿主逐一列入 `Oidc:TrustedOrigins`（例如 `Oidc__TrustedOrigins__0=https://login.corp.example`）。保留证书校验并禁用重定向。客户端密钥只通过认证源的 `secret` 字段设置，不能写入 `configJson`。

@@ -23,7 +23,7 @@ public sealed partial class Operations
                 .Where(x => x.TenantId == Main.Owner).Select(x => x.Sample).ToArray());
     }
 
-    private void Heartbeat()
+    internal void Heartbeat()
     {
         var row = db.Main.Rows<InstancePulse>().First(n => n.NodeId == Node) ?? new InstancePulse { NodeId = Node };
         // 跨租户共享的实例心跳只保存主机指标，慢查询及跟踪号仅在所属租户的本节点可见。

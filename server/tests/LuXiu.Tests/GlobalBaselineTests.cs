@@ -506,7 +506,7 @@ public partial class ApiTests
     }
 
     [Fact]
-    public async Task PollSchedulesBothCompanyModesWithoutCopyingDefinitionsOrLeakingSystemJobs()
+    public async Task QuartzSchedulesBothCompanyModesWithoutCopyingDefinitionsOrLeakingSystemJobs()
     {
         using var isolated = new Host();
         var system = new ApiTests(isolated);
@@ -550,8 +550,21 @@ public partial class ApiTests
         // 配置损坏的独立库不得打断后续租户和宿主任务。
         db.Main.Add(new Tenant { Code = "unavailable", Name = "Unavailable", TenantType = 2, Status = 1,
             ConfigId = "unavailable", Connection = "invalid-protection-payload", DbType = 2 });
-        At(now).Poll(default);
-        At(now).Poll(default);
+        var registry = services.GetRequiredService<TaskRegistry>();
+        var scheduler = await services.GetRequiredService<Quartz.ISchedulerFactory>().GetScheduler();
+        async Task Fire(DateTimeOffset at)
+        {
+            await registry.Reconcile(Store.System, default);
+            foreach (var selected in new[] { db.Main, sharedStore, dedicatedStore })
+            {
+                var key = new Quartz.JobKey(notice.Code, "scheduled:" + selected.Owner);
+                if (!await scheduler.CheckExists(key)) continue;
+                using var context = db.Enter(selected);
+                At(at).Fire(notice.Id, notice.Id, notice.Version, null, default);
+            }
+        }
+        await Fire(now);
+        await Fire(now);
         foreach (var (_, store) in members)
         {
             var run = Assert.Single(store.Rows<ScheduledTaskLog>().ToList());
@@ -560,11 +573,11 @@ public partial class ApiTests
         }
         var paused = await shared.Call(path + "/status", new { status = 2, version = notice.Version }, method: "PUT");
         CheckOverride(paused, true);
-        At(now.AddSeconds(10)).Poll(default);
+        await Fire(now.AddSeconds(10));
         Assert.Single(sharedStore.Rows<ScheduledTaskLog>().ToList());
         Assert.Equal(2, dedicatedStore.Rows<ScheduledTaskLog>().Count());
         await shared.Call(path + "/reset", method: "POST");
-        At(now.AddSeconds(20)).Poll(default);
+        await Fire(now.AddSeconds(20));
         Assert.Equal(2, sharedStore.Rows<ScheduledTaskLog>().Count());
         Assert.Equal(3, dedicatedStore.Rows<ScheduledTaskLog>().Count());
         Assert.Equal(3, db.Main.Rows<ScheduledTaskLog>().Count(l => l.TaskId == notice.Id));

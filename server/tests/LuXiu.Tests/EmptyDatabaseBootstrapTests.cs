@@ -22,7 +22,10 @@ public partial class ApiTests
                 (main || typeof(ITenantIdFilter).IsAssignableFrom(t)))
             .Select(db.EntityMaintenance.GetEntityInfo).ToArray();
         var tables = db.DbMaintenance.GetTableInfoList(false).Select(t => t.Name).Order().ToArray();
-        Assert.Equal(data.Select(t => t.DbTableName).Order(), tables);
+        var cap = db.CurrentConnectionConfig.DbType == DbType.Sqlite
+            ? new[] { "cap.Published", "cap.Received" } : ["cap.published", "cap.received"];
+        Assert.Equal(data.Select(t => t.DbTableName).Concat(cap).Order(), tables);
+        Assert.DoesNotContain("sys_event_outbox", tables);
         Assert.DoesNotContain("sys_schema_migration", tables);
         if (!main)
             foreach (var global in new[] { typeof(Tenant), typeof(Menu), typeof(TenantPackage), typeof(TenantFeatureGrant),
