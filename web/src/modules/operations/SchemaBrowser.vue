@@ -48,7 +48,7 @@ const { visible, pagination } = useLocalPagination(() => active.value?.columns, 
           <RecordColumn col-key="dataType" :title="t('operations.cache.dataType')" />
           <RecordColumn :title="t('schemas.pk')"><template #default="{row}">{{ t(row.isPrimaryKey ? 'common.yes' : 'common.no') }}</template></RecordColumn>
           <RecordColumn :title="t('schemas.nullable')"><template #default="{row}">{{ t(row.isNullable ? 'common.yes' : 'common.no') }}</template></RecordColumn>
-          <RecordColumn col-key="columnComment" :title="t('devtools.codegen.columnComment')" min-width="150" />
+          <RecordColumn col-key="columnComment" :title="t('devtools.codegen.columnComment')" min-width="150" :ellipsis="false" />
         </AdaptiveTable>
         <ListPagination jumper v-bind="pagination" />
       </section>

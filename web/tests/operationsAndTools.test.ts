@@ -489,6 +489,38 @@ it('displays UTC log timestamps locally and keeps explicit offsets when filterin
   await flushPromises()
   expect(api.mock.calls.at(-1)?.[1]?.query).toMatchObject(range)
 })
+async function setRecordWidth(view: VueWrapper, width: number) {
+  const table = view.get<HTMLElement>('.responsive-table').element
+  const rect = new DOMRect(0,289,width,553)
+  table.getBoundingClientRect = () => rect
+  table.getClientRects = () => [rect] as unknown as DOMRectList
+  window.dispatchEvent(new Event('resize'))
+  await vi.waitFor(() => expect(table.classList.contains('record-list')).toBe(width < Number(table.dataset.cardBelow || 680)))
+}
+it.each([true,false])('fits the entire IP region before the fixed audit actions in a 1634px viewport (trace %s)',async trace=>{
+  const store = useSessionStore()
+  store.current!.permissions = trace ? ['audit.view'] : []
+  api.mockResolvedValueOnce(page({id,logType:'OPERATION',ipRegion:'Hangzhou',isIntranet:false}))
+  const view = mount(EventLogPage,{global,attachTo:document.body})
+  await flushPromises()
+  const columns = view.getComponent(TTable).props('columns')!
+  const region = columns.findIndex(col=>col.colKey==='ipRegion')
+  expect(region).toBeGreaterThan(0)
+  expect(columns.at(-1)?.fixed).toBe('right')
+  expect(columns[region+1].colKey).toBe('isIntranet')
+  // TDesign uses a 100px fallback when the overflowing table has a column with no explicit width.
+  const width = (col:typeof columns[number])=>Math.max(Number(col.width ?? 100),Number(col.minWidth ?? 0))
+  const leading = columns.slice(0,region+1).reduce((sum,col)=>sum+width(col),0)
+  expect(leading + width(columns.at(-1)!)).toBe(1634)
+  expect(columns.reduce((sum,col)=>sum+width(col),0)).toBeGreaterThan(1634)
+  expect(view.get('tbody').text()).toContain('Hangzhou')
+  const sizes = () => view.getComponent(TTable).props('columns')!.map(col=>[col.colKey,col.width,col.minWidth,col.fixed])
+  const desktop = sizes()
+  await setRecordWidth(view,358)
+  expect(sizes().at(-1)?.[3]).toBeUndefined()
+  await setRecordWidth(view,1634)
+  expect(sizes()).toEqual(desktop)
+})
 it.each([
   {runtime:false,language:'zh-CN',tenantName:'星河科技'},
   {runtime:true,language:'en-US',tenantName:'Xinghe Technologies'},
@@ -1414,11 +1446,20 @@ it.each(['session','language'])('protects sessions and addresses cache keys only
   }
 })
 it('shows entity differences and distinguishes inferred table associations',async () => {
-  api.mockResolvedValue([{tableName:'dept',exists:true,entity:'Department',columns:[{columnName:'org_id'}],
+  const columnComment = '数据库类型 · MySQL, SQL Server, PostgreSQL, Oracle, SQLite, MariaDB, OceanBase, Kingbase and other supported engines'
+  api.mockResolvedValue([{tableName:'dept',exists:true,entity:'Department',columns:[{columnName:'org_id',columnComment}],
     relations:[{column:'org_id',relatedTable:'parentTable'}], missingColumns:['missing_one'],extraColumns:['extra_one']}])
-  const view = mount(SchemaBrowser,{global})
+  const view = mount(SchemaBrowser,{global,attachTo:document.body})
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/operations/schema/tables',expect.objectContaining({signal:expect.any(AbortSignal)}))
+  const comment = view.get('.facet-layout .facet-content tbody td:last-child')
+  expect(tableColumn(view,'columnComment').ellipsis).toBe(false)
+  expect(comment.find('.t-table__ellipsis').exists()).toBe(false)
+  expect(comment.text()).toBe(columnComment)
+  await setRecordWidth(view,358)
+  expect(view.get('.facet-content tbody td:last-child').text()).toBe(columnComment)
+  await setRecordWidth(view,1346)
+  expect(tableColumn(view,'columnComment').ellipsis).toBe(false)
   const metadata = view.get('.panel > header.panel-body')
   for (const term of ['missing_one','extra_one','parentTable','Department']) expect(metadata.text()).toContain(term)
 })

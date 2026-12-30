@@ -50,6 +50,14 @@ const labels: Record<string,string> = props.runtime ?
 
 Object.assign(labels, { httpMethod:'monitor.method', statusCode:'monitor.statusCode', durationMs:'monitor.duration', ip:'audit.ip', ...clientLabels, traceId:'audit.traceId',
   source:'audit.source', instanceId:'audit.instanceId', exceptionType:'wave.exception' })
+// 审计表在 1634px 可视宽度下完整展示至 IP 归属地，联查按钮占用的 12px 从该列预留。
+const widths = computed(() => ({
+  ...clientWidths, resource:218, detail:200, traceId:240, instanceId:182,
+  ...(props.runtime ? { requestPath:192, tenantName:180, action:146 } : {
+    operatorAccount:112, action:144, tenantName:168, requestPath:168, ip:100,
+    browser:116, operatingSystem:128, ipRegion:canTrace.value ? 128 : 140,
+  }),
+}))
 const query = inject(routeLocationKey, null)?.query
 const initialFilters: Record<string,string> = {}
 if (!props.runtime && typeof query?.logType === 'string' && Object.hasOwn(types, query.logType)) initialFilters.logType = query.logType
@@ -59,7 +67,7 @@ const audit = ref<InstanceType<typeof AuditTrace>>()
 </script>
 <template>
   <PagedRecords ref="records" :initial-filters="initialFilters" :path="path" :actions-width="canTrace ? 90 : 78" :title="runtime ? 'audit.runtime.title' : 'monitor.audit'" :labels="labels"
-    :widths="{ ...clientWidths, resource:218, detail:200, requestPath:192, traceId:240, tenantName:180, instanceId:182, action:146 }">
+    :widths="widths" :wrap-columns="runtime ? undefined : ['ipRegion']">
     <template v-if="!runtime" #header="{ filters: applied, loading }">
       <ArchiveControls @archived="records?.load()" />
       <t-checkbox v-if="allowIp" v-model="fullIp">{{ t('audit.exportIp') }}</t-checkbox>

@@ -184,7 +184,7 @@ const accountMenu = computed(() => [
             :aria-label="fullscreenLabel" :title="fullscreenLabel"
             :aria-pressed="isFullscreen" @click="toggleFullscreen().catch(showRequestError)"><template #icon><component :is="isFullscreen ? ScaleToOriginal : FullScreen" /></template></t-button>
           <InboxLink v-if="!restricted" :key="'inbox:' + scope" />
-          <TenantSwitcher v-if="!restricted" :confirm="confirm" />
+          <TenantSwitcher v-if="!restricted && !session.actingTenant" :confirm="confirm" />
           <t-dropdown max-column-width="var(--lx-dropdown-width)" trigger="click" :options="languageMenu" :disabled="leaving" @click="item => logout(String(item.value))">
             <t-button variant="text" class="icon-button" :title="t('common.language')" :aria-label="t('common.language')"><template #icon><component :is="Globe" /></template></t-button>
           </t-dropdown>
@@ -214,6 +214,7 @@ const accountMenu = computed(() => [
     <WorkspaceSidebar v-if="sidebar" :dark="preferences.darkSidebar" :key="scope" v-model:showing="menuOpen" :brand="session.brand" :nodes="sidebarNodes" home="/home" :rail="preferences.sidebarCollapsed" :path="menuPath" :mobile="mobile" @toggle="toggleMenu" @navigate="navigate" />
     <div class="workspace-main" :data-workspace-scroll="mobile ? undefined : ''">
       <div class="workspace-top">
+      <TenantSwitcher v-if="!restricted && session.actingTenant" :confirm="confirm" />
       <WorkspaceTabs v-if="!restricted" :tabs="tabs" :active="current" :maximized="maximized" @act="act" @select="navigate" />
       <div v-if="session.menuUnavailable && !restricted" class="inline-actions" role="status">
         {{ t('workspace.menuFallback') }}

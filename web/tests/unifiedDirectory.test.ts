@@ -172,9 +172,9 @@ async function newForm(resource: Resource, attachTo?:HTMLElement) {
   return { view, dict, select }
 }
 
-it.each([['menus','title'],['positions','name']] as const)('%s 新建时只在首个必填字段下报错并移入焦点', async (resource, key) => {
+it.each([['menus','title'],['positions','name'],['tenants','name']] as const)('%s 新建时只在首个必填字段下报错并移入焦点', async (resource, key) => {
   useSessionStore().current = {
-    ...base, tenantId:'0',isSuperAdmin:true,tenant:{...local,id:'0'}, permissions:['menus.manage','position.manage'],
+    ...base, tenantId:'0',isSuperAdmin:true,tenant:{...local,id:'0'}, permissions:['menus.manage','position.manage','system.tenants.manage'],
   } as unknown as Identity
   const { view } = await newForm(resource, document.body)
   try {
@@ -204,27 +204,45 @@ it('requires an administrator name and either a package or explicit menu grants 
   useSessionStore().current={...base,tenantId:'0',isSuperAdmin:true,tenant:{...local,id:'0'}} as unknown as Identity
   api.mockImplementation(async (path:string)=>path==='/tenant-packages/grantable-menus' ? [menu] :
     path==='/tenant-packages' ? {items:[],total:0,page:1,pageSize:10} : {id})
-  const view=mount(RecordEditor,{props:{resource:'tenants'},
-    global:{stubs:{PageDialog:{template:'<div><slot/></div>'}}}})
-  await flushPromises()
-  const input=(key:string)=>view.get('input[aria-label="'+t(labelKey(key))+'"]')
-  const save=async()=>{await view.get('form').trigger('submit'); await flushPromises()}
-  for (const key of ['code','name','adminAccount']) await input(key).setValue('test')
-  for (const field of view.findAllComponents(SysDict)) field.vm.$emit('update:modelValue',1)
-  await save()
-  expect(view.get('[role=alert]').text()).toContain(t('editor.requireGrant'))
-  await view.get('[data-menu-id="3"] input').setValue(true)
-  expect(view.find('[role=alert]').exists()).toBe(false)
-  await save()
-  expect(view.get('[role=alert]').text()).toContain(t('form.required',{label:t(labelKey('adminRealName'))}))
-  expect(api).not.toHaveBeenCalledWith('/tenants',expect.anything())
-  await input('adminRealName').setValue('Admin')
-  expect(view.find('[role=alert]').exists()).toBe(false)
-  await save()
-  expect(api).toHaveBeenCalledWith('/tenants',{method:'POST',body:expect.objectContaining({
-    grantedMenuIds:['3'],adminRealName:'Admin',tenantType:1,status:1,
-  })})
-  view.unmount()
+  const view=mount(RecordEditor,{props:{resource:'tenants'},attachTo:document.body,
+    global:{stubs:{PageDialog:{template:'<div class="t-dialog__body"><slot/></div>'}}}})
+  try {
+    await flushPromises()
+    const dialog=view.get<HTMLElement>('.t-dialog__body').element
+    const geometry = vi.spyOn(HTMLElement.prototype,'getBoundingClientRect')
+    const save=async()=>{await view.get('form').trigger('submit'); await flushPromises()}
+    async function check(key:string, message:string) {
+      const area = view.get<HTMLElement>(key==='grant'?'[data-grant]':'[data-field='+key+']')
+      const top = key==='grant' ? 1520 : key==='adminRealName' ? 960 : 220
+      dialog.scrollTop = 320
+      geometry.mockImplementation(function (this:HTMLElement) {
+        if (this===dialog) return new DOMRect(0,100,900,600)
+        if (this===area.element) return new DOMRect(0,top-dialog.scrollTop,420,key==='grant'?1400:80)
+        if (this.matches('[role=alert]')) return new DOMRect(0,top-dialog.scrollTop+(key==='grant'?0:60),420,20)
+        return new DOMRect()
+      })
+      await save()
+      expect(dialog.scrollTop).toBe(top-100-20)
+      expect(view.findAll('[role=alert]')).toHaveLength(1)
+      expect(area.get('[role=alert]').text()).toBe(message)
+      expect(area.element.contains(document.activeElement)).toBe(true)
+      expect(api).not.toHaveBeenCalledWith('/tenants',expect.anything())
+    }
+    for (const key of ['name','code','adminAccount','adminRealName']) {
+      if (key==='adminAccount') {
+        for (const field of view.findAllComponents(SysDict)) field.vm.$emit('update:modelValue',1)
+      }
+      await check(key,t('form.required',{label:t(labelKey(key))}))
+      await view.get('[data-field='+key+'] input').setValue(key==='adminRealName'?'Admin':'Branch')
+    }
+    await check('grant',t('editor.requireGrant'))
+    await view.get('[data-menu-id="3"] input').setValue(true)
+    expect(view.find('[role=alert]').exists()).toBe(false)
+    await save()
+    expect(api).toHaveBeenCalledWith('/tenants',{method:'POST',body:expect.objectContaining({
+      grantedMenuIds:['3'],adminRealName:'Admin',tenantType:1,status:1,
+    })})
+  } finally { vi.restoreAllMocks(); view.unmount() }
 })
 
 it('starts without a tenant type and only reveals connection fields for a dedicated database',async () => {
@@ -276,7 +294,10 @@ it('applies a selected no option to menu flags and clears the missing grant erro
   }
   view.unmount()
   const form = await newForm('tenants')
+  for (const key of ['name','code','adminAccount','adminRealName']) await form.view.get('[data-field='+key+'] input').setValue('Branch')
+  for (const field of form.view.findAllComponents(SysDict)) field.vm.$emit('update:modelValue',1)
   await form.view.get('form').trigger('submit')
+  await flushPromises()
   expect(form.view.get('[role=alert]').text()).toContain(t('editor.requireGrant'))
   form.select('packageId').vm.$emit('update:modelValue','101')
   await flushPromises()

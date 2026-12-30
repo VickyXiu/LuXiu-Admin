@@ -379,15 +379,6 @@ async function save() {
   error.value = ''
   invalidField.value = ''
   grantMissing.value = false
-  if (resource === 'tenants' && !existing && !body.packageId) {
-    if (!model.value.menuIds.length) {
-      grantMissing.value = true
-      await nextTick()
-      revealInvalidField(form.value?.querySelector('[data-grant]'))
-      return
-    }
-    body.grantedMenuIds = [...model.value.menuIds]
-  }
   if (resource === 'menus' && body.menuType === 'BUTTON' &&
     (!body.permissionCode || !parents.value.some(m=>m.id === body.parentId && m.menuType === 'ROUTE' && m.permissionCode))) {
     error.value = t('wave.buttonParent')
@@ -432,6 +423,14 @@ async function save() {
       return
     }
   }
+  if (resource === 'tenants' && !existing && !body.packageId) {
+    if (!model.value.menuIds.length) {
+      grantMissing.value = true
+      await revealError('[data-grant] .field-error')
+      return
+    }
+    body.grantedMenuIds = [...model.value.menuIds]
+  }
   if (resource === 'roles') {
     error.value = ''
     preview.value = body
@@ -439,12 +438,15 @@ async function save() {
   }
   await commit(body)
 }
-async function showFieldError(key?:string) {
+function showFieldError(key?:string) {
   if (!key || !fields.value.includes(key)) return
   if (resource === 'users') activeTab.value = userTab(key)
   invalidField.value = key
+  return revealError(`[data-field="${key}"]`)
+}
+async function revealError(selector:string) {
   await nextTick()
-  revealInvalidField(form.value?.querySelector(`[data-field="${key}"]`))
+  revealInvalidField(form.value?.querySelector<HTMLElement>(selector))
 }
 const userErrorFields: Record<string,string> = {
   USER_PHONE_INVALID:'phone', PROFILE_EMAIL_INVALID:'email', USER_POSITION_DISABLED:'posId',

@@ -3,7 +3,7 @@ import AdaptiveSelect from '../components/AdaptiveSelect'
 import { Button as TButton, Dialog as TDialog, Option as TOption } from 'tdesign-vue-next'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { CloseIcon as Close, SwapIcon as Switch } from 'tdesign-icons-vue-next'
+import { CloseIcon as Close, RollbackIcon, SwapIcon as Switch } from 'tdesign-icons-vue-next'
 import { request } from '../utils/apiClient'
 import { useSessionStore, type Tenant } from '../modules/identity/stores/sessionStore'
 import { t } from '../modules/localization/messages'
@@ -20,9 +20,15 @@ const choices = ref<Tenant[]>([])
 const selected = ref('')
 const managing = computed(() => session.isSuperAdmin && !!session.actingTenant)
 const name = computed(() => session.isSystem ? t('workspace.platform') : session.tenant?.name)
-const switchHint = computed(() => managing.value
-  ? t('platform.impersonationBanner', { actor: session.current?.realName, tenant: session.actingTenant?.name }) + ' · ' + t('platform.exitImpersonation')
-  : t('space.switch') + ' · ' + name.value)
+const switchHint = computed(() => t('space.switch') + ' · ' + name.value)
+const managementNotice = computed(() => {
+  const role = t('platform.users.superAdmin')
+  const operator = session.current?.realName?.trim()
+  return t('platform.impersonationBanner', {
+    actor: operator && operator !== role ? role + ' · ' + operator : role,
+    tenant: session.actingTenant?.name?.trim() || name.value,
+  })
+})
 async function show() {
   if (pending.value) return
   pending.value = true
@@ -48,10 +54,16 @@ async function change(target: string) {
 </script>
 
 <template>
-  <t-button variant="text" v-if="session.current?.canSwitchTenant" class="tenant-chip" :disabled="pending" :title="switchHint"
-    :aria-label="switchHint" @click="managing ? change('0') : show()"><template #icon><component :is="Switch" /></template>{{ managing ? t('platform.exitImpersonation') + ' · ' + name : name }}</t-button>
+  <div v-if="managing" class="tenant-management-banner">
+    <span role="status" class="min-w-0 wrap-anywhere">{{ managementNotice }}</span>
+    <t-button theme="primary" variant="outline" size="small" :disabled="pending || !session.current?.canSwitchTenant" @click="change('0')">
+      <template #icon><RollbackIcon /></template>{{ t('platform.exitImpersonation') }}
+    </t-button>
+  </div>
+  <t-button variant="text" v-else-if="session.current?.canSwitchTenant" class="tenant-chip" :disabled="pending" :title="switchHint"
+    :aria-label="switchHint" @click="show"><template #icon><component :is="Switch" /></template>{{ name }}</t-button>
   <span v-else class="tenant-chip" :title="name"><span>{{ name }}</span></span>
-  <t-dialog attach="body" placement="center" dialog-class-name="page-dialog" v-model:visible="open" :header="t('space.switch')" width="min(440px,94vw)"
+  <t-dialog v-if="!managing" attach="body" placement="center" dialog-class-name="page-dialog" v-model:visible="open" :header="t('space.switch')" width="min(440px,94vw)"
     :close-on-overlay-click="!pending" :close-on-esc-keydown="!pending" :close-btn="!pending">
     <p v-if="!choices.length" class="muted">{{ t('common.noRecords') }}</p>
     <AdaptiveSelect v-else v-model="selected" :aria-label="t('space.tenant')" filterable :disabled="pending">
@@ -66,6 +78,16 @@ async function change(target: string) {
 </template>
 
 <style scoped>
+.tenant-management-banner {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0;
+  padding:8px var(--gutter); border-block-end:1px solid var(--border);
+  background:var(--hover); color:var(--ink); font-size:13px; font-weight:500;
+}
+.tenant-management-banner .t-button { flex:none; max-width:100%; height:auto; min-height:28px; white-space:normal }
+@media (max-width:640px) {
+  .tenant-management-banner { flex-direction:column; align-items:stretch; padding-inline:12px }
+  .tenant-management-banner .t-button { align-self:flex-start; min-height:32px }
+}
 .tenant-chip { display:flex; align-items:center; gap:4px; max-width:clamp(86px,14vw,220px); font-size:13px; color:var(--text); background:var(--hover); border:0; padding:8px 8px; border-radius:8px }
 .tenant-chip.t-button { flex: 0 1 auto; min-block-size: 0; color: var(--text); }
 .tenant-chip :deep(> span) { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }

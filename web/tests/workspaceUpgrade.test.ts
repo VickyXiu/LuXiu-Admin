@@ -5,7 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick } from 'vue'
 import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
 import { ApiError, request } from '../src/utils/apiClient'
-import { t } from '../src/modules/localization/messages'
+import { localeState, t } from '../src/modules/localization/messages'
 import { provideActivity } from '../src/modules/collaboration/activity'
 import AdminLayout from '../src/layout/AdminLayout.vue'
 import { tabLabel, type WorkspaceTab } from '../src/layout/useWorkspaceTabs'
@@ -140,14 +140,55 @@ it('lists switchable companies without a host option, then returns to the origin
     await nextTick()
     document.querySelector<HTMLButtonElement>('.t-dialog__footer .t-button--theme-primary')!.click()
     await flushPromises()
-    expect(view.get('.tenant-chip').attributes('title')).toContain(branch.name)
-    expect(view.get('.tenant-chip').text()).toContain(t('platform.exitImpersonation'))
-    await view.get('.tenant-chip').trigger('click')
+    const banner = view.get('.tenant-management-banner')
+    expect(banner.get('[role=status]').text()).toContain(branch.name)
+    expect(banner.get('button').text()).toBe(t('platform.exitImpersonation'))
+    await banner.get('button').trigger('click')
     await flushPromises()
     expect(change.mock.calls.map(([id]) => id)).toEqual(['72','0'])
     expect(confirm).toHaveBeenCalledTimes(2)
     expect(view.get('.tenant-chip').text()).toBe(t('workspace.platform'))
   } finally { view.unmount() }
+})
+
+it.each([
+  ['zh-CN',390], ['en-US',390], ['zh-CN',1920], ['en-US',1920],
+] as const)('keeps the acting company, audit notice and return action in the sticky workspace header (%s, %i)', async (language,width) => {
+  vi.stubGlobal('matchMedia',(query:string) => ({
+    matches:query==='(max-width: 900px)' && width===390, media:query, addEventListener() {}, removeEventListener() {},
+  }))
+  const previous = localeState.code
+  localeState.code = language
+  const pinia = createPinia()
+  const session = useSessionStore(pinia)
+  const tenant = {id:'72',code:'branch',name:'杭州云栖会展服务有限公司'}
+  session.current = {userId:'7',tenantId:tenant.id,tenant,actingTenant:tenant,originTenantId:'0',
+    isSuperAdmin:true,canSwitchTenant:true,realName:'Operator',permissions:['role.view']} as Identity
+  const router = createRouter({ history:createMemoryHistory(), routes:[
+    {path:'/',component:AdminLayout,children:['home','roles'].map(path=>({path,component:{render:()=>null}}))},
+  ] })
+  await router.push('/home')
+  const host = mount(RouterView,{attachTo:document.body,global:{plugins:[pinia,router],stubs:{
+    WorkspaceSidebar:true,PendingBar:true,InboxLink:true,PageFinder:true,BrandWatermark:true,TDropdown:true,
+  }}})
+  try {
+    for (const page of ['/home','/roles']) {
+      if (router.currentRoute.value.path !== page) await router.push(page)
+      await flushPromises()
+      expect(host.find('.open-navigation').exists()).toBe(width===390)
+      const banner = host.get('.workspace-top > .tenant-management-banner')
+      expect(host.find('.workspace-tools .tenant-chip').exists()).toBe(false)
+      expect(banner.get('[role=status]').text()).toContain(t('platform.impersonationBanner',{
+        actor:t('platform.users.superAdmin') + ' · Operator',tenant:tenant.name,
+      }))
+      expect(banner.get('button').text()).toBe(t('platform.exitImpersonation'))
+      expect(banner.find('button .t-icon').exists()).toBe(true)
+    }
+    session.current = {...session.current!,actingTenant:null,isSuperAdmin:false,canSwitchTenant:false}
+    await nextTick()
+    expect(host.find('.tenant-management-banner').exists()).toBe(false)
+    expect(host.get('.workspace-tools .tenant-chip').text()).toBe(tenant.name)
+  } finally { host.unmount(); localeState.code = previous; vi.unstubAllGlobals() }
 })
 
 it('only locks desktop scrolling and blocks Ctrl+K while a modal is actually visible', async () => {
