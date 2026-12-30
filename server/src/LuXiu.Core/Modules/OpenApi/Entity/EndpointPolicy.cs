@@ -1,10 +1,15 @@
 namespace LuXiu.Core;
 
-/// <summary>平台按开放端点控制可用性和采集方式。</summary>
+/// <summary>按开放端点控制可用性和采集方式。</summary>
 [SugarTable("sys_open_api_endpoint")]
 [SugarIndex("uq_open_endpoint", nameof(TenantId), OrderByType.Asc, nameof(Code), OrderByType.Asc, true)]
-public sealed class EndpointPolicy : EntityBaseTenant
+public sealed class EndpointPolicy : BaselineEntry
 {
+    /// <inheritdoc/>
+    public override object SettingKey() => Code;
+    /// <inheritdoc/>
+    public override bool Shared() => OpenCatalog.IsTenantEndpoint(Code);
+
     /// <summary>端点范围。</summary>
     [SugarColumn(ColumnName = "code", Length = 100)]
     public string Code { get; set; } = "";

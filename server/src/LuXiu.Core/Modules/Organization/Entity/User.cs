@@ -63,7 +63,7 @@ public sealed class User : EntityBaseTenantOrg
     /// <summary>岗位标识。</summary>
     [SugarColumn(ColumnName = "pos_id")]
     public long PosId { get; set; }
-    /// <summary>账号类型，999为平台超管，888为租户管理员，777为普通用户。</summary>
+    /// <summary>账号类型，999为系统超管，888为租户管理员，777为普通用户。</summary>
     [SugarColumn(ColumnName = "account_type")]
     public int AccountType { get; set; } = 777;
     /// <summary>员工在职状态。</summary>

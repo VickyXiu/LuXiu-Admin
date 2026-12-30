@@ -1,13 +1,13 @@
 /// <summary>打印模板接口。</summary>
 [Route("api/v1/print-templates")]
-public sealed partial class PrintTemplatesController(Templates service, Access access) : Api
+public sealed partial class PrintTemplatesController(Templates service) : Api
 {
     /// <summary>分页查询打印模板。</summary>
     [HttpGet, RequirePermission("print.view")]
     public Result<Page<PrintTemplate>> List([FromQuery] Query q, string? category) => Send(service.List(q, category));
     /// <summary>查看模板布局与发布版本。</summary>
     [HttpGet("{id:long}"), RequirePermission("print.view")]
-    public Result<PrintTemplate> Detail(long id) => Send(access.Current.Get<PrintTemplate>(id));
+    public Result<PrintTemplate> Detail(long id) => Send(service.Detail(id));
     /// <summary>新增打印模板。</summary>
     [HttpPost, RequirePermission("print.manage")]
     public Result<PrintTemplate> Create(PrintInput input) => Send(service.Save(null, input));
@@ -16,14 +16,7 @@ public sealed partial class PrintTemplatesController(Templates service, Access a
     public Result<PrintTemplate> Update(long id, PrintInput input) => Send(service.Save(id, input));
     /// <summary>删除打印模板。</summary>
     [HttpDelete("{id:long}"), RequirePermission("print.manage")]
-    public Result<bool> Delete(long id)
-    {
-        var row = access.Current.Get<PrintTemplate>(id);
-        Templates.Active(row);
-        row.Code = "deleted-" + id;
-        access.Current.Remove(row);
-        return Done();
-    }
+    public Result<bool> Delete(long id) => Send(service.Delete(id));
     /// <summary>发布模板并保存版本快照。</summary>
     [HttpPost("{id:long}/publish"), RequirePermission("print.manage")]
     public Result<PrintTemplate> Publish(long id) => Send(service.Publish(id));

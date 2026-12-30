@@ -39,8 +39,7 @@ internal static class PrintDocument
             throw Invalid();
         var bytes = new byte[source.Length];
         if (!Convert.TryFromBase64String(source[(comma + 1)..], bytes, out var count)) throw Invalid();
-        using var stream = new MemoryStream(bytes, 0, count, false);
-        if (FilePreview.Detect(stream, "") != source[5..(comma - 7)]) throw Invalid();
+        if (FilePreview.Signature(bytes.AsSpan(0, Math.Min(count, 16))) != source[5..(comma - 7)]) throw Invalid();
     }
 
     private static void Inspect(JsonElement node, int maxText, int depth, string key = "")

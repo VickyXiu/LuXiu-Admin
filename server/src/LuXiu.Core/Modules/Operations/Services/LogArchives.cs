@@ -1,11 +1,30 @@
 namespace LuXiu.Core;
 
 /// <summary>将到期记录按原始标识分批迁入归档表，批次写入与在线清理使用同一事务。</summary>
-public sealed class LogArchives(Database db, TimeProvider clock, PlatformSettings settings)
+public sealed class LogArchives(Database db, TimeProvider clock, RuntimeSettings settings)
 {
     private Store Store => db.Context;
-    internal LogArchiveSetting Settings => Store.Rows<LogArchiveSetting>().First();
-    internal ScheduledTask Task => Store.Rows<ScheduledTask>().First(x => x.Code == ScheduledTaskSeed.Archive);
+    internal LogArchiveSetting Settings
+    {
+        get
+        {
+            var settings = Store.Effective<LogArchiveSetting>().Single();
+            if (Store.Owner != Store.System)
+            {
+                var id = Task.Id;
+                settings.LastArchivedAt = Store.Rows<TaskProgress>().First(p => p.TaskId == id)?.LastArchivedAt;
+            }
+            return settings;
+        }
+    }
+    internal ScheduledTask Task => TaskProgress.Read(Store).Single(x => x.Code == ScheduledTaskSeed.Archive);
+
+    internal LogArchiveSetting Reset() => Store.Atomic(() =>
+    {
+        Store.Reset(Settings);
+        if (Task is { IsOverridden: true } task) Store.Reset(task);
+        return Settings;
+    });
 
     internal LogArchiveSetting Save(ArchiveInput input)
     {
@@ -24,7 +43,9 @@ public sealed class LogArchives(Database db, TimeProvider clock, PlatformSetting
         row.TaskEnabled = Present(input.TaskEnabled);
         return Store.Atomic(() =>
         {
-            if (input.RunAt is { } value && value != row.RunAt)
+            // 留空只修改保留策略，不改写现行每日时刻或自定义调度。
+            var value = input.RunAt;
+            if (!string.IsNullOrWhiteSpace(value) && value != row.RunAt)
             {
                 if (!TimeOnly.TryParseExact(value, "HH:mm", System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.None, out var at)) throw new Fault(ErrorCodes.ArchiveInvalid);
@@ -32,9 +53,9 @@ public sealed class LogArchives(Database db, TimeProvider clock, PlatformSetting
                 var task = Task;
                 task.CronExpression = $"0 {at.Minute} {at.Hour} * * *";
                 task.NextRunAt = task.Status == 1 ? TaskSchedule.Next(task.CronExpression, clock.GetUtcNow().UtcDateTime, settings.Zone) : null;
-                Store.Save(task, task.Version);
+                Store.SaveSetting(task, task.Version);
             }
-            return Store.Save(row, input.Version);
+            return Store.SaveSetting(row, input.Version);
         });
     }
 
@@ -76,7 +97,7 @@ public sealed class LogArchives(Database db, TimeProvider clock, PlatformSetting
         if (setting.OpenApiEnabled != false)
         {
             var cutoff = now.AddDays(-(setting.OpenApiRetentionDays ?? setting.AuditRetentionDays));
-            foreach (var tenant in new[] { db.Main.Get<Tenant>(Store.Owner) })
+            foreach (var tenant in new[] { db.Workspace(Store.Owner) })
             {
                 var local = db.For(tenant);
                 if (tenant.Status != 1 && !local.Db.DbMaintenance.IsAnyTable("sys_open_api_call_log", false)) continue;
@@ -120,7 +141,9 @@ public sealed class LogArchives(Database db, TimeProvider clock, PlatformSetting
             }
         }
         setting.LastArchivedAt = clock.GetUtcNow().UtcDateTime;
-        Store.Save(setting, setting.Version);
+        if (Store.Owner == Store.System)
+            Store.Db.Updateable(setting).UpdateColumns(x => x.LastArchivedAt)
+                .Where(x => x.Id == setting.Id && x.TenantId == Store.System).ExecuteCommand();
         return new(auditCount, runtimeCount, setting.LastArchivedAt.Value, calls, tasks);
     }
 }

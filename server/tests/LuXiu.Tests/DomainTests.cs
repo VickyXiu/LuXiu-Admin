@@ -55,13 +55,13 @@ public class DomainTests
     }
 
     [Fact]
-    public void ShanghaiDayAndProtectedPlatform()
+    public void ShanghaiDayAndProtectedSystem()
     {
         var day = new ExpiryCalendar(DateTimeOffset.Parse("2026-06-01T16:01:00Z"));
         var (start, end) = day.Bounds("EXPIRING_7D");
         Assert.Equal(7, day.Remaining(end.AddTicks(-1)));
         Assert.Equal(-1, day.Remaining(start.AddTicks(-1)));
-        Assert.Throws<Fault>(() => TenantRules.Protect(Store.Platform));
+        Assert.Throws<Fault>(() => TenantRules.Protect(Store.System));
         var tenant = new Tenant { TenantType = 2, DbType = 2, ConfigId = "acme" };
         TenantRules.ValidateConnection(tenant, "acme.db");
         Assert.Throws<Fault>(() => TenantRules.ValidateConnection(tenant, "../other.db"));
@@ -73,11 +73,11 @@ public class DomainTests
     [InlineData(false, "SYSTEM", ErrorCodes.DictSystemForbidden)]
     [InlineData(true, "system", ErrorCodes.DictOwnerInvalid)]
     [InlineData(false, " TENANT ", ErrorCodes.DictOwnerInvalid)]
-    public void DictionaryOwnershipMustMatchCurrentScope(bool platform, string submitted, string error)
+    public void DictionaryOwnershipMustMatchCurrentScope(bool system, string submitted, string error)
     {
-        var type = new DictType { TenantId = platform ? Store.Platform : 42, IsTenant = "Y" };
-        DictionaryRules.Writable(type, type.OwnerScope, platform, true);
-        Assert.Equal(error, Assert.Throws<Fault>(() => DictionaryRules.Writable(type, submitted, platform, true)).Code);
+        var type = new DictType { TenantId = system ? Store.System : 42, IsTenant = "Y" };
+        DictionaryRules.Writable(type, type.OwnerScope, system, true);
+        Assert.Equal(error, Assert.Throws<Fault>(() => DictionaryRules.Writable(type, submitted, system, true)).Code);
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public class DomainTests
     public void MenusMustBeGrantableAndParentsAcyclic()
     {
         Assert.Throws<Fault>(() => OrganizationRules.CheckParent(1, 2, new Dictionary<long,long> { [2] = 1 }));
-        var menu = new Menu { Id = 5, Scope = "PLATFORM" };
+        var menu = new Menu { Id = 5, SuperAdminOnly = true };
         Assert.Throws<Fault>(() => OrganizationRules.CheckGrant([5], 1, [], [menu], false, true, new HashSet<long>(), null));
         Assert.Throws<Fault>(() => OrganizationRules.CheckGrant([], 5, [8], [], false, false, new HashSet<long>(), new HashSet<long> { 7 }));
     }

@@ -15,7 +15,7 @@ namespace LuXiu.Core;
 /// <param name="Watermark">水印文本。</param>
 /// <param name="Copyright">版权信息。</param>
 /// <param name="Icp">备案信息。</param>
-/// <param name="DbType">数据库类型编号。</param>
+/// <param name="DbType">数据库类型编号（0=MySQL，1=SQL Server，2=SQLite，3=Oracle，4=PostgreSQL）。</param>
 /// <param name="ConfigId">数据库连接配置标识。</param>
 /// <param name="Connection">主库连接配置，编辑时留空保留原值。</param>
 /// <param name="SlaveConnections">从库连接列表的JSON字符串，编辑时留空保留原值。</param>

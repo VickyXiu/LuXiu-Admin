@@ -7,16 +7,23 @@ public sealed partial class Reports(Database db, Access access, Users users, Org
     private Store Main => db.Context;
     private Store Current => access.Current;
 
-    // Grants are platform-owned metadata, including for tenants with dedicated databases.
+    // 授权始终在当前域保存。内置数据集标识跨域稳定，删除授权必须带租户条件。
     private ISugarQueryable<ReportDatasetGrant> Grants() =>
         Main.Rows<ReportDatasetGrant>().Where(g => !g.IsDeleted && g.Enabled);
+
+    // 内置定义可共享，授权名单及其显式清空标记只在保存名单的域内生效。
+    private bool HasGrantList(ReportDataset row) => row.TenantId == Main.Owner && row.GrantConfigured;
 
     private void Populate(List<ReportDataset> rows)
     {
         access.Require("datasets.manage");
         var ids = rows.Select(d => d.Id).ToList();
         var grants = Grants().Where(g => ids.Contains(g.DatasetId)).ToList().ToLookup(g => g.DatasetId);
-        foreach (var d in rows) d.GrantedTenantIds = grants[d.Id].Select(g => g.TenantId).Order().ToArray();
+        foreach (var row in rows)
+        {
+            row.GrantConfigured = HasGrantList(row);
+            row.GrantedTenantIds = grants[row.Id].Select(g => g.TenantId).Order().ToArray();
+        }
     }
 
     private static ReportDataset Display(ReportDataset row, bool english)
@@ -34,8 +41,9 @@ public sealed partial class Reports(Database db, Access access, Users users, Org
     /// <summary>查询数据集目录。</summary>
     public Page<ReportDataset> Catalog(Query q, bool english)
     {
-        var page = q.Read(Main.Rows<ReportDataset>().WhereIF(q.Text != "", d => d.Name.Contains(q.Text) || d.Code.Contains(q.Text))
-            .WhereIF(q.Status.HasValue, d => d.Status == q.Status));
+        var page = q.Memory(Main.Effective<ReportDataset>().Where(d =>
+            (q.Text == "" || d.Name.Contains(q.Text) || d.Code.Contains(q.Text)) &&
+            (!q.Status.HasValue || d.Status == q.Status)), "id");
         Populate(page.Items);
         foreach (var row in page.Items)
         {
@@ -48,7 +56,7 @@ public sealed partial class Reports(Database db, Access access, Users users, Org
     /// <summary>获取数据集和授权信息。</summary>
     public ReportDataset Dataset(long id)
     {
-        var row = Main.Get<ReportDataset>(id);
+        var row = Main.Setting<ReportDataset>(id);
         Populate([row]);
         return row;
     }
@@ -57,6 +65,7 @@ public sealed partial class Reports(Database db, Access access, Users users, Org
     public ReportDataset SaveDataset(long? id, DatasetInput input)
     {
         var row = id.HasValue ? Dataset(id.Value) : new ReportDataset();
+        if (!id.HasValue && Main.Effective<ReportDataset>(d => d.Code == input.Code).Count > 0) throw Fault.Duplicate();
         if (row.BuiltIn && row.Code != input.Code) throw new Fault(ErrorCodes.DatasetProtected);
         row.Code = Key(input.Code);
         row.Name = Required(input.Name, 100);
@@ -66,7 +75,7 @@ public sealed partial class Reports(Database db, Access access, Users users, Org
         row.Description = Optional(input.Description, 500);
         row.ColumnsJson = Documents.Validate(input.ColumnsJson ?? throw new Fault(ErrorCodes.FieldRequired, ("field", "columnsJson")), "columnsJson");
         row.Status = Status(input.Status);
-        return id.HasValue ? Main.Save(row, input.Version) : Main.Add(row);
+        return Main.SaveSetting(row, input.Version);
     }
 
     /// <summary>删除可移除的数据集。</summary>
@@ -76,7 +85,7 @@ public sealed partial class Reports(Database db, Access access, Users users, Org
         if (row.BuiltIn) throw new Fault(ErrorCodes.DatasetProtected);
         row.Code = "deleted-" + row.Id;
         Main.Remove(row);
-        return Main.Db.Deleteable<ReportDatasetGrant>().Where(g => g.DatasetId == id).ExecuteCommand();
+        return Main.Db.Deleteable<ReportDatasetGrant>().Where(g => g.DatasetId == id && g.TenantId == Main.Owner).ExecuteCommand();
     });
 
     /// <summary>更新数据集的租户授权。</summary>
@@ -88,7 +97,7 @@ public sealed partial class Reports(Database db, Access access, Users users, Org
             throw new Fault(ErrorCodes.DatasetGrantInvalid);
         if (row.GrantConfigured && ids.SequenceEqual(row.GrantedTenantIds)) return row;
         row.GrantConfigured = true;
-        Main.Save(row, row.Version);
+        Main.SaveSetting(row, row.Version);
         var removed = row.GrantedTenantIds.Except(ids).ToArray();
         if (removed.Length > 0)
             Main.Db.Deleteable<ReportDatasetGrant>().Where(g => g.DatasetId == id && removed.Contains(g.TenantId)).ExecuteCommand();
@@ -103,18 +112,27 @@ public sealed partial class Reports(Database db, Access access, Users users, Org
         return row;
     });
 
-    private ISugarQueryable<ReportDataset> Available()
+    /// <summary>撤销企业对内置数据集的覆盖及本地授权限制。</summary>
+    public ReportDataset ResetDataset(long id) => Main.Atomic(() =>
+    {
+        Main.Reset(Dataset(id));
+        var tenant = Main.Owner;
+        Main.Db.Deleteable<ReportDatasetGrant>().Where(g => g.DatasetId == id && g.TenantId == tenant).ExecuteCommand();
+        return Dataset(id);
+    });
+
+    private IEnumerable<ReportDataset> Available()
     {
         var tenant = access.Tenant.Id;
         var ids = Grants().Where(g => g.TenantId == tenant).Select(g => g.DatasetId).ToList();
         var sources = ReportFields.Names.Keys
             .Where(k => access.Permissions.Contains(ReportFields.Permission(k))).ToArray();
-        return Main.Rows<ReportDataset>().Where(d => d.Status == 1 &&
-            (!d.GrantConfigured || ids.Contains(d.Id)) &&
+        return Main.Effective<ReportDataset>().Where(d => d.Status == 1 &&
+            (!HasGrantList(d) || ids.Contains(d.Id)) &&
             (d.BuiltIn && sources.Contains(d.Code) || !d.BuiltIn && sources.Contains(d.SourceType.ToLower())));
     }
 
-    private ReportDataset Check(long id) => Available().First(d => d.Id == id)
+    private ReportDataset Check(long id) => Available().FirstOrDefault(d => d.Id == id)
         ?? throw new Fault(ErrorCodes.DatasetUnavailable);
 
     /// <summary>支持的报表来源和字段，不包含租户数据集、授权或组织信息。</summary>
@@ -193,5 +211,25 @@ public sealed partial class Reports(Database db, Access access, Users users, Org
         var datasets = Available().Select(d => d.Id).ToList();
         return Current.Rows<ReportDefinition>().Where(r => r.Status == 1 && datasets.Contains(r.DatasetId))
             .Select(r => r.Id).ToList().ToHashSet();
+    }
+
+    /// <summary>授权候选与当前企业数据域一致，宿主不映射为企业。</summary>
+    public List<DatasetTenant> DatasetTenants() => access.Tenant is Tenant t
+        ? [new DatasetTenant(t.Id, t.Code, t.Name, t.Status)] : [];
+
+    /// <summary>获取编辑所需的来源标识，不改写持久化的内置定义。</summary>
+    public ReportDataset DatasetDetail(long id)
+    {
+        var row = Dataset(id);
+        row.SourceType = ReportFields.Source(row);
+        return row;
+    }
+
+    internal bool Delete(long id)
+    {
+        var row = Get(id);
+        row.Code = "deleted-" + id;
+        Current.Remove(row);
+        return true;
     }
 }

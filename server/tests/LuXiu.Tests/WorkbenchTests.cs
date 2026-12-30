@@ -60,8 +60,6 @@ public partial class ApiTests
         await Login();
         var tenantId = Id(await CreateTenant(2, host.Password));
         Token(await Call("auth/login", new { tenantId, account = "owner", password = host.Password }));
-        await ConfigureInbox("NOTICE_PUBLISH");
-        await ConfigureInbox("NOTICE_RECEIPT");
         var row = await Call("notices", new { noticeType = "ADMIN", priority = "NORMAL", audienceType = "ALL", title = "Policy", content = "Content" }, 201);
         var path = "notices/" + Id(row);
         var when = DateTimeOffset.UtcNow.AddHours(1);
@@ -71,9 +69,11 @@ public partial class ApiTests
         {
             using var scope = host.Services.CreateScope();
             var sp = scope.ServiceProvider;
-            new NoticeScheduler(sp.GetRequiredService<Database>(), new Future(now), sp.GetRequiredService<ILogger<NoticeScheduler>>(),
+            var database = sp.GetRequiredService<Database>();
+            database.SelectTenant(database.Workspace(long.Parse(tenantId)));
+            new NoticeScheduler(database, new Future(now), sp.GetRequiredService<ILogger<NoticeScheduler>>(),
                 sp.GetRequiredService<IEventPublisher>(), sp.GetRequiredService<Inbox>(),
-                sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>(), sp.GetRequiredService<PlatformSettings>()).Run();
+                sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>(), sp.GetRequiredService<RuntimeSettings>()).Run();
         }
         row = await Schedule(row);
         Assert.Equal("SCHEDULED", row["status"]!.ToString());
@@ -109,7 +109,6 @@ public partial class ApiTests
         await Login();
         var tenantId = Id(await CreateTenant(1, host.Password));
         Token(await Call("auth/login", new { tenantId, account = "owner", password = host.Password }));
-        await ConfigureInbox("NOTICE_APPROVAL");
         JsonNode? last = null;
         await OverridePolicy("notice.publish_mode", "APPROVAL");
         for (int i = 0; i < 10; i++)

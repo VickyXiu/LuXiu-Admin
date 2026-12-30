@@ -18,13 +18,8 @@ internal static class OaFlow
     internal static Fault Invalid() => new(ErrorCodes.OaFlowInvalid);
     internal static Fault AssigneeError() => new(ErrorCodes.OaAssigneeInvalid);
 
-    private static bool ActiveValue(Store db, string code, string value)
-    {
-        var type = db.Rows<DictType>().First(x => x.Code == code && x.Status == 1);
-        if (type == null) return false;
-        var item = db.Rows<DictItem>().First(i => i.DictTypeId == type.Id && i.Value == value && i.Status == 1);
-        return item?.Value == value;
-    }
+    private static bool ActiveValue(Store db, string code, string value) =>
+        value != null && DictionaryService.EnabledOption(db, code, value) != null;
 
     internal static void ValidateCategory(Store db, string value)
     {

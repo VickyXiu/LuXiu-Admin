@@ -15,7 +15,7 @@ public sealed class CaptchaWindow(IConfiguration cfg, IMemoryCache memory, IEnum
         """;
 
     /// <summary>跨实例原子计数，内存模式只在本进程计数。</summary>
-    public void Accept(PlatformSettings settings, string ip)
+    public void Accept(RuntimeSettings settings, string ip)
     {
         var window = settings.Number("captcha.issue_window_seconds");
         var limit = settings.Number("captcha.issue_limit");

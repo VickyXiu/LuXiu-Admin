@@ -3,7 +3,7 @@ using Yitter.IdGenerator;
 namespace LuXiu.Core;
 
 /// <summary>先获取并校验完整区划树，再在当前租户单个事务内完成变更与审计。</summary>
-public sealed class RegionSync(Database db, PlatformSettings settings, AmapDistrictClient client)
+public sealed class RegionSync(Database db, RuntimeSettings settings, AmapDistrictClient client)
 {
     internal async Task<RegionSyncStatus> Run(RegionSyncStatus status, Action<RegionSyncStatus> progress,
         Action<RegionSyncStatus> audit, CancellationToken token)

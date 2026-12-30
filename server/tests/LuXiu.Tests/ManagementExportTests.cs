@@ -67,7 +67,7 @@ public partial class ApiTests
     }
 
     [Fact]
-    public async Task PlatformAdministratorCanReadOwnSessionsButCannotDisconnectSelf()
+    public async Task SuperAdministratorCanReadOwnSessionsButCannotDisconnectSelf()
     {
         await Login();
         var current = (await Call("ops/online-users"))["items"]!.AsArray().Single(s => s!["isCurrent"]!.GetValue<bool>())!;
@@ -88,12 +88,12 @@ public partial class ApiTests
     {
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Database>();
-        var platform = db.Main.Get<Tenant>(Store.Platform);
-        scope.ServiceProvider.GetRequiredService<Access>().Load(db.Main.Get<User>(platform.AdminUserId), platform);
+        var system = db.Workspace(Store.System);
+        scope.ServiceProvider.GetRequiredService<Access>().Load(db.Main.Get<User>(system.AdminUserId), system);
         var trace = Guid.NewGuid().ToString("N");
         var rows = Enumerable.Range(0, 12).Select(i => new AuditLog
         {
-            Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = platform.Id, TraceId = trace,
+            Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = system.Id, TraceId = trace,
             Action = "REVIEW", StatusCode = 200, CreatedAt = DateTime.UtcNow.AddSeconds(-i)
         }).ToList();
         db.Main.Db.Insertable(rows).ExecuteCommand();
@@ -101,13 +101,13 @@ public partial class ApiTests
         var lookups = 0;
         db.Main.Db.Aop.OnLogExecuting = (sql, _) =>
         {
-            if (sql.Contains("sys_tenant", StringComparison.OrdinalIgnoreCase)) lookups++;
+            if (sql.Contains("sys_system_branding", StringComparison.OrdinalIgnoreCase)) lookups++;
         };
         var query = new AuditQuery { TraceId = trace };
         query.ConfigureSize(rows.Count, rows.Count);
         var page = audits.Logs(query);
         Assert.Equal(rows.Count, page.Items.Count);
-        Assert.All(page.Items, log => Assert.Equal(platform.Name, log.TenantName));
+        Assert.All(page.Items, log => Assert.Equal(system.Name, log.TenantName));
         Assert.Equal(1, lookups);
         query.Page = 2;
         Assert.Empty(audits.Logs(query).Items);
@@ -121,15 +121,15 @@ public partial class ApiTests
     public async Task AuditTenantNamesFollowTheOwningWorkspaceAcrossQueriesAndExports(int kind)
     {
         if (kind == 0) await Login();
-        var tenantId = kind == 0 ? Store.Platform : long.Parse(Id(await NewOwner(kind)));
+        var tenantId = kind == 0 ? Store.System : long.Parse(Id(await NewOwner(kind)));
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Database>();
-        var tenant = db.Main.Get<Tenant>(tenantId);
+        var tenant = db.Workspace(tenantId);
         var store = db.For(tenant);
         var trace = Guid.NewGuid().ToString("N");
         var row = new AuditLog
         {
-            Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = tenant.Id, TargetTenantId = Store.Platform,
+            Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = tenant.Id, TargetTenantId = Store.System,
             LogType = "RUNTIME", TraceId = trace, Action = "REVIEW", StatusCode = 500, CreatedAt = DateTime.UtcNow
         };
         store.Db.Insertable(row).ExecuteCommand();
@@ -153,7 +153,7 @@ public partial class ApiTests
         if (kind == 0) Assert.Equal(tenant.Name, cells["目标租户"]);
         else
         {
-            Assert.DoesNotContain(db.Main.Get<Tenant>(Store.Platform).Name, cells.Values);
+            Assert.DoesNotContain(db.Workspace(Store.System).Name, cells.Values);
             await NewOwner(1);
             await Call($"audit/logs/{row.Id}", status: 404);
             Assert.Empty((await Call($"audit/correlations/{trace}"))["logs"]!.AsArray());
@@ -164,7 +164,7 @@ public partial class ApiTests
     public async Task AuditExportsLocalizeCategoryActionAndSourceButKeepHttpStatus()
     {
         await Login();
-        var platformName = (await Call("auth/me"))["tenant"]!["name"]!.ToString();
+        var systemName = (await Call("auth/me"))["tenant"]!["name"]!.ToString();
         foreach (var language in new[] { "zh-CN", "en-US" })
         {
             Language(language);
@@ -173,7 +173,7 @@ public partial class ApiTests
             csv.EnsureSuccessStatusCode();
             var text = await csv.Content.ReadAsStringAsync();
             Assert.Contains(en ? "\"Tenant\"" : "\"租户\"", text);
-            Assert.Contains(platformName, text);
+            Assert.Contains(systemName, text);
             Assert.Contains(en ? "Log category" : "日志类别", text);
             Assert.Contains(en ? "Sign-in logs" : "登录日志", text);
             Assert.Contains(en ? "Sign in" : "登录", text);

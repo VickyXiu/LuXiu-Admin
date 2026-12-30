@@ -1,10 +1,15 @@
 namespace LuXiu.Application;
 
-/// <summary>平台报表数据集定义。</summary>
+/// <summary>全局报表数据集定义。</summary>
 [SugarTable("sys_report_dataset")]
 [SugarIndex("uq_sys_report_dataset", nameof(TenantId), OrderByType.Asc, nameof(Code), OrderByType.Asc, true)]
-public sealed class ReportDataset : EntityBaseTenant
+public sealed class ReportDataset : BaselineEntry
 {
+    /// <inheritdoc/>
+    public override object SettingKey() => Code;
+    /// <inheritdoc/>
+    public override bool Shared() => BuiltIn;
+
     /// <summary>业务编码。</summary>
     [SugarColumn(ColumnName = "code", Length = 64)]
     public string Code { get; set; } = "";

@@ -32,7 +32,7 @@ public partial class ApiTests
         var disabled = store.Get<User>(team.C);
         disabled.Status = 2;
         store.Save(disabled, disabled.Version);
-        var menu = store.Rows<Menu>().First(m => m.PermissionCode == "oa.monitor");
+        var menu = store.Global.Rows<Menu>().First(m => m.PermissionCode == "oa.monitor");
         store.Add(new RoleMenu { RoleId = team.EmptyRole, MenuId = menu.Id });
         store.Add(new UserRole { RoleId = team.EmptyRole, UserId = team.Member });
         await SwitchOa(team, "outsider");
@@ -52,7 +52,7 @@ public partial class ApiTests
         await Call(options + "USER");
         await Call(options + "CC");
 
-        var designer = store.Rows<Menu>().First(m => m.PermissionCode == "oa.definition.manage");
+        var designer = store.Global.Rows<Menu>().First(m => m.PermissionCode == "oa.definition.manage");
         store.Add(new RoleMenu { RoleId = team.Role, MenuId = designer.Id });
         await SwitchOa(team, "reviewa");
         Assert.Equal(active, Id(Assert.Single((await Call(options + "PROCESS"))["items"]!.AsArray())!));
@@ -163,10 +163,10 @@ public partial class ApiTests
         using var serviceScope = host.Services.CreateScope();
         var db = serviceScope.ServiceProvider.GetRequiredService<Database>();
         var store = db.For(db.Main.Get<Tenant>(long.Parse(team.Tenant)));
-        var menu = store.Rows<Menu>().First(m => m.Code == "oa.monitor");
-        var parent = store.Get<Menu>(menu.ParentId);
+        var menu = store.Global.Rows<Menu>().First(m => m.Code == "oa.monitor");
+        var parent = store.Global.Get<Menu>(menu.ParentId);
         Assert.Equal("oa.instances", parent.Code);
-        Assert.Equal("COMMON", menu.Scope);
+        Assert.False(menu.SuperAdminOnly);
         Assert.Equal("BUTTON", menu.MenuType);
         Assert.Equal("oa.monitor", menu.PermissionCode);
         store.Add(new RoleMenu { RoleId = team.EmptyRole, MenuId = menu.Id });

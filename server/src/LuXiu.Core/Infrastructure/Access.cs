@@ -4,19 +4,17 @@ namespace LuXiu.Core;
 public sealed class Access(Database db, IConfiguration cfg)
 {
     /// <summary>当前生效的租户。</summary>
-    public Tenant Tenant { get; private set; } = null!;
+    public IWorkspace Tenant { get; private set; } = null!;
     /// <summary>当前用户信息。</summary>
     public User User { get; private set; } = null!;
     /// <summary>原始登录用户。</summary>
     public User Origin { get; private set; } = null!;
     /// <summary>原始登录租户标识。</summary>
     public long OriginId => Origin.TenantId;
-    /// <summary>当前是否位于平台租户。</summary>
-    public bool Platform => Tenant.Id == Store.Platform;
-    /// <summary>原始账号是否为平台超级管理员。</summary>
-    public bool Super => Origin.AccountType == 999 && OriginId == Store.Platform;
-    /// <summary>当前是否以平台超级管理员身份操作。</summary>
-    public bool SystemAdmin => Super && Platform;
+    /// <summary>当前请求是否处于系统宿主域。</summary>
+    public bool IsSystem => Tenant.Id == Store.System;
+    /// <summary>原始账号是否为系统超级管理员。</summary>
+    public bool Super => Origin.AccountType == 999 && OriginId == Store.System;
     /// <summary>当前用户是否拥有管理身份。</summary>
     public bool Admin => Super || User.AccountType == 888;
     /// <summary>当前租户存储。</summary>
@@ -25,6 +23,9 @@ public sealed class Access(Database db, IConfiguration cfg)
     public HashSet<string> Permissions { get; } = [];
     /// <summary>当前作用域可用的菜单。</summary>
     public List<Menu> Available { get; private set; } = [];
+    private List<Menu>? grantable;
+    /// <summary>代管企业时，超管本人可排查所有功能，但只能把该企业已获授权的菜单授予员工。</summary>
+    public List<Menu> Grantable => Super && !IsSystem ? grantable ??= TenantMenus(db, Tenant) : Available;
     /// <summary>角色列表。</summary>
     public List<Role> Roles { get; private set; } = [];
     /// <summary>已授权菜单标识集合。</summary>
@@ -36,7 +37,7 @@ public sealed class Access(Database db, IConfiguration cfg)
     private long MemberId(long id) => cfg.GetValue<long>($"Memberships:{Origin.Id}:{id}");
 
     /// <summary>绑定已验签应用的租户和审计主体，不授予员工或管理员角色。</summary>
-    public void LoadApplication(Tenant target, OpenApiApp app, OpenEndpoint endpoint)
+    public void LoadApplication(IWorkspace target, OpenApiApp app, OpenEndpoint endpoint)
     {
         if (app.TenantId != target.Id) throw Fault.Denied();
         CheckTenant(target);
@@ -47,23 +48,23 @@ public sealed class Access(Database db, IConfiguration cfg)
         var scope = app.Grants.FirstOrDefault(g => g.Code == endpoint.Code);
         if (scope?.TenantIds is { } tenants)
         {
-            if (!Platform || tenants.Length == 0 || !endpoint.SupportsTenants) throw Fault.Denied();
+            if (!IsSystem || tenants.Length == 0 || !endpoint.SupportsTenants) throw Fault.Denied();
             ApplicationTenants = tenants;
         }
         else if (scope != null)
         {
-            if (Platform || scope.OrgIds is not { Length: > 0 } ids || !endpoint.SupportsDepartments) throw Fault.Denied();
+            if (IsSystem || scope.OrgIds is not { Length: > 0 } ids || !endpoint.SupportsDepartments) throw Fault.Denied();
             applicationRange = Current.Rows<Organization>().Where(o => ids.Contains(o.Id) && o.Status == 1)
                 .Select(o => o.Id).ToList().ToHashSet();
             if (applicationRange.Count == 0) throw Fault.Denied();
             User.OrgId = ids.First(applicationRange.Contains);
         }
-        var menus = Available.Where(m => m.PermissionCode != "" && (Platform || m.BuiltIn)).ToLookup(m => m.PermissionCode);
+        var menus = Available.Where(m => m.PermissionCode != "" && (IsSystem || m.BuiltIn)).ToLookup(m => m.PermissionCode);
         if (endpoint.Permission.Length > 0 && !menus.Contains(endpoint.Permission)) throw new Fault(ErrorCodes.OpenScope);
         var allowed = app.AllowedScopes.ToHashSet();
-        var enabled = Current.Rows<EndpointPolicy>().Where(x => x.Enabled && !x.Maintenance).Select(x => x.Code).ToList().ToHashSet();
+        var enabled = Current.Effective<EndpointPolicy>().Where(x => x.Enabled && !x.Maintenance).Select(x => x.Code).ToList().ToHashSet();
         foreach (var e in OpenCatalog.All.Where(e => allowed.Contains(e.Code) && enabled.Contains(e.Code)
-                     && (e.Realm == "PLATFORM") == Platform && menus.Contains(e.Permission)))
+                     && (e.Realm == "SYSTEM") == IsSystem && menus.Contains(e.Permission)))
         {
             // 报表、打印、角色分配等组合操作不能扩大底层数据权限。
             var range = app.Grants.FirstOrDefault(g => g.Code == e.Code);
@@ -82,10 +83,10 @@ public sealed class Access(Database db, IConfiguration cfg)
     }
 
     /// <summary>加载目标租户身份和有效权限。</summary>
-    public void Load(User origin, Tenant target)
+    public void Load(User origin, IWorkspace target)
     {
         Origin = origin;
-        if (origin.Status != 1 || !CanEnter(target.Id)) throw new Fault(ErrorCodes.TenantSwitchForbidden);
+        if (origin.Status != 1 || (OriginId == Store.System) != Super || !CanEnter(target.Id)) throw new Fault(ErrorCodes.TenantSwitchForbidden);
         CheckTenant(target);
         Tenant = target;
         db.SelectTenant(target);
@@ -94,8 +95,9 @@ public sealed class Access(Database db, IConfiguration cfg)
         db.SetActor(origin);
         Permissions.Clear();
         Granted.Clear();
+        grantable = null;
         Roles = [];
-        Available = TenantMenus(db, Tenant);
+        Available = Super ? EnabledMenus(db.Main, true) : TenantMenus(db, Tenant);
         if (User.MustChangePassword || Origin.MustChangePassword) return;
         assignments = [];
         if (!Admin)
@@ -112,24 +114,31 @@ public sealed class Access(Database db, IConfiguration cfg)
                 if (parent != null && Implies(grant.PermissionCode, parent.PermissionCode)) Granted.Add(parent.Id);
             }
         }
+        if (Super)
+        {
+            // 导航停用不能撤销超管权限，否则停用菜单管理后将无法恢复。
+            Permissions.UnionWith(db.Main.Rows<Menu>().Where(m => m.PermissionCode != "").Select(m => m.PermissionCode).ToList());
+            return;
+        }
         foreach (var m in Available.Where(m => Admin || Granted.Contains(m.Id)))
-            if (m.PermissionCode.Length > 0 && (Platform || m.BuiltIn)) Permissions.Add(m.PermissionCode);
+            if (m.PermissionCode.Length > 0) Permissions.Add(m.PermissionCode);
     }
 
-    /// <summary>缺少授权记录时，即使本地还保留菜单快照，也只能进入基础页面。</summary>
-    public static List<Menu> TenantMenus(Database database, Tenant tenant)
+    /// <summary>实时读取主库授权，授权撤销后无需等待会话或缓存过期。</summary>
+    public static List<Menu> TenantMenus(Database database, IWorkspace tenant)
     {
-        var menus = EnabledMenus(database.For(tenant), tenant.IsPlatform);
-        if (tenant.IsPlatform || database.Main.Rows<TenantFeatureGrant>().Any(g => g.TenantId == tenant.Id)) return menus;
-        return FeaturePolicy.Limit(menus, null);
+        var menus = EnabledMenus(database.Main, tenant.Id == Store.System);
+        if (tenant.Id == Store.System) return menus;
+        var grant = database.Main.Rows<TenantFeatureGrant>().First(g => g.TenantId == tenant.Id);
+        return FeaturePolicy.Limit(menus, grant);
     }
 
     /// <summary>筛选当前租户类型下启用的菜单。</summary>
-    public static List<Menu> EnabledMenus(Store main, bool platform)
+    public static List<Menu> EnabledMenus(Store main, bool system)
     {
         // A disabled or out-of-scope parent also removes the subtree from authorization.
-        var children = main.Rows<Menu>().Where(m => m.Status == 1 && !m.Revoked).OrderBy(m => m.SortNo).ToList()
-            .Where(m => OrganizationRules.InScope(m, platform)).ToLookup(m => m.ParentId);
+        var children = main.Rows<Menu>().Where(m => m.Status == 1).OrderBy(m => m.SortNo).ToList()
+            .Where(m => OrganizationRules.InScope(m, system)).ToLookup(m => m.ParentId);
         List<Menu> result = [];
         var parents = new Queue<long>();
         parents.Enqueue(0);
@@ -143,11 +152,11 @@ public sealed class Access(Database db, IConfiguration cfg)
     }
 
     /// <summary>判断菜单是否属于当前租户作用域。</summary>
-    public bool InScope(Menu menu) => OrganizationRules.InScope(menu, Platform);
+    public bool InScope(Menu menu) => OrganizationRules.InScope(menu, Super);
     /// <summary>校验当前身份持有指定权限。</summary>
     public void Require(string code)
     {
-        if (!Permissions.Contains(code) || (!Platform && code.StartsWith("platform."))) throw Fault.Denied();
+        if (!Permissions.Contains(code) || (!Super && !IsSystem && code.StartsWith("system."))) throw Fault.Denied();
     }
 
     /// <summary>当前签名路由可处理的目标企业编号。</summary>

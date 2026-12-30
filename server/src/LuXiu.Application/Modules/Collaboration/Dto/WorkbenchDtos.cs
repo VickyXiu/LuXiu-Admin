@@ -5,8 +5,8 @@ namespace LuXiu.Application;
 /// <param name="RealName">真实姓名。</param>
 /// <param name="OrgName">组织名称。</param>
 /// <param name="TenantName">租户名称。</param>
-/// <param name="IsPlatform">是否为平台租户。</param>
-public record WorkIdentity(long UserId, string RealName, string OrgName, string TenantName, bool IsPlatform);
+/// <param name="IsSuperAdmin">是否为系统超管。</param>
+public record WorkIdentity(long UserId, string RealName, string OrgName, string TenantName, bool IsSuperAdmin);
 
 /// <summary>快捷入口及其导航地址。</summary>
 /// <param name="Code">业务编码。</param>
@@ -86,7 +86,7 @@ public record WorkSummary(WorkIdentity Identity, List<Shortcut> Shortcuts, Todos
     public List<WorkActivityDay>? ActivityTrend { get; init; }
     /// <summary>当前租户近七个上海自然日的任务执行结果，无运维查看权限时为空。</summary>
     public WorkTaskHealth? TaskHealth { get; init; }
-    /// <summary>企业套餐与账号使用情况，平台、未绑定套餐或无权查看全部账号时为空。</summary>
+    /// <summary>企业套餐与账号使用情况，宿主域、未绑定套餐或无权查看全部账号时为空。</summary>
     public WorkTenantPackage? TenantPackage { get; init; }
     /// <summary>本人可查询的常用报表，最多六份，无报表查看权限时为空。</summary>
     public List<QuickReport>? QuickReports { get; init; }

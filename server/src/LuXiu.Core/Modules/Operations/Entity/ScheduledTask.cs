@@ -3,8 +3,13 @@ namespace LuXiu.Core;
 /// <summary>内置任务的调度配置及最近运行结果。</summary>
 [SugarTable("sys_scheduled_task")]
 [SugarIndex("uq_sys_scheduled_task", nameof(TenantId), OrderByType.Asc, nameof(Code), OrderByType.Asc, true)]
-public sealed class ScheduledTask : EntityBaseTenant
+public sealed class ScheduledTask : BaselineEntry
 {
+    /// <inheritdoc/>
+    public override object SettingKey() => Code;
+    /// <inheritdoc/>
+    public override bool Shared() => ScheduledTaskSeed.Business(Code);
+
     /// <summary>业务编码。</summary>
     [SugarColumn(ColumnName = "code", Length = 64)]
     public string Code { get; set; } = "";

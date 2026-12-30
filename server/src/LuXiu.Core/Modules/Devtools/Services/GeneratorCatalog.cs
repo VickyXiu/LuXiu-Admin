@@ -28,13 +28,8 @@ public sealed partial class DevelopmentTools
     private static string Pascal(string name) => string.Concat(name.Split('_', StringSplitOptions.RemoveEmptyEntries)
         .Select(s => char.ToUpperInvariant(s[0]) + s[1..]));
 
-    private string DefaultOption(string code)
-    {
-        var type = Catalog.Rows<DictType>().First(t => t.Code == code && t.Status == 1)
-            ?? throw new Fault(ErrorCodes.CodegenFieldInvalid);
-        var option = Catalog.Rows<DictItem>().First(i => i.DictTypeId == type.Id && i.Status == 1 && i.IsDefault);
-        return option?.Value ?? throw new Fault(ErrorCodes.CodegenFieldInvalid);
-    }
+    private string DefaultOption(string code) =>
+        DictionaryService.EnabledOption(Catalog, code, null)?.Value ?? throw new Fault(ErrorCodes.CodegenFieldInvalid);
 
     private ColumnInput[] Merge(TableMetadata table, ColumnInput[] previous)
     {

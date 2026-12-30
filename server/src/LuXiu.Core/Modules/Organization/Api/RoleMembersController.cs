@@ -1,6 +1,6 @@
 /// <summary>角色成员管理与账号解锁。</summary>
 [Route("api/v1")]
-public sealed class RoleMembersController(RoleMembers members, Access access, Users users) : Api
+public sealed class RoleMembersController(RoleMembers members, Users users) : Api
 {
     /// <summary>查询已授权成员。</summary>
     [HttpGet("roles/{id:long}/users"), RequirePermission("role.view")]
@@ -20,24 +20,8 @@ public sealed class RoleMembersController(RoleMembers members, Access access, Us
 
     /// <summary>解除数据范围内账号的登录锁定。</summary>
     [HttpPost("users/{id:long}/unlock"), RequirePermission("user.manage", "user.unlock")]
-    public Result<bool> Unlock(long id)
-    {
-        var user = users.Get(id, access.UserAction("user.unlock"));
-        if (user.AccountType != 777 && !access.Admin) throw Fault.Denied();
-        AccountLocks.Reset(access.Current, user.Id);
-        return Done();
-    }
+    public Result<bool> Unlock(long id) => Send(users.Unlock(id));
     /// <summary>查询可管理账号的锁定与解锁历史。</summary>
     [HttpGet("users/lock-history"), RequirePermission("user.manage", "user.unlock")]
-    public Result<Page<LockHistory>> History([FromQuery] Query query, bool? locked, long? userId)
-    {
-        var ids = users.Visible(access.UserAction("user.unlock")).Select(x => x.Id).ToList();
-        var now = DateTime.UtcNow;
-        var key = query.Text;
-        query.SortOrder ??= "desc";
-        return Send(query.Read(access.Current.Rows<LockHistory>().Where(h => ids.Contains(h.UserId))
-            .WhereIF(key != "", h => h.Account.Contains(key)).WhereIF(userId.HasValue, h => h.UserId == userId)
-            .WhereIF(locked == true, h => h.UnlockedAt == null && h.LockedUntil > now)
-            .WhereIF(locked == false, h => h.UnlockedAt != null || h.LockedUntil <= now)));
-    }
+    public Result<Page<LockHistory>> History([FromQuery] Query query, bool? locked, long? userId) => Send(users.LockHistory(query, locked, userId));
 }

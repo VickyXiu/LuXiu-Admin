@@ -56,8 +56,7 @@ public sealed class RuntimeLogSpool
             {
                 var entry = JsonSerializer.Deserialize<AuditLog>(protector.Unprotect(File.ReadAllBytes(path)))!;
                 var database = scope.ServiceProvider.GetRequiredService<Database>();
-                if (entry.TenantId == 0) entry.TenantId = Store.Platform;
-                var db = database.For(database.Main.Get<Tenant>(entry.TenantId)).Db;
+                    var db = database.For(entry.TenantId).Db;
                 if (!db.Queryable<AuditLog>().Any(x => x.Id == entry.Id)) db.Insertable(entry).ExecuteCommand();
                 File.Delete(path);
             }

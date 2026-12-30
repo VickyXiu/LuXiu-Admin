@@ -14,9 +14,7 @@ public sealed class OaDispatcher(Database db, OaHooks hooks, IHttpClientFactory 
     /// <summary>按租户分批投递应发送的事件，失败只影响当前事件。</summary>
     public async Task Poll(CancellationToken cancellation)
     {
-        var now = clock.GetUtcNow().UtcDateTime;
-        var tenants = db.Main.Rows<Tenant>().Where(t => t.Status == 1 && (t.ExpireTime == null || t.ExpireTime > now)).ToList();
-        foreach (var tenant in tenants)
+        foreach (var tenant in db.ActiveWorkspaces())
         {
             cancellation.ThrowIfCancellationRequested();
             try { await Deliver(db.For(tenant), cancellation); }

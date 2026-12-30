@@ -41,7 +41,7 @@ public static class RequestLanguage
             var translations = ctx.RequestServices.GetRequiredService<Translations>();
             var tenant = ctx.RequestServices.GetService<Access>()?.Tenant;
             if (tenant == null && ctx.RequestServices.GetService<Database>() is { } database && database.Context.TenantId != 0)
-                tenant = database.Main.Get<Tenant>(database.Context.Owner);
+                tenant = database.Workspace(database.Context.Owner);
             if (tenant?.LanguageCodes is { Length: > 0 })
             {
                 var allowed = ctx.RequestServices.GetRequiredService<LanguageService>().Available(tenant);

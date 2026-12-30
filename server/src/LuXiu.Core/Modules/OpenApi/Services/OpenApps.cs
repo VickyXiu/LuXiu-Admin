@@ -10,9 +10,9 @@ public sealed class OpenApps(Database db, Access access, Users users, IDataProte
     /// <summary>开放端点目录。</summary>
     public IReadOnlyList<OpenEndpoint> Endpoints(bool english, bool allRealms)
     {
-        if (allRealms && !access.Platform) throw Fault.Denied();
+        if (allRealms && !access.IsSystem) throw Fault.Denied();
         var policies = governance.Policies().ToDictionary(p => p.Code);
-        return OpenCatalog.All.Where(e => allRealms || (e.Realm == "PLATFORM") == access.Platform)
+        return OpenCatalog.All.Where(e => allRealms || (e.Realm == "SYSTEM") == access.IsSystem)
             .Select(e => e with { Description = english ? e.English : e.Description,
                 Policy = policies.GetValueOrDefault(e.Code) }).ToArray();
     }
@@ -180,7 +180,7 @@ public sealed class OpenApps(Database db, Access access, Users users, IDataProte
         row.RateLimitPerMin = Present(input.RateLimitPerMin);
         if (row.RateLimitPerMin < 1) throw new Fault(ErrorCodes.OpenApiLimitInvalid);
         var scopes = (input.AllowedScopes ?? throw new Fault(ErrorCodes.FieldRequired, ("field", "allowedScopes"))).Distinct().ToArray();
-        var allowed = OpenCatalog.All.Where(e => (e.Realm == "PLATFORM") == access.Platform).ToDictionary(e => e.Code);
+        var allowed = OpenCatalog.All.Where(e => (e.Realm == "SYSTEM") == access.IsSystem).ToDictionary(e => e.Code);
         if (scopes.Except(allowed.Keys).Any()) throw new Fault(ErrorCodes.OpenApiScopeInvalid);
         var grants = input.Grants ?? row.Grants.Where(g => scopes.Contains(g.Code)).ToArray();
         if (grants.Any(g => g == null || !scopes.Contains(g.Code) || !(
@@ -188,10 +188,10 @@ public sealed class OpenApps(Database db, Access access, Users users, IDataProte
             g.TenantIds is { Length: > 0 and <= 500 } && g.OrgIds == null && OpenCatalog.SupportsTenants(allowed[g.Code]))) || grants.Select(g => g.Code).Distinct().Count() != grants.Length)
             throw new Fault(ErrorCodes.OpenApiScopeInvalid);
         var tenants = grants.SelectMany(g => g.TenantIds ?? []).Distinct().ToArray();
-        if (tenants.Length > 0 && db.Main.Rows<Tenant>().Count(t => t.Id != LuXiu.Core.Store.Platform && tenants.Contains(t.Id)) != tenants.Length)
+        if (!TenantService.AllExist(db.Main, tenants))
             throw new Fault(ErrorCodes.OpenApiScopeInvalid);
         var ids = grants.SelectMany(g => g.OrgIds ?? []).Distinct().ToArray();
-        if (ids.Length > 0 && Store.Rows<Organization>().Count(o => o.Status == 1 && ids.Contains(o.Id)) != ids.Length)
+        if (!Organizations.AllEnabled(Store, ids))
             throw new Fault(ErrorCodes.OpenApiScopeInvalid);
         row.AllowedScopesJson = JsonSerializer.Serialize(scopes);
         row.GrantsJson = JsonSerializer.Serialize(grants);
@@ -200,4 +200,12 @@ public sealed class OpenApps(Database db, Access access, Users users, IDataProte
         Issue(row, true, null);
         return Store.Add(row);
     });
+
+    internal OpenApiApp App(long id) => Store.Get<OpenApiApp>(id);
+
+    internal bool Delete(long id)
+    {
+        Store.Remove(App(id));
+        return true;
+    }
 }

@@ -29,7 +29,7 @@ public partial class ApiTests
         Assert.False((await client.Call(branding))["allowTenantSelect"]!.GetValue<bool>());
         await client.EditSetting("captcha.enabled", "1");
         Assert.True((await client.Call(branding))["captchaEnabled"]!.GetValue<bool>());
-        var rejected = await client.Call("auth/login", new { account = isolated.PlatformAccount, password = isolated.Password }, 400);
+        var rejected = await client.Call("auth/login", new { account = isolated.SuperAccount, password = isolated.Password }, 400);
         Assert.Equal(ErrorCodes.CaptchaRequired, rejected["code"]!.ToString());
         await client.EditSetting("captcha.mode", "TURNSTILE", 400);
         await client.EditSetting("captcha.enabled", "0");
@@ -60,11 +60,12 @@ public partial class ApiTests
         Assert.Equal(6000, Number(await client.Call("reports/limits"), "maxExportRows"));
         await client.OverridePolicy("print.max_width", "2600");
         Assert.Equal(2600, Number(await client.Call("print-templates/limits"), "maxWidth"));
-        await client.Call("tenants", status: 403);
+        Assert.True((await client.Call("auth/me"))["isSuperAdmin"]!.GetValue<bool>());
+        await client.Call("tenants");
     }
 
     [Fact]
-    public async Task SensitivePlatformSettingsProtectKeepMaskAndRestore()
+    public async Task SensitiveRuntimeSettingsProtectKeepMaskAndRestore()
     {
         using var isolated = new Host();
         var client = new ApiTests(isolated);
@@ -83,7 +84,7 @@ public partial class ApiTests
                 var row = services.GetRequiredService<Database>().Main.Get<Parameter>(long.Parse(Id(saved)));
                 Assert.True(row.IsSecret && row.IsTenantOverridable == (code == "region.amap_key") && row.BuiltIn);
                 Assert.True(row.DefaultValue.Length > 0 && !row.DefaultValue.Contains(raw));
-                Assert.True(services.GetRequiredService<SecretValues>().Reveal($"{Store.Platform}:parameter:{code}", row.DefaultValue) == raw);
+                Assert.True(services.GetRequiredService<SecretValues>().Reveal($"{Store.System}:parameter:{code}", row.DefaultValue) == raw);
                 return row.DefaultValue;
             }
             var cipher = Stored();

@@ -42,7 +42,7 @@ public sealed class AccountLinks(Database db, Access access, IAccountMail mail, 
 
     internal async Task Forgot(Tenant tenant, string account, bool english, CancellationToken ct)
     {
-        if (tenant.Id == Store.Platform) throw Fault.Denied();
+        if (tenant.Id == Store.System) throw Fault.Denied();
         if (!Enabled(tenant)) return;
         db.SelectTenant(tenant);
         var store = db.Context;
@@ -59,7 +59,7 @@ public sealed class AccountLinks(Database db, Access access, IAccountMail mail, 
     internal Task Bind(string address, bool english, CancellationToken ct)
     {
         var user = access.User;
-        var store = db.For(db.Main.Get<Tenant>(user.TenantId));
+        var store = db.For(user.TenantId);
         return Send(store, user, ProfileRules.Email(Required(address, 128)), false, english, ct);
     }
 
@@ -67,9 +67,9 @@ public sealed class AccountLinks(Database db, Access access, IAccountMail mail, 
     {
         var invalid = new Fault(ErrorCodes.LinkInvalid);
         if (string.IsNullOrEmpty(token) || token.Length > 100 || !long.TryParse(token.Split('.')[0], out var tid)
-            || reset && tid == Store.Platform) throw invalid;
-        var tenant = db.Main.Rows<Tenant>().First(t => t.Id == tid);
-        if (tenant == null || !Enabled(tenant) || db.Main.Rows<Tenant>().Any(t => t.Host != "" && t.Host == host && t.Id != tid)) throw invalid;
+            || reset && tid == Store.System) throw invalid;
+        IWorkspace? tenant = tid == Store.System ? db.Workspace(tid) : db.Main.Rows<Tenant>().First(t => t.Id == tid);
+        if (tenant == null || !Enabled(tenant) || db.BoundTenant(host) is { } bound && bound.Id != tid) throw invalid;
         db.SelectTenant(tenant);
         var store = db.Context;
         var hash = Digest(token);

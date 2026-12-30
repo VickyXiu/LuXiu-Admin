@@ -3,7 +3,7 @@ using System.Net.Sockets;
 namespace LuXiu.Core;
 
 /// <summary>存储配置管理。</summary>
-public sealed class StorageConfigs(Database db, SecretValues secrets, LocalFiles files, IErrorMessageLocalizer errors, PlatformSettings settings)
+public sealed class StorageConfigs(Database db, SecretValues secrets, LocalFiles files, IErrorMessageLocalizer errors, RuntimeSettings settings)
 {
     private Store Main => db.Context;
     private ISugarQueryable<StorageConfig> Rows() => Main.Rows<StorageConfig>();
@@ -126,5 +126,15 @@ public sealed class StorageConfigs(Database db, SecretValues secrets, LocalFiles
             : errors.Localize(ErrorCodes.StorageUnavailable, language, new Dictionary<string, object>());
         return new(ok, row.Provider, detail, DateTime.UtcNow) { LatencyMs = timer.ElapsedMilliseconds,
             PathStyle = row.PathStyle, BasePath = row.BasePath, Endpoint = row.Endpoint, Bucket = row.Bucket, Region = row.Region };
+    }
+
+    internal Page<StorageConfig> List(Query query, string? provider, bool english)
+    {
+        var page = List(query, provider);
+        if (english)
+            foreach (var row in page.Items)
+                if (row is { Code: "local-default", Name: "本地存储", CreatedByType: ActorTypes.System })
+                    row.Name = "Local storage";
+        return page;
     }
 }

@@ -3,9 +3,9 @@ using Microsoft.AspNetCore.DataProtection;
 
 namespace LuXiu.Core;
 
-// A separate filtered handle for each tenant, including Id tenants sharing the main database.
+// A separate filtered handle for each tenant, including tenants sharing the main database.
 /// <summary>请求内的租户数据库路由与审计主体管理。</summary>
-public sealed class Database(IConfiguration cfg, IDataProtectionProvider protection, ISchemaPlan plan, Microsoft.Extensions.Logging.ILogger<Database> logger) : IDisposable
+public sealed class Database(IConfiguration cfg, IDataProtectionProvider protection, ISchemaPlan plan, Microsoft.Extensions.Logging.ILogger<Database> logger, IDictionaryRevision revision) : IDisposable
 {
     private readonly Dictionary<long, Store> stores = [];
     private readonly IDataProtector protector = protection.CreateProtector("LuXiu.Db.v1");
@@ -18,15 +18,15 @@ public sealed class Database(IConfiguration cfg, IDataProtectionProvider protect
         return changes;
     }
     private Actor actor = Actor.System;
-    /// <summary>平台主库存储。</summary>
+    /// <summary>主库存储。</summary>
     public Store Main => Open(0, () => MainConfig);
     private Store? context;
     /// <summary>当前请求或后台任务的数据域。</summary>
     public Store Context => context ?? Main;
     /// <summary>选定已解析的目标租户。</summary>
-    public void SelectTenant(Tenant tenant) => context = For(tenant);
+    public void SelectTenant(IWorkspace tenant) => context = For(tenant);
     /// <summary>后台任务结束后恢复调用方数据域。</summary>
-    public void InTenant(Tenant tenant, Action action)
+    public void InTenant(IWorkspace tenant, Action action)
     {
         var previous = context;
         SelectTenant(tenant);
@@ -90,7 +90,7 @@ public sealed class Database(IConfiguration cfg, IDataProtectionProvider protect
     {
         if (!stores.TryGetValue(id, out var store))
         {
-            store = new Store(config(), id, plan) { Actor = actor, Changes = changes };
+            store = new Store(config(), id, plan) { Actor = actor, Changes = changes, Baseline = id == Store.System ? null : Main, Revision = revision };
             stores.Add(id, store);
             ConfigureSession(store);
         }
@@ -150,8 +150,34 @@ public sealed class Database(IConfiguration cfg, IDataProtectionProvider protect
         }
         return result;
     }
-    /// <summary>获取绑定租户过滤条件的存储。</summary>
-    public Store For(Tenant t) => Open(t.Id, () => Route(t));
+    /// <summary>规范化登录及公开资源的域名，并查找绑定企业。</summary>
+    internal Tenant? BoundTenant(string? host)
+    {
+        var domain = host?.Split(':')[0].Trim().TrimEnd('.').ToLowerInvariant();
+        return string.IsNullOrEmpty(domain) ? null : Main.Rows<Tenant>().First(t => t.Host == domain);
+    }
+
+    /// <summary>按数据域标识解析宿主品牌或真实企业。</summary>
+    public IWorkspace Workspace(long id) => id == Store.System
+        ? Main.Rows<SystemBranding>().First() ?? throw Fault.Missing()
+        : Main.Get<Tenant>(id);
+
+    /// <summary>宿主及当前有效企业。</summary>
+    public IEnumerable<IWorkspace> ActiveWorkspaces() =>
+        Main.Rows<Tenant>().Where(t => t.Status == 1).ToList().Where(Enabled).Cast<IWorkspace>()
+            .Prepend(Workspace(Store.System));
+
+    /// <summary>按数据域选择隔离存储。</summary>
+    public Store For(IWorkspace workspace) => workspace switch
+    {
+        SystemBranding => Main,
+        Tenant t when t.Id > 0 => Open(t.Id, () => Route(t)),
+        _ => throw Fault.Missing()
+    };
+
+    /// <summary>通过已验证的数据域编号选择存储。</summary>
+    public Store For(long id) => id == Store.System ? Main :
+        stores.TryGetValue(id, out var store) ? store : For(Workspace(id));
     /// <summary>释放请求内打开的存储。</summary>
     public void Dispose()
     {

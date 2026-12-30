@@ -4,7 +4,7 @@ namespace LuXiu.Core;
 
 /// <summary>菜单节点和关联权限配置。</summary>
 /// <param name="Code">业务编码。</param>
-/// <param name="Scope">COMMON 或 PLATFORM。</param>
+/// <param name="SuperAdminOnly">是否仅超管可见。</param>
 /// <param name="MenuType">菜单节点类型。</param>
 /// <param name="Title">标题。</param>
 /// <param name="ParentId">上级节点标识。</param>
@@ -22,7 +22,7 @@ namespace LuXiu.Core;
 /// <param name="Url">HTTPS 外链。</param>
 /// <param name="OpenMode">打开方式。</param>
 /// <param name="ReportId">报表标识。</param>
-public record MenuInput(string Code, string Scope, string MenuType, string Title, [Required] long? ParentId = null, string? TitleKey = null,
+public record MenuInput(string Code, [Required] bool? SuperAdminOnly, string MenuType, string Title, [Required] long? ParentId = null, string? TitleKey = null,
     string? Icon = null, string? RoutePath = null, string? Component = null, string? PermissionCode = null,
     [Required] int? SortNo = null, [Required] bool? Visible = null, [Required] int? Status = null, int? Version = null,
     string? Url = null, string? OpenMode = null, long? ReportId = null,

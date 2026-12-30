@@ -2,11 +2,21 @@ using System.Text.Json.Serialization;
 
 namespace LuXiu.Application;
 
-/// <summary>租户分业务的通知投递策略。</summary>
+/// <summary>按业务类型定义的全局通知规则及企业覆盖。</summary>
 [SugarTable("sys_notification_rule")]
 [SugarIndex("ux_notification_rule_tenant_type", nameof(TenantId), OrderByType.Asc, nameof(BusinessType), OrderByType.Asc, true)]
-public sealed class NotificationRule : EntityBaseTenant
+public sealed class NotificationRule : BaselineEntry
 {
+    /// <inheritdoc/>
+    public override object SettingKey() => BusinessType;
+
+    /// <inheritdoc/>
+    public override void ClearHostOnlyFields()
+    {
+        EncryptedWebhook = "";
+        WebhookEnabled = false;
+    }
+
     /// <summary>业务类型。</summary>
     [SugarColumn(ColumnName = "business_type", Length = 32)]
     public string BusinessType { get; set; } = "";

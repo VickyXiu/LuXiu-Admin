@@ -47,7 +47,7 @@ public partial class ApiTests
         using var scope = host.Services.CreateScope();
         var database = scope.ServiceProvider.GetRequiredService<Database>();
         var store = database.For(database.Main.Get<Tenant>(long.Parse(team.Tenant)));
-        var menu = store.Rows<Menu>().Single(m => m.PermissionCode == "print.view");
+        var menu = store.Global.Rows<Menu>().Single(m => m.PermissionCode == "print.view");
         store.Add(new RoleMenu { RoleId = team.Role, MenuId = menu.Id });
         store.Add(new RoleMenu { RoleId = team.EmptyRole, MenuId = menu.Id });
         store.Add(new UserRole { RoleId = team.EmptyRole, UserId = team.Member });

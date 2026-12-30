@@ -64,7 +64,7 @@ public partial class ApiTests
     {
         await Login();
         Language(language);
-        var input = new MenuInput("external-test", "COMMON", "EXTERNAL", "External", ParentId: 0,
+        var input = new MenuInput("external-test", false, "EXTERNAL", "External", ParentId: 0,
             SortNo: 0, Visible: true, Status: 1, Url: "https://example.org/guide", OpenMode: "NEW_WINDOW",
             KeepAlive: false, AffixTab: false);
         foreach (var invalid in new[]
@@ -89,10 +89,20 @@ public partial class ApiTests
     }
 
     [Fact]
-    public async Task WaveOneMenusAndPlatformMembership()
+    public async Task WaveOneGlobalMenusAndTenantMembership()
+    {
+        using var isolated = new Host();
+        var client = new ApiTests(isolated);
+        using var http = client.api;
+        await client.CheckWaveOneGlobalMenusAndTenantMembership();
+    }
+
+    private async Task CheckWaveOneGlobalMenusAndTenantMembership()
     {
         await Login();
-        var platform = (await Call("auth/me"))["userId"]!.ToString();
+        var tenant = Id(await CreateTenant(1, host.Password));
+        await Switch(tenant);
+        var owner = Id((await Call("users?keyword=owner"))["items"]!.AsArray().Single()!);
         var pages = Flatten(await Call("menus/my")).Select(x => x["routePath"]?.ToString()).ToArray();
         Assert.Contains("/users", pages);
         Assert.Contains("/roles", pages);
@@ -104,15 +114,13 @@ public partial class ApiTests
         var uid = Id(await Call("users", new { status = 1, employeeStatus = "ACTIVE", employmentType = "FULL_TIME", sortNo = 0, posId = await CreatePosition(), account, realName = "Operator", initialPassword = host.Password }, 201));
         var members = "roles/" + role + "/users";
         Assert.Equal(1, Number(await Call(members, new { userIds = new[] { uid } }), "updatedCount"));
-        await Call(members, new { userIds = new[] { platform } }, 403);
-        var tenant = Id(await CreateTenant());
+        await Call(members, new { userIds = new[] { owner } }, 403);
         var origin = api.DefaultRequestHeaders.Authorization;
-        Token(await Call("auth/login", new { account, password = host.Password }));
+        Token(await Call("auth/login", new { tenantId = tenant, account, password = host.Password }));
         await Call("users");
-        await Call("users/" + platform + "/avatar", status: 403, method: "DELETE");
+        await Call("users/" + owner + "/avatar", status: 403, method: "DELETE");
         await Call("roles", status: 403);
         api.DefaultRequestHeaders.Authorization = origin;
-        await Switch(tenant);
         var menuId = Id(Flatten(await Call("menus/my")).Single(x => x["routePath"]?.ToString() == "/users"));
         var menu = await Call("menus/" + menuId);
         menu["title"] = "Directory";
@@ -124,8 +132,8 @@ public partial class ApiTests
         hidden["visible"] = true;
         await Call("menus/" + menuId, hidden, method: "PUT");
         Assert.Contains(Flatten(await Call("menus/my")), x => Id(x) == menuId);
-        var parentId = Id(await Call("menus", new { visible = true, keepAlive = false, affixTab = false, parentId = 0L, sortNo = 0, status = 1, scope = "COMMON", code = "links", title = "Resources", menuType = "GROUP" }, 201));
-        await Call("menus", new { visible = true, keepAlive = false, affixTab = false, sortNo = 0, status = 1, parentId, scope = "COMMON", code = "kb", title = "Library", menuType = "EXTERNAL",
+        var parentId = Id(await Call("menus", new { visible = true, keepAlive = false, affixTab = false, parentId = 0L, sortNo = 0, status = 1, superAdminOnly = false, code = "links", title = "Resources", menuType = "GROUP" }, 201));
+        await Call("menus", new { visible = true, keepAlive = false, affixTab = false, sortNo = 0, status = 1, parentId, superAdminOnly = false, code = "kb", title = "Library", menuType = "EXTERNAL",
             url = "https://example.org/guide", openMode = "EMBED" }, 201);
         Assert.Contains(Flatten(await Call("menus/my")), n => n["code"]!.ToString() == "kb");
         await Call("menus/" + parentId, status: 409, method: "DELETE");
@@ -184,7 +192,6 @@ public partial class ApiTests
     public async Task WaveOnePackageAndExpiry()
     {
         await Login();
-        await ConfigureInbox("TENANT_EXPIRY");
         var ids = Flatten(await Call("tenant-packages/grantable-menus")).Where(n => n["permissionCode"]?.ToString() == "user.view").Select(Id).ToArray();
         var code = "batch" + Guid.NewGuid().ToString("N")[..10];
         var packageId = Id(await Call("tenant-packages", new { status = 1, code, name = "Office", menuIds = ids }, 201));
@@ -207,18 +214,14 @@ public partial class ApiTests
         Assert.Equal(2, Number(history, "total"));
         Assert.All(history["items"]!.AsArray(), entry => Assert.False(string.IsNullOrWhiteSpace(entry!["operatorName"]!.ToString())));
         await Call(grants, new { packageId, version = 1 }, 409, "PUT");
-        await Call(path + "/expiry-plan", new { days = new[] { 7, 7, 1 }, channel = "IN_APP", platformChannel = "IN_APP", version = 0 }, method: "PUT");
+        await Call(path + "/expiry-plan", new { days = new[] { 7, 7, 1 }, channel = "IN_APP", systemChannel = "IN_APP", version = 0 }, method: "PUT");
         var task = (await Call("ops/tasks?keyword=tenant_expiry"))["items"]![0]!;
         await Call("ops/tasks/" + Id(task) + "/trigger", method: "POST");
         var recipient = long.Parse(tenant);
-        Assert.Null(main.Rows<ExpiryDelivery>().Single(d => d.RecipientTenantId == recipient).QueuedAt);
-        // 套餐未授予设置权限，直接安排该租户的站内投递规则。
-        var target = verification.ServiceProvider.GetRequiredService<Database>().For(main.Get<Tenant>(long.Parse(tenant)));
-        target.Add(new LuXiu.Application.NotificationRule
-        {
-            BusinessType = "TENANT_EXPIRY", Enabled = true, InboxEnabled = true, WorkdayStartHour = 0,
-            WorkdayEndHour = 24, TimeZoneId = "UTC", ReminderIntervalMinutes = 60, DailyReminderLimit = 3
-        });
+        // 套餐未授予设置权限，仍直接继承全局到期规则。重复执行不能重复入队。
+        var target = verification.ServiceProvider.GetRequiredService<Database>().For(main.Get<Tenant>(recipient));
+        Assert.Empty(target.Rows<LuXiu.Application.NotificationRule>().ToList());
+        Assert.NotNull(main.Rows<ExpiryDelivery>().Single(d => d.RecipientTenantId == recipient).QueuedAt);
         for (var i = 0; i < 2; i++) await Call("ops/tasks/" + Id(task) + "/trigger", method: "POST");
         Assert.NotNull(main.Rows<ExpiryDelivery>().Single(d => d.RecipientTenantId == recipient).QueuedAt);
         var deliveries = await Call(path + "/expiry-deliveries");
@@ -249,7 +252,7 @@ public partial class ApiTests
         var id = long.Parse(Id(tenant));
         using var scope = host.Services.CreateScope();
         var main = scope.ServiceProvider.GetRequiredService<Database>().Main;
-        foreach (var (target, recipient) in new[] { (id, id), (id, Store.Platform), (Store.Platform, id) })
+        foreach (var (target, recipient) in new[] { (id, id), (id, Store.System), (Store.System, id) })
             main.Add(new ExpiryDelivery
             {
                 TenantId = target, RecipientTenantId = recipient, EventKey = Guid.NewGuid().ToString("N"),
@@ -267,7 +270,7 @@ public partial class ApiTests
     public async Task WaveOneEmailConfirmationAndRecovery()
     {
         await Login();
-        await Call("auth/forgot", new { tenantId = Store.Platform.ToString(), account = host.PlatformAccount }, 403);
+        await Call("auth/forgot", new { tenantId = Store.System.ToString(), account = host.SuperAccount }, 403);
         var tenantId = Id(await CreateTenant(1, host.Password));
         Token(await Call("auth/login", new { account = "owner", tenantId, password = host.Password }));
         await OverridePolicy("auth.recovery_mode", "EMAIL");

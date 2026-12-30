@@ -75,7 +75,7 @@ public sealed class CacheGroups(IConfiguration cfg, IEnumerable<IConnectionMulti
         var db = redis.SingleOrDefault()?.GetDatabase();
         Dictionary<string, string> Info(string section)
         {
-            if (db == null || context.Context.Owner != Store.Platform) return [];
+            if (db == null || context.Context.Owner != Store.System) return [];
             try
             {
                 var stats = services.GetRequiredKeyedService<IConnectionMultiplexer>("redis-stats");

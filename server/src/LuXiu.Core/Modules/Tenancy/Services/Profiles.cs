@@ -3,7 +3,7 @@ namespace LuXiu.Core;
 /// <summary>按当前生效用户的实际归属维护个人资料和头像。</summary>
 public sealed class Profiles(Database db, Access access, AuthService auth, TenantFiles files)
 {
-    private Store Home => db.For(db.Main.Get<Tenant>(access.User.TenantId));
+    private Store Home => db.For(access.User.TenantId);
 
     /// <summary>仅本人资料接口返回未掩码联系电话。</summary>
     public MeInfo Profile() => auth.Me() with { Phone = access.User.Phone };
@@ -72,5 +72,13 @@ public sealed class Profiles(Database db, Access access, AuthService auth, Tenan
         user.Avatar = "";
         store.Save(user, user.Version);
         RemoveOld(store, user, old);
+    }
+
+    internal (FileStream Stream, string ContentType) EmployeeAvatar(User user)
+    {
+        var avatar = user.Avatar;
+        if (!avatar.StartsWith("/api/v1/account/avatar/", StringComparison.Ordinal) ||
+            !long.TryParse(avatar.Split('/').Last(), out var file)) throw Fault.Missing();
+        return Avatar(file, access.Current);
     }
 }

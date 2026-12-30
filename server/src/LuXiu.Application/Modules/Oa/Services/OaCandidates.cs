@@ -26,7 +26,7 @@ public sealed class OaCandidates
     internal ISugarQueryable<User> Users(bool copy)
     {
         string permission = copy ? "oa.cc.view" : "oa.task.approve";
-        var menuIds = menus().Where(m => m.PermissionCode == permission && (Db.Owner == Store.Platform || m.BuiltIn))
+        var menuIds = menus().Where(m => m.PermissionCode == permission && (Db.Owner == Store.System || m.BuiltIn))
             .Select(m => m.Id).ToArray();
         var query = Db.Rows<User>().Where(u => u.Status == 1);
         if (menuIds.Length == 0) return query.Where(u => false);

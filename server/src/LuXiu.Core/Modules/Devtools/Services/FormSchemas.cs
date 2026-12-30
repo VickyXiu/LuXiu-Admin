@@ -50,4 +50,14 @@ public sealed class FormSchemas(Access access)
         row.PublishedVersion++;
         return Store.Save(row, row.Version);
     }
+
+    internal FormSchema Detail(long id) => Store.Get<FormSchema>(id);
+
+    internal bool Delete(long id)
+    {
+        var row = Detail(id);
+        row.Code = "deleted-" + id;
+        Store.Remove(row);
+        return true;
+    }
 }

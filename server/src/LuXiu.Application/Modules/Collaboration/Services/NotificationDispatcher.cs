@@ -4,14 +4,12 @@ namespace LuXiu.Application;
 
 /// <summary>跨节点互斥处理到期通知，发送网络请求时不占用数据库事务。</summary>
 public sealed class NotificationDispatcher(Database db, IDistributedLock locks, TimeProvider clock, ChannelRouter router,
-    IRealtime realtime, ILogger<NotificationDispatcher> logger, IConfiguration cfg, PlatformSettings settings)
+    IRealtime realtime, ILogger<NotificationDispatcher> logger, IConfiguration cfg, RuntimeSettings settings)
 {
     /// <summary>逐租户排空一批到期投递，异常租户不影响其他企业。</summary>
     public async Task Poll(CancellationToken cancellation)
     {
-        var now = clock.GetUtcNow().UtcDateTime;
-        foreach (var tenant in db.Main.Rows<Tenant>().Where(t => t.Status == 1 && (db.Context.TenantId == 0 || t.Id == db.Context.Owner) &&
-            (t.ExpireTime == null || t.ExpireTime > now)).ToList())
+        foreach (var tenant in db.ActiveWorkspaces().Where(t => db.Context.Owner == Store.System || t.Id == db.Context.Owner))
         {
             cancellation.ThrowIfCancellationRequested();
             try { await Dispatch(db.For(tenant), cancellation); }

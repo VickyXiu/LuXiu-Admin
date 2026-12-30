@@ -18,4 +18,12 @@ public sealed class OpenPoliciesController(OpenGovernance service) : Api
     [RequirePermission("settings.manage")]
     [HttpPut("defaults")]
     public Result<OpenDefaults> UpdateDefaults(OpenDefaultsInput input) => Send(service.Update(input));
+
+    /// <summary>恢复全局开放接口策略。</summary>
+    [HttpPost("settings/{code}/reset"), RequirePermission("settings.manage")]
+    public Result<EndpointPolicy> Reset(string code) => Send(service.Reset(code));
+
+    /// <summary>恢复全局开放应用默认设置。</summary>
+    [HttpPost("defaults/reset"), RequirePermission("settings.manage")]
+    public Result<OpenDefaults> ResetDefaults() => Send(service.ResetDefaults());
 }

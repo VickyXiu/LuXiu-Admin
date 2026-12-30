@@ -3,8 +3,11 @@ namespace LuXiu.Core;
 /// <summary>日志归档保留策略。</summary>
 [SugarTable("sys_log_archive_setting")]
 [SugarIndex("uq_logarchivesetting_tenant", nameof(TenantId), OrderByType.Asc, true)]
-public sealed class LogArchiveSetting : EntityBaseTenant
+public sealed class LogArchiveSetting : BaselineEntry
 {
+    /// <inheritdoc/>
+    public override object SettingKey() => nameof(LogArchiveSetting);
+
     /// <summary>审计日志保留天数。</summary>
     [SugarColumn(ColumnName = "audit_retention_days")]
     public int AuditRetentionDays { get; set; }

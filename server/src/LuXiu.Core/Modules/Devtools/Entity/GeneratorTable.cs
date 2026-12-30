@@ -1,6 +1,6 @@
 namespace LuXiu.Core;
 
-/// <summary>平台已导入的物理表与生成方案。</summary>
+/// <summary>已导入的物理表与生成方案。</summary>
 [SugarTable("sys_gen_table")]
 [SugarIndex("uq_gen_table", nameof(TenantId), OrderByType.Asc, nameof(TableName), OrderByType.Asc, true)]
 public sealed class GeneratorTable : EntityBaseTenant

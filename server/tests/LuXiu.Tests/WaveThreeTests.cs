@@ -59,10 +59,10 @@ public partial class ApiTests
     {
         await Login();
         var tenant = Id(await CreateTenant(2, host.Password));
-        var platform = api.DefaultRequestHeaders.Authorization;
+        var system = api.DefaultRequestHeaders.Authorization;
         var grants = $"tenants/{tenant}/feature-grants";
         var tree = Flatten(await Call("tenant-packages/grantable-menus")).ToList();
-        Assert.DoesNotContain(tree, m => m["scope"]!.ToString() == "PLATFORM");
+        Assert.DoesNotContain(tree, m => m["superAdminOnly"]!.GetValue<bool>());
         var menu = Id(tree.First(m => m["permissionCode"]?.ToString() == "user.view"));
         var package = await Call("tenant-packages", new { status = 1, code = "staff", name = "Staff", menuIds = new[] { menu } }, 201);
         var preview = await Call(grants + "/preview", new { packageId = Id(package) });
@@ -79,7 +79,7 @@ public partial class ApiTests
         await Call("tenant-packages", status: 403);
         await Call("users");
         await Call("roles", status: 403);
-        api.DefaultRequestHeaders.Authorization = platform;
+        api.DefaultRequestHeaders.Authorization = system;
         await Call(grants, new { grantedMenuIds = Array.Empty<string>(), version = 2,
             confirmedRemovedMenuIds = granted["grantedMenuIds"] }, method: "PUT");
         await Call("tenant-packages/" + Id(package), method: "DELETE");
@@ -94,7 +94,6 @@ public partial class ApiTests
         await Login();
         var tenantId = Id(await CreateTenant(1, host.Password));
         Token(await Call("auth/login", new { tenantId, account = "owner", password = host.Password }));
-        await ConfigureInbox("SYSTEM_ALERT");
         var id = Id(await Call("users", new { status = 1, employeeStatus = "ACTIVE", employmentType = "FULL_TIME", sortNo = 0, posId = await CreatePosition(), account = "worker", realName = "Worker", initialPassword = host.Password }, 201));
         var role = Id(await Call("roles", new { dataScope = 4, sortNo = 0, status = 1, name = "Staff", code = "team", permissionCodes = new[] { "user.view" } }, 201));
         string path = $"roles/{role}/";
@@ -236,7 +235,7 @@ public partial class ApiTests
         foreach (var path in new[] { "exports/tenants", "exports/audit-logs", "audit/logs/export" })
             Assert.NotEmpty(MiniExcelV2.Importers.GetOpenXmlImporter().Query(new MemoryStream(await Sheet(path, new { }))));
         var tenantId = Id(await CreateTenant(1, host.Password));
-        await Switch(tenantId);
+        Token(await Call("auth/login", new { tenantId, account = "owner", password = host.Password }));
         await Call("exports/tenants", new { }, 403);
         await Call("exports/unknown", new { }, 404);
         await CreatePosition("ENG");
@@ -297,7 +296,7 @@ public partial class ApiTests
         Assert.Contains(docs, d => d!["path"]!.ToString() == "/api/v1/ops/cache/clear" &&
             d["permissions"]![0]!.ToString() == "ops.manage" && d["summary"]!.ToString().Contains("清除"));
         var db = host.Services.GetService<IConnectionMultiplexer>()?.GetDatabase();
-        var key = host.RedisNamespace + ":" + Store.Platform + ":permission:probe";
+        var key = host.RedisNamespace + ":" + Store.System + ":permission:probe";
         var outside = host.RedisNamespace + ":permissions:probe";
         db?.StringSet(key, "entry", TimeSpan.FromMinutes(1));
         db?.StringSet(outside, "entry", TimeSpan.FromMinutes(1));
@@ -333,7 +332,7 @@ public partial class ApiTests
         long Log(string type, int age)
         {
             var id = Yitter.IdGenerator.YitIdHelper.NextId();
-            main.Db.Insertable(new AuditLog { TenantId = Store.Platform, Id = id, TraceId = trace, Resource = "Retention",
+            main.Db.Insertable(new AuditLog { TenantId = Store.System, Id = id, TraceId = trace, Resource = "Retention",
                 CreatedAt = DateTime.UtcNow.AddDays(-age), LogType = type, StatusCode = type == "RUNTIME" ? 500 : 200 }).ExecuteCommand();
             return id;
         }

@@ -11,7 +11,7 @@ public sealed class Roles(Access access)
         var role = Current.Get<Role>(id);
         role.MenuIds = Current.Rows<RoleMenu>().Where(x => x.RoleId == id).Select(x => x.MenuId).ToArray();
         role.CustomOrgIds = Current.Rows<RoleOrg>().Where(x => x.RoleId == id).Select(x => x.OrgId).ToArray();
-        var codes = access.Available.ToDictionary(m => m.Id, m => m.PermissionCode);
+        var codes = access.Grantable.ToDictionary(m => m.Id, m => m.PermissionCode);
         role.PermissionScopes = Current.Rows<RoleMenu>().Where(x => x.RoleId == id && x.DataScope != null).ToList()
             .Where(x => codes.ContainsKey(x.MenuId)).Select(x => new PermissionScope(codes[x.MenuId], x.DataScope!.Value, x.OrgIds)).ToArray();
         return role;
@@ -20,7 +20,7 @@ public sealed class Roles(Access access)
     // An operator may delegate only permissions and departments within their own authority.
     private void Validate(long[] menus, int dataScope, long[] orgs, string action)
     {
-        OrganizationRules.CheckGrant(menus, dataScope, orgs, access.Available, access.Platform,
+        OrganizationRules.CheckGrant(menus, dataScope, orgs, access.Grantable, access.IsSystem,
             access.Admin, access.Granted, access.VisibleOrgs(action));
         if (orgs.Length > 0 && Current.Rows<Organization>().Count(o => orgs.Contains(o.Id) && o.Status == 1) != orgs.Length)
             throw new Fault(ErrorCodes.RoleOrgInvalid);
@@ -53,13 +53,13 @@ public sealed class Roles(Access access)
         foreach (var code in input.PermissionCodes ?? [])
         {
             if (string.IsNullOrWhiteSpace(code)) throw new Fault(ErrorCodes.RolePermissionEmpty);
-            var nodes = access.Available.Where(x => x.PermissionCode == code).ToArray();
+            var nodes = access.Grantable.Where(x => x.PermissionCode == code).ToArray();
             if (nodes.Length == 0) throw new Fault(ErrorCodes.RoleGrantForbidden);
             menus.UnionWith(nodes.Select(n => n.Id));
         }
         role.MenuIds = menus.ToArray();
         role.CustomOrgIds = Present(input.DataScope) == 5 ? (input.CustomOrgIds ?? role.CustomOrgIds).Distinct().ToArray() : [];
-        var selected = access.Available.Where(x => menus.Contains(x.Id)).Select(x => x.PermissionCode).ToHashSet();
+        var selected = access.Grantable.Where(x => menus.Contains(x.Id)).Select(x => x.PermissionCode).ToHashSet();
         role.PermissionScopes = input.PermissionScopes ?? role.PermissionScopes.Where(x => selected.Contains(x.PermissionCode)).ToArray();
         if (role.PermissionScopes.Any(x => x == null || string.IsNullOrWhiteSpace(x.PermissionCode) || !selected.Contains(x.PermissionCode)) ||
             role.PermissionScopes.GroupBy(x => x.PermissionCode).Any(g => g.Count() > 1)) throw new Fault(ErrorCodes.RoleGrantForbidden);
@@ -80,7 +80,7 @@ public sealed class Roles(Access access)
             }
             foreach (var menu in role.MenuIds)
             {
-                var code = access.Available.Single(x => x.Id == menu).PermissionCode;
+                var code = access.Grantable.Single(x => x.Id == menu).PermissionCode;
                 var scope = role.PermissionScopes.SingleOrDefault(x => x.PermissionCode == code);
                 Current.Add(new RoleMenu { RoleId = role.Id, MenuId = menu, DataScope = scope?.DataScope,
                     OrgIds = scope?.DataScope == 5 ? scope.CustomOrgIds : null });
@@ -118,7 +118,7 @@ public sealed class Roles(Access access)
         foreach (var entry in role.PermissionScopes)
             Validate([], entry.DataScope, entry.CustomOrgIds ?? [], action);
         if (access.Admin) return;
-        foreach (var node in access.Available.Where(m => role.MenuIds.Contains(m.Id) && m.PermissionCode.Length != 0))
+        foreach (var node in access.Grantable.Where(m => role.MenuIds.Contains(m.Id) && m.PermissionCode.Length != 0))
         {
             var entry = role.PermissionScopes.FirstOrDefault(x => x.PermissionCode == node.PermissionCode);
             var scope = entry?.DataScope ?? role.DataScope;
@@ -128,5 +128,27 @@ public sealed class Roles(Access access)
                 scope == 4 && !access.IncludesSelf(node.PermissionCode) && !range.Contains(access.User.OrgId))
                 throw new Fault(ErrorCodes.RoleScopeForbidden);
         }
+    }
+
+    internal Option[] Options() => Current.Rows<Role>().Where(r => r.Status == 1).OrderBy(r => r.SortNo)
+        .ToList().Select(r => new Option(r.Id, r.Code, r.Name)).ToArray();
+
+    internal Role SetStatus(long id, StatusChange input)
+    {
+        var row = Editable(id);
+        row.Status = Status(input.Status);
+        return Current.Save(row, input.Version);
+    }
+
+    /// <summary>检查主库中的角色授权关系，包含所有共享库企业。</summary>
+    public static bool UsesMenu(Store main, long id) =>
+        main.Rows<RoleMenu>().ClearFilter<ITenantIdFilter>().Any(x => x.MenuId == id);
+
+    /// <summary>在指定企业内统计菜单变动影响的角色及账号数。</summary>
+    public static (int Roles, int Users) GrantImpact(Store store, long[] changed)
+    {
+        var roles = store.Rows<RoleMenu>().Where(m => changed.Contains(m.MenuId)).Select(m => m.RoleId).ToList().Distinct().ToArray();
+        var users = store.Rows<UserRole>().Where(m => roles.Contains(m.RoleId)).Select(m => m.UserId).ToList().Distinct().Count();
+        return (roles.Length, users);
     }
 }

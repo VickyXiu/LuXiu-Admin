@@ -4,8 +4,11 @@ namespace LuXiu.Application;
 [SugarTable("sys_notification_template")]
 [SugarIndex("uq_notification_template", nameof(TenantId), OrderByType.Asc, nameof(BusinessType), OrderByType.Asc,
     nameof(Channel), OrderByType.Asc, nameof(Language), OrderByType.Asc, true)]
-public sealed class NotificationTemplate : EntityBaseTenant
+public sealed class NotificationTemplate : BaselineEntry
 {
+    /// <inheritdoc/>
+    public override object SettingKey() => (BusinessType, Channel, Language);
+
     /// <summary>业务事件。</summary>
     [SugarColumn(ColumnName = "business_type", Length = 64)] public string BusinessType { get; set; } = "";
     /// <summary>站内或邮件渠道。</summary>

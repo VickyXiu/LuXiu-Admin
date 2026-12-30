@@ -66,8 +66,8 @@ public enum LogLevelEnum
 [DictEnum("access_realm")]
 public enum AccessRealmEnum
 {
-    /// <summary>平台。</summary>
-    [Option("PLATFORM", "平台", "Platform", "")] Platform,
+    /// <summary>系统。</summary>
+    [Option("SYSTEM", "系统", "System", "")] System,
     /// <summary>企业。</summary>
     [Option("TENANT", "企业", "Tenant", "")] Tenant,
 }

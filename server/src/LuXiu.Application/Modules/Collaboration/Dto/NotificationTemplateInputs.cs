@@ -16,7 +16,15 @@ public record TemplateVariable(string Name, string Description);
 /// <summary>内置和自定义通知模板的合并视图。</summary>
 public record NotificationTemplateView(string BusinessType, string Channel, string Language, string TitleTemplate,
     string BodyTemplate, bool Enabled, string Remark, int Version, bool Customized, TemplateVariable[] Variables,
-    string DefaultTitleTemplate, string DefaultBodyTemplate);
+    string DefaultTitleTemplate, string DefaultBodyTemplate)
+{
+    /// <summary>模板标识，仅已配置的模板具有标识。</summary>
+    public long? Id { get; init; }
+    /// <summary>是否存在企业覆盖。</summary>
+    public bool IsOverridden { get; init; }
+    /// <summary>能否恢复全局值。</summary>
+    public bool CanReset => IsOverridden;
+}
 
 /// <summary>预览与实际投递使用同一份渲染结果。</summary>
 /// <param name="Title">纯文本标题。</param>

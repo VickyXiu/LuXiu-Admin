@@ -17,13 +17,12 @@ public sealed class TenantExpiry(TimeProvider clock)
     public ISugarQueryable<Tenant> Filter(ISugarQueryable<Tenant> rows, string? bucket)
     {
         if (string.IsNullOrEmpty(bucket)) return rows;
-        var customers = rows.Where(t => t.Id != Store.Platform);
         var (today, until) = calendar.Bounds(bucket);
         return bucket switch
         {
-            "UPDATED_TODAY" => customers.Where(t => t.ExpiryUpdatedAt >= today && t.ExpiryUpdatedAt < until),
-            "EXPIRED" => customers.Where(t => t.Status == 1 && t.ExpireTime < today),
-            "EXPIRING_7D" or "EXPIRING_30D" => customers.Where(t => t.Status == 1 && t.ExpireTime >= today && t.ExpireTime < until),
+            "UPDATED_TODAY" => rows.Where(t => t.ExpiryUpdatedAt >= today && t.ExpiryUpdatedAt < until),
+            "EXPIRED" => rows.Where(t => t.Status == 1 && t.ExpireTime < today),
+            "EXPIRING_7D" or "EXPIRING_30D" => rows.Where(t => t.Status == 1 && t.ExpireTime >= today && t.ExpireTime < until),
             _ => throw new Fault(ErrorCodes.ExpiryBucketInvalid)
         };
     }
@@ -32,8 +31,8 @@ public sealed class TenantExpiry(TimeProvider clock)
     public ExpirySummary Summary(Store main)
     {
         int Count(string bucket) => Filter(main.Rows<Tenant>(), bucket).Count();
-        return new(main.Rows<Tenant>().Count(t => t.Id != Store.Platform && t.Status == 1),
-            main.Rows<Tenant>().Count(t => t.Id != Store.Platform && t.Status == 2),
+        return new(main.Rows<Tenant>().Count(t => t.Status == 1),
+            main.Rows<Tenant>().Count(t => t.Status == 2),
             Count("EXPIRING_30D"), Count("EXPIRING_7D"), Count("EXPIRED"), Count("UPDATED_TODAY"), calendar.Now, ExpiryCalendar.Zone);
     }
 }

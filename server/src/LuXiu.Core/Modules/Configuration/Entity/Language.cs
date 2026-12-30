@@ -3,8 +3,15 @@ namespace LuXiu.Core;
 /// <summary>系统语种与地区格式。</summary>
 [SugarTable("sys_lang")]
 [SugarIndex("uq_sys_lang_code", nameof(TenantId), OrderByType.Asc, nameof(Code), OrderByType.Asc, true)]
-public sealed class Language : EntityBaseTenant
+public sealed class Language : BaselineEntry, IDefaultOption
 {
+    long IDefaultOption.DefaultGroup => 0;
+
+    /// <inheritdoc/>
+    public override object SettingKey() => Code;
+    /// <inheritdoc/>
+    public override bool Shared() => BuiltIn;
+
     /// <summary>业务编码。</summary>
     [SugarColumn(ColumnName = "code", Length = 32)]
     public string Code { get; set; } = "";

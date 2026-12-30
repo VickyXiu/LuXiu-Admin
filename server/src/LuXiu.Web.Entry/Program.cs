@@ -10,7 +10,7 @@ builder.Services.AddWebApi(builder.Configuration);
 
 await using var app = builder.Build();
 app.WarnAboutOverrides();
-// 迁移账本和种子也要发号，在访问数据库之前先抢占并持续续租。
+// 在业务数据写入前占用发号节点，并在应用存活期间持续续租。
 app.Services.GetRequiredService<SnowIdLease>().Acquire();
 using (var scope = app.Services.CreateScope())
     scope.ServiceProvider.GetRequiredService<Bootstrap>().Initialize();

@@ -7,19 +7,18 @@ namespace LuXiu.Core;
 
 /// <summary>外部身份、一次性授权状态和本人绑定。</summary>
 public sealed class ExternalAccounts(Database db, Access access, AuthService auth,
-    ISessions sessions, ILdapAuthenticator ldap, IOAuthProviderClient oauth, IDistributedLock locks)
+    ISessions sessions, ILdapAuthenticator ldap, IOAuthProviderClient oauth, IDistributedLock locks, CaptchaWindow window, RuntimeSettings settings)
 {
     private sealed record Pending(long TenantId, long ProviderId, int Version, string Verifier, long? UserId, string? Sid);
     private static string RandomToken() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
     private static string StateKey(long tenantId, string state) => $"{tenantId}:oauth:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
 
-    internal Tenant Resolve(string host, string? code, long? expected = null)
+    internal IWorkspace Resolve(string host, string? code, long? expected = null)
     {
-        host = host.TrimEnd('.').ToLowerInvariant();
-        var match = host.Length > 0 ? db.Main.Rows<Tenant>().First(t => t.Host == host) : null;
+        var match = db.BoundTenant(host);
         var tenant = !string.IsNullOrWhiteSpace(code)
             ? db.Main.Rows<Tenant>().First(t => t.Code == code) ?? throw Fault.Missing()
-            : match ?? db.Main.Get<Tenant>(expected ?? Store.Platform);
+            : match ?? db.Workspace(expected ?? Store.System);
         if (match != null && match.Id != tenant.Id || expected.HasValue && expected != tenant.Id)
             throw new Fault(ErrorCodes.TenantHostMismatch);
         auth.SetRequestTenant(tenant.Id);
@@ -35,7 +34,7 @@ public sealed class ExternalAccounts(Database db, Access access, AuthService aut
         return row;
     }
 
-    internal ProviderOptions Available(Tenant tenant)
+    internal ProviderOptions Available(IWorkspace tenant)
     {
         var store = db.For(tenant);
         var available = store.Rows<AuthProvider>().Where(x => x.Enabled).OrderBy(x => x.SortNo).OrderBy(x => x.Id)
@@ -43,10 +42,10 @@ public sealed class ExternalAccounts(Database db, Access access, AuthService aut
         return new(available);
     }
 
-    internal async Task<LoginResult> DirectoryLogin(Tenant tenant, LdapLoginInput input, CancellationToken ct)
+    internal async Task<LoginResult> DirectoryLogin(IWorkspace tenant, LdapLoginInput input, CancellationToken ct)
     {
         var (provider, profile) = await DirectoryIdentity(tenant, input, ct);
-        return SignIn(db.Main.Get<Tenant>(tenant.Id), provider, profile);
+        return SignIn(db.Workspace(tenant.Id), provider, profile);
     }
 
     internal async Task<UserIdentity> BindDirectory(LdapLoginInput input, CancellationToken ct)
@@ -59,7 +58,7 @@ public sealed class ExternalAccounts(Database db, Access access, AuthService aut
         return Bind(store, provider, profile, access.User.Id);
     }
 
-    private async Task<(AuthProvider, ExternalProfile)> DirectoryIdentity(Tenant tenant, LdapLoginInput input, CancellationToken ct)
+    private async Task<(AuthProvider, ExternalProfile)> DirectoryIdentity(IWorkspace tenant, LdapLoginInput input, CancellationToken ct)
     {
         var provider = Provider(db.For(tenant), input.ProviderId, true);
         if (string.IsNullOrWhiteSpace(input.Password) || input.Password.Length > 1024) throw new Fault(ErrorCodes.LoginFailed);
@@ -75,7 +74,7 @@ public sealed class ExternalAccounts(Database db, Access access, AuthService aut
         return (provider, profile);
     }
 
-    internal AuthorizationLink Start(Tenant tenant, long providerId, string? sid)
+    internal AuthorizationLink Start(IWorkspace tenant, long providerId, string? sid)
     {
         var provider = Provider(db.For(tenant), providerId, false);
         var nonce = RandomNumberGenerator.GetBytes(32);
@@ -118,7 +117,7 @@ public sealed class ExternalAccounts(Database db, Access access, AuthService aut
                 db.Unprotect(provider.SecretCipher), code, pending.Verifier, ct);
         }
         catch (Exception) when (!ct.IsCancellationRequested) { throw new Fault(ErrorCodes.ExternalAuthFailed); }
-        CheckTenant(db.Main.Get<Tenant>(tenant.Id));
+        CheckTenant(db.Workspace(tenant.Id));
         if (pending.UserId.HasValue)
         {
             using var lease = Lock(store, provider);
@@ -147,7 +146,7 @@ public sealed class ExternalAccounts(Database db, Access access, AuthService aut
             BoundAt = DateTime.UtcNow });
     }
 
-    private LoginResult SignIn(Tenant tenant, AuthProvider provider, ExternalProfile profile)
+    private LoginResult SignIn(IWorkspace tenant, AuthProvider provider, ExternalProfile profile)
     {
         CheckTenant(tenant);
         var store = db.For(tenant);
@@ -164,5 +163,64 @@ public sealed class ExternalAccounts(Database db, Access access, AuthService aut
         if (user.MustChangePassword && user.TemporaryUntil <= now) throw new Fault(ErrorCodes.TemporaryExpired);
         if (user.FailedLoginCount > 0 || user.LockedUntil != null) AccountLocks.Reset(store, user.Id);
         return auth.CompleteLogin(tenant, user);
+    }
+
+    private void RequireOwnAccount()
+    {
+        if (access.User.TenantId != access.Tenant.Id) throw Fault.Denied();
+    }
+
+    internal ProviderOptions Options(string host, string? code) => Available(Resolve(host, code));
+
+    private void Limit(string action, string? address) => window.Accept(settings, action + ":" + address);
+
+    internal Task<LoginResult> LoginDirectory(string host, string? address, LdapLoginInput input, CancellationToken ct)
+    {
+        var tenant = Resolve(host, input.TenantCode);
+        Limit("ldap", address);
+        return DirectoryLogin(tenant, input, ct);
+    }
+
+    internal AuthorizationLink Authorize(string host, string? address, long providerId, AuthorizeInput? input, System.Security.Claims.ClaimsPrincipal principal)
+    {
+        if (input?.Bind != true)
+        {
+            var target = Resolve(host, input?.TenantCode);
+            Limit("authorize", address);
+            return Start(target, providerId, null);
+        }
+        auth.Authenticate(principal);
+        RequireOwnAccount();
+        if (access.User.MustChangePassword || access.Origin.MustChangePassword) throw new Fault(ErrorCodes.PasswordChangeRequired);
+        var tenant = Resolve(host, input.TenantCode, access.Tenant.Id);
+        Limit("authorize", address);
+        return Start(tenant, providerId, principal.FindFirst("sid")?.Value ?? throw Fault.Login());
+    }
+
+    internal Task<UserIdentity> BindDirectory(string? address, LdapLoginInput input, CancellationToken ct)
+    {
+        RequireOwnAccount();
+        Limit("ldap", address);
+        return BindDirectory(input, ct);
+    }
+
+    internal List<UserIdentity> Bindings()
+    {
+        RequireOwnAccount();
+        var uid = access.User.Id;
+        var bindings = access.Current.Rows<UserIdentity>().Where(x => x.UserId == uid).ToList();
+        foreach (var item in bindings)
+            item.ExternalName = UserIdentity.NameForDisplay(item.ExternalId, item.ExternalName) ?? "";
+        return bindings;
+    }
+
+    internal bool Unbind(long id)
+    {
+        RequireOwnAccount();
+        var tenant = access.Tenant.Id;
+        var uid = access.User.Id;
+        if (access.Current.Db.Deleteable<UserIdentity>().Where(x => x.Id == id && x.TenantId == tenant && x.UserId == uid)
+            .ExecuteCommand() != 1) throw Fault.Missing();
+        return true;
     }
 }

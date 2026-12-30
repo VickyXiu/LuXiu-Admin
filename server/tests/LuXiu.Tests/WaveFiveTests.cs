@@ -79,7 +79,7 @@ public partial class ApiTests
             AssertGeneratedPage(preview, category);
             Assert.Contains(preview, f => f!["path"]!.ToString().EndsWith("Repository.cs"));
             var menu = preview.Single(f => f!["path"]!.ToString().EndsWith(".menu.json"))!["content"]!.ToString();
-            Assert.Equal("COMMON", System.Text.Json.Nodes.JsonNode.Parse(menu)!["scope"]!.ToString());
+            Assert.False(System.Text.Json.Nodes.JsonNode.Parse(menu)!["superAdminOnly"]!.GetValue<bool>());
             Assert.Contains(expected, preview[1]!["content"]!.ToString());
             var bytes = await api.GetByteArrayAsync(path + "/download");
             using var zip = new ZipArchive(new MemoryStream(bytes));
@@ -120,7 +120,7 @@ public partial class ApiTests
         await Call(path + "/schedule", input, 409, "PUT");
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Database>();
-        var record = new ScheduledTaskLog { TenantId = Store.Platform, Id = Yitter.IdGenerator.YitIdHelper.NextId(), TaskId = long.Parse(Id(task)),
+        var record = new ScheduledTaskLog { TenantId = Store.System, Id = Yitter.IdGenerator.YitIdHelper.NextId(), TaskId = long.Parse(Id(task)),
             TaskCode = "log_replay", TriggerType = "SCHEDULED", NodeId = Operations.Node, StartedAt = DateTime.UtcNow,
             FinishedAt = DateTime.UtcNow, Status = "FAILED", TraceId = Guid.NewGuid().ToString("N") };
         db.Main.Db.Insertable(record).ExecuteCommand();
@@ -144,7 +144,7 @@ public partial class ApiTests
         foreach (var path in new[] { "/health/live", "/health/ready" })
             Assert.True((await api.GetAsync(path)).IsSuccessStatusCode);
         await Login();
-        Assert.NotEmpty((await Call("ops/schema/tables?keyword=sys_user")).AsArray());
+        Assert.NotEmpty((await Call("operations/schema/tables?keyword=sys_user")).AsArray());
         await Call("ops/performance");
         var pulse = (await Call("ops/tasks?keyword=notice_presence"))["items"]![0]!;
         await Call("ops/tasks/" + Id(pulse) + "/trigger", new { });
@@ -152,7 +152,7 @@ public partial class ApiTests
         Assert.Contains(instance["taskIds"]!.AsArray(), id => id!.ToString() == Id(pulse));
         var taskSummary = instance["tasks"]!.AsArray().Single(t => t!["taskId"]!.ToString() == Id(pulse))!;
         Assert.Equal(pulse["name"]!.ToString(), taskSummary["taskName"]!.ToString());
-        var sessions = (await Call("ops/online-users?tenantId=" + Store.Platform))["items"]!.AsArray();
+        var sessions = (await Call("ops/online-users?tenantId=" + Store.System))["items"]!.AsArray();
         var current = sessions.First(x => x!["isCurrent"]!.GetValue<bool>())!;
         Assert.Equal(current["userId"]!.ToString(), (await Call("ops/online-users/" + current["sid"]))["userId"]!.ToString());
         Assert.NotEmpty(await api.GetByteArrayAsync("ops/interface-docs/export"));
@@ -170,7 +170,7 @@ public partial class ApiTests
         var stats = host.Services.GetRequiredKeyedService<IConnectionMultiplexer>("redis-stats");
         Assert.NotSame(redis.Multiplexer, stats);
         Assert.Throws<RedisCommandException>(() => stats.GetDatabase().StringGet("probe"));
-        string key = host.RedisNamespace + ":" + Store.Platform + ":dict:WaveProbe";
+        string key = host.RedisNamespace + ":" + Store.System + ":dict:WaveProbe";
         redis.StringSet(key, "confidential", TimeSpan.FromMinutes(2));
         var item = (await Call("ops/cache/keys?groupCode=dictionary&keyword=WaveProbe"))["items"]![0]!;
         var link = "ops/cache/keys/" + Id(item);
@@ -188,7 +188,7 @@ public partial class ApiTests
         await Login();
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Database>();
-        var row = new AuditLog { Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = Store.Platform,
+        var row = new AuditLog { Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = Store.System,
             Ip = "192.0.2.22", CreatedAt = DateTime.UtcNow.AddDays(-4000), LogType = "OPERATION",
             TraceId = Guid.NewGuid().ToString("N"), Action = "REVIEW", StatusCode = 200 };
         db.Main.Db.Insertable(row).ExecuteCommand();
@@ -219,12 +219,12 @@ public partial class ApiTests
         var trace = Guid.NewGuid().ToString("N");
         var old = DateTime.UtcNow.AddDays(-4000);
         var task = main.Rows<ScheduledTask>().First(t => t.Code == ScheduledTaskSeed.Replay);
-        var log = new ScheduledTaskLog { TenantId = Store.Platform, Id = Yitter.IdGenerator.YitIdHelper.NextId(), TaskId = task.Id,
+        var log = new ScheduledTaskLog { TenantId = Store.System, Id = Yitter.IdGenerator.YitIdHelper.NextId(), TaskId = task.Id,
             TaskCode = task.Code, TriggerType = "SCHEDULED", NodeId = Operations.Node, StartedAt = old,
             FinishedAt = old, Status = "FAILED", TraceId = trace };
         main.Db.Insertable(log).ExecuteCommand();
         var call = store.Add(new OpenApiCallLog { TraceId = trace, CalledAt = old, Ip = "192.0.2.55", StatusCode = 200 });
-        main.Db.Insertable(new AuditLog { Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = Store.Platform,
+        main.Db.Insertable(new AuditLog { Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = Store.System,
             CreatedAt = old, Ip = call.Ip, LogType = "RUNTIME", TraceId = trace, Action = "=REVIEW", StatusCode = 500,
             InstanceId = Operations.Node, ExceptionType = "ApplicationException" }).ExecuteCommand();
         var archived = await Call("audit/archive-settings/run", new { });
@@ -233,15 +233,15 @@ public partial class ApiTests
         await Switch(Id(tenant));
         Assert.True(Number(await Call("audit/archive-settings/run", new { }), "openApiCount") >= 1);
         Assert.Single((await Call("audit/correlations/" + trace + "?source=ARCHIVE"))["calls"]!.AsArray());
-        await Switch(Store.Platform.ToString());
+        await Switch(Store.System.ToString());
         Assert.False(store.Rows<OpenApiCallLog>().Any(x => x.Id == call.Id));
         var trail = await Call("audit/correlations/" + trace + "?source=ARCHIVE");
         var archivedTask = Assert.Single(trail["tasks"]!.AsArray())!;
         Assert.Empty(trail["calls"]!.AsArray());
         var archivedLog = Assert.Single(trail["groups"]!["RUNTIME"]!.AsArray())!;
-        var platformName = main.Get<Tenant>(Store.Platform).Name;
-        Assert.Equal(platformName, archivedLog["tenantName"]?.ToString());
-        Assert.Equal(platformName, (await Call("audit/logs/" + Id(archivedLog)))["tenantName"]?.ToString());
+        var systemName = database.Workspace(Store.System).Name;
+        Assert.Equal(systemName, archivedLog["tenantName"]?.ToString());
+        Assert.Equal(systemName, (await Call("audit/logs/" + Id(archivedLog)))["tenantName"]?.ToString());
         Assert.DoesNotContain(call.Ip, trail.ToString());
         var filter = "source=ARCHIVE&exceptionType=ApplicationException&traceId=" + trace;
         Assert.Equal(1, Number(await Call("audit/runtime-logs?" + filter), "total"));
@@ -251,17 +251,17 @@ public partial class ApiTests
             export.EnsureSuccessStatusCode();
             var csv = await export.Content.ReadAsStringAsync();
             Assert.Equal(fullIp, csv.Contains(call.Ip));
-            Assert.Contains(platformName, csv);
+            Assert.Contains(systemName, csv);
             Assert.Contains("'=REVIEW", csv);
         }
         var history = "ops/tasks/" + task.Id + "/logs";
-        Assert.Equal(platformName, archivedTask["tenantName"]?.ToString());
+        Assert.Equal(systemName, archivedTask["tenantName"]?.ToString());
         foreach (var source in new[] { "ARCHIVE", "ALL" })
         {
             var page = await Call($"{history}?source={source}&keyword={trace}");
-            Assert.Equal(platformName, Assert.Single(page["items"]!.AsArray())!["tenantName"]?.ToString());
+            Assert.Equal(systemName, Assert.Single(page["items"]!.AsArray())!["tenantName"]?.ToString());
         }
-        Assert.Equal(platformName, (await Call($"{history}/{log.Id}"))["tenantName"]?.ToString());
+        Assert.Equal(systemName, (await Call($"{history}/{log.Id}"))["tenantName"]?.ToString());
         await Call(history + "/" + log.Id + "/retry", new { });
         await Call(history + "/" + log.Id + "/retry", new { }, 409);
     }

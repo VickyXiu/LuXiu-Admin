@@ -3,26 +3,25 @@ using System.Globalization;
 
 namespace LuXiu.Core;
 
-/// <summary>按请求或任务轮次读取平台内置策略。跨实例通过主库版本核对，缓存中只保存密文。</summary>
-public sealed class PlatformSettings(Database db, IConfiguration cfg, SecretValues secrets, IMemoryCache cache)
+/// <summary>按当前域的全局基线及租户覆盖读取策略。跨实例通过主库版本核对，缓存中只保存密文。</summary>
+public sealed class RuntimeSettings(Database db, IConfiguration cfg, SecretValues secrets, IMemoryCache cache)
 {
     /// <summary>当前参数所属的租户。</summary>
     public long TenantId => db.Context.Owner;
-    private sealed record Snapshot(long Revision, Dictionary<string, Parameter> Values);
+    private sealed record Snapshot(Dictionary<string, Parameter> Values);
     private Snapshot? snapshot;
 
     private Snapshot Load()
     {
-        var main = db.Context;
-        // 内置参数不可删除，补种和每次更新均使版本和递增。禁止把事务内未提交的值放入共享缓存。
-        var committed = main.Db.Ado.Transaction == null;
-        var rows = main.Rows<Parameter>().Where(p => p.BuiltIn);
-        if (committed && cache.TryGetValue<Snapshot>((main.Owner, typeof(Snapshot)), out var hit) && hit != null &&
-            rows.Sum(p => (long)p.Version + 1) == hit.Revision) return hit;
-        var values = rows.ToList().ToDictionary(p => p.Code);
-        var updated = new Snapshot(values.Values.Sum(p => (long)p.Version + 1), values);
-        if (committed) cache.Set((main.Owner, typeof(Snapshot)), updated);
-        return updated;
+        var store = db.Context;
+        Snapshot Read() => new(store.Effective<Parameter>().Where(p => p.BuiltIn).ToDictionary(p => p.Code));
+        if (store.Db.Ado.Transaction != null || store.Global.Db.Ado.Transaction != null) return Read();
+        var key = (store.Owner, typeof(Snapshot), store.Revision!.Stamp(store.Owner));
+        return cache.GetOrCreate(key, entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(cfg.Number("Redis:DictionaryCacheSeconds"));
+            return Read();
+        })!;
     }
 
     /// <summary>开启新的读取轮次，下一次访问会重新核对数据库修订号。</summary>
@@ -53,23 +52,27 @@ public sealed class PlatformSettings(Database db, IConfiguration cfg, SecretValu
     {
         if (code is not ("captcha.secret" or "mail.password")) throw new Fault(ErrorCodes.ParameterProtected);
         return Row(code) is { IsSecret: true, DefaultValue.Length: > 0 } row
-            ? secrets.Reveal($"{TenantId}:parameter:{code}", row.DefaultValue) : "";
+            ? secrets.Reveal($"{row.TenantId}:parameter:{code}", row.DefaultValue) : "";
     }
 
-    /// <summary>仅区划同步允许租户未设置密钥时使用平台密钥，密文按所属租户解密。</summary>
+    /// <summary>仅区划同步允许租户未设置密钥时使用全局密钥，密文按所属租户解密。</summary>
     public string AmapKey()
     {
-        var owner = TenantId;
         var row = Row(ParameterSeed.AmapKey);
-        if (owner != Store.Platform && string.IsNullOrEmpty(row?.DefaultValue))
-        {
-            owner = Store.Platform;
-            row = db.Main.Rows<Parameter>().First(p => p.BuiltIn && p.Code == ParameterSeed.AmapKey);
-        }
         if (row is not { IsSecret: true, DefaultValue.Length: > 0 }) throw new Fault(ErrorCodes.RegionAmapKeyMissing);
-        return secrets.Reveal($"{owner}:parameter:{ParameterSeed.AmapKey}", row.DefaultValue);
+        return secrets.Reveal($"{row.TenantId}:parameter:{ParameterSeed.AmapKey}", row.DefaultValue);
     }
 
     /// <summary>当前调度时区。</summary>
     public TimeZoneInfo Zone => TimeZoneInfo.FindSystemTimeZoneById(Text("log_archive.zone"));
+
+    /// <summary>恢复计划时仅清除仍与该计划联动的审批间隔覆盖。</summary>
+    public void RestoreApprovalInterval(string expression)
+    {
+        var store = db.Context;
+        var interval = store.Effective<Parameter>(p => p.Code == ParameterSeed.ApprovalInterval).Single();
+        if (!interval.IsOverridden || expression != interval.DefaultValue + "ms") return;
+        store.Reset(interval);
+        Refresh();
+    }
 }

@@ -14,7 +14,7 @@ public partial class ApiTests
         var revision = services.GetRequiredService<IDictionaryRevision>();
         var before = revision.Revision;
         store.Db.Insertable(new OutboxMessage {
-            TenantId = Store.Platform,
+            TenantId = Store.System,
             Id = Yitter.IdGenerator.YitIdHelper.NextId(), CreatedAt = DateTime.UtcNow,
             EventType = "CacheInvalidated", Payload = "{}"
         }).ExecuteCommand();

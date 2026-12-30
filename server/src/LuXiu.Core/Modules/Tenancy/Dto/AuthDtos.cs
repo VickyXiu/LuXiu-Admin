@@ -6,6 +6,8 @@
 /// <param name="CaptchaCode">滑块验证签发的通行码、动态图形字符或算术结果。</param>
 public record LoginRequest(string Account, string Password, long? TenantId, string? CaptchaId, string? CaptchaCode)
 {
+    /// <summary>企业编码，未指定企业时进入宿主域。</summary>
+    public string? TenantCode { get; init; }
     /// <summary>外部验证响应。</summary>
     public string? ChallengeResponse { get; init; }
 }
@@ -27,10 +29,9 @@ public record PasswordRequest(string? OldPassword, string NewPassword);
 /// <param name="Code">业务编码。</param>
 /// <param name="Name">名称。</param>
 /// <param name="Host">租户绑定域名。</param>
-/// <param name="IsPlatform">是否为平台租户。</param>
 /// <param name="TenantType">租户隔离方式，1为共享库，2为独立库。</param>
 /// <param name="Status">状态。</param>
-public record TenantChoice(long Id, string Code, string Name, string Host, bool IsPlatform, int TenantType, int Status);
+public record TenantChoice(long Id, string Code, string Name, string Host, int TenantType, int Status);
 
 /// <summary>域名匹配结果、租户品牌及登录选项。</summary>
 /// <param name="Matched">是否匹配租户域名。</param>
@@ -51,8 +52,6 @@ public record Branding(bool Matched, long TenantId, string Code, string Name, st
 {
     /// <summary>本站登录背景图，没有配置时为空。</summary>
     public string? LoginBackground { get; init; }
-    /// <summary>当前品牌对应平台租户。</summary>
-    public bool IsPlatform { get; init; }
     /// <summary>验证方式。</summary>
     public string? CaptchaMode { get; init; }
     /// <summary>外部验证公开站点键。</summary>
@@ -63,13 +62,12 @@ public record Branding(bool Matched, long TenantId, string Code, string Name, st
 /// <param name="Id">唯一标识，接口以十进制字符串传输。</param>
 /// <param name="Code">业务编码。</param>
 /// <param name="Name">名称。</param>
-/// <param name="IsPlatform">是否为平台租户。</param>
 /// <param name="TenantType">租户隔离方式，1为共享库，2为独立库。</param>
 /// <param name="Logo">租户标志地址。</param>
 /// <param name="Title">标题。</param>
 /// <param name="ViceTitle">副标题。</param>
 /// <param name="Watermark">水印文本。</param>
-public record Space(long Id, string Code, string Name, bool IsPlatform, int TenantType, string Logo, string Title, string ViceTitle, string Watermark)
+public record Space(long Id, string Code, string Name, int TenantType, string Logo, string Title, string ViceTitle, string Watermark)
 {
     /// <summary>当前租户的登录背景图。</summary>
     public string? LoginBackground { get; init; }
@@ -86,8 +84,8 @@ public record WatermarkConfig(bool Enabled, int GapX, int GapY, int Opacity, int
 /// <param name="Avatar">头像地址。</param>
 /// <param name="Phone">联系电话。</param>
 /// <param name="Email">电子邮箱。</param>
-/// <param name="AccountType">账号类型，999为平台超管，888为租户管理员，777为普通用户。</param>
-/// <param name="IsSuperAdmin">是否为平台超级管理员。</param>
+/// <param name="AccountType">账号类型，999为系统超管，888为租户管理员，777为普通用户。</param>
+/// <param name="IsSuperAdmin">是否为系统超级管理员。</param>
 /// <param name="MustChangePassword">是否要求修改初始密码。</param>
 /// <param name="OrgId">组织标识。</param>
 /// <param name="OrgName">组织名称。</param>
@@ -118,6 +116,10 @@ public record MeInfo(long UserId, string Account, string RealName, string NickNa
     /// <summary>当前有效且直接授予的权限，不含按钮隐含的页面权限。管理员按当前可用权限返回。</summary>
     [System.ComponentModel.DataAnnotations.Required]
     public required string[] DirectPermissions { get; init; }
+    /// <summary>当前数据域，宿主为 0。</summary>
+    public long TenantId => Tenant.Id;
+    /// <summary>代管或切换后所处的企业，未切换时为空。</summary>
+    public Space? ActingTenant => Tenant.Id == OriginTenantId ? null : Tenant;
     /// <summary>是否有头像。</summary>
     public bool HasAvatar => !string.IsNullOrWhiteSpace(Avatar);
 }

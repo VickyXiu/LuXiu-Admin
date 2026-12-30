@@ -4,6 +4,100 @@ using Xunit;
 public partial class ApiTests
 {
     [Fact]
+    public async Task SwaggerDocumentsOptionalArchiveTimeAndTranslationTargets()
+    {
+        var document = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!;
+        var schemas = document["components"]!["schemas"]!;
+        var archive = schemas["ArchiveInput"]!;
+        Assert.DoesNotContain(archive["required"]!.AsArray(), p => p!.ToString() == "runAt");
+        Assert.True(archive["properties"]!["runAt"]!["nullable"]!.GetValue<bool>());
+        var operation = document["paths"]!["/api/v1/lang-texts/menu-options"]!["get"]!;
+        Assert.Contains("languages.manage", operation["description"]!.ToString());
+        Assert.DoesNotContain("menus.manage", operation["description"]!.ToString());
+        Assert.Equal("#/components/schemas/TranslationMenuOptionArrayResult",
+            operation["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]!.ToString());
+        Assert.Equal("#/components/schemas/TranslationMenuOption",
+            schemas["TranslationMenuOptionArrayResult"]!["properties"]!["data"]!["items"]!["$ref"]!.ToString());
+        var fields = schemas["TranslationMenuOption"]!["properties"]!;
+        Assert.Equal(new[] { "id", "parentId", "sortNo", "title" },
+            schemas["TranslationMenuOption"]!["required"]!.AsArray().Select(n => n!.ToString()).Order());
+        foreach (var name in new[] { "id", "parentId", "title" }) Assert.Equal("string", fields[name]!["type"]!.ToString());
+        Assert.NotEqual(true, fields["title"]!["nullable"]?.GetValue<bool>());
+        Assert.Equal("integer", fields["sortNo"]!["type"]!.ToString());
+        var label = schemas["LangText"]!["properties"]!["targetLabel"]!;
+        Assert.Equal("string", label["type"]!.ToString());
+        Assert.True(label["nullable"]!.GetValue<bool>());
+        Assert.True(label["readOnly"]!.GetValue<bool>());
+        var keys = schemas["LanguageBundle"]!["properties"]!["overriddenKeys"]!;
+        Assert.Contains(schemas["LanguageBundle"]!["required"]!.AsArray(), n => n!.ToString() == "overriddenKeys");
+        Assert.NotEqual(true, keys["nullable"]?.GetValue<bool>());
+        Assert.Equal("array", keys["type"]!.ToString());
+        Assert.Equal("string", keys["items"]!["type"]!.ToString());
+        Assert.Contains("数据库类型编号", schemas["Tenant"]!["properties"]!["dbType"]!["description"]!.ToString());
+    }
+
+    [Fact]
+    public async Task SwaggerDocumentsSystemIdentitySignedRoutesAndTenantResets()
+    {
+        var document = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!;
+        Assert.Equal("3.0.4", document["openapi"]!.ToString());
+        var paths = document["paths"]!.AsObject();
+        var schemas = document["components"]!["schemas"]!;
+        Assert.NotNull(paths["/api/v1/auth/tenants"]!["get"]);
+        Assert.NotNull(paths["/api/v1/operations/schema/tables"]!["get"]);
+        Assert.DoesNotContain(paths, p => p.Key.StartsWith("/api/v1/open/platform/", StringComparison.Ordinal));
+        var system = LuXiu.Core.OpenCatalog.All.Where(e => e.Realm == "SYSTEM").ToList();
+        Assert.Equal(11, system.Count);
+        foreach (var endpoint in system)
+        {
+            Assert.Matches(@"^system\.(tenant|log)\.", endpoint.Code);
+            Assert.Matches(@"^/api/v1/open/(overview|tenants(?:/.*)?|system/logs/(login|operations))$", endpoint.Path);
+            Assert.Contains(endpoint.Code, paths[endpoint.Path]![endpoint.Method.ToLowerInvariant()]!["description"]!.ToString());
+        }
+        foreach (var path in new[] { "dict-items/{id}", "parameters/{id}", "languages/{id}", "languages/{code}/bundle",
+            "regions", "notification-rules/{businessType}", "notification-templates/{id}", "report-datasets/{id}", "open-api/settings/{code}",
+            "open-api/defaults", "audit/archive-settings", "ops/tasks/{id}" })
+            Assert.NotNull(paths["/api/v1/" + path + "/reset"]!["post"]!["responses"]!["200"]);
+        const string rules = "/api/v1/notification-rules/{businessType}";
+        var reset = paths[rules + "/reset"]!["post"]!;
+        Assert.Contains("settings.manage", reset["description"]!.ToString());
+        Assert.Contains("恢复全局通知规则", reset["summary"]!.ToString());
+        foreach (var action in new[] { reset, paths[rules]!["put"]! })
+            Assert.Equal("#/components/schemas/NotificationRuleViewResult",
+                action["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]!.ToString());
+        var properties = schemas["NotificationRuleView"]!["properties"]!;
+        Assert.Null(properties["encryptedWebhook"]);
+        Assert.True(properties["webhookUrl"]!["nullable"]!.GetValue<bool>());
+        Assert.Contains("掩码", properties["webhookUrl"]!["description"]!.ToString());
+        Assert.Contains("恢复", properties["canReset"]!["description"]!.ToString());
+        foreach (var field in properties.AsObject())
+        {
+            Assert.False(string.IsNullOrWhiteSpace(field.Value!["description"]?.ToString()), field.Key);
+            if (field.Key != "webhookUrl") Assert.NotEqual(true, field.Value["nullable"]?.GetValue<bool>());
+        }
+        var me = schemas["MeInfo"]!["properties"]!;
+        Assert.Equal("boolean", me["isSuperAdmin"]!["type"]!.ToString());
+        Assert.Equal("string", me["tenantId"]!["type"]!.ToString());
+        Assert.NotNull(me["actingTenant"]);
+        Assert.NotNull(schemas["LoginRequest"]!["properties"]!["tenantCode"]);
+        foreach (var model in new[] { "MeInfo", "Tenant", "Space", "TenantChoice" })
+        {
+            Assert.Null(schemas[model]!["properties"]!["isPlatform"]);
+            Assert.Null(schemas[model]!["properties"]!["platform"]);
+        }
+        foreach (var model in new[] { "Menu", "MenuInput" })
+        {
+            var fields = schemas[model]!["properties"]!;
+            Assert.Equal("boolean", fields["superAdminOnly"]!["type"]!.ToString());
+            foreach (var field in new[] { "scope", "tenantId", "revoked" }) Assert.Null(fields[field]);
+        }
+        foreach (var model in new[] { "Parameter", "DictItem", "Language", "LanguageBundle", "LangText", "ReportDataset",
+            "NotificationRuleView", "NotificationTemplateView", "EndpointPolicy", "OpenDefaults", "LogArchiveSetting", "ScheduledTask" })
+        foreach (var property in new[] { "isOverridden", "canReset" })
+            Assert.Equal("boolean", schemas[model]!["properties"]![property]!["type"]!.ToString());
+    }
+
+    [Fact]
     public async Task SwaggerDescribesReportSourceFieldsSeparatelyFromFilterOptions()
     {
         var document = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!;

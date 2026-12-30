@@ -17,12 +17,7 @@ public sealed class OperationsController(Operations service, OnlineUsers users) 
     }
     /// <summary>分页查询定时任务。</summary>
     [HttpGet("tasks"), RequirePermission("ops.view")]
-    public Result<Page<ScheduledTask>> Tasks([FromQuery] Query q)
-    {
-        var page = service.Tasks(q);
-        foreach (var task in page.Items) Display(task);
-        return Send(page);
-    }
+    public Result<Page<ScheduledTask>> Tasks([FromQuery] Query q) => Send(service.Tasks(q, English));
     /// <summary>分页查询指定任务的执行历史，包含抢锁跳过和失败记录。</summary>
     [HttpGet("tasks/{id:long}/logs"), RequirePermission("ops.view")]
     public Result<Page<ScheduledTaskLog>> Logs(long id, [FromQuery] ExecutionQuery query) => Send(service.Logs(id, query));
@@ -31,20 +26,14 @@ public sealed class OperationsController(Operations service, OnlineUsers users) 
     [ProducesResponseType<Result<ScheduledTask>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ErrorBody>(StatusCodes.Status503ServiceUnavailable)]
     [HttpPost("tasks/{id:long}/trigger"), RequirePermission("ops.manage")]
-    public Result<ScheduledTask> Trigger(long id, CancellationToken cancellation) => Send(Display(service.Trigger(id, cancellation)));
+    public Result<ScheduledTask> Trigger(long id, CancellationToken cancellation) => Send(Operations.Display(service.Trigger(id, cancellation), English));
     /// <summary>启用或停用定时任务。</summary>
     [HttpPut("tasks/{id:long}/status"), RequirePermission("ops.manage")]
-    public Result<ScheduledTask> Status(long id, TaskStatusInput input) => Send(Display(service.SetStatus(id, input)));
-
-    private ScheduledTask Display(ScheduledTask task)
-    {
-        if (English) task.Name = BuiltInLabels.TaskName(task);
-        return task;
-    }
+    public Result<ScheduledTask> Status(long id, TaskStatusInput input) => Send(Operations.Display(service.SetStatus(id, input), English));
 
     /// <summary>更新定时任务计划。</summary>
     [HttpPut("tasks/{id:long}/schedule"), RequirePermission("ops.manage")]
-    public Result<ScheduledTask> Schedule(long id, ScheduleInput input) => Send(Display(service.Schedule(id, input)));
+    public Result<ScheduledTask> Schedule(long id, ScheduleInput input) => Send(Operations.Display(service.Schedule(id, input), English));
 
     /// <summary>读取单次任务执行详情。</summary>
     [HttpGet("tasks/{id:long}/logs/{logId:long}"), RequirePermission("ops.view")]
@@ -52,7 +41,7 @@ public sealed class OperationsController(Operations service, OnlineUsers users) 
 
     /// <summary>对本实例失败的运行日志补写重试一次。</summary>
     [HttpPost("tasks/{id:long}/logs/{logId:long}/retry"), RequirePermission("ops.manage")]
-    public Result<ScheduledTask> Retry(long id, long logId, CancellationToken stop) => Send(Display(service.Retry(id, logId, stop)));
+    public Result<ScheduledTask> Retry(long id, long logId, CancellationToken stop) => Send(Operations.Display(service.Retry(id, logId, stop), English));
 
     /// <summary>重放该次执行的运行日志时间线，不重新执行任务。</summary>
     [HttpGet("tasks/{id:long}/logs/{logId:long}/replay"), RequirePermission("ops.view")]
@@ -76,6 +65,10 @@ public sealed class OperationsController(Operations service, OnlineUsers users) 
     public Result<Performance> Performance() => Send(service.Metrics());
 
     /// <summary>对比主库物理表列和实体定义。</summary>
-    [HttpGet("schema/tables"), RequirePermission("ops.view")]
-    public Result<TableDiff[]> Tables([FromServices] ISchemaPlan plan, string? keyword) => Send(service.Tables(plan, keyword));
+    [HttpGet("/api/v1/operations/schema/tables"), RequirePermission("ops.view")]
+    public Result<TableDiff[]> Tables(string? keyword) => Send(service.Tables(keyword));
+
+    /// <summary>恢复企业巡检任务的全局计划和开关。</summary>
+    [HttpPost("tasks/{id:long}/reset"), RequirePermission("ops.manage")]
+    public Result<ScheduledTask> ResetTask(long id) => Send(Operations.Display(service.Reset(id), English));
 }

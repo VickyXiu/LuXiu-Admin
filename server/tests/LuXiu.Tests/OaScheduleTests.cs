@@ -28,7 +28,7 @@ public partial class ApiTests
         using var scope = host.Services.CreateScope();
         var db = OaDatabase(scope, team);
         var store = db.Context;
-        var job = store.Rows<ScheduledTask>().Single(t => t.Code == ScheduledTaskSeed.Approval);
+        var job = store.Effective<ScheduledTask>().Single(t => t.Code == ScheduledTaskSeed.Approval);
         var operations = scope.ServiceProvider.GetRequiredService<Operations>();
         var rows = new Dictionary<string, long>();
         foreach (string action in new[] { "REMIND", "ESCALATE", "AUTO_APPROVE", "AUTO_REJECT", "USER" })

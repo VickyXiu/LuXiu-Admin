@@ -75,8 +75,7 @@ public class Inbox(IRealtime realtime, TimeProvider clock, NotificationTemplateS
     /// <summary>向启用中的管理员投递账号锁定提醒。</summary>
     public void Locked(Store store, User account)
     {
-        var admins = store.Rows<User>().Where(u => u.Status == 1 && (u.AccountType == 888 || u.AccountType == 999))
-            .Select(u => u.Id).ToList();
+        var admins = Users.AdministratorIds(store);
         Queue(store, account.Id, account.Version, $"ACCOUNT_LOCKED · {account.Account}", $"/users?detail={account.Id}", "SYSTEM_ALERT", admins, true, account: account.Account);
     }
 
@@ -137,10 +136,10 @@ public class Inbox(IRealtime realtime, TimeProvider clock, NotificationTemplateS
     bool IExpiryQueue.Enqueue(Store store, Tenant tenant, ExpiryDelivery delivery) => store.Atomic(() =>
     {
         if (store.Rows<Notification>().Any(n => n.BusinessType == "TENANT_EXPIRY" && n.BusinessId == delivery.Id)) return true;
-        var platform = store.TenantId == Store.Platform;
-        var users = store.Rows<User>().Where(u => u.Status == 1).WhereIF(!platform, u => u.AccountType == 888).Select(u => u.Id).ToList();
+        var system = store.TenantId == Store.System;
+        var users = Users.ExpiryRecipients(store);
         return Queue(store, delivery.Id, delivery.Days, $"TENANT_EXPIRY · {tenant.Name} · {delivery.Deadline:yyyy-MM-dd HH:mm} UTC",
-            platform ? $"/tenants?detail={tenant.Id}" : "/messages", "TENANT_EXPIRY", users, false, delivery.Channel,
+            system ? $"/tenants?detail={tenant.Id}" : "/messages", "TENANT_EXPIRY", users, false, delivery.Channel,
             tenant.Name, $"{delivery.Deadline:yyyy-MM-dd HH:mm} UTC");
     });
 

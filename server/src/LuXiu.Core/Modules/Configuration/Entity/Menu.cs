@@ -2,13 +2,13 @@ namespace LuXiu.Core;
 
 /// <summary>统一菜单树中的导航或权限节点。</summary>
 [SugarTable("sys_menu")]
-[SugarIndex("uq_sys_menu_code", nameof(TenantId), OrderByType.Asc, nameof(Code), OrderByType.Asc, true)]
-public sealed class Menu : EntityBaseTenant
+[SugarIndex("uq_sys_menu_code", nameof(Code), OrderByType.Asc, true)]
+public sealed class Menu : EntityBase
 {
-    /// <summary>套餐已撤销，保留租户自己的显示设置。</summary>
-    [SugarColumn(ColumnName = "revoked")]
-    public bool Revoked { get; set; }
-    /// <summary>是否命中动态译文或租户自定义标题。</summary>
+    /// <summary>是否仅限超管可用。</summary>
+    [SugarColumn(ColumnName = "super_admin_only")]
+    public bool SuperAdminOnly { get; set; }
+    /// <summary>当前标题是否来自自定义翻译。</summary>
     [SugarColumn(IsIgnore = true)] public bool HasCustomTranslation { get; set; }
     /// <summary>下级节点。</summary>
     [SugarColumn(IsIgnore = true)] public List<Menu> Children { get; set; } = [];
@@ -18,10 +18,7 @@ public sealed class Menu : EntityBaseTenant
     /// <summary>业务编码。</summary>
     [SugarColumn(ColumnName = "code", Length = 64)]
     public string Code { get; set; } = "";
-    /// <summary>菜单作用域，取值为PLATFORM或COMMON。</summary>
-    [SugarColumn(ColumnName = "scope", Length = 16)]
-    public string Scope { get; set; } = "";
-    /// <summary>菜单节点类型。</summary>
+    /// <summary>菜单类型。</summary>
     [SugarColumn(ColumnName = "menu_type", Length = 16)]
     public string MenuType { get; set; } = "";
     /// <summary>标题。</summary>

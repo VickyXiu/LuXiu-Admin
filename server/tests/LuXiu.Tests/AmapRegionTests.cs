@@ -70,28 +70,29 @@ public partial class ApiTests
             _ => throw new InvalidOperationException()
         }));
         using var testHost = new Host { AmapEndpoint = mock.Urls.Single() };
-        var platform = new ApiTests(testHost);
+        var system = new ApiTests(testHost);
         var company = new ApiTests(testHost);
-        using var p = platform.api;
+        using var p = system.api;
         using var c = company.api;
         using var scope = testHost.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Database>();
-        await platform.Login();
+        await system.Login();
         Assert.Equal(0, db.Main.Rows<Region>().Count());
-        Assert.Empty((await platform.Call("regions")).AsArray());
-        await platform.EditSetting(KeyCode, Guid.NewGuid().ToString("N"));
-        await platform.Call(SyncPath, new { });
-        Assert.Equal(5, Number(await platform.Finished(), "createdCount"));
-        var platformArea = Assert.Single((await platform.Call("regions?keyword=南山&level=3")).AsArray())!;
+        Assert.Empty((await system.Call("regions")).AsArray());
+        await system.EditSetting(KeyCode, Guid.NewGuid().ToString("N"));
+        await system.Call(SyncPath, new { });
+        Assert.Equal(5, Number(await system.Finished(), "createdCount"));
+        var globalArea = Assert.Single((await system.Call("regions?keyword=南山&level=3")).AsArray())!;
 
-        // 在平台已经有区划时开户，确认共享库和独立库都不会继承平台区划。
-        var tenantId = Id(await platform.CreateTenant(kind, testHost.Password));
+        // 未在企业同步区划时直接使用全局区划，不复制记录。
+        var tenantId = Id(await system.CreateTenant(kind, testHost.Password));
         var local = db.For(db.Main.Get<Tenant>(long.Parse(tenantId)));
         company.Token(await company.Call("auth/login", new { tenantId, account = "owner", password = testHost.Password }));
         Assert.Equal(0, local.Rows<Region>().Count());
-        Assert.Empty((await company.Call("regions")).AsArray());
-        Assert.Empty((await company.Call("regions?parentId=0&enabledOnly=true")).AsArray());
-        await company.Call("regions/" + Id(platformArea), status: 404);
+        Assert.Equal(5, (await company.Call("regions")).AsArray().Count);
+        Assert.Equal(2, (await company.Call("regions?parentId=0&enabledOnly=true")).AsArray().Count);
+        Assert.Equal(Id(globalArea), Id(await company.Call("regions/" + Id(globalArea))));
+        await company.EditSetting(KeyCode, Guid.NewGuid().ToString("N"));
 
         await company.Call(SyncPath, new { provinceCodes = new[] { "440000" } });
         Assert.Equal(4, Number(await company.Finished(), "createdCount"));
@@ -101,13 +102,16 @@ public partial class ApiTests
         Assert.True(province["hasChildren"]!.GetValue<bool>());
         var city = Assert.Single((await company.Call("regions?parentId=" + Id(province))).AsArray())!;
         var area = Assert.Single((await company.Call("regions?keyword=南山&level=3&parentId=" + Id(city))).AsArray())!;
-        Assert.NotEqual(Id(platformArea), Id(area));
+        Assert.NotEqual(Id(globalArea), Id(area));
         var street = Assert.Single((await company.Call("regions?parentId=" + Id(area))).AsArray())!;
         Assert.False(street["hasChildren"]!.GetValue<bool>());
         var detail = await company.Call("regions/" + Id(street));
         Assert.Equal(new[] { "440000", "440300", "440305", street["code"]!.ToString() },
             detail["ancestors"]!.AsArray().Select(r => r!["code"]!.ToString()));
-        await company.Call("regions/" + Id(platformArea), status: 404);
+        await company.Call("regions/" + Id(globalArea), status: 404);
+        await company.Call("regions/reset", method: "POST");
+        Assert.False(local.Rows<Region>().Any());
+        Assert.Equal(Id(globalArea), Id(await company.Call("regions/" + Id(globalArea))));
     }
 
     [Fact]
@@ -336,7 +340,7 @@ public partial class ApiTests
     [InlineData(2)]
     public async Task AmapTenantKeyAndConcurrentSyncAreIsolated(int kind)
     {
-        var platformKey = Guid.NewGuid().ToString("N");
+        var globalKey = Guid.NewGuid().ToString("N");
         var ownKey = Guid.NewGuid().ToString("N");
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -350,19 +354,19 @@ public partial class ApiTests
                 await release.Task.WaitAsync(TimeSpan.FromSeconds(20));
             }
             return China(Area("110000", "北京市", "province", Area("110100", "北京市", "city",
-                Area("110101", key == ownKey ? "Local" : key == platformKey ? "Inherited" : "Wrong", "district"))),
+                Area("110101", key == ownKey ? "Local" : key == globalKey ? "Inherited" : "Wrong", "district"))),
                 Area("460000", "海南省", "province", Area("469005", "文昌市", "district")));
         });
         using var testHost = new Host { AmapEndpoint = mock.Urls.Single() };
-        var platform = new ApiTests(testHost);
+        var system = new ApiTests(testHost);
         var company = new ApiTests(testHost);
-        using var p = platform.api;
+        using var p = system.api;
         using var c = company.api;
         var tenantId = Id(await company.NewOwner(kind));
-        await platform.Login();
-        await platform.EditSetting(KeyCode, platformKey);
+        await system.Login();
+        await system.EditSetting(KeyCode, globalKey);
         var input = new { maxLevel = 3 };
-        await platform.Call(SyncPath, input);
+        await system.Call(SyncPath, input);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         try
         {
@@ -370,17 +374,17 @@ public partial class ApiTests
             await company.Call(SyncPath, input);
             var done = await company.Finished();
             Assert.Equal(1, Number(done, "totalBatches"));
-            Assert.Equal("RUNNING", (await platform.Call(StatusPath))["status"]!.ToString());
+            Assert.Equal("RUNNING", (await system.Call(StatusPath))["status"]!.ToString());
         }
         finally { release.TrySetResult(); }
-        await platform.Finished();
+        await system.Finished();
         const string path = "regions?keyword=110101";
         Assert.Equal("Inherited", (await company.Call(path))[0]!["name"]!.ToString());
         await company.EditSetting(KeyCode, ownKey);
         await company.Call(SyncPath, input);
         await company.Finished();
         Assert.Equal("Local", (await company.Call(path))[0]!["name"]!.ToString());
-        Assert.Equal("Inherited", (await platform.Call(path))[0]!["name"]!.ToString());
+        Assert.Equal("Inherited", (await system.Call(path))[0]!["name"]!.ToString());
         Assert.Equal(3, Number((await company.Call("regions?keyword=469005"))[0]!, "level"));
         await company.Call("users", new { status = 1, employeeStatus = "ACTIVE", employmentType = "FULL_TIME", sortNo = 0, posId = await company.CreatePosition(), account = "ordinary", realName = "Member", initialPassword = testHost.Password }, 201);
         company.Token(await company.Call("auth/login", new { tenantId, account = "ordinary", password = testHost.Password }));

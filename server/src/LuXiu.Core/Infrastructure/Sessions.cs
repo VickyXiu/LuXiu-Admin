@@ -29,7 +29,7 @@ public sealed record Session(string Sid, string Digest, long OriginId = 0, long 
         ? JsonSerializer.Deserialize<Session[]>(raw)! : Parse(raw) is { } s ? [s] : [];
 
     /// <summary>计算身份和租户状态的校验标记。</summary>
-    public static string ComputeStamp(Tenant origin, Tenant target, User actor, User effective)
+    public static string ComputeStamp(IWorkspace origin, IWorkspace target, User actor, User effective)
     {
         var context = string.Join(":", origin.SessionStamp, target.SessionStamp,
             actor.SecurityStamp, effective.Id, effective.SecurityStamp);
@@ -37,7 +37,7 @@ public sealed record Session(string Sid, string Digest, long OriginId = 0, long 
     }
 
     /// <summary>将会话编码为存储值。</summary>
-    public override string ToString() => OriginId == 0 ? Sid + ":" + Digest : JsonSerializer.Serialize(this);
+    public override string ToString() => JsonSerializer.Serialize(this);
 
     /// <summary>解析已存储的会话。</summary>
     public static Session? Parse(string? value) => value?.StartsWith('{') == true

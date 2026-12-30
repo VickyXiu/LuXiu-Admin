@@ -1,31 +1,32 @@
 namespace LuXiu.Application;
 
-/// <summary>平台通知规则及双语模板。开户复制时不转移 Webhook 密钥。</summary>
-public sealed class NotificationSeed(IConfiguration cfg) : IModuleSeed
+/// <summary>对全部可配置业务播种全局规则，企业开户时不复制规则和回调凭据。</summary>
+[SeedOrder(100)]
+public sealed class NotificationSeed(IConfiguration cfg) : ISqlSugarEntitySeedData<NotificationRule>
 {
     /// <inheritdoc/>
-    public void Apply(Store main)
-    {
-        var rules = main.Rows<NotificationRule>().ToList().Select(r => r.BusinessType).ToHashSet();
-        var templates = main.Rows<NotificationTemplate>().ToList().Select(x => (x.BusinessType, x.Channel, x.Language)).ToHashSet();
-        foreach (var kind in NotificationPolicy.Types)
-        {
-            if (!rules.Contains(kind)) main.Add(NotificationRules.Initial(cfg, Store.Platform, kind));
-            foreach (var channel in new[] { "INBOX", "EMAIL" })
-            foreach (var language in new[] { "zh-CN", "en-US" })
-            {
-                if (templates.Contains((kind, channel, language))) continue;
-                var view = NotificationText.View(kind, channel, language, null);
-                main.Add(new NotificationTemplate { BusinessType = kind, Channel = channel, Language = language,
-                    TitleTemplate = view.TitleTemplate, BodyTemplate = view.BodyTemplate, Enabled = true });
-            }
-        }
-    }
+    public IEnumerable<NotificationRule> HasData() =>
+        NotificationPolicy.Types.Select(kind => NotificationRules.Initial(cfg, Store.System, kind));
+}
 
+/// <summary>每类通知包含站内和邮件两个渠道的中英文全局模板。</summary>
+[SeedOrder(110)]
+public sealed class NotificationTemplateSeed : ISqlSugarEntitySeedData<NotificationTemplate>
+{
     /// <inheritdoc/>
-    public void CopyTo(TenantSnapshot snapshot)
+    public IEnumerable<NotificationTemplate> HasData()
     {
-        snapshot.Copy<NotificationRule>(r => { r.EncryptedWebhook = ""; r.WebhookEnabled = false; });
-        snapshot.Copy<NotificationTemplate>();
+        foreach (var kind in NotificationPolicy.Types)
+        foreach (var channel in new[] { "INBOX", "EMAIL" })
+        foreach (var language in new[] { "zh-CN", "en-US" })
+        {
+            var view = NotificationText.View(kind, channel, language, null);
+            yield return new NotificationTemplate
+            {
+                Id = SeedId.For<NotificationTemplate>($"{kind}:{channel}:{language}"),
+                BusinessType = kind, Channel = channel, Language = language,
+                TitleTemplate = view.TitleTemplate, BodyTemplate = view.BodyTemplate, Enabled = true
+            };
+        }
     }
 }

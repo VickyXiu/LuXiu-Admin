@@ -213,7 +213,7 @@ public partial class ApiTests
         Assert.DoesNotContain((await Call("report-datasets/tenant-options")).AsArray(), x => Id(x!) == tenantId);
         await Switch(tenantId);
         var defaults = (await Call("reports/options"))["datasets"]!.AsArray();
-        Assert.Contains(defaults, d => d!["code"]!.ToString() == builtin["code"]!.ToString() && Id(d) != Id(builtin));
+        Assert.Contains(defaults, d => d!["code"]!.ToString() == builtin["code"]!.ToString() && Id(d) == Id(builtin));
         var dataset = await Call("report-datasets", new { status = 1, code = "staff" + tenantId, name = "Staff", sourceType = "org_staff_summary", columnsJson = "[]" }, 201);
         var datasetId = Id(dataset);
         var path = "report-datasets/" + datasetId;

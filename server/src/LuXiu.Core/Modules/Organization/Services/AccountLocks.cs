@@ -5,10 +5,8 @@ public sealed class AccountLocks(Database db, TimeProvider clock, ILockNotificat
 {
     private LoginPolicy Policy(Store store)
     {
-        var entries = store.Rows<Parameter>().Where(p => p.Code == ParameterSeed.Attempts ||
-            p.Code == ParameterSeed.LockMinutes).ToList().ToDictionary(p => p.Code, p => p.DefaultValue);
-        int Read(string key) => ParameterSeed.Number(cfg, key, entries.GetValueOrDefault(key));
-        return new(Read(ParameterSeed.Attempts), Read(ParameterSeed.LockMinutes));
+        var limits = Parameters.LockLimits(store, cfg);
+        return new(limits.Attempts, limits.Minutes);
     }
 
     /// <summary>登录成功后重置失败计数，锁定期间返回剩余时间。</summary>
@@ -45,7 +43,7 @@ public sealed class AccountLocks(Database db, TimeProvider clock, ILockNotificat
             {
                 if (row.MustChangePassword && row.TemporaryUntil <= now) return (null, new Fault(ErrorCodes.TemporaryExpired));
                 if (row.FailedLoginCount > 0 || row.LockedUntil != null) Reset(store, row.Id);
-                if (!expectedId.HasValue && !row.MustChangePassword && store.TenantId != Store.Platform && Setting("auth.check_score_on_login") == 1 &&
+                if (!expectedId.HasValue && !row.MustChangePassword && store.TenantId != Store.System && Setting("auth.check_score_on_login") == 1 &&
                     !Input.Strong(password, Setting("auth.minimum_score")))
                 {
                     row.MustChangePassword = true;

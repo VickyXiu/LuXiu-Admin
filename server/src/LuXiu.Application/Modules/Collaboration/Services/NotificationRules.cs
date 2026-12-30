@@ -1,8 +1,8 @@
 namespace LuXiu.Application;
 
-/// <summary>仅在当前租户读取和修改规则。</summary>
+/// <summary>按业务类型读取生效通知规则，企业仅保存自己的覆盖。</summary>
 public sealed class NotificationRules(Access access, SecretValues secrets, ChannelRouter router, TimeProvider clock,
-    Parameters parameters)
+    Parameters parameters, IDistributedLock locks)
 {
     private Store Store => access.Current;
     internal static string Purpose(long tenant, string type) => $"Webhook:{tenant}:{type}";
@@ -13,9 +13,10 @@ public sealed class NotificationRules(Access access, SecretValues secrets, Chann
         var start = initial.SeedNumber("WorkdayStartHour", 0, 0, 23);
         return new NotificationRule
         {
-            TenantId = tenantId, BusinessType = kind, Enabled = initial.SeedSwitch("Enabled", true),
+            Id = SeedId.For<NotificationRule>(kind), TenantId = tenantId, BusinessType = kind,
+            Enabled = initial.SeedSwitch("Enabled", true),
             InboxEnabled = true,
-            EmailEnabled = kind == "TENANT_EXPIRY", // 到期提醒另按平台与租户计划裁剪。
+            EmailEnabled = kind == "TENANT_EXPIRY", // 到期提醒另按宿主与企业计划裁剪。
             WorkdayStartHour = start, WorkdayEndHour = initial.SeedNumber("WorkdayEndHour", 24, start + 1, 24),
             ReminderIntervalMinutes = initial.SeedNumber("ReminderIntervalMinutes", 60, 30, 1440),
             DailyReminderLimit = initial.SeedNumber("DailyReminderLimit", 3, 1, 10),
@@ -26,37 +27,48 @@ public sealed class NotificationRules(Access access, SecretValues secrets, Chann
     internal static NotificationRule? Get(Store store, string kind)
     {
         if (!NotificationPolicy.Types.Contains(kind)) throw new Fault(ErrorCodes.RuleTypeInvalid);
-        return store.Rows<NotificationRule>().First(r => r.BusinessType == kind);
+        return store.Effective<NotificationRule>(r => r.BusinessType == kind).SingleOrDefault();
     }
 
-    /// <summary>未配置的业务只提供类型，不生成投递策略。</summary>
+    /// <summary>按内置业务顺序返回当前域生效的规则。</summary>
     public NotificationRuleView[] List()
     {
-        var rules = Store.Rows<NotificationRule>().ToList().ToDictionary(r => r.BusinessType);
-        return NotificationPolicy.Types.Select(kind =>
-            new NotificationRuleView(kind, rules.GetValueOrDefault(kind))).ToArray();
+        var rules = Store.Effective<NotificationRule>().ToDictionary(r => r.BusinessType);
+        return NotificationPolicy.Types.Where(rules.ContainsKey).Select(kind => new NotificationRuleView(rules[kind])).ToArray();
     }
 
-    /// <summary>保存规则，回调地址使用独立租户和业务用途加密。</summary>
-    public NotificationRule Save(string kind, RuleInput input)
+    // 同一企业的首次覆盖和恢复也必须互斥，避免并发插入触发唯一索引错误。
+    private ILockLease Acquire(string kind) =>
+        locks.TryAcquire($"notification-rule:{Store.Owner}:{kind}") ?? throw Fault.Conflict();
+
+    /// <summary>按生效版本保存规则，回调地址仅使用当前域和业务类型加密。</summary>
+    public NotificationRuleView Save(string kind, RuleInput input)
     {
-        var row = Get(Store, kind) ?? new NotificationRule { TenantId = Store.TenantId, BusinessType = kind };
+        using var lease = Acquire(kind);
+        var row = Get(Store, kind) ?? throw Fault.Missing();
+        if (row.Version != input.Version) throw Fault.Conflict();
         NotificationPolicy.Validate(input, row.HasWebhookUrl);
-        if (input.Version.HasValue && row.Version != input.Version) throw Fault.Conflict();
         row.Enabled = Present(input.Enabled);
         row.InboxEnabled = Present(input.InboxEnabled);
         row.EmailEnabled = Present(input.EmailEnabled);
         row.WebhookEnabled = Present(input.WebhookEnabled);
-        row.EncryptedWebhook = input.ClearWebhook ? "" : secrets.Protect(Purpose(Store.TenantId, kind), input.WebhookUrl, row.EncryptedWebhook);
+        row.EncryptedWebhook = input.ClearWebhook ? "" : secrets.Protect(Purpose(Store.Owner, kind), input.WebhookUrl, row.EncryptedWebhook);
         row.WorkdayStartHour = Present(input.WorkdayStartHour);
         row.WorkdayEndHour = Present(input.WorkdayEndHour);
         row.TimeZoneId = Required(input.TimeZoneId, 64);
         row.ReminderEnabled = Present(input.ReminderEnabled);
         row.ReminderIntervalMinutes = Present(input.ReminderIntervalMinutes);
         row.DailyReminderLimit = Present(input.DailyReminderLimit);
-        if (row.Id != 0) return Store.Save(row, input.Version);
-        row.Version = 1;
-        return Store.Add(row);
+        return new NotificationRuleView(Store.SaveSetting(row, input.Version));
+    }
+
+    /// <summary>仅移除当前企业的覆盖，重新读取最新的全局规则。</summary>
+    public NotificationRuleView Reset(string kind)
+    {
+        using var lease = Acquire(kind);
+        var row = Get(Store, kind) ?? throw Fault.Missing();
+        Store.Reset(row);
+        return new NotificationRuleView(Get(Store, kind) ?? throw Fault.Missing());
     }
 
     /// <summary>按当前账号信息逐渠道试投递，不改变业务待办。</summary>

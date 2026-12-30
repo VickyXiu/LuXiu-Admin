@@ -99,14 +99,15 @@ public partial class ApiTests
         var t = await CreateTenant(2);
         await Switch(Id(t));
         var local = db.For(db.Main.Get<Tenant>(long.Parse(Id(t))));
-        var copy = local.Rows<Parameter>().First(x => x.Code == code);
-        Assert.Empty(copy.DefaultValue);
-        var path = "parameters/" + copy.Id;
-        await Call(path, Body(value), method: "PUT");
-        var stored = local.Get<Parameter>(copy.Id).DefaultValue;
+        Assert.Empty(local.Effective<Parameter>(x => x.Code == code));
+        await Call("parameters/" + id, status: 404);
+        var privateId = long.Parse(Id(await Call("parameters", Body(value), 201)));
+        Assert.NotEqual(id, privateId);
+        var path = "parameters/" + privateId;
+        var stored = local.Get<Parameter>(privateId).DefaultValue;
         Assert.NotEqual(value, stored);
         await Call(path, Body(""), method: "PUT");
-        Assert.Equal(stored, local.Get<Parameter>(copy.Id).DefaultValue);
+        Assert.Equal(stored, local.Get<Parameter>(privateId).DefaultValue);
         Assert.Equal(encrypted, db.Main.Get<Parameter>(id).DefaultValue);
     }
 
@@ -193,7 +194,7 @@ public partial class ApiTests
         await Switch(second);
         await Call(path + "/download", status: 404);
         await Call(path, status: 404, method: "DELETE");
-        await Switch(Store.Platform.ToString());
+        await Switch(Store.System.ToString());
         await Call("storage-configs/" + Id(original), new { status = 1, pathStyle = true, name = "Local", code = "local-default", provider = "LOCAL",
             isDefault = true }, method: "PUT");
         await Call(storagePath, method: "DELETE");
@@ -234,7 +235,7 @@ public partial class ApiTests
         }
         finally
         {
-            await Switch(Store.Platform.ToString());
+            await Switch(Store.System.ToString());
             await Set(Parameters.MaxUpload, "10");
             await Set(Parameters.PasswordMinimum, "8");
         }

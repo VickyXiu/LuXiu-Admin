@@ -1,17 +1,12 @@
-/// <summary>平台和企业各自的通知及邮件模板。</summary>
+/// <summary>全局和企业各自的通知及邮件模板。</summary>
 [Route("api/v1/notification-templates")]
-public sealed class NotificationTemplatesController(NotificationTemplateService service, Access access) : Api
+public sealed class NotificationTemplatesController(NotificationTemplateService service) : Api
 {
-    private void Require(bool write)
-    {
-        if (write || !access.Permissions.Contains("settings.view")) access.Require("settings.manage");
-    }
-
     /// <summary>按业务、渠道及语种查看模板及默认值。</summary>
     [HttpGet]
     public Result<NotificationTemplateView[]> List(string? language, string? channel, string? businessType)
     {
-        Require(false);
+        service.Require(false);
         return Send(service.List(businessType, channel, language));
     }
 
@@ -19,7 +14,7 @@ public sealed class NotificationTemplatesController(NotificationTemplateService 
     [HttpPut]
     public Result<NotificationTemplateView> Save(NotificationTemplateInput input)
     {
-        Require(true);
+        service.Require(true);
         return Send(service.Save(input));
     }
 
@@ -27,7 +22,11 @@ public sealed class NotificationTemplatesController(NotificationTemplateService 
     [HttpPost("preview")]
     public Result<RenderedNotification> Preview(NotificationPreviewInput input)
     {
-        Require(false);
+        service.Require(false);
         return Send(service.Preview(input));
     }
+
+    /// <summary>恢复通知模板全局值。</summary>
+    [HttpPost("{id:long}/reset"), RequirePermission("settings.manage")]
+    public Result<NotificationTemplateView> Reset(long id) => Send(service.Reset(id));
 }

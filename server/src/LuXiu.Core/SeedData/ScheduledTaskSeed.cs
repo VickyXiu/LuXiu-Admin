@@ -1,8 +1,11 @@
 namespace LuXiu.Core;
 
 /// <summary>内置定时任务种子。</summary>
-public static class ScheduledTaskSeed
+[SeedOrder(50)]
+public sealed class ScheduledTaskSeed(IConfiguration cfg) : IModuleSeed
 {
+    void IModuleSeed.Apply(Store main) => Apply(main, cfg);
+
     /// <summary>审批节点时限检查。</summary>
     public const string Approval = "oa_sla";
     /// <summary>预约公告任务编码。</summary>
@@ -24,6 +27,7 @@ public static class ScheduledTaskSeed
     public const string Revoke = "api_key_revocation";
 
     internal static bool Local(string code) => code is Replay or Presence;
+    internal static bool Business(string code) => code is Approval or Notices or Purge or Archive;
     internal static bool Known(string code) => code is Approval or Notices or Expiry or Archive or Purge or Replay or Presence or Mail or Revoke;
 
     /// <summary>补齐任务目录和日志策略。</summary>
@@ -34,6 +38,7 @@ public static class ScheduledTaskSeed
             var initial = cfg.GetSection("LogArchive:InitialPolicy");
             main.Add(new LogArchiveSetting
             {
+                Id = SeedId.For<LogArchiveSetting>("default"),
                 AuditRetentionDays = initial.SeedNumber("AuditRetentionDays", 90, max: 3650),
                 RuntimeRetentionDays = initial.SeedNumber("RuntimeRetentionDays", 30, max: 3650),
                 AutoArchiveEnabled = initial.SeedSwitch("AutoArchiveEnabled", true),
@@ -60,18 +65,18 @@ public static class ScheduledTaskSeed
                      (Purge, "文件回收站清理", Interval(cfg.Number("Files:CleanupIntervalMs"))),
                      (Expiry, "租户到期提醒统计", Interval(cfg.Number("Tenants:TickMs"))), (Archive, "日志归档", $"0 {at.Minute} {at.Hour} * * *") })
             if (!main.Rows<ScheduledTask>().Any(t => t.Code == code))
-                main.Add(new ScheduledTask { Code = code, Name = name, CronExpression = cron, MisfirePolicy = policy,
+                main.Add(new ScheduledTask { Id = SeedId.For<ScheduledTask>(code), Code = code, Name = name, CronExpression = cron, MisfirePolicy = policy,
                     NextRunAt = TaskSchedule.Next(cron, DateTime.UtcNow, zone) });
     }
 
     internal static void EnsureApproval(Store store, IConfiguration cfg)
     {
         if (store.Rows<ScheduledTask>().Any(t => t.Code == Approval)) return;
-        var interval = Parameters.Resolve(store, cfg, null, "oa.sla_scan_ms") + "ms";
+        var interval = Parameters.Resolve(store, cfg, null, ParameterSeed.ApprovalInterval) + "ms";
         var zone = TimeZoneInfo.FindSystemTimeZoneById(Parameters.Resolve(store, cfg, null, "log_archive.zone"));
         store.Add(new ScheduledTask
         {
-            Code = Approval, Name = "审批时限扫描", CronExpression = interval,
+            Id = SeedId.For<ScheduledTask>(Approval), Code = Approval, Name = "审批时限扫描", CronExpression = interval,
             MisfirePolicy = cfg.RequiredText("TaskSchedule:MisfirePolicy"),
             NextRunAt = TaskSchedule.Next(interval, DateTime.UtcNow, zone)
         });

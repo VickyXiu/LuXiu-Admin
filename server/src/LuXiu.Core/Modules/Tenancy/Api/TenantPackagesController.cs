@@ -1,11 +1,11 @@
-/// <summary>平台租户套餐和企业功能授权。</summary>
+/// <summary>企业套餐和功能授权。</summary>
 [Route("api/v1"), AllowCrossTenant]
-public sealed partial class TenantPackagesController(TenantFeatures features, Database db, Translations translations) : Api
+public sealed partial class TenantPackagesController(TenantFeatures features, Translations translations) : Api
 {
-    private const string Packages = "platform.packages.view";
-    private const string Manage = "platform.packages.manage";
-    private const string ViewTenant = "platform.tenants.view";
-    private const string EditTenant = "platform.tenants.manage";
+    private const string Packages = "system.packages.view";
+    private const string Manage = "system.packages.manage";
+    private const string ViewTenant = "system.tenants.view";
+    private const string EditTenant = "system.tenants.manage";
 
     /// <summary>检索功能套餐。</summary>
     [HttpGet("tenant-packages"), RequirePermission(Packages, ViewTenant, EditTenant, Manage)]
@@ -17,7 +17,7 @@ public sealed partial class TenantPackagesController(TenantFeatures features, Da
 
     /// <summary>查询套餐详情。</summary>
     [HttpGet("tenant-packages/{id:long}"), RequirePermission(Packages, Manage)]
-    public Result<TenantPackage> Detail(long id) => Send(db.Main.Get<TenantPackage>(id));
+    public Result<TenantPackage> Detail(long id) => Send(features.Package(id));
 
     /// <summary>创建功能套餐。</summary>
     [HttpPost("tenant-packages"), RequirePermission(Manage)]
@@ -29,12 +29,7 @@ public sealed partial class TenantPackagesController(TenantFeatures features, Da
 
     /// <summary>启用或停用租户套餐，保留已分配的企业授权快照。</summary>
     [HttpPut("tenant-packages/{id:long}/status"), RequirePermission(Manage)]
-    public Result<TenantPackage> PackageStatus(long id, StatusChange input)
-    {
-        var row = db.Main.Get<TenantPackage>(id);
-        row.Status = Status(input.Status);
-        return Send(db.Main.Save(row, input.Version));
-    }
+    public Result<TenantPackage> PackageStatus(long id, StatusChange input) => Send(features.SetPackageStatus(id, input));
 
     /// <summary>删除未被企业引用的套餐。</summary>
     [HttpDelete("tenant-packages/{id:long}"), RequirePermission(Manage)]
@@ -61,14 +56,12 @@ public sealed partial class TenantPackagesController(TenantFeatures features, Da
 
     /// <summary>同步绑定企业，要求同时有套餐和企业管理权限。</summary>
     [HttpPost("tenant-packages/{id:long}/sync"), RequirePermission(Manage)]
-    public Result<MemberResult> Sync(long id, PackageSync input, [FromServices] Access access)
+    public Result<MemberResult> Sync(long id, PackageSync input)
     {
-        access.Require(EditTenant);
         return Send(features.Sync(id, input));
     }
 
     /// <summary>读取一条完整变更记录。</summary>
     [HttpGet("tenants/{id:long}/feature-grants/history/{historyId:long}"), RequirePermission(ViewTenant, EditTenant)]
-    public Result<TenantFeatureGrantHistory> Change(long id, long historyId) =>
-        Send(db.Main.Rows<TenantFeatureGrantHistory>().First(x => x.Id == historyId && x.TenantId == id) ?? throw Fault.Missing());
+    public Result<TenantFeatureGrantHistory> Change(long id, long historyId) => Send(features.Change(id, historyId));
 }

@@ -19,9 +19,6 @@ public partial class ApiTests
         await Login();
         string tenantId = Id(await CreateTenant(type, host.Password));
         await Switch(tenantId);
-        await ConfigureInbox("NOTICE_APPROVAL");
-        await ConfigureInbox("NOTICE_PUBLISH");
-        await ConfigureInbox("NOTICE_RECEIPT");
         var role = await Call("roles", new { sortNo = 0, status = 1, code = "review", name = "Review",
             dataScope = 1, permissionCodes = new[] { "notice.view", "notice.approve" } }, 201);
         async Task<JsonNode> AddUser(string account, bool review) => await Call("users", new
@@ -140,7 +137,6 @@ public partial class ApiTests
         await Login();
         var tenantId = Id(await CreateTenant(1, host.Password));
         Token(await Call("auth/login", new { tenantId, account = "owner", password = host.Password }));
-        await ConfigureInbox("NOTICE_RECEIPT");
         var owner = api.DefaultRequestHeaders.Authorization;
         var org = Id(await Call("orgs", new { parentId = 0L, orgType = "301", status = 1, sortNo = 0, code = "A", name = "Ops" }, 201));
         var role = Id(await Call("roles", new { dataScope = 4, sortNo = 0, status = 1, code = "writers", name = "Writers", permissionCodes = new[] { "notice.create" } }, 201));

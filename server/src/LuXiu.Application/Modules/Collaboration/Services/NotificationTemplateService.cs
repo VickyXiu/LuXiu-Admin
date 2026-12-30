@@ -2,14 +2,14 @@ namespace LuXiu.Application;
 
 /// <summary>当前租户的模板目录、覆写与投递快照。</summary>
 public sealed class NotificationTemplateService(Database db, Access access, LanguageService languages,
-    IDistributedLock locks, PlatformSettings settings)
+    IDistributedLock locks, RuntimeSettings settings)
 {
     private static readonly string[] Channels = ["INBOX", "EMAIL"];
     private Store Current => access.Current;
 
     private static Fault Invalid(string field) => new(ErrorCodes.FieldFormatInvalid, ("field", field));
 
-    private string[] Supported(Tenant tenant) => languages.Available(tenant).Select(l => l.Code)
+    private string[] Supported(IWorkspace tenant) => languages.Available(tenant).Select(l => l.Code)
         .Concat(["zh-CN", "en-US"]).Distinct().ToArray();
 
     private void Check(string kind, string channel, string language)
@@ -22,7 +22,7 @@ public sealed class NotificationTemplateService(Database db, Access access, Lang
     /// <summary>合并当前租户的模板覆写和内置默认值。</summary>
     public NotificationTemplateView[] List(string? businessType, string? channel, string? language)
     {
-        var rows = Current.Rows<NotificationTemplate>().ToList().ToDictionary(x => (x.BusinessType, x.Channel, x.Language));
+        var rows = Current.Effective<NotificationTemplate>().ToDictionary(x => (x.BusinessType, x.Channel, x.Language));
         var codes = Supported(access.Tenant);
         return (from k in NotificationPolicy.Types where string.IsNullOrEmpty(businessType) || k == businessType
                 from c in Channels where string.IsNullOrEmpty(channel) || c == channel
@@ -39,7 +39,7 @@ public sealed class NotificationTemplateService(Database db, Access access, Lang
         var (kind, channel, language) = (input.BusinessType, input.Channel, input.Language);
         Check(kind, channel, language);
         using var lease = Acquire(kind, channel, language);
-        var row = Current.Rows<NotificationTemplate>().First(x => x.BusinessType == kind && x.Channel == channel && x.Language == language)
+        var row = Current.Effective<NotificationTemplate>(x => x.BusinessType == kind && x.Channel == channel && x.Language == language).SingleOrDefault()
             ?? new NotificationTemplate { BusinessType = kind, Channel = channel, Language = language };
         if (row.Version != input.Version) throw Fault.Conflict();
         row.TitleTemplate = Required(input.TitleTemplate, 200);
@@ -52,7 +52,7 @@ public sealed class NotificationTemplateService(Database db, Access access, Lang
             row.Version = 1;
             Current.Add(row);
         }
-        else Current.Save(row, input.Version);
+        else Current.SaveSetting(row, input.Version);
         return NotificationText.View(kind, channel, language, row);
     }
 
@@ -85,12 +85,13 @@ public sealed class NotificationTemplateService(Database db, Access access, Lang
     internal Func<long, string, RenderedNotification> Prepare(Store store, long[] ids, string kind, string title,
         string path, string? tenantName, string? deadline, string? account, Notice? notice)
     {
-        var tenant = db.Main.Get<Tenant>(store.TenantId);
+        using var context = db.Enter(store);
+        var tenant = db.Workspace(store.TenantId);
         var available = languages.Available(tenant);
         var fallback = available.FirstOrDefault(l => l.IsDefault)?.Code ?? throw new Fault(ErrorCodes.LanguageInvalid);
         var users = ids.Chunk(500).SelectMany(batch => store.Rows<User>().Where(u => batch.Contains(u.Id))
             .Select(u => new { u.Id, u.Account, u.LanguageCode }).ToList()).ToDictionary(u => u.Id);
-        var rows = store.Rows<NotificationTemplate>().Where(x => x.BusinessType == kind).ToList()
+        var rows = store.Effective<NotificationTemplate>(x => x.BusinessType == kind)
             .ToDictionary(x => (x.Channel, x.Language));
         var views = new Dictionary<(string, string), NotificationTemplateView>();
         var titles = notice == null ? [] : Notices.ReadTranslations(notice);
@@ -110,5 +111,19 @@ public sealed class NotificationTemplateService(Database db, Access access, Lang
                 ["deadline"] = deadline ?? "", ["targetUrl"] = channel == "EMAIL" ? origin + path : path
             });
         };
+    }
+
+    /// <summary>移除企业翻译模板覆盖。</summary>
+    public NotificationTemplateView Reset(long id)
+    {
+        var row = Current.Setting<NotificationTemplate>(id);
+        using var lease = Acquire(row.BusinessType, row.Channel, row.Language);
+        Current.Reset(row);
+        return NotificationText.View(row.BusinessType, row.Channel, row.Language, Current.Setting<NotificationTemplate>(id));
+    }
+
+    internal void Require(bool write)
+    {
+        if (write || !access.Permissions.Contains("settings.view")) access.Require("settings.manage");
     }
 }

@@ -26,7 +26,7 @@ public sealed class InboxChannelSender : INotificationChannelSender
 }
 
 /// <summary>仅向运维允许的精确来源发送回调，禁用重定向和 Cookie。</summary>
-public sealed class WebhookChannelSender(PlatformSettings settings, SecretValues secrets) : INotificationChannelSender
+public sealed class WebhookChannelSender(RuntimeSettings settings, SecretValues secrets) : INotificationChannelSender
 {
     private static readonly HttpClient Client = new(new SocketsHttpHandler
     {
@@ -39,7 +39,8 @@ public sealed class WebhookChannelSender(PlatformSettings settings, SecretValues
     /// <summary>发送最小通知载荷，不接收跳转、不记录地址和响应。</summary>
     public async Task<bool> SendAsync(NotificationRule rule, User recipient, string title, string path, CancellationToken cancellation, string? body = null)
     {
-        var raw = secrets.Reveal(NotificationRules.Purpose(rule.TenantId, rule.BusinessType), rule.EncryptedWebhook);
+        if (!rule.WebhookEnabled || !rule.HasWebhookUrl || rule.TenantId != settings.TenantId) return false;
+        var raw = secrets.Reveal(NotificationRules.Purpose(settings.TenantId, rule.BusinessType), rule.EncryptedWebhook);
         if (!NotificationPolicy.ValidUrl(raw)) return false;
         var uri = new Uri(raw);
         settings.Refresh();

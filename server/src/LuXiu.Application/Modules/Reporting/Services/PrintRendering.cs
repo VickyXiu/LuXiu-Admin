@@ -39,7 +39,7 @@ public sealed partial class Templates
         if (!file.CanPreview || file.PreviewType?.StartsWith("image/", StringComparison.Ordinal) != true)
             throw new Fault(ErrorCodes.PrintBindingInvalid);
         using var stream = files.Download(fileId).Stream;
-        if (stream.Length > 4 * 1024 * 1024 || FilePreview.Detect(stream, file.OriginalName) != file.PreviewType)
+        if (stream.Length > 4 * 1024 * 1024 || FilePreviews.Detect(stream, file.OriginalName) != file.PreviewType)
             throw new Fault(ErrorCodes.PrintBindingInvalid);
         var data = new byte[stream.Length];
         stream.ReadExactly(data);

@@ -39,7 +39,7 @@ public sealed class ApiGuard(AuthService auth, Access access, Database db, Runti
                 if ((access.User.MustChangePassword || access.Origin.MustChangePassword) &&
                     path.TrimEnd('/') is not ("/api/v1/auth/me" or "/api/v1/auth/logout" or "/api/v1/account/password" or "/api/v1/account/profile"))
                     throw new Fault(ErrorCodes.PasswordChangeRequired);
-                if (metadata.GetMetadata<AllowCrossTenantAttribute>() != null && !access.Platform) throw Fault.Denied();
+                if (metadata.GetMetadata<AllowCrossTenantAttribute>() != null && !access.Super) throw Fault.Denied();
                 foreach (var permission in metadata.GetOrderedMetadata<RequirePermissionAttribute>())
                     if (!permission.Any.Any(access.Permissions.Contains)) throw Fault.Denied();
             }
@@ -81,7 +81,7 @@ public sealed class ApiGuard(AuthService auth, Access access, Database db, Runti
                 {
                     DurationMs = (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                     LogType = Audits.Category(action.ToUpperInvariant(), status),
-                    Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = db.Main.Actor.ActorType == ActorTypes.OpenApi ? access.Tenant.Id : auth.RequestTenant,
+                    Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = access.Tenant?.Id ?? auth.RequestTenant,
                     TargetTenantId = access.Tenant?.Id ?? 0, OperatorId = access.Origin?.Id ?? 0,
                     OperatorAccount = access.Origin?.Account ?? "", Action = action == "ChangeTenant" ? "CHANGE_TENANT" : action.ToUpperInvariant(),
                     Resource = context.ActionDescriptor.RouteValues["controller"]!, RequestPath = context.RouteData.Values.ContainsKey("sid")
@@ -95,7 +95,7 @@ public sealed class ApiGuard(AuthService auth, Access access, Database db, Runti
                 if (entry.TenantId == 0) entry.TenantId = db.Context.Owner;
                 try
                 {
-                    var target = entry.TenantId == db.Context.Owner ? db.Context : db.For(db.Main.Get<Tenant>(entry.TenantId));
+                    var target = entry.TenantId == db.Context.Owner ? db.Context : db.For(entry.TenantId);
                     target.Db.Insertable(entry).ExecuteCommand();
                 }
                 catch (Exception) when (entry.LogType == "RUNTIME") { spool.Enqueue(entry); }

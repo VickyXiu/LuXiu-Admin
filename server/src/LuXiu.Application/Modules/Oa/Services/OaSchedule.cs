@@ -19,7 +19,7 @@ internal sealed class OaSchedule(Database db, TimeProvider clock, Inbox inbox, O
             var due = store.Rows<OaTask>().Where(t => t.Id > cursor && t.Status == "PENDING" && t.DueAt <= now && t.TimeoutAt == null)
                 .OrderBy(t => t.Id).Take(100).Select(t => new { t.Id, t.InstanceId }).ToList();
             if (due.Count == 0) break;
-            candidates ??= new(store, Access.TenantMenus(db, db.Main.Get<Tenant>(store.Owner)));
+            candidates ??= new(store, Access.TenantMenus(db, db.Workspace(store.Owner)));
             foreach (var task in due)
             {
                 cancellation.ThrowIfCancellationRequested();

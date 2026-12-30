@@ -5,7 +5,7 @@ internal static class BuiltInLabels
 {
     private static readonly Dictionary<string, string> Titles = new(StringComparer.Ordinal)
     {
-        ["平台运营"] = "Platform operations", ["组织与权限"] = "Organization and access",
+        ["系统运营"] = "System operations", ["组织与权限"] = "Organization and access",
         ["认证集成"] = "Authentication integrations", ["行政区划"] = "Administrative regions", ["品牌设置"] = "Brand settings", ["系统配置"] = "System settings", ["文件与存储"] = "Files and storage",
         ["审计与运维"] = "Operations", ["开放接口"] = "Open API",
         ["开发工具"] = "Developer tools", ["协作办理"] = "Collaboration", ["报表与打印"] = "Reports and printing",
@@ -124,7 +124,7 @@ internal static class BuiltInLabels
         type.SysFlag == "Y" && Dictionaries.Groups.Any(g => g.Code == type.Code && g.Name == type.Name)
             ? Types.GetValueOrDefault(type.Name, type.Name) : type.Name;
 
-    internal static string Option(DictItem item) => item is DictItem && item.SysFlag == "Y"
+    internal static string Option(DictItem item) => item.SysFlag == "Y"
         ? Dictionaries.Groups.FirstOrDefault(g => g.Code == item.TypeCode)?.Options
             .FirstOrDefault(o => o.Value == item.Value && o.Label == item.Label)?.English ?? item.Label : item.Label;
 

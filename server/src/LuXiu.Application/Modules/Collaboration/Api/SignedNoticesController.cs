@@ -54,12 +54,8 @@ public sealed partial class NoticesController
 
     /// <summary>开放接口，上传公告附件。</summary>
     [HttpPost("/api/v1/open/notices/{id:long}/attachment-files"), OpenScope("tenant.notice.upload"), Consumes("multipart/form-data")]
-    public async Task<Result<FileObject>> OpenTenantNoticeUpload(long id, [FromForm] FileUpload input, [FromServices] TenantFiles files, CancellationToken ct)
-        {
-            var draft = notices.Managed(id);
-            if (draft.Status is not ("DRAFT" or "RECONFIRM" or "APPROVED") || !notices.InRange(draft, "edit")) throw Fault.Denied();
-            return Send(await files.Upload(input.File, "NOTICE_ATTACHMENT", id.ToString(), ct));
-        }
+    public async Task<Result<FileObject>> OpenTenantNoticeUpload(long id, [FromForm] FileUpload input, CancellationToken ct)
+        => Send(await notices.UploadAttachment(id, input, ct));
 
     /// <summary>开放接口，下载公告附件。</summary>
     [HttpGet("/api/v1/open/inbox/notices/{id:long}/attachments/{fileId:long}/download"), OpenScope("tenant.notice.attachment.download"), Produces("application/octet-stream")]

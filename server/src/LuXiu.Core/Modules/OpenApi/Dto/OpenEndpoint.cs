@@ -12,7 +12,7 @@ namespace LuXiu.Core;
 public record OpenEndpoint(string Code, string Method, string Path, string Description, string Realm, string Payload,
     string Permission, string English)
 {
-    /// <summary>当前平台策略。</summary>
+    /// <summary>当前生效的策略。</summary>
     public EndpointPolicy? Policy { get; init; }
     /// <summary>授权时能否指定组织。</summary>
     public bool SupportsDepartments => OpenCatalog.SupportsDepartments(this);

@@ -76,7 +76,7 @@ public partial class ApiTests
             return result["captchaId"]!.ToString();
         }
         object Input(string? captchaId, string? captchaCode) =>
-            new { account = host.PlatformAccount, password = host.Password, captchaId, captchaCode };
+            new { account = host.SuperAccount, password = host.Password, captchaId, captchaCode };
 
         Assert.False((await Call("auth/tenant-branding"))["captchaEnabled"]!.GetValue<bool>());
         Assert.True((await client.GetFromJsonAsync<JsonNode>("auth/tenant-branding"))!["data"]!["captchaEnabled"]!.GetValue<bool>());
@@ -91,7 +91,7 @@ public partial class ApiTests
             var cfg = factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
             var prefix = cfg["Redis:Namespace"]!;
             Assert.StartsWith("luxiu:isolated:", prefix);
-            var key = prefix + ":" + LuXiu.Core.Store.Platform + ":captcha:" + id;
+            var key = prefix + ":" + LuXiu.Core.Store.System + ":captcha:" + id;
             var db = redis.GetDatabase();
             var remaining = await db.KeyTimeToLiveAsync(key);
             Assert.InRange(remaining!.Value.TotalSeconds, 110, 120);
@@ -114,7 +114,7 @@ public partial class ApiTests
     private Task<JsonNode> Refresh(JsonNode ticket, int status = 200) =>
         Call("auth/refresh", new { refreshToken = RefreshKey(ticket) }, status);
 
-    private Task<JsonNode> SignIn() => Call("auth/login", new { account = host.PlatformAccount, password = host.Password });
+    private Task<JsonNode> SignIn() => Call("auth/login", new { account = host.SuperAccount, password = host.Password });
 
     [Fact]
     public async Task SessionsAreUnlimitedUntilExplicitlyCapped()

@@ -1,6 +1,6 @@
 namespace LuXiu.Core;
 
-/// <summary>平台功能套餐、企业授权及历史。</summary>
+/// <summary>全局功能套餐、企业授权及历史。</summary>
 public sealed class TenantFeatures(Database db, Access access)
 {
     private Store Main => db.Main;
@@ -60,7 +60,7 @@ public sealed class TenantFeatures(Database db, Access access)
     /// <summary>没有授权记录时返回空授权集合。</summary>
     public TenantFeatureGrant Detail(long id)
     {
-        if (id == Store.Platform) throw Fault.Denied();
+        if (id == Store.System) throw Fault.Denied();
         Main.Get<Tenant>(id);
         return Main.Rows<TenantFeatureGrant>().First(g => g.TenantId == id) ??
             new TenantFeatureGrant { TenantId = id, GrantedMenuIds = [] };
@@ -92,18 +92,7 @@ public sealed class TenantFeatures(Database db, Access access)
             OperatorId = access.Origin.Id, OperatorName = access.Origin.RealName, PackageId = row.PackageId,
             BeforeMenuIds = before, AfterMenuIds = row.GrantedMenuIds, Reason = Optional(input.Reason ?? input.Remark, 500)
         });
-        if (!creating)
-        {
-            var tenant = Main.Get<Tenant>(id);
-            var target = db.For(tenant);
-            // 共享库的授权和菜单必须在同一写事务内提交。
-            var writer = tenant.TenantType == 2 ? target : Main;
-            writer.Atomic(() =>
-            {
-                new TenantSnapshot(Main, writer, id).SyncMenus(target, row);
-                return true;
-            });
-        }
+        Main.Invalidate(id);
         return row;
     });
 
@@ -125,16 +114,14 @@ public sealed class TenantFeatures(Database db, Access access)
         var added = next.Except(current.GrantedMenuIds).ToArray();
         var changed = removed.Concat(added).ToArray();
         var store = db.For(Main.Get<Tenant>(id));
-        var codes = Available.Where(m => changed.Contains(m.Id)).Select(m => m.Code).ToHashSet();
-        var localIds = store.Rows<Menu>().ToList().Where(m => codes.Contains(m.Code)).Select(m => m.Id).ToArray();
-        var roles = store.Rows<RoleMenu>().Where(m => localIds.Contains(m.MenuId)).Select(m => m.RoleId).ToList().Distinct().ToArray();
-        var users = store.Rows<UserRole>().Where(m => roles.Contains(m.RoleId)).Select(m => m.UserId).ToList().Distinct().Count();
-        return new(current.Version, package?.Version, added, removed, roles.Length, users);
+        var impact = Roles.GrantImpact(store, changed);
+        return new(current.Version, package?.Version, added, removed, impact.Roles, impact.Users);
     }
 
     /// <summary>按已确认的套餐版本同步全部绑定企业并写历史。</summary>
     public MemberResult Sync(long id, PackageSync input) => Main.Atomic(() =>
     {
+        access.Require("system.tenants.manage");
         var package = LockPackage(id);
         if (package.Version != input.Version) throw Fault.Conflict();
         if (package.Status != 1) throw new Fault(ErrorCodes.PackageInactive);
@@ -147,4 +134,21 @@ public sealed class TenantFeatures(Database db, Access access)
         }
         return new MemberResult(count);
     });
+
+    internal TenantPackage Package(long id) => Main.Get<TenantPackage>(id);
+
+    internal TenantPackage SetPackageStatus(long id, StatusChange input)
+    {
+        var row = Package(id);
+        row.Status = Status(input.Status);
+        return Main.Save(row, input.Version);
+    }
+
+    internal TenantFeatureGrantHistory Change(long id, long historyId) =>
+        Main.Rows<TenantFeatureGrantHistory>().First(x => x.Id == historyId && x.TenantId == id) ?? throw Fault.Missing();
+
+    /// <summary>全局菜单在套餐或企业授权中仍被引用时禁止移除。</summary>
+    public static bool UsesMenu(Store main, long id) =>
+        main.Rows<TenantPackage>().ToList().Any(x => x.MenuIds.Contains(id)) ||
+        main.Rows<TenantFeatureGrant>().ToList().Any(x => x.GrantedMenuIds.Contains(id));
 }

@@ -59,7 +59,7 @@ public partial class ApiTests
         Assert.Equal("ARITHMETIC", brand["captchaMode"]!.ToString());
         Assert.True(brand["captchaEnabled"]!.GetValue<bool>());
         object LoginInput(string captchaId, string captchaCode) =>
-            new { account = isolated.PlatformAccount, password = isolated.Password, captchaId, captchaCode };
+            new { account = isolated.SuperAccount, password = isolated.Password, captchaId, captchaCode };
         var arithmetic = await probe.Call("auth/captcha");
         Assert.Equal("ARITHMETIC", arithmetic["mode"]!.ToString());
         var image = arithmetic["imageBase64"]!.GetValue<string>();
@@ -126,9 +126,9 @@ public partial class ApiTests
         var tenant = await probe.CreateTenant(1, isolated.Password);
         var fourth = await Challenge();
         await probe.Call(verify + "?tenantCode=" + tenant["code"], Attempt(fourth, target), 400);
-        var platformPass = await probe.Call(verify, Attempt(fourth, target));
+        var systemPass = await probe.Call(verify, Attempt(fourth, target));
         var tenantLogin = new { tenantId = Id(tenant), account = "owner", password = isolated.Password,
-            captchaId = fourth, captchaCode = platformPass["captchaCode"]!.ToString() };
+            captchaId = fourth, captchaCode = systemPass["captchaCode"]!.ToString() };
         var rejected = await probe.Call("auth/login", tenantLogin, 400);
         Assert.Equal(ErrorCodes.CaptchaExpired, rejected["code"]!.ToString());
         var tenantBrand = await probe.Call("auth/tenant-branding?tenantCode=" + tenant["code"]);
@@ -138,7 +138,7 @@ public partial class ApiTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    public async Task NewTenantCaptchaUsesArithmeticWhenPlatformUsesTurnstile(int kind)
+    public async Task NewTenantCaptchaInheritsGlobalTurnstileConfiguration(int kind)
     {
         using var isolated = new Host();
         var probe = new ApiTests(isolated);
@@ -146,8 +146,8 @@ public partial class ApiTests
         await probe.EditSetting("captcha.mode", "TURNSTILE");
         var tenant = await probe.CreateTenant(kind);
         var brand = await probe.Call("auth/tenant-branding?tenantCode=" + tenant["code"]);
-        Assert.Equal("ARITHMETIC", brand["captchaMode"]!.ToString());
-        Assert.Null(brand["siteKey"]);
+        Assert.Equal("TURNSTILE", brand["captchaMode"]!.ToString());
+        Assert.Equal((await probe.Call("auth/tenant-branding"))["siteKey"]?.ToString(), brand["siteKey"]?.ToString());
         Assert.Equal("TURNSTILE", (await probe.Call("auth/tenant-branding"))["captchaMode"]!.ToString());
     }
 
@@ -165,7 +165,7 @@ public partial class ApiTests
         }
         var original = new WatermarkConfig(true, 200, 160, 7, 14);
         Assert.Equal(original, await Current());
-        var platformToken = probe.api.DefaultRequestHeaders.Authorization;
+        var systemToken = probe.api.DefaultRequestHeaders.Authorization;
         var tenant = await probe.NewOwner(2);
         foreach (var (code, invalid, valid) in new[] { ("enabled", "2", "0"), ("gap_x", "79", "80"),
             ("gap_y", "601", "600"), ("opacity", "31", "2"), ("font_size", "9", "28") })
@@ -175,7 +175,7 @@ public partial class ApiTests
         }
         Assert.Equal(new WatermarkConfig(false, 80, 600, 2, 28), await Current());
         var tenantConfig = (await probe.Call("auth/me"))["watermarkConfig"];
-        probe.api.DefaultRequestHeaders.Authorization = platformToken;
+        probe.api.DefaultRequestHeaders.Authorization = systemToken;
         Assert.Equal(original, await Current());
         var switched = await probe.Call("auth/change-tenant", new { tenantId = Id(tenant) });
         Assert.True(JsonNode.DeepEquals(tenantConfig, switched["user"]!["watermarkConfig"]));

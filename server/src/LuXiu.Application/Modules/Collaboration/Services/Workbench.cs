@@ -68,7 +68,7 @@ public sealed class Workbench(Database db, Access access, Notices notices, Tenan
     // Each notice has at most one actionable step for a given user. Inbox delivery/read state never drives the count.
     private Todos NoticeTasks(bool details, bool english, List<RecentNotice>? recent, string? language)
     {
-        if (access.Platform) return new(0, [], []);
+        if (access.IsSystem) return new(0, [], []);
         var approve = access.Permissions.Contains("notice.approve") && access.Permissions.Contains("notice.view");
         var publish = access.Permissions.Contains("notice.publish") && access.Permissions.Contains("notice.view");
         var receipts = Current.Rows<NoticeReceipt>().Where(r => r.UserId == UserId)
@@ -129,7 +129,7 @@ public sealed class Workbench(Database db, Access access, Notices notices, Tenan
 
     private WorkTenantPackage? Package(WorkStatistics statistics, ExpiryCalendar calendar)
     {
-        if (access.Platform || statistics.Users is not int total || statistics.EnabledUsers is not int enabled) return null;
+        if (access.IsSystem || statistics.Users is not int total || statistics.EnabledUsers is not int enabled) return null;
         var tenant = access.Tenant;
         var name = db.Main.Rows<TenantFeatureGrant>()
             .InnerJoin<TenantPackage>((g, p) => g.PackageId == p.Id)
@@ -144,7 +144,7 @@ public sealed class Workbench(Database db, Access access, Notices notices, Tenan
     {
         var english = RequestLanguage.IsEnglish(language);
         var org = Current.Rows<Organization>().First(o => o.Id == access.User.OrgId)?.Name ?? "";
-        var identity = new WorkIdentity(UserId, access.User.RealName, org, access.Tenant.Name, access.Platform);
+        var identity = new WorkIdentity(UserId, access.User.RealName, org, access.Tenant.Name, access.Super);
         var alerts = Current.Rows<Notification>().Where(n => n.RecipientId == UserId && !n.BusinessClosed &&
                 n.Channel == "INBOX" && (n.LastResult == null || n.LastResult != "QUIET_HOURS") &&
                 (n.BusinessType == "SYSTEM_ALERT" || n.DeliveryState == "ATTENTION"))
@@ -152,7 +152,7 @@ public sealed class Workbench(Database db, Access access, Notices notices, Tenan
                 n.CreatedAt, DeliveryRules.Target(n.TargetPath), n.ReadAt != null)).ToList();
         List<RecentNotice> recent = [];
         var todos = Tasks(true, english, recent, language);
-        var totals = access.Platform && access.Permissions.Contains("platform.tenants.view") ? expiry.Summary(db.Main) : null;
+        var totals = access.IsSystem && access.Permissions.Contains("system.tenants.view") ? expiry.Summary(db.Main) : null;
         // 签名开放接口复用既有租户概览，应用授权不包含工作台的会话、审计和运维指标。
         var interactive = Current.Actor.ActorType == ActorTypes.User;
         var global = interactive && totals != null;

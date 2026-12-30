@@ -186,7 +186,7 @@ public sealed class Users(Access access, Roles roles, Organizations orgs, Dictio
     /// <summary>重置密码并更新安全标记。</summary>
     public Temporary Reset(long id, ResetInput? input)
     {
-        var dedicated = !access.Platform && id == access.Tenant.AdminUserId;
+        var dedicated = !access.IsSystem && id == access.Tenant.AdminUserId;
         if (dedicated && (id == access.User.Id || !access.Admin || parameters.Policy("auth.dedicated_reset_mode") != "PERSONAL_ALLOWED"))
             throw Fault.Denied();
         var row = dedicated ? Visible("user.manage").First(x => x.Id == id && x.AccountType == 888 && x.Status == 1)
@@ -216,7 +216,7 @@ public sealed class Users(Access access, Roles roles, Organizations orgs, Dictio
     private void SetAdmin(User row, bool enabled)
     {
         if (!enabled && row.AccountType == 777) return;
-        if (!access.Admin || access.Platform || row.Id != 0 && row.Id == access.Tenant.AdminUserId) throw Fault.Denied();
+        if (!access.Admin || access.IsSystem || row.Id != 0 && row.Id == access.Tenant.AdminUserId) throw Fault.Denied();
         if (enabled && parameters.Policy("auth.admin_grant_mode") != "PERSONAL_ALLOWED") throw Fault.Denied();
         row.AccountType = enabled ? 888 : 777;
         row.SecurityStamp = Guid.NewGuid().ToString("N");
@@ -273,4 +273,85 @@ public sealed class Users(Access access, Roles roles, Organizations orgs, Dictio
         }
         return changed;
     });
+
+    /// <summary>在目标企业内轮换开户管理员密码，同时解除锁定并注销旧票据。</summary>
+    public AdminReset ResetAdministrator(Store store, long administratorId)
+    {
+        var user = store.Get<User>(administratorId);
+        if (user.AccountType != 888) throw Fault.Denied();
+        var password = parameters.SetPassword(store, user, null, true)!;
+        store.Atomic(() =>
+        {
+            AccountLocks.Reset(store, user.Id);
+            return store.Save(user, user.Version);
+        });
+        tickets.Invalidate(user.Id);
+        return new AdminReset(user.Id, user.Account, password);
+    }
+
+    internal User AssignRoles(long id, RoleAssignment input) => Assign(id, input, access.UserAction("user.assign"));
+
+    internal User SetStatus(long id, StatusChange input)
+    {
+        var row = ChangeStatus(id, input.Status, input.Version);
+        Present([row], true);
+        return row;
+    }
+
+    internal bool Unlock(long id)
+    {
+        var user = Get(id, access.UserAction("user.unlock"));
+        if (user.AccountType != 777 && !access.Admin) throw Fault.Denied();
+        AccountLocks.Reset(Current, user.Id);
+        return true;
+    }
+
+    internal Page<LockHistory> LockHistory(Query query, bool? locked, long? userId)
+    {
+        var ids = Visible(access.UserAction("user.unlock")).Select(x => x.Id).ToList();
+        var now = DateTime.UtcNow;
+        var key = query.Text;
+        query.SortOrder ??= "desc";
+        return query.Read(Current.Rows<LockHistory>().Where(h => ids.Contains(h.UserId))
+            .WhereIF(key != "", h => h.Account.Contains(key)).WhereIF(userId.HasValue, h => h.UserId == userId)
+            .WhereIF(locked == true, h => h.UnlockedAt == null && h.LockedUntil > now)
+            .WhereIF(locked == false, h => h.UnlockedAt != null || h.LockedUntil <= now));
+    }
+
+    /// <summary>获取当前域启用的安全告警接收人。</summary>
+    public static List<long> AdministratorIds(Store store) =>
+        store.Rows<User>().Where(u => u.Status == 1 && (u.AccountType == 888 || u.AccountType == 999))
+            .Select(u => u.Id).ToList();
+
+    /// <summary>到期提醒发送到宿主运营账号，或指定企业管理员。</summary>
+    public static List<long> ExpiryRecipients(Store store) =>
+        store.Rows<User>().Where(u => u.Status == 1).WhereIF(store.Owner != Store.System, u => u.AccountType == 888)
+            .Select(u => u.Id).ToList();
+
+    /// <summary>发起代管操作的宿主账号仍须有效并完成首次密码更改。</summary>
+    public static bool ActiveSuperAdmin(Store main, long id) => main.Rows<User>()
+        .Any(u => u.Id == id && u.Status == 1 && u.AccountType == 999 && !u.MustChangePassword);
+
+    /// <summary>只加载原始登录域内仍有效的账号。</summary>
+    public static User SessionAccount(Store origin, long id) =>
+        origin.Rows<User>().First(u => u.Id == id && u.Status == 1) ?? throw Fault.Login();
+
+    /// <summary>仅写入本次认证的登录时间。</summary>
+    public static void RecordLogin(Store store, long userId)
+    {
+        var owner = store.Owner;
+        store.Db.Updateable<User>().SetColumns(x => x.LastLoginAt == DateTime.UtcNow)
+            .Where(x => x.TenantId == owner && x.Id == userId).ExecuteCommand();
+    }
+
+    /// <summary>在原始账号所在的数据域中保存新密码。</summary>
+    public static void ChangePassword(Store store, Parameters settings, User user, PasswordRequest input)
+    {
+        if (store.Owner != user.TenantId) throw Fault.Denied();
+        if (!user.MustChangePassword && !Valid(user, input.OldPassword)) throw new Fault(ErrorCodes.CurrentPasswordInvalid);
+        if (string.IsNullOrWhiteSpace(input.NewPassword)) throw new Fault(ErrorCodes.NewPasswordRequired);
+        if (Valid(user, input.NewPassword)) throw new Fault(ErrorCodes.PasswordUnchanged);
+        settings.SetPassword(store, user, input.NewPassword, false);
+        store.Save(user, user.Version);
+    }
 }

@@ -17,21 +17,21 @@ public partial class ApiTests
     [InlineData(2)]
     public async Task EndpointPoliciesRespectTheCurrentTenantRealm(int kind)
     {
-        const string platformCode = "platform.tenant.list";
+        const string globalCode = "system.tenant.list";
         const string path = "open-api/settings";
         static string[] Codes(JsonArray rows) => rows.Select(row => row!["code"]!.ToString()).Order().ToArray();
         await Login();
         var all = (await Call(path)).AsArray();
         Assert.Equal(Codes((await Call("open-api/endpoints?allRealms=true")).AsArray()), Codes(all));
-        Assert.Contains(platformCode, Codes(all));
+        Assert.Contains(globalCode, Codes(all));
 
         var tenant = await NewOwner(kind);
         // 模拟库中已有跨域策略，读写校验不能依赖开户时的过滤。
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Database>();
         var store = db.For(db.Main.Get<Tenant>(long.Parse(Id(tenant))));
-        Assert.False(store.Rows<EndpointPolicy>().Any(row => row.Code == platformCode));
-        store.Add(new EndpointPolicy { Code = platformCode, RecordMode = "SUMMARY" });
+        Assert.False(store.Rows<EndpointPolicy>().Any(row => row.Code == globalCode));
+        store.Add(new EndpointPolicy { Code = globalCode, RecordMode = "SUMMARY" });
 
         var directory = (await Call("open-api/endpoints")).AsArray();
         var policies = (await Call(path)).AsArray();
@@ -40,12 +40,12 @@ public partial class ApiTests
         await Call("open-api/endpoints?allRealms=true", status: 403);
         var policy = policies.Single(p => p!["code"]!.ToString() == "orgs.read")!;
         policy["maintenance"] = true;
-        await Call(path + "/" + platformCode, policy, 403, "PUT");
+        await Call(path + "/" + globalCode, policy, 403, "PUT");
         Assert.True((await Call(path + "/orgs.read", policy, method: "PUT"))["maintenance"]!.GetValue<bool>());
         await Login();
         await Switch(Id(tenant));
         Assert.Equal(Codes(directory), Codes((await Call(path)).AsArray()));
-        await Call(path + "/" + platformCode, policy, 403, "PUT");
+        await Call(path + "/" + globalCode, policy, 403, "PUT");
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public partial class ApiTests
         {
             store.Db.Updateable<EndpointPolicy>().SetColumns(x => x.Enabled == true).Where(x => x.Id > 0).ExecuteCommand();
             await Login();
-            foreach (var realm in new[] { "PLATFORM", "TENANT" })
+            foreach (var realm in new[] { "SYSTEM", "TENANT" })
             {
                 if (realm == "TENANT") await NewOwner(2);
                 var scopes = OpenCatalog.All.Where(e => e.Realm == realm).ToList();
@@ -245,7 +245,7 @@ public partial class ApiTests
         finally
         {
             await Apply(false, false);
-            await Switch("100000000000000");
+            await Switch("0");
             await Call("open-api/defaults", defaults, method: "PUT");
         }
     }
@@ -308,11 +308,11 @@ public partial class ApiTests
     }
 
     [Fact]
-    public async Task WaveSixPlatformTargetGrantsAndEndpointVisibility()
+    public async Task WaveSixSystemTargetGrantsAndEndpointVisibility()
     {
         using var services = host.Services.CreateScope();
         var store = services.ServiceProvider.GetRequiredService<Database>().Main;
-        const string list = "platform.tenant.list", detail = "platform.tenant.detail";
+        const string list = "system.tenant.list", detail = "system.tenant.detail";
         var policies = store.Rows<EndpointPolicy>().Where(p => p.Code == list || p.Code == detail).ToList();
         try
         {

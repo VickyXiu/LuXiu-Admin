@@ -1,10 +1,13 @@
 namespace LuXiu.Core;
 
-/// <summary>平台开放应用初始策略。</summary>
+/// <summary>全局开放应用初始策略。</summary>
 [SugarTable("sys_open_api_defaults")]
 [SugarIndex("uq_opendefaults_tenant", nameof(TenantId), OrderByType.Asc, true)]
-public sealed class OpenDefaults : EntityBaseTenant
+public sealed class OpenDefaults : BaselineEntry
 {
+    /// <inheritdoc/>
+    public override object SettingKey() => nameof(OpenDefaults);
+
     /// <summary>每分钟调用额度。</summary>
     [SugarColumn(ColumnName = "rate_limit_per_min")]
     public int RateLimitPerMin { get; set; }

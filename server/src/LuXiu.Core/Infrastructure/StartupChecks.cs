@@ -10,8 +10,7 @@ internal sealed class StartupChecks(IConfiguration cfg)
     private readonly IConfiguration check = cfg.GetSection("Database:StartupCheck");
     private readonly Stopwatch elapsed = Stopwatch.StartNew();
     private readonly TimeSpan budget = Duration(cfg, "Database:Initialization:MaxInitializationTime");
-    private bool Writes => !init.Switch("PreviewOnly") &&
-        (init.Switch("AutoUpgrade") || init.Switch("ExitAfterInitialization"));
+    private bool Writes => init.Switch("AutoUpgrade") && !init.Switch("PreviewOnly");
     internal bool Seed => Writes && init.Switch("InitializeSeedData");
     internal TimeSpan LockWait => Duration(init, "MaxLockWait");
 
@@ -30,42 +29,47 @@ internal sealed class StartupChecks(IConfiguration cfg)
         if (elapsed.Elapsed >= budget) throw new TimeoutException("Database initialization timed out.");
     }
 
-    internal void Prepare(Store store, CancellationToken lost)
+    internal ILockLease AcquireLock(IDistributedLock locks)
+    {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        while (timer.Elapsed < LockWait)
+        {
+            Checkpoint();
+            var lease = locks.TryAcquire("schema:bootstrap");
+            if (lease != null) return lease;
+            Thread.Sleep(100);
+        }
+        throw new TimeoutException("Schema initialization lock timed out.");
+    }
+
+    internal void Prepare(Store store, CancellationToken lost, bool provision = false)
     {
         void EnsureTime() { lost.ThrowIfCancellationRequested(); Checkpoint(); }
         EnsureTime();
-        Connect(store, EnsureTime);
-        var db = store.Db;
-        var apply = Writes && init.Switch("InitializeTables");
-        if (apply && !db.DbMaintenance.IsAnyTable("sys_schema_migration", false) &&
-            db.DbMaintenance.GetTableInfoList(false).Any(t => t.Name.StartsWith("sys_", StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidOperationException("Unversioned sys_ tables found. Verify the database before initialization.");
-        EnsureTime();
-        SchemaMigrationRunner.For(store).Run(store, apply, EnsureTime);
-        EnsureTime();
-        if (!check.Switch("CheckTableStructure")) return;
-        var limit = Duration(check, "MaxStructureCheckTime");
+        if (provision && init.Switch("PreviewOnly"))
+            throw EntitySchemaSync.Conflict("database", "provision", store.TenantId.ToString());
+        if (provision && store.Db.CurrentConnectionConfig.DbType is not (DbType.MySql or DbType.Sqlite))
+            store.Db.DbMaintenance.CreateDatabase();
+        Connect(store, EnsureTime, provision);
+        var apply = provision || Writes && init.Switch("InitializeTables");
+        var validate = check.Switch("CheckTableStructure");
+        if (!apply && !validate && !init.Switch("PreviewOnly")) return;
         var timer = Stopwatch.StartNew();
-        var tables = db.DbMaintenance.GetTableInfoList(false).Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var type in store.Plan!.ExpectedTables(store.TenantId == 0))
+        var limit = Duration(check, "MaxStructureCheckTime");
+        EntitySchemaSync.InitTable(store, apply, () =>
         {
-            var model = db.EntityMaintenance.GetEntityInfo(type);
-            if (!tables.Contains(model.DbTableName)) throw new Fault(ErrorCodes.MigrationConflict);
-            var columns = db.DbMaintenance.GetColumnInfosByTableName(model.DbTableName, false)
-                .Select(c => c.DbColumnName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (model.Columns.Any(c => !c.IsIgnore && !columns.Contains(c.DbColumnName ?? c.PropertyName)))
-                throw new Fault(ErrorCodes.MigrationConflict);
             EnsureTime();
-            if (timer.Elapsed > limit) throw new TimeoutException("Database structure check timed out.");
-        }
+            if (!apply && timer.Elapsed > limit) throw new TimeoutException("Database structure check timed out.");
+        });
+        EnsureTime();
     }
 
-    private void Connect(Store store, Action checkpoint)
+    private void Connect(Store store, Action checkpoint, bool provision)
     {
         var wait = Duration(check, "MaxConnectionWait");
         var interval = Duration(check, "ConnectionRetryInterval");
         var timer = Stopwatch.StartNew();
-        bool canCreate = store.TenantId == 0 && Writes && init.Switch("CreateDatabase");
+        bool canCreate = provision || store.TenantId == Store.System && Writes && init.Switch("CreateDatabase");
         while (true)
         {
             checkpoint();

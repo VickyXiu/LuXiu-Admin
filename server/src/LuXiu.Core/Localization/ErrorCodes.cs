@@ -146,7 +146,7 @@ public static class ErrorCodes
     public const string NotificationTransitionInvalid = "NOTIFICATION_TRANSITION_INVALID";
     /// <summary>任务锁暂时不可用，请稍后重试。</summary>
     public const string TaskLockUnavailable = "TASK_LOCK_UNAVAILABLE";
-    /// <summary>数据库迁移版本或校验和不匹配。</summary>
+    /// <summary>数据库结构与实体定义不一致。</summary>
     public const string MigrationConflict = "MIGRATION_CONFLICT";
     /// <summary>语种代码、方向或每周首日无效。</summary>
     public const string LanguageInvalid = "LANGUAGE_INVALID";
@@ -322,8 +322,6 @@ public static class ErrorCodes
     public const string OrgTypeInvalid = "ORG_TYPE_INVALID";
     /// <summary>菜单类型无效。</summary>
     public const string MenuTypeInvalid = "MENU_TYPE_INVALID";
-    /// <summary>菜单作用域无效。</summary>
-    public const string MenuScopeInvalid = "MENU_SCOPE_INVALID";
     /// <summary>上级菜单不能是本菜单或其下级。</summary>
     public const string MenuParentCycle = "MENU_PARENT_CYCLE";
     /// <summary>上级菜单不存在、类型不符或不在同一作用域。</summary>
@@ -366,7 +364,7 @@ public static class ErrorCodes
     public const string Forbidden = "FORBIDDEN";
     /// <summary>请先修改初始密码。</summary>
     public const string PasswordChangeRequired = "PASSWORD_CHANGE_REQUIRED";
-    /// <summary>当前租户服务已到期，请联系平台运营人员。</summary>
+    /// <summary>当前租户服务已到期，请联系系统管理员。</summary>
     public const string TenantExpired = "TENANT_EXPIRED";
     /// <summary>当前租户已停用。</summary>
     public const string TenantDisabled = "TENANT_DISABLED";
@@ -384,7 +382,7 @@ public static class ErrorCodes
     public const string UserProtected = "USER_PROTECTED";
     /// <summary>不允许设置该账号类型。</summary>
     public const string UserAccountTypeForbidden = "USER_ACCOUNT_TYPE_FORBIDDEN";
-    /// <summary>仅平台超级管理员可维护系统字典。</summary>
+    /// <summary>仅系统超级管理员可维护全局字典。</summary>
     public const string DictSystemForbidden = "DICT_SYSTEM_FORBIDDEN";
     /// <summary>当前租户无权维护此字典。</summary>
     public const string DictTenantForbidden = "DICT_TENANT_FORBIDDEN";
@@ -404,8 +402,6 @@ public static class ErrorCodes
     public const string TenantDuplicate = "TENANT_DUPLICATE";
     /// <summary>数据库标识已存在。</summary>
     public const string TenantConfigIdDuplicate = "TENANT_CONFIG_ID_DUPLICATE";
-    /// <summary>默认平台租户不可停用、删除或更改核心设置。</summary>
-    public const string PlatformTenantProtected = "PLATFORM_TENANT_PROTECTED";
     /// <summary>系统内置字典不可删除、停用或更改关键属性。</summary>
     public const string DictTypeProtected = "DICT_TYPE_PROTECTED";
     /// <summary>枚举字典为只读。</summary>

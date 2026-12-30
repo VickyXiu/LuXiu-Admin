@@ -10,11 +10,64 @@ public partial class ApiTests
 {
     private static readonly string[] RoundTrip = ["zh-CN", "en-US", "zh-CN"];
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task BundleOverriddenKeysUniteDraftAndPublishedChangesAndRemovals(int kind)
+    {
+        const string path = "languages/zh-CN/";
+        static void CheckKeys(JsonNode bundle, params string[] expected) =>
+            Assert.Equal(expected, bundle["overriddenKeys"]!.AsArray().Select(k => k!.GetValue<string>()));
+        async Task<JsonNode> Edit(JsonNode draft, Dictionary<string, string?> texts) =>
+            await Call(path + "draft", new { version = Number(draft, "version"), texts }, method: "PUT");
+
+        await Login();
+        CheckKeys(await Call(path + "draft"));
+        CheckKeys(await Call(path + "bundle"));
+        var tenant = await CreateTenant(kind, host.Password);
+        Token(await Call("auth/login", new { tenantId = Id(tenant), account = "owner", password = host.Password }));
+        var initial = await Call(path + "draft");
+        CheckKeys(initial);
+        CheckKeys(await Call(path + "bundle"));
+        var draft = await Edit(initial, new() { ["common.refresh"] = "更新", ["common.loading"] = "读取中" });
+        CheckKeys(draft, "common.loading", "common.refresh");
+        CheckKeys(await Call(path + "bundle"), "common.loading", "common.refresh");
+        Assert.DoesNotContain("common.cancel", draft["overriddenKeys"]!.AsArray().Select(k => k!.ToString()));
+        var published = await Call(path + "publish", new { version = Number(draft, "version") });
+        CheckKeys(published, "common.loading", "common.refresh");
+        var reset = await Call(path + "bundle/reset?key=common.loading&version=" + Number(published, "version"), method: "POST");
+        CheckKeys(reset, "common.refresh");
+        CheckKeys(await Call(path + "bundle"), "common.refresh");
+        CheckKeys(await Call(path + "bundle/reset", method: "POST"));
+        CheckKeys(await Call(path + "bundle"));
+
+        // 发布版保留删除和改值，草稿将其还原并另做增删。两种读取都应得到相同的可恢复键集合。
+        draft = await Edit(await Call(path + "draft"), new() { ["common.loading"] = null, ["common.refresh"] = "重新加载" });
+        published = await Call(path + "publish", new { version = Number(draft, "version") });
+        draft = await Edit(published, new()
+        {
+            ["common.loading"] = initial["texts"]!["common.loading"]!.ToString(),
+            ["common.refresh"] = initial["texts"]!["common.refresh"]!.ToString(),
+            ["common.cancel"] = null, ["custom.onlyDraft"] = "草稿"
+        });
+        CheckKeys(draft, "common.cancel", "common.loading", "common.refresh", "custom.onlyDraft");
+        var live = await Call(path + "bundle");
+        CheckKeys(live, "common.cancel", "common.loading", "common.refresh", "custom.onlyDraft");
+        Assert.Null(live["texts"]!["custom.onlyDraft"]);
+        Assert.Null(live["texts"]!["common.loading"]);
+        Assert.NotNull(live["texts"]!["common.cancel"]);
+        CheckKeys(await Call(path + "bundle/reset?key=common.loading", method: "POST"),
+            "common.cancel", "common.refresh", "custom.onlyDraft");
+        CheckKeys(await Call(path + "bundle/reset", method: "POST"));
+    }
+
     [Fact]
-    public async Task TranslationErrorOptionsRequireLanguageManagement()
+    public async Task TranslationOptionsRequireLanguageManagement()
     {
         const string path = "lang-texts/error-options";
+        const string menus = "lang-texts/menu-options";
         Assert.Equal(ErrorCodes.Unauthorized, (await Call(path, status: 401))["code"]!.ToString());
+        Assert.Equal(ErrorCodes.Unauthorized, (await Call(menus, status: 401))["code"]!.ToString());
         var tenantId = Id(await NewOwner());
         var posId = await CreatePosition();
         foreach (var (account, permission) in new[] { ("reader", "dict.view"), ("translator", "languages.manage") })
@@ -27,8 +80,127 @@ public partial class ApiTests
 
         Token(await Call("auth/login", new { tenantId, account = "reader", password = host.Password }));
         Assert.Equal(ErrorCodes.Forbidden, (await Call(path, status: 403))["code"]!.ToString());
+        Assert.Equal(ErrorCodes.Forbidden, (await Call(menus, status: 403))["code"]!.ToString());
         Token(await Call("auth/login", new { tenantId, account = "translator", password = host.Password }));
         Assert.Equal(ErrorCatalog.All.Count, (await Call(path)).AsArray().Count);
+        await Call("menus", status: 403);
+        Assert.NotEmpty((await Call(menus)).AsArray());
+    }
+
+    [Fact]
+    public async Task TranslationMenusAndLabelsRespectCompanyGrantsEvenWhenSuperAdminIsActing()
+    {
+        using var isolated = new Host();
+        var system = new ApiTests(isolated);
+        using var systemHttp = system.api;
+        using var scope = isolated.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Database>();
+        await system.Login();
+        var catalog = db.Main.Rows<Menu>().ToList();
+        string MenuId(string code) => catalog.Single(m => m.Code == code).Id.ToString();
+        const string options = "lang-texts/menu-options";
+        const string list = "lang-texts?entityName=SysMenu&entityId=";
+        static object Input(string id, string content) => new
+            { entityName = "SysMenu", entityId = id, fieldName = "title", langCode = "en-US", content };
+        var messages = MenuId("messages");
+        var translation = await system.Call("lang-texts", Input(messages, "Message desk"), 201);
+        var detail = "lang-texts/" + Id(translation);
+        var hidden = new Dictionary<string, string>();
+        foreach (var code in new[] { "menus", "home", "dept", "dept.manage" })
+        {
+            var id = MenuId(code);
+            hidden[id] = Id(await system.Call("lang-texts", Input(id, "Hidden " + code), 201));
+        }
+        var companies = new[] { await OpenCompany(isolated, system, db, 1), await OpenCompany(isolated, system, db, 2) };
+        using var sharedHttp = companies[0].Client.api;
+        using var dedicatedHttp = companies[1].Client.api;
+        var dept = await system.Call("menus/" + MenuId("dept"));
+        dept["status"] = 2;
+        await system.Call("menus/" + Id(dept), dept, method: "PUT");
+        system.Language("en-US");
+        var all = (await system.Call(options)).AsArray();
+        Assert.Equal(catalog.OrderBy(m => m.SortNo).ThenBy(m => m.Id).Select(m => m.Id.ToString()), all.Select(m => Id(m!)));
+        Assert.All(all, m => Assert.Equal(new[] { "id", "parentId", "sortNo", "title" }, m!.AsObject().Select(p => p.Key).Order()));
+        foreach (var (client, store) in companies)
+        {
+            await client.Call("menus", status: 403);
+            var before = (await client.Call(options)).AsArray().Select(m => Id(m!)).ToHashSet();
+            Assert.Contains(MenuId("home"), before);
+            Assert.DoesNotContain(MenuId("dept"), before);
+            Assert.DoesNotContain(MenuId("dept.manage"), before);
+            var path = $"tenants/{store.Owner}/feature-grants";
+            var grant = await system.Call(path);
+            var selected = grant["grantedMenuIds"]!.AsArray().Select(x => x!.ToString()).ToArray();
+            var removed = hidden.Keys.Intersect(selected).ToArray();
+            await system.Call(path, new { grantedMenuIds = selected.Except(removed),
+                confirmedRemovedMenuIds = removed, version = Number(grant, "version") }, method: "PUT");
+            client.Language("en-US");
+            var nodes = (await client.Call(options)).AsArray();
+            Assert.Equal(selected.Except(removed).Order(), nodes.Select(m => Id(m!)).Order());
+            var option = nodes.Single(m => Id(m!) == messages)!;
+            Assert.Equal("Message desk", option["title"]!.ToString());
+            Assert.Contains(nodes, m => Id(m!) == option["parentId"]!.ToString());
+            foreach (var (id, textId) in hidden)
+            {
+                Assert.DoesNotContain(nodes, m => Id(m!) == id);
+                Assert.Empty((await client.Call(list + id))["items"]!.AsArray());
+                await client.Call("lang-texts/" + textId, status: 404);
+                await client.Call("lang-texts", Input(id, "No access"), 403);
+            }
+            await client.Call("lang-texts/batch", new
+            {
+                entityName = "SysMenu", entityId = MenuId("home"), fieldName = "title",
+                translations = new[] { new { langCode = "en-US", content = "No access" } }
+            }, 403, "PUT");
+            var localTitle = client == companies[0].Client ? "Shared inbox" : "Dedicated inbox";
+            await client.Call(detail, Input(messages, localTitle), method: "PUT");
+            foreach (var language in RoundTrip)
+            {
+                client.Language(language);
+                var expected = language == "en-US" ? localTitle : "站内消息中心";
+                Assert.Equal(expected, (await client.Call(options)).AsArray().Single(m => Id(m!) == messages)!["title"]!.ToString());
+                var item = Assert.Single((await client.Call(list + messages))["items"]!.AsArray())!;
+                Assert.Equal(expected, item["targetLabel"]!.ToString());
+                Assert.Equal(expected, (await client.Call(detail))["targetLabel"]!.ToString());
+                Assert.Equal(localTitle, item["content"]!.ToString());
+            }
+            Assert.Equal("Message desk", (await system.Call(detail))["targetLabel"]!.ToString());
+            await system.Switch(store.Owner.ToString());
+            Assert.Equal(nodes.Select(m => Id(m!)), (await system.Call(options)).AsArray().Select(m => Id(m!)));
+            Assert.Equal(localTitle, (await system.Call(detail))["targetLabel"]!.ToString());
+            await system.Call("lang-texts/" + hidden[MenuId("menus")], status: 404);
+            await system.Switch("0");
+        }
+    }
+
+    [Fact]
+    public async Task TranslationLabelsResolveDictionaryAndErrorTargetsWithoutIdFallback()
+    {
+        await NewOwner();
+        var type = (await Call("dict-types?keyword=org_type"))["items"]![0]!;
+        var item = (await Call("dict-items?dictTypeId=" + Id(type)))["items"]![0]!;
+        var error = ErrorCatalog.All[ErrorCodes.PageInvalid];
+        (string Entity, string Id, string Field, string Content, string? Chinese, string? English)[] targets =
+        [
+            ("SysDictType", Id(type), "name", "Office types", "组织类型", "Office types"),
+            ("SysDictData", Id(item), "label", "Head office", "集团", "Head office"),
+            ("SysErrorCode", "0", ErrorCodes.PageInvalid, "Page out of range.", error.Chinese, error.English),
+            ("SysDictData", "987654321012345678", "label", "Missing option", null, null),
+            ("CustomEntity", "987654321012345678", "name", "Other", null, null)
+        ];
+        foreach (var (entityName, entityId, fieldName, content, zh, en) in targets)
+        {
+            var saved = await Call("lang-texts", new { entityName, entityId, fieldName, langCode = "en-US", content }, 201);
+            foreach (var language in new[] { "zh-CN", "en-US" })
+            {
+                Language(language);
+                var list = await Call($"lang-texts?entityName={entityName}&entityId={entityId}&fieldName={fieldName}");
+                var row = Assert.Single(list["items"]!.AsArray())!;
+                var detail = await Call("lang-texts/" + Id(saved));
+                Assert.Equal(language == "en-US" ? en : zh, row["targetLabel"]?.ToString());
+                Assert.Equal(row["targetLabel"]?.ToString(), detail["targetLabel"]?.ToString());
+            }
+        }
     }
 
     [Fact]
@@ -39,7 +211,8 @@ public partial class ApiTests
         {
             Language(language);
             var options = (await Call("lang-texts/error-options")).AsArray();
-            Assert.Equal(244, options.Count);
+            Assert.Equal(242, options.Count);
+            Assert.DoesNotContain(options, x => x!["value"]!.ToString() is "MENU_SCOPE_INVALID" or "PLATFORM_TENANT_PROTECTED");
             Assert.Equal(ErrorCatalog.All.Keys.Order(StringComparer.Ordinal), options.Select(o => o!["value"]!.GetValue<string>()));
             var labels = new HashSet<string>(StringComparer.Ordinal);
             foreach (var option in options)
@@ -135,7 +308,7 @@ public partial class ApiTests
     }
 
     [Fact]
-    public async Task ParameterOptionsUseTenantTranslationsOnListDetailSaveAndExport()
+    public async Task ReadOnlyParameterUsesTenantTranslationsWithoutAllowingOverrides()
     {
         await NewOwner(2);
         Language("en-US");
@@ -148,15 +321,15 @@ public partial class ApiTests
         var detail = await Call(path);
         Assert.Equal("Our company", detail["optionLabels"]?["201"]?.ToString());
         detail["defaultValue"] = "201";
-        var saved = await Call(path, detail, method: "PUT");
-        Assert.Equal("201", saved["defaultValue"]!.ToString());
-        Assert.Equal("Our company", saved["optionLabels"]?["201"]?.ToString());
+        var denied = await Call(path, detail, 403, "PUT");
+        Assert.Equal(ErrorCodes.ParameterOverrideForbidden, denied["code"]!.ToString());
+        Assert.Equal("Our company", (await Call(path))["optionLabels"]?["201"]?.ToString());
         using var csv = await api.PostAsJsonAsync("exports/parameters", new { format = "csv", keyword = "org.root_type" });
         csv.EnsureSuccessStatusCode();
         Assert.Contains("Our company", await csv.Content.ReadAsStringAsync());
         await Login();
-        var platform = (await Call("parameters?keyword=org.root_type"))["items"]![0]!;
-        Assert.Equal("Company", platform["optionLabels"]?["201"]?.ToString());
+        var system = (await Call("parameters?keyword=org.root_type"))["items"]![0]!;
+        Assert.Equal("Company", system["optionLabels"]?["201"]?.ToString());
     }
 
     private static async Task<JsonNode> CheckError(HttpResponseMessage response, string language, string code)
@@ -214,8 +387,7 @@ public partial class ApiTests
         await CheckError(await api.PostAsJsonAsync("exports/tenants?format=other", new { }), lang, ErrorCodes.SheetInvalid);
         await CheckError(await api.PostAsJsonAsync("reports/1/query", new { }), lang, ErrorCodes.NotFound);
         await CheckError(await api.PostAsJsonAsync("reports/1/export", new { }), lang, ErrorCodes.NotFound);
-        var tenant = await CreateTenant();
-        await Switch(Id(tenant));
+        await NewOwner();
         await CheckError(await api.GetAsync("org-imports/template?kind=unknown"), lang, ErrorCodes.ImportKindInvalid);
         await CheckError(await api.GetAsync("files/1/download"), lang, ErrorCodes.NotFound);
         await CheckError(await api.GetAsync("tenants"), lang, ErrorCodes.Forbidden);
@@ -230,7 +402,7 @@ public partial class ApiTests
         {
             Language(lang);
             await CheckError(await api.GetAsync("auth/me"), lang, ErrorCodes.Unauthorized);
-            using var login = await api.PostAsJsonAsync("auth/login", new { account = host.PlatformAccount, password = host.Password });
+            using var login = await api.PostAsJsonAsync("auth/login", new { account = host.SuperAccount, password = host.Password });
             login.EnsureSuccessStatusCode();
             Assert.Equal(lang, Assert.Single(login.Content.Headers.ContentLanguage));
             Token((await login.Content.ReadFromJsonAsync<JsonNode>())!["data"]!);
@@ -369,11 +541,15 @@ public partial class ApiTests
         Assert.Equal(en ? "Site title" : "站点标题", parameters["name"]!.ToString());
         Assert.Equal("站点标题", (await Call("parameters/" + Id(parameters)))["name"]!.ToString());
         Assert.Equal(en ? "Dictionaries" : "字典", (await Call("ops/cache/groups"))[0]!["name"]!.ToString());
-        Assert.Equal(en ? "Get tenant overview" : "平台租户概览", (await Call("open-api/endpoints"))[0]!["description"]!.ToString());
+        Assert.Equal(en ? "Get tenant overview" : "系统租户概览", (await Call("open-api/endpoints"))[0]!["description"]!.ToString());
         var groups = (await Call("ops/interface-docs")).AsArray();
         Assert.Contains(groups, group => group!["group"]!.ToString() == "UserAccounts");
         var docs = groups.SelectMany(g => g!["items"]!.AsArray()).ToList();
-        Assert.Equal(462, docs.Count);
+        Assert.Equal(476, docs.Count);
+        var resetRule = Assert.Single(docs, d => d!["path"]!.ToString() == "/api/v1/notification-rules/{businessType}/reset")!;
+        Assert.Equal("POST", resetRule["method"]!.ToString());
+        Assert.Equal("settings.manage", Assert.Single(resetRule["permissions"]!.AsArray())!.ToString());
+        Assert.Equal(en ? "Restore global notification rule" : "恢复全局通知规则。", resetRule["summary"]!.ToString());
         var paths = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!["paths"]!.AsObject();
         var operations = paths.SelectMany(path => path.Value!.AsObject()
             .Where(entry => entry.Key is "get" or "post" or "put" or "patch" or "delete" or "head" or "options" or "trace")
@@ -387,6 +563,10 @@ public partial class ApiTests
         Assert.Equal("GET", errorOptions["method"]!.ToString());
         Assert.Equal("languages.manage", Assert.Single(errorOptions["permissions"]!.AsArray())!.ToString());
         Assert.Equal(en ? "List translatable error messages" : "列出可翻译的错误提示。", errorOptions["summary"]!.ToString());
+        var menuOptions = Assert.Single(docs, d => d!["path"]!.ToString() == "/api/v1/lang-texts/menu-options")!;
+        Assert.Equal("GET", menuOptions["method"]!.ToString());
+        Assert.Equal("languages.manage", Assert.Single(menuOptions["permissions"]!.AsArray())!.ToString());
+        Assert.Equal(en ? "List translatable menus" : "列出可翻译的菜单节点。", menuOptions["summary"]!.ToString());
         var sourceOptions = Assert.Single(docs, d => d!["path"]!.ToString() == "/api/v1/report-datasets/source-options");
         if (en) Assert.Equal("List report dataset sources", sourceOptions!["summary"]!.ToString());
         foreach (var doc in docs)

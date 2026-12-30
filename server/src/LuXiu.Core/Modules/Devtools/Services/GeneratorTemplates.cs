@@ -1,6 +1,6 @@
 namespace LuXiu.Core;
 
-/// <summary>为采用平台审计基类的表生成租户过滤、树约束及主子事务。</summary>
+/// <summary>为采用通用审计基类的表生成租户过滤、树约束及主子事务。</summary>
 public sealed partial class DevelopmentTools
 {
     private static readonly HashSet<string> CommonColumns = typeof(EntityBaseTenant).GetProperties()
@@ -251,7 +251,7 @@ public sealed partial class DevelopmentTools
             namespace {{ns}};
             public sealed class {{entity}}Repository(Access access)
             {
-                public Store Store => {{(tenant ? "access.Current" : "access.Platform ? access.Current : throw Fault.Denied()")}};
+                public Store Store => {{(tenant ? "access.Current" : "access.IsSystem ? access.Current : throw Fault.Denied()")}};
                 public ISugarQueryable<@{{entity}}> Rows() => Store.Rows<@{{entity}}>();
                 {{Storage(input)}}
                 {{(child == null ? "" : Storage(child))}}
@@ -270,7 +270,7 @@ public sealed partial class DevelopmentTools
         files.Add(new(path + ".menu.json", "json", JsonSerializer.Serialize(new
         {
             code = module + "." + entity, routePath = route, title = entity, menuType = "ROUTE",
-            scope = "COMMON", permissionCode = module + ".view",
+            superAdminOnly = false, permissionCode = module + ".view",
             buttons = new[] { new { code = module + "." + entity + ".manage", permissionCode = module + ".manage" } }
         }, JsonSerializerOptions.Web)));
         return new(files.ToArray());

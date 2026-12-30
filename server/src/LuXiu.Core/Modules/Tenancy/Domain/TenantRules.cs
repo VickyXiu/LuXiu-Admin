@@ -1,19 +1,17 @@
 namespace LuXiu.Core;
 
-/// <summary>平台保护和独立数据库隔离规则。</summary>
+/// <summary>企业标识和独立数据库隔离规则。</summary>
 public static class TenantRules
 {
-    /// <summary>平台租户禁止停用、删除或续期。</summary>
+    /// <summary>仅允许操作有效的企业标识。</summary>
     public static void Protect(long id)
     {
-        if (id == Store.Platform) throw new Fault(ErrorCodes.PlatformTenantProtected);
+        if (id <= IWorkspace.SystemId) throw Fault.Missing();
     }
 
     /// <summary>开户后不允许切换隔离模式。</summary>
     public static void Check(Tenant t, TenantInput input)
     {
-        if (t.IsPlatform && (input.Status != 1 || input.ExpireTime != null || input.TenantType != 1 || input.Code != t.Code))
-            throw new Fault(ErrorCodes.PlatformTenantProtected);
         if (input.TenantType is not (1 or 2)) throw new Fault(ErrorCodes.TenantTypeInvalid);
         if (t.Id != 0 && input.TenantType != t.TenantType)
             throw new Fault(ErrorCodes.TenantIsolationChangeNotAllowed);

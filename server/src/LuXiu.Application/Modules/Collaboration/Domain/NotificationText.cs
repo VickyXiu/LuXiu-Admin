@@ -45,7 +45,8 @@ internal static partial class NotificationText
         ];
         if (kind == "TENANT_EXPIRY") variables.Add(new("deadline", en ? "Expiry time (UTC)" : "到期时间（UTC）"));
         return new(kind, channel, language, row?.TitleTemplate ?? title, row?.BodyTemplate ?? body,
-            row?.Enabled ?? true, row?.Remark ?? "", row?.Version ?? 0, row != null && (row.TitleTemplate != title || row.BodyTemplate != body || !row.Enabled || row.Remark != ""), variables.ToArray(), title, body);
+            row?.Enabled ?? true, row?.Remark ?? "", row?.Version ?? 0, row != null && (row.TitleTemplate != title || row.BodyTemplate != body || !row.Enabled || row.Remark != ""), variables.ToArray(), title, body)
+        { Id = row?.Id, IsOverridden = row?.IsOverridden == true };
     }
 
     internal static void Validate(NotificationTemplateView view, string title, string body)

@@ -48,7 +48,7 @@ public partial class ApiTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new Actor(1, "用户", "OTHER"));
         using var scope = host.Services.CreateScope();
         var main = scope.ServiceProvider.GetRequiredService<Database>().Main;
-        Assert.Equal("SYSTEM", main.Get<Tenant>(Store.Platform).CreatedByType);
+        Assert.Equal("SYSTEM", main.Rows<SystemBranding>().Single().CreatedByType);
         Assert.Equal(2, main.Db.Ado.GetInt(host.UseMySql ? """
             SELECT count(*) FROM information_schema.columns
             WHERE table_schema=database() AND table_name='sys_tenant'

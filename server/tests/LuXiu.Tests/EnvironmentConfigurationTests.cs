@@ -142,7 +142,7 @@ public class EnvironmentConfigurationTests
         using var first = host.CreateClient();
         const string branding = "/api/v1/auth/tenant-branding";
         const string login = "/api/v1/auth/login";
-        var input = new { account = host.PlatformAccount, password };
+        var input = new { account = host.SuperAccount, password };
         Assert.True((await first.GetFromJsonAsync<JsonNode>(branding))!["data"]!["captchaEnabled"]!.GetValue<bool>());
         using var missing = await first.PostAsJsonAsync(login, input);
         Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
@@ -166,7 +166,7 @@ public class EnvironmentConfigurationTests
     [InlineData("default")]
     [InlineData("custom")]
     [InlineData("legacy")]
-    public async Task PlatformIdentityIsSeededOnce(string scenario)
+    public async Task SystemIdentityIsSeededOnce(string scenario)
     {
         using var host = new Host();
         var defaults = Files("appsettings.json").GetSection("Bootstrap");
@@ -178,7 +178,7 @@ public class EnvironmentConfigurationTests
             _ => defaults.RequiredText("Account")
         };
         var name = custom ? "林远" : defaults.RequiredText("RealName");
-        var display = new[] { "PlatformName", "PlatformTitle", "PlatformViceTitle", "PlatformWatermark" };
+        var display = new[] { "Title", "ViceTitle", "Watermark" };
         var expected = display.Select(key => custom ? "北辰 " + key : defaults[key] ?? "").ToArray();
         using var first = host.WithWebHostBuilder(b =>
         {
@@ -201,10 +201,10 @@ public class EnvironmentConfigurationTests
             Assert.True(me["isSuperAdmin"]!.GetValue<bool>());
             Assert.True(account == me["account"]!.ToString() && name == me["realName"]!.ToString());
             var brand = (await client.GetFromJsonAsync<JsonNode>("/api/v1/auth/tenant-branding"))!["data"]!;
-            Assert.Equal(expected, new[] { "name", "title", "viceTitle", "watermark" }.Select(k => brand[k]!.ToString()));
+            Assert.Equal(expected, new[] { "title", "viceTitle", "watermark" }.Select(k => brand[k]!.ToString()));
             using var scope = provider.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<Database>();
-            var tenant = db.Main.Get<Tenant>(Store.Platform);
+            var tenant = db.Workspace(Store.System);
             var store = db.For(tenant);
             Assert.Equal(1, store.Rows<User>().Count(u => u.AccountType == 999));
             var user = store.Get<User>(tenant.AdminUserId);
@@ -220,7 +220,7 @@ public class EnvironmentConfigurationTests
         await first.DisposeAsync();
         using var next = host.WithWebHostBuilder(b => b.UseSetting("Bootstrap:Account", Guid.NewGuid().ToString("N"))
             .UseSetting("Bootstrap:RealName", "变更后姓名").UseSetting("Bootstrap:Password", Guid.NewGuid().ToString("N"))
-            .UseSetting("Bootstrap:Gender", "invalid").UseSetting("Bootstrap:PlatformName", ""));
+            .UseSetting("Bootstrap:Gender", "invalid").UseSetting("Bootstrap:Title", ""));
         using var restarted = next.CreateClient();
         var after = await Check(next.Services, restarted);
         Assert.Equal(before.Id, after.Id);
@@ -228,7 +228,7 @@ public class EnvironmentConfigurationTests
     }
 
     [Fact]
-    public void InvalidBootstrapDoesNotLeavePartialPlatformRecords()
+    public void InvalidBootstrapDoesNotLeavePartialSystemRecords()
     {
         using var host = new Host();
         using var first = host.WithWebHostBuilder(b => b.UseSetting("Database:Initialization:InitializeSeedData", "false"));
@@ -237,14 +237,14 @@ public class EnvironmentConfigurationTests
         var db = scope.ServiceProvider.GetRequiredService<Database>();
         var init = scope.ServiceProvider.GetRequiredService<Bootstrap>();
         cfg["Database:Initialization:InitializeSeedData"] = "true";
-        var users = db.For(new Tenant { Id = Store.Platform, TenantType = 1 });
+        var users = db.Main;
         foreach (var (field, bad) in new (string, string?)[]
         {
-            ("Account", null), ("RealName", " "), ("Password", ""), ("PlatformName", null),
+            ("Account", null), ("RealName", " "), ("Password", ""),
             ("Account", "bad/value"), ("Gender", "3"), ("Email", "invalid"), ("Phone", "*****"),
             ("Avatar", new string('a', 513)), ("NickName", new string('a', 65)),
-            ("PlatformTitle", new string('a', 121)), ("PlatformViceTitle", new string('a', 181)),
-            ("PlatformWatermark", new string('a', 121))
+            ("Title", new string('a', 121)), ("ViceTitle", new string('a', 181)),
+            ("Watermark", new string('a', 121))
         })
         {
             var key = "Bootstrap:" + field;
@@ -253,7 +253,8 @@ public class EnvironmentConfigurationTests
             var error = Assert.Throws<InvalidOperationException>(init.Initialize);
             Assert.Contains("Bootstrap__" + field, error.Message);
             Assert.DoesNotContain(host.Password, error.Message);
-            Assert.False(db.Main.Rows<Tenant>().Any(t => t.Id == Store.Platform));
+            Assert.False(db.Main.Rows<Tenant>().Any());
+            Assert.False(db.Main.Rows<SystemBranding>().Any());
             Assert.Equal(0, users.Rows<User>().Count());
             Assert.Equal(0, db.Main.Rows<Parameter>().Count());
             cfg[key] = value;
@@ -261,8 +262,8 @@ public class EnvironmentConfigurationTests
         using var clean = first.Services.CreateScope();
         clean.ServiceProvider.GetRequiredService<Bootstrap>().Initialize();
         var reloaded = clean.ServiceProvider.GetRequiredService<Database>();
-        var platform = reloaded.Main.Get<Tenant>(Store.Platform);
-        Assert.Equal(1, reloaded.For(platform).Rows<User>().Count(u => u.AccountType == 999));
+        var system = reloaded.Workspace(Store.System);
+        Assert.Equal(1, reloaded.For(system).Rows<User>().Count(u => u.AccountType == 999));
         Assert.Equal(102, reloaded.Main.Rows<Parameter>().Count());
     }
 
@@ -276,7 +277,7 @@ public class EnvironmentConfigurationTests
             "LogArchive:MaxRunSeconds", "Notice:BatchSize", "ParameterSeed", "LogArchive:InitialPolicy", "Notifications:InitialRule", "OpenApi",
             "Tenants:ReminderDays", "Tenants:ReminderChannel", "Localization:DefaultLanguageCode",
             "Localization:DefaultLanguageName", "Localization:DefaultLanguageDirection", "Bootstrap:Gender",
-            "Bootstrap:PlatformViceTitle", "Bootstrap:PlatformWatermark", "Bootstrap:NickName", "Bootstrap:Phone",
+            "Bootstrap:ViceTitle", "Bootstrap:Watermark", "Bootstrap:NickName", "Bootstrap:Phone",
             "Bootstrap:Email", "Bootstrap:Avatar" })
             Assert.False(settings.GetSection(path).Exists(), path);
 
@@ -284,8 +285,8 @@ public class EnvironmentConfigurationTests
         using var scope = host.Services.CreateScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<Database>();
-        var platform = db.Main.Get<Tenant>(Store.Platform);
-        services.GetRequiredService<Access>().Load(db.For(platform).Get<User>(platform.AdminUserId), platform);
+        var system = db.Workspace(Store.System);
+        services.GetRequiredService<Access>().Load(db.For(system).Get<User>(system.AdminUserId), system);
         var parameters = services.GetRequiredService<Parameters>();
         var rows = db.Main.Rows<Parameter>().ToList().ToDictionary(p => p.Code);
         Assert.Equal(102, rows.Count);
@@ -315,11 +316,15 @@ public class EnvironmentConfigurationTests
         Assert.Equal((90, 30, 90, 30), (policy.AuditRetentionDays, policy.RuntimeRetentionDays, policy.OpenApiRetentionDays, policy.TaskRetentionDays));
         var api = db.Main.Rows<OpenDefaults>().First();
         Assert.Equal((300, 90, 1440, 3, 100), (api.RateLimitPerMin, api.KeyLifetimeDays, api.IdempotencyMinutes, api.RetryLimit, api.BatchLimit));
-        Assert.All(services.GetRequiredService<NotificationRules>().List(), rule =>
+        var rules = services.GetRequiredService<NotificationRules>().List();
+        Assert.Equal(NotificationPolicy.Types, rules.Select(rule => rule.BusinessType));
+        Assert.All(rules, rule =>
         {
-            Assert.True(rule.Enabled);
-            Assert.True(rule.InboxEnabled);
-            Assert.Equal(3, rule.DailyReminderLimit);
+            Assert.True(rule.Enabled && rule.InboxEnabled);
+            Assert.Equal(rule.BusinessType == "TENANT_EXPIRY", rule.EmailEnabled);
+            Assert.False(rule.WebhookEnabled || rule.HasWebhookUrl || rule.ReminderEnabled);
+            Assert.Equal((0, 24, "Asia/Shanghai", 60, 3), (rule.WorkdayStartHour, rule.WorkdayEndHour,
+                rule.TimeZoneId, rule.ReminderIntervalMinutes, rule.DailyReminderLimit));
         });
     }
 
@@ -337,8 +342,8 @@ public class EnvironmentConfigurationTests
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<Database>();
         var cfg = services.GetRequiredService<IConfiguration>();
-        var platform = db.Main.Get<Tenant>(Store.Platform);
-        services.GetRequiredService<Access>().Load(db.For(platform).Get<User>(platform.AdminUserId), platform);
+        var system = db.Workspace(Store.System);
+        services.GetRequiredService<Access>().Load(db.For(system).Get<User>(system.AdminUserId), system);
         var parameters = services.GetRequiredService<Parameters>();
         Parameter Row(string code) => db.Main.Rows<Parameter>().First(p => p.Code == code);
         Assert.Equal("区域门户", Row("site.title").DefaultValue);
@@ -351,10 +356,13 @@ public class EnvironmentConfigurationTests
         var rules = services.GetRequiredService<NotificationRules>();
         var kind = NotificationPolicy.Types.First();
         Assert.Throws<Fault>(() => rules.Save(kind, new RuleInput()));
-        var saved = rules.List().Single(rule => rule.BusinessType == kind);
-        Assert.Equal(6, saved.DailyReminderLimit);
-        cfg["LogArchive:InitialPolicy:AuditRetentionDays"] = "121";
+        var saved = db.Main.Rows<NotificationRule>().Single(rule => rule.BusinessType == kind);
+        Assert.Equal(5, rules.List().Length);
+        Assert.All(rules.List(), rule => Assert.Equal(6, rule.DailyReminderLimit));
+        saved.DailyReminderLimit = 7;
+        db.Main.Save(saved, saved.Version);
         cfg["Notifications:InitialRule:DailyReminderLimit"] = "8";
+        cfg["LogArchive:InitialPolicy:AuditRetentionDays"] = "121";
         var cap = Row("pagination.max_size");
         parameters.Save(cap.Id, new ParameterInput(cap.Code, cap.Name, cap.GroupCode, cap.ValueType, "41", cap.IsTenantOverridable, cap.IsSecret, Version: cap.Version));
         Assert.Equal("41", parameters.Override(ParameterSeed.PageSize, new OverrideValue("58")).EffectiveValue);
@@ -377,8 +385,9 @@ public class EnvironmentConfigurationTests
         bootstrap.Initialize();
         Assert.Equal("区域门户", Row("site.title").DefaultValue);
         Assert.Equal(93, db.Main.Rows<LogArchiveSetting>().First().AuditRetentionDays);
-        Assert.Equal(6, rules.List().Single(r => r.BusinessType == kind).DailyReminderLimit);
-        Assert.All(rules.List().Where(r => r.BusinessType != kind), r => Assert.Equal(6, r.DailyReminderLimit));
+        var existingRules = rules.List();
+        Assert.Equal(5, existingRules.Length);
+        Assert.All(existingRules, r => Assert.Equal(r.BusinessType == kind ? 7 : 6, r.DailyReminderLimit));
         Assert.Equal("7", Row(ParameterSeed.Attempts).DefaultValue);
         Assert.Equal("32", Row(ParameterSeed.PageSize).DefaultValue);
         Assert.Equal(32, parameters.DefaultPageSize(100));
@@ -575,7 +584,7 @@ public class EnvironmentConfigurationTests
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         using var second = await http.GetAsync("/api/v1/auth/captcha");
         Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
-        var log = new AuditLog { TenantId = Store.Platform, Id = Yitter.IdGenerator.YitIdHelper.NextId(), LogType = "RUNTIME",
+        var log = new AuditLog { TenantId = Store.System, Id = Yitter.IdGenerator.YitIdHelper.NextId(), LogType = "RUNTIME",
             CreatedAt = DateTime.UtcNow, TraceId = Guid.NewGuid().ToString("N"), StatusCode = 500 };
         var spool = server.Services.GetRequiredService<RuntimeLogSpool>();
         spool.Enqueue(log);
@@ -591,7 +600,7 @@ public class EnvironmentConfigurationTests
     }
 
     [Fact]
-    public void ReadOnlyStartupChecksMigrationsAndColumnsWithoutWrites()
+    public void ReadOnlyStartupChecksStructureWithoutWrites()
     {
         using var host = new Host();
         using var scope = host.Services.CreateScope();
@@ -599,7 +608,7 @@ public class EnvironmentConfigurationTests
         var config = provider.GetRequiredService<IConfiguration>();
         var db = provider.GetRequiredService<Database>().Main;
         var bootstrap = provider.GetRequiredService<Bootstrap>();
-        var count = db.Rows<SchemaMigration>().Count();
+        var count = db.Db.DbMaintenance.GetTableInfoList(false).Count;
         config["Database:Initialization:AutoUpgrade"] = "false";
         var writes = new List<string>();
         db.Db.Aop.OnLogExecuting = (sql, _) =>
@@ -609,13 +618,11 @@ public class EnvironmentConfigurationTests
         };
         bootstrap.Initialize();
         Assert.Empty(writes);
-        Assert.Equal(count, db.Rows<SchemaMigration>().Count());
+        Assert.Equal(count, db.Db.DbMaintenance.GetTableInfoList(false).Count);
         db.Db.Ado.ExecuteCommand("ALTER TABLE sys_audit_log DROP COLUMN duration_ms");
         Assert.Equal(ErrorCodes.MigrationConflict, Assert.Throws<Fault>(bootstrap.Initialize).Code);
         config["Database:StartupCheck:CheckTableStructure"] = "false";
         bootstrap.Initialize();
-        db.Db.Ado.ExecuteCommand("DELETE FROM sys_schema_migration WHERE version='20261216_009'");
-        Assert.Equal(ErrorCodes.MigrationConflict, Assert.Throws<Fault>(bootstrap.Initialize).Code);
     }
 
 
@@ -634,7 +641,7 @@ public class EnvironmentConfigurationTests
             Assert.Equal("+00:00", main.Db.Ado.GetString("SELECT @@session.time_zone"));
             Assert.Equal("+00:00", main.Db.Ado.GetString("SELECT @@session.time_zone"));
         }
-        Assert.NotEmpty(main.Rows<SchemaMigration>().ToList());
+        Assert.True(main.Db.DbMaintenance.IsAnyTable("sys_user", false));
     }
 
 

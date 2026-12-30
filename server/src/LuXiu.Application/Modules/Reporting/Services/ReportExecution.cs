@@ -7,7 +7,7 @@ public sealed partial class Reports
 {
     internal int Limit(string code) => settings.Limit(code);
 
-    /// <summary>解析平台和企业策略，并以平台预算为上限。</summary>
+    /// <summary>解析全局和企业策略，并以全局预算为上限。</summary>
     public ReportLimits Limits()
     {
         var source = Limit("report.max_source_rows");

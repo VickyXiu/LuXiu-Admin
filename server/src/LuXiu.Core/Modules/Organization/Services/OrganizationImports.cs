@@ -6,7 +6,7 @@ namespace LuXiu.Core;
 
 /// <summary>组织和员工 Excel 与 CSV 导入。</summary>
 public sealed class OrganizationImports(Access access, Organizations orgs, Users users, ImportCache cache,
-    IErrorMessageLocalizer messages, Parameters parameters, PlatformSettings settings, AccountLinks links)
+    IErrorMessageLocalizer messages, Parameters parameters, RuntimeSettings settings, AccountLinks links)
 {
     private int Limit => settings.Number("excel.import.max_rows");
     private Store Store => access.Current;

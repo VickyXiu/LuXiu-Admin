@@ -58,7 +58,7 @@ public sealed class Host : WebApplicationFactory<Program>
         config.Pooling = true;
         return config.ConnectionString;
     }
-    public string PlatformAccount => Services.GetRequiredService<IConfiguration>()["Bootstrap:Account"]!;
+    public string SuperAccount => Services.GetRequiredService<IConfiguration>()["Bootstrap:Account"]!;
     public readonly string RedisNamespace = "luxiu:isolated:" + Guid.NewGuid().ToString("N");
     private readonly string signing = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
     private int redisPort;
@@ -86,7 +86,8 @@ public sealed class Host : WebApplicationFactory<Program>
             .UseSetting("Database:Initialization:AutoUpgrade", "true")
             .UseSetting("DataSource:DbType", "2")
             .UseSetting("DataSource:Url", $"Data Source={Path.Combine(Root, "main.db")};Pooling=False;Default Timeout=10")
-            .UseSetting("Bootstrap:Password", Password).UseSetting("Redis:InMemory", "true");
+            .UseSetting("Bootstrap:Password", Password).UseSetting("Redis:InMemory", "true")
+            .UseSetting("Redis:Namespace", RedisNamespace);
         if (UseMySql)
         {
             var db = new MySqlConnectionStringBuilder(main ??= NewDatabase(CreateMainOnStartup));
@@ -102,8 +103,7 @@ public sealed class Host : WebApplicationFactory<Program>
             redisPort = port;
             builder.UseSetting("Redis:InMemory", "false").UseSetting("Redis:Connection", "")
                 .UseSetting("Redis:Host", "127.0.0.1").UseSetting("Redis:Port", port.ToString())
-                .UseSetting("Redis:Username", "").UseSetting("Redis:Password", "")
-                .UseSetting("Redis:Namespace", RedisNamespace);
+                .UseSetting("Redis:Username", "").UseSetting("Redis:Password", "");
         }
 
         // 在 Bootstrap 建表前核对最终生效的配置，避免环境变量或旧连接串把测试引向固定库。
@@ -132,7 +132,7 @@ public sealed class Host : WebApplicationFactory<Program>
             }
             else Assert.Equal(Path.Combine(Root, "main.db"), new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(resolved).DataSource);
             Assert.Equal(redisPort == 0, cfg.GetValue<bool>("Redis:InMemory"));
-            if (redisPort != 0) Assert.Equal(RedisNamespace, cfg["Redis:Namespace"]);
+            Assert.Equal(RedisNamespace, cfg["Redis:Namespace"]);
         });
     }
 
@@ -222,14 +222,14 @@ public partial class ApiTests : IClassFixture<Host>
 
     private void Token(JsonNode data) => api.DefaultRequestHeaders.Authorization =
         new("Bearer", data["accessToken"]!.ToString());
-    private async Task Login() => Token(await Call("auth/login", new { account = host.PlatformAccount, password = host.Password }));
+    private async Task Login() => Token(await Call("auth/login", new { account = host.SuperAccount, password = host.Password }));
 
     [Fact]
     public async Task LoginLogoutAndOpenApi()
     {
         await Call("auth/me", status: 401);
         await Login();
-        Assert.Equal("100000000000000", (await Call("auth/me"))["tenant"]!["id"]!.GetValue<string>());
+        Assert.Equal("0", (await Call("auth/me"))["tenant"]!["id"]!.GetValue<string>());
         await Call("auth/logout", new { });
         await Call("auth/me", status: 401);
         var document = await api.GetStringAsync("/swagger/v1/swagger.json");
@@ -257,9 +257,9 @@ public partial class ApiTests : IClassFixture<Host>
         using var client = probe.api;
         Host.SetParameter(isolated.Services, "pagination.max_size", "41");
         await probe.Login();
-        var platform = await probe.Call("auth/me");
-        var platformId = Id(platform["tenant"]!);
-        var brand = platform["tenant"]!["title"]!.ToString();
+        var system = await probe.Call("auth/me");
+        var systemId = Id(system["tenant"]!);
+        var brand = system["tenant"]!["title"]!.ToString();
         var a = await probe.CreateTenant();
         var b = await probe.CreateTenant(2);
 
@@ -284,10 +284,10 @@ public partial class ApiTests : IClassFixture<Host>
         await Update(ParameterSeed.SiteTitle, "全局门户");
         await Update(ParameterSeed.PageSize, "26");
         Assert.Equal(brand, (await probe.Call("auth/tenant-branding"))["title"]!.ToString());
-        await Change(a, platform["siteTitle"]!.ToString(), Number(platform, "defaultPageSize"));
+        await Change(a, "全局门户", 26);
         await probe.OverridePolicy("site.title", "企业门户");
         await probe.OverridePolicy("pagination.defaultSize", "72");
-        await probe.OverridePolicy("login.maxAttempts", "2");
+        await probe.OverridePolicy("login.maxAttempts", "2", 403);
         var first = await probe.Call("auth/me");
         Assert.Equal("", first["tenant"]!["title"]!.ToString());
         Assert.Equal("企业门户", first["siteTitle"]!.ToString());
@@ -301,40 +301,42 @@ public partial class ApiTests : IClassFixture<Host>
         var owner = client.DefaultRequestHeaders.Authorization;
         client.DefaultRequestHeaders.Authorization = null;
         Assert.Equal("企业门户", (await probe.Call("auth/tenant-branding?host=" + a["host"]))["title"]!.ToString());
-        Assert.Equal(platform["siteTitle"]!.ToString(), (await probe.Call("auth/tenant-branding?host=" + b["host"]))["title"]!.ToString());
+        Assert.Equal("全局门户", (await probe.Call("auth/tenant-branding?host=" + b["host"]))["title"]!.ToString());
         var employee = await probe.Call("auth/login", new { account, tenantId = Id(a), password = isolated.Password });
         probe.Token(employee);
         Assert.Equal("企业门户", employee["user"]!["siteTitle"]!.ToString());
         Assert.Equal(41, Number(await probe.Call("auth/me"), "defaultPageSize"));
         await probe.Call("parameters", status: 403);
         client.DefaultRequestHeaders.Authorization = owner;
-        await Change(b, platform["siteTitle"]!.ToString(), Number(platform, "defaultPageSize"));
+        await Change(b, "全局门户", 26);
         await probe.OverridePolicy("site.title", "独立门户");
-        await probe.Switch(platformId);
+        await probe.Switch(systemId);
         await Update(ParameterSeed.SiteTitle, "调整后门户");
         await Update(ParameterSeed.PageSize, "23");
         await Change(a, "企业门户", 41);
         var restored = await probe.Call("auth/me");
         Assert.Equal("企业门户", restored["siteTitle"]!.ToString());
         Assert.Equal(41, Number(restored, "defaultPageSize"));
-        await Change(b, "独立门户", Number(platform, "defaultPageSize"));
+        await Change(b, "独立门户", 23);
     }
 
     [Fact]
-    public async Task PlatformProtectionAndOptimisticRenewal()
+    public async Task SystemWorkspaceIsNotATenantAndRenewalUsesOptimisticConcurrency()
     {
         await Login();
-        var platform = (await Call("auth/me"))["tenant"]!;
-        await Call($"tenants/{Id(platform)}/status", new { status = 2 }, 409, "PUT");
-        await Call($"tenants/{Id(platform)}", status: 409, method: "DELETE");
+        var me = await Call("auth/me");
+        Assert.True(me["isSuperAdmin"]!.GetValue<bool>());
+        Assert.Equal("0", me["tenantId"]!.ToString());
+        Assert.Null(me["actingTenant"]);
+        await Call("tenants/0/status", new { status = 2 }, 404, "PUT");
+        await Call("tenants/0", status: 404, method: "DELETE");
         var t = await CreateTenant();
-        foreach (var (tenant, expected) in new[] { (platform, true), (t, false) })
-        {
-            var page = await Call("tenants?keyword=" + tenant["code"]);
-            var item = page["items"]!.AsArray().Single(row => Id(row!) == Id(tenant))!;
-            Assert.Equal(expected, item["isPlatform"]!.GetValue<bool>());
-            Assert.Equal(expected, (await Call("tenants/" + Id(tenant)))["isPlatform"]!.GetValue<bool>());
-        }
+        var page = await Call("tenants?keyword=" + t["code"]);
+        var item = Assert.Single(page["items"]!.AsArray())!;
+        Assert.Equal(Id(t), Id(item));
+        Assert.Null(item["isPlatform"]);
+        Assert.Null((await Call("tenants/" + Id(t)))["isPlatform"]);
+        Assert.DoesNotContain((await Call("auth/tenants")).AsArray(), row => Id(row!) == "0");
         var brand = await Call("auth/tenant-branding?host=" + t["host"]);
         Assert.Equal(Id(t), brand["tenantId"]!.ToString());
         var change = new { expireTime = DateTimeOffset.UtcNow.AddYears(1), version = 0 };
@@ -366,18 +368,18 @@ public partial class ApiTests : IClassFixture<Host>
         await Call("auth/me", status: 401);
         api.DefaultRequestHeaders.Authorization = current;
         Assert.Equal(builtinCodes.Length, Number(await Call("dict-types"), "total"));
-        await Call("dict-types/" + type, status: 404);
-        type = Id((await Call("dict-types?keyword=org_type"))["items"]![0]!);
+        Assert.Equal(type, Id(await Call("dict-types/" + type)));
+        Assert.Equal(type, Id((await Call("dict-types?keyword=org_type"))["items"]![0]!));
         var item = await Call("dict-items", new { ownerScope = "TENANT", isDefault = false, orderNo = 0, status = 1, dictTypeId = type, label = "业务线", value = "601", extData = "{}" }, 201);
         Assert.Equal(6, (await Call("dicts/all"))["org_type"]!.AsArray().Count);
         await Switch(Id(other));
         Assert.Equal(5, (await Call("dicts/all"))["org_type"]!.AsArray().Count);
         await Call("dict-items/" + Id(item), status: 404);
-        await Call("tenants", status: 403);
+        await Call("tenants");
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Database>();
         var target = long.Parse(Id(other));
-        Assert.True(db.For(db.Main.Get<Tenant>(long.Parse(Id(t)))).Rows<AuditLog>().Any(a => a.Action == "CHANGE_TENANT" && a.TargetTenantId == target && a.StatusCode == 200));
+        Assert.True(db.For(target).Rows<AuditLog>().Any(a => a.Action == "CHANGE_TENANT" && a.TargetTenantId == target && a.OperatorId == SystemBranding.AdministratorId && a.StatusCode == 200));
     }
     private static IEnumerable<JsonNode> Flatten(JsonNode tree)
     {
@@ -425,16 +427,16 @@ public partial class ApiTests : IClassFixture<Host>
     public async Task BoundGrantsAndEmployeePassword()
     {
         await Login();
-        var platformMenu = Id(Flatten(await Call("menus/my")).First(m => m["scope"]!.ToString() == "PLATFORM"));
+        var systemMenu = Id(Flatten(await Call("menus/my")).First(m => m["superAdminOnly"]!.GetValue<bool>()));
         var t = await CreateTenant();
         var tenantId = Id(t);
         Token(await Call("auth/login", new { account = "owner", password = t["initialPassword"]!.ToString(), tenantId }));
         await Call("roles", status: 403);
         Token(await Call("account/password", new { newPassword = host.Password }, method: "PUT"));
         var tree = Flatten(await Call("roles/grantable-menus")).ToList();
-        Assert.DoesNotContain(tree, x => x["scope"]!.ToString() == "PLATFORM");
-        await Call("roles", new { dataScope = 4, sortNo = 0, status = 1, code = "bad", name = "角色", menuIds = new[] { platformMenu } }, 403);
-        await Call("roles", new { dataScope = 4, sortNo = 0, status = 1, code = "bad", name = "角色", permissionCodes = new[] { "platform.tenants.manage" } }, 403);
+        Assert.DoesNotContain(tree, x => x["superAdminOnly"]!.GetValue<bool>());
+        await Call("roles", new { dataScope = 4, sortNo = 0, status = 1, code = "bad", name = "角色", menuIds = new[] { systemMenu } }, 403);
+        await Call("roles", new { dataScope = 4, sortNo = 0, status = 1, code = "bad", name = "角色", permissionCodes = new[] { "system.tenants.manage" } }, 403);
         await Call("dict-types/1000001", status: 404, method: "DELETE");
         var dept = Id(await Call("orgs", new { parentId = 0L, orgType = "301", status = 1, sortNo = 0, code = "rd", name = "研发中心" }, 201));
         var pos = Id(await Call("positions", new { sortNo = 0, status = 1, code = "mgr", name = "经理" }, 201));
@@ -457,7 +459,7 @@ public partial class ApiTests : IClassFixture<Host>
         Assert.Single(rows);
         Assert.Equal("138****8000", rows[0]!["phone"]!.ToString());
         await Call("roles", status: 403);
-        await Call("auth/change-tenant", new { tenantId = "100000000000000" }, 403);
+        await Call("auth/change-tenant", new { tenantId = "0" }, 403);
         var employeeAuth = api.DefaultRequestHeaders.Authorization;
         api.DefaultRequestHeaders.Authorization = previous;
         Assert.NotNull((await Call("users/" + userId + "/reset-password", new { }))["temporaryPassword"]);
@@ -567,20 +569,20 @@ public partial class ApiTests : IClassFixture<Host>
         var bootstrap = scope.ServiceProvider.GetRequiredService<Bootstrap>();
         var db = scope.ServiceProvider.GetRequiredService<Database>();
         var menuCount = db.Main.Rows<Menu>().Count();
-        var privateTypes = db.For(db.Main.Get<Tenant>(long.Parse(Id(t)))).Rows<DictType>().Where(d => d.TenantId != Store.Platform).ToList()
+        var privateTypes = db.For(db.Main.Get<Tenant>(long.Parse(Id(t)))).Rows<DictType>().Where(d => d.TenantId != Store.System).ToList()
             .Select(t => (t.Id, t.TenantId, t.Code)).Order().ToArray();
         bootstrap.Initialize();
         Assert.Equal(menuCount, db.Main.Rows<Menu>().Count());
         Assert.Equal(new Dictionaries().HasData().Select(d => d.Code).Order(),
-            db.Main.Rows<DictType>().Where(t => t.TenantId == Store.Platform && t.SysFlag == "Y")
+            db.Main.Rows<DictType>().Where(t => t.TenantId == Store.System && t.SysFlag == "Y")
                 .Select(t => t.Code).ToList().Order());
-        Assert.Equal(privateTypes, db.For(db.Main.Get<Tenant>(long.Parse(Id(t)))).Rows<DictType>().Where(d => d.TenantId != Store.Platform).ToList()
+        Assert.Equal(privateTypes, db.For(db.Main.Get<Tenant>(long.Parse(Id(t)))).Rows<DictType>().Where(d => d.TenantId != Store.System).ToList()
             .Select(t => (t.Id, t.TenantId, t.Code)).Order().ToArray());
         Assert.Equal(new Dictionaries().HasData().Sum(group => group.Options.Length), db.Main.Rows<DictItem>().Count());
     }
 
     [Fact]
-    public async Task EditDbAndMenuOverrides()
+    public async Task EditDatabasePreservesCredentialsAndSharesTheGlobalMenu()
     {
         await Login();
         var tenant = await CreateTenant(2);
@@ -590,15 +592,14 @@ public partial class ApiTests : IClassFixture<Host>
             tenantType = 2, dbType = host.UseMySql ? 0 : 2, connection = "", slaveConnections = "", version = 0 }, method: "PUT");
         Assert.Equal("******", updated["connection"]!.ToString());
         var page = await Call("menus", new { visible = true, keepAlive = false, affixTab = false, parentId = 0L, sortNo = 0, status = 1, code = "learn", title = "学习", menuType = "ROUTE",
-            scope = "COMMON", routePath = "/learn" }, 201);
+            superAdminOnly = false, routePath = "/learn" }, 201);
         var menuId = Id(page);
         await Call("menus/" + menuId, new { visible = true, keepAlive = false, affixTab = false, parentId = 0L, sortNo = 0, status = 1, code = "learn", title = "学习资料", menuType = "ROUTE",
-            scope = "COMMON", routePath = "/learn", version = 0 }, method: "PUT");
+            superAdminOnly = false, routePath = "/learn", version = 0 }, method: "PUT");
         await Switch(tenantId);
-        await Call("menus/" + menuId, status: 404);
-        await Call("menus", new { visible = true, keepAlive = false, affixTab = false, parentId = 0L, sortNo = 0, status = 1, code = "learn", title = "专业培训", menuType = "ROUTE", scope = "COMMON", routePath = "/learn" }, 201);
-        Assert.Contains(Flatten(await Call("menus/my")), x => x["title"]!.ToString() == "专业培训");
-        await Switch(Store.Platform.ToString());
+        Assert.Equal("学习资料", (await Call("menus/" + menuId))["title"]!.ToString());
+        Assert.Contains(Flatten(await Call("menus/my")), x => Id(x) == menuId);
+        await Switch(Store.System.ToString());
         await Call("menus/" + menuId, method: "DELETE");
         await Call("menus/" + menuId, status: 404);
     }
@@ -650,7 +651,7 @@ public partial class ApiTests : IClassFixture<Host>
         await Call("dict-items/" + Id(item), status: 409, method: "DELETE");
         await Call("orgs/" + org, method: "DELETE");
         await Call("dict-items/" + Id(item), method: "DELETE");
-        await Switch(Store.Platform.ToString());
+        await Switch(Store.System.ToString());
         await Call("tenants/" + id + "/status", new { status = 2, version = 0 }, method: "PUT");
         await Call("auth/change-tenant", new { tenantId = id }, 403);
         await Call("tenants/" + id, method: "DELETE");

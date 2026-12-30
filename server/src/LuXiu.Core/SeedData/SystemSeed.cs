@@ -1,8 +1,27 @@
 namespace LuXiu.Core;
 
-/// <summary>仅在平台租户不存在时解析首次初始化资料。身份、主键及安全状态由系统决定。</summary>
-public sealed class PlatformSeed(IConfigurationSection settings)
+/// <summary>仅在宿主品牌不存在时解析首次初始化资料。身份、主键及安全状态由系统决定。</summary>
+[SeedOrder(20)]
+public sealed class SystemSeed(IConfiguration cfg) : IModuleSeed
 {
+    private readonly IConfigurationSection settings = cfg.GetSection("Bootstrap");
+
+    /// <summary>创建宿主品牌、根组织及超管账号。</summary>
+    public void Apply(Store main)
+    {
+        if (main.Rows<SystemBranding>().Any()) return;
+        IWorkspace site = main.Add(new SystemBranding
+        {
+            Id = SeedId.For<SystemBranding>("system"),
+            Title = Read("Title", value => Optional(value, 120)),
+            ViceTitle = Read("ViceTitle", value => Optional(value, 180)),
+            Watermark = Read("Watermark", value => Optional(value, 120))
+        });
+        var user = CreateAdmin(site, Parameters.MinPassword(main, cfg));
+        user.OrgId = main.Add(TenantService.CreateRoot(main, cfg, site)).Id;
+        main.Add(user);
+    }
+
     private T Read<T>(string key, Func<string?, T> validate)
     {
         try { return validate(settings[key]); }
@@ -12,18 +31,7 @@ public sealed class PlatformSeed(IConfigurationSection settings)
         }
     }
 
-    /// <summary>按租户资料的长度限制构造平台租户。</summary>
-    public Tenant CreateTenant() => new()
-    {
-        Id = Store.Platform, TenantType = 1, Status = (int)CommonStatusEnum.Enabled, Code = "platform", AdminUserId = Store.Platform + 1,
-        Name = Read("PlatformName", value => Required(value, 100)),
-        Title = Read("PlatformTitle", value => Optional(value, 120)),
-        ViceTitle = Read("PlatformViceTitle", value => Optional(value, 180)),
-        Watermark = Read("PlatformWatermark", value => Optional(value, 120))
-    };
-
-    /// <summary>校验初始账号和资料，生成密码哈希。配置错误只提示键名和错误码。</summary>
-    public User CreateAdmin(Tenant tenant, int minimum)
+    private User CreateAdmin(IWorkspace tenant, int minimum)
     {
         var user = new User
         {

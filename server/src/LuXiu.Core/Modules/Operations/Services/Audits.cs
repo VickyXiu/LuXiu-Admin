@@ -10,15 +10,15 @@ public sealed class Audits(Database db, Access access)
     {
         if (q.LogType is not (null or "" or "LOGIN" or "OPERATION" or "RUNTIME") || q.From > q.To)
             throw new Fault(ErrorCodes.AuditFilterInvalid);
-        if (q.Realm is not (null or "" or "TENANT" or "PLATFORM") || q.Source is not (null or "" or "LIVE" or "ARCHIVE" or "ALL"))
+        if (q.Realm is not (null or "" or "TENANT" or "SYSTEM") || q.Source is not (null or "" or "LIVE" or "ARCHIVE" or "ALL"))
             throw new Fault(ErrorCodes.AuditFilterInvalid);
         var reveal = q is ExportQuery { FullIp: true };
         if (reveal) access.Require("audit.ip");
         var own = access.Tenant.Id;
         var rows = db.Context.Rows<AuditLog>()
-            .WhereIF(!access.Platform, x => x.TenantId == own)
-            .WhereIF(q.Realm == "TENANT", x => x.TenantId != Store.Platform && x.TenantId > 0)
-            .WhereIF(q.Realm == "PLATFORM", x => x.TenantId == Store.Platform || x.TenantId == 0)
+            .WhereIF(!access.IsSystem, x => x.TenantId == own)
+            .WhereIF(q.Realm == "TENANT", x => x.TenantId > Store.System)
+            .WhereIF(q.Realm == "SYSTEM", x => x.TenantId == Store.System)
             .WhereIF(q.Success == true, x => x.StatusCode < 400)
             .WhereIF(q.Success == false, x => x.StatusCode >= 400)
             .WhereIF(q.StatusCode.HasValue, x => x.StatusCode == q.StatusCode)
@@ -73,9 +73,9 @@ public sealed class Audits(Database db, Access access)
     private void PrepareForDisplay(List<AuditLog> logs, bool reveal = false, bool export = false,
         List<ScheduledTaskLog>? tasks = null)
     {
-        // 企业导出只解析当前已可见的租户，平台可额外解析获准查看的目标租户。
+        // 企业导出只解析当前已可见的租户，系统管理员可额外解析获准查看的目标租户。
         IEnumerable<long>? targets = export ? [] : null;
-        if (export && access.Platform)
+        if (export && access.IsSystem)
         {
             targets = logs.Select(log => log.TargetTenantId).Where(id => id > 0);
             if (access.ApplicationTenants is { } allowed) targets = targets.Intersect(allowed);
@@ -107,7 +107,7 @@ public sealed class Audits(Database db, Access access)
         if (source != "ARCHIVE")
         {
             logs = db.Context.Rows<AuditLog>().Where(x => x.TraceId == trace)
-                .WhereIF(!access.Platform, x => x.TenantId == tenant).ToList();
+                .WhereIF(!access.IsSystem, x => x.TenantId == tenant).ToList();
             tasks = db.Context.Rows<ScheduledTaskLog>().Where(x => x.TraceId == trace).ToList();
             if (access.Permissions.Contains("openapi.view"))
                 calls = access.Current.Rows<OpenApiCallLog>().Where(x => x.TraceId == trace).ToList();
@@ -116,7 +116,7 @@ public sealed class Audits(Database db, Access access)
         {
             logs.AddRange(History(trace));
             foreach (var row in db.Context.Rows<LogArchive>().Where(x => x.TraceId == trace)
-                .WhereIF(!access.Platform, x => x.TenantId == tenant).ToList())
+                .WhereIF(!access.IsSystem, x => x.TenantId == tenant).ToList())
             {
                 if (row.LogType == "TASK" )
                 {
@@ -143,7 +143,7 @@ public sealed class Audits(Database db, Access access)
     {
         var tenant = access.Tenant.Id;
         var query = db.Context.Rows<LogArchive>().Where(x => x.LogType != "TASK" && x.LogType != "OPEN_API")
-            .WhereIF(!access.Platform, x => x.TenantId == tenant)
+            .WhereIF(!access.IsSystem, x => x.TenantId == tenant)
             .WhereIF(!string.IsNullOrEmpty(trace), x => x.TraceId == trace || x.TraceId == null)
             .WhereIF(id != null, x => x.Id == id);
         foreach (var archived in query.ToList())
@@ -151,7 +151,7 @@ public sealed class Audits(Database db, Access access)
             var row = Read<AuditLog>(archived);
             row.Source = "ARCHIVE";
             row.LogType ??= Category(row.Action, row.StatusCode);
-            if ((!access.Platform && (row.TenantId != tenant)) ||
+            if ((!access.IsSystem && (row.TenantId != tenant)) ||
                 !string.IsNullOrEmpty(trace) && trace != row.TraceId) continue;
             if (access.ApplicationTenants is { } ids && !ids.Contains(row.TargetTenantId == 0 ? row.TenantId : row.TargetTenantId)) continue;
             yield return row;
@@ -163,7 +163,7 @@ public sealed class Audits(Database db, Access access)
         static bool Has(string s, string? value) => string.IsNullOrEmpty(value) || s.Contains(value, StringComparison.OrdinalIgnoreCase);
         var level = (q as RuntimeQuery)?.Level?.ToUpperInvariant();
         return (string.IsNullOrEmpty(q.LogType) || x.LogType == q.LogType) &&
-            (string.IsNullOrEmpty(q.Realm) || (q.Realm == "TENANT") == (x.TenantId is > 0 and not Store.Platform)) &&
+            (string.IsNullOrEmpty(q.Realm) || (q.Realm == "TENANT") == (x.TenantId > Store.System)) &&
             (q.TenantId == null || q.TenantId == x.TenantId || q.TenantId == x.TargetTenantId) &&
             (q.Success == null || q.Success == (x.StatusCode < 400)) && (q.StatusCode == null || q.StatusCode == x.StatusCode) &&
             (q.From == null || x.CreatedAt >= q.From.Value.UtcDateTime) && (q.To == null || x.CreatedAt <= q.To.Value.UtcDateTime) &&
@@ -223,9 +223,9 @@ public sealed class Audits(Database db, Access access)
                     .ToDictionary(u => u.Id, u => u.RealName),
                 nameof(Role) when access.Permissions.Contains("role.view") => store.Rows<Role>().Where(r => ids.Contains(r.Id)).ToList().ToDictionary(r => r.Id, r => r.Name),
                 nameof(Position) when access.Permissions.Contains("position.view") => store.Rows<Position>().Where(p => ids.Contains(p.Id)).ToList().ToDictionary(p => p.Id, p => p.Name),
-                nameof(Menu) when access.Permissions.Contains("menus.manage") => store.Rows<Menu>().Where(m => ids.Contains(m.Id) && !m.Revoked).ToList().ToDictionary(m => m.Id, m => m.Title),
+                nameof(Menu) when access.Permissions.Contains("menus.manage") => Menus.Titles(store, ids),
                 nameof(Region) => store.Rows<Region>().Where(r => ids.Contains(r.Id)).ToList().ToDictionary(r => r.Id, r => r.Name),
-                nameof(TenantPackage) when access.Platform && access.Permissions.Contains("platform.packages.view") =>
+                nameof(TenantPackage) when access.IsSystem && access.Permissions.Contains("system.packages.view") =>
                     db.Main.Rows<TenantPackage>().Where(p => ids.Contains(p.Id)).ToList().ToDictionary(p => p.Id, p => p.Name),
                 _ => null
             };
@@ -240,7 +240,7 @@ public sealed class Audits(Database db, Access access)
     internal AuditLog Detail(long id, bool reveal = false)
     {
         var tenant = access.Tenant.Id;
-        var row = db.Context.Rows<AuditLog>().WhereIF(!access.Platform, x => x.TenantId == tenant)
+        var row = db.Context.Rows<AuditLog>().WhereIF(!access.IsSystem, x => x.TenantId == tenant)
             .First(x => x.Id == id) ?? History(id: id).FirstOrDefault() ?? throw Fault.Missing();
         PrepareForDisplay([row], reveal);
         return row;

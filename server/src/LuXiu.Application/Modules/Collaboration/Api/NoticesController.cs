@@ -1,6 +1,6 @@
 /// <summary>公告管理与个人回执接口。</summary>
 [Route("api/v1/notices")]
-public sealed partial class NoticesController(Notices notices, Parameters parameters) : Api
+public sealed partial class NoticesController(Notices notices, Parameters parameters, FilePreviews previews) : Api
 {
     /// <summary>分页查询管理范围内的公告。</summary>
     [HttpGet, RequirePermission("notice.view")]
@@ -14,12 +14,7 @@ public sealed partial class NoticesController(Notices notices, Parameters parame
 
     /// <summary>分页查询本人收到的公告。</summary>
     [HttpGet("mine")]
-    public Result<Page<Notice>> Mine([FromQuery] Query query, string? noticeType, string? priority)
-    {
-        var page = notices.List(query, true, null, noticeType, priority);
-        foreach (var row in page.Items) Notices.Translate(row, RequestLanguage.Resolve(Request));
-        return Send(page);
-    }
+    public Result<Page<Notice>> Mine([FromQuery] Query query, string? noticeType, string? priority) => Send(notices.Mine(query, noticeType, priority, RequestLanguage.Resolve(Request)));
 
     /// <summary>获取可选的组织、角色和账号。</summary>
     [HttpGet("audience-options"), RequirePermission("notice.create", "notice.edit")]
@@ -97,7 +92,7 @@ public sealed partial class NoticesController(Notices notices, Parameters parame
     /// <summary>预览本人受众或管理范围中的公告附件。</summary>
     [HttpGet("{id:long}/attachments/{fileId:long}/preview")]
     [Produces("image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/avif", "application/pdf", "text/plain")]
-    public FileStreamResult AttachmentPreview(long id, long fileId) => FilePreview.Inline(Response, notices.Attachment(id, fileId), parameters);
+    public FileStreamResult AttachmentPreview(long id, long fileId) => previews.Inline(Response, notices.Attachment(id, fileId));
 
     /// <summary>读取新公告的生效默认值。</summary>
     [HttpGet("draft-defaults"), RequirePermission("notice.create", "notice.edit", "settings.view", "settings.manage")]

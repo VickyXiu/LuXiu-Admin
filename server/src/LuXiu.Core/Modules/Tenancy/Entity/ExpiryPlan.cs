@@ -14,9 +14,9 @@ public sealed class ExpiryPlan : EntityBase
     /// <summary>企业渠道。</summary>
     [SugarColumn(ColumnName = "channel", Length = 16)]
     public string Channel { get; set; } = "";
-    /// <summary>平台渠道。</summary>
-    [SugarColumn(ColumnName = "platform_channel", Length = 16)]
-    public string PlatformChannel { get; set; } = "";
+    /// <summary>系统管理员接收渠道。</summary>
+    [SugarColumn(ColumnName = "system_channel", Length = 16)]
+    public string SystemChannel { get; set; } = "";
 }
 
 /// <summary>按企业、截止时间、提前天数和接收域去重的提醒批次。</summary>

@@ -15,7 +15,7 @@ public record AppInput(string Name, [Required] string[]? AllowedScopes = null, [
 
 /// <summary>将端点数据范围限定为指定组织。</summary>
 public record OpenGrant(string Code, long[]? OrgIds = null, long[]? TenantIds = null);
-/// <summary>平台默认策略，影响新应用、密钥和请求。</summary>
+/// <summary>全局默认策略，影响新应用、密钥和请求。</summary>
 public record OpenDefaultsInput([Required] int? RateLimitPerMin, [Required] int? KeyLifetimeDays, [Required] int? IdempotencyMinutes, [Required] int? RetryLimit, [Required] int? BatchLimit, int Version);
 /// <summary>维护单个开放端点的策略。</summary>
 public record EndpointUpdate([Required] bool? Enabled, [Required] bool? Maintenance, [property: System.Text.Json.Serialization.JsonRequired] int? RateLimitPerMin, string RecordMode, int Version);

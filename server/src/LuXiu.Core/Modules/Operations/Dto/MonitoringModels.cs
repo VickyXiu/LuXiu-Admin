@@ -18,12 +18,6 @@ public record InterfaceItem(string Method, string Path, string Summary, string[]
 /// <summary>控制器下的在线接口清单。</summary>
 public record InterfaceGroup(string Group, InterfaceItem[] Items);
 
-/// <summary>从宿主已注册的接口文档读取运行时契约。</summary>
-public interface IInterfaceDocs
-{
-    /// <summary>按控制器分组读取接口及其授权元数据。</summary>
-    InterfaceGroup[] Read(bool english);
-}
 
 /// <summary>不携带原始键名的缓存摘要。</summary>
 public record CacheKeyItem(string Id, string GroupCode, string Name, string Type, long? SizeBytes, long? TtlSeconds, bool Clearable);

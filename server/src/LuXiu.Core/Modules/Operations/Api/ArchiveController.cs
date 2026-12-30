@@ -1,6 +1,6 @@
 /// <summary>日志归档策略与在线运行日志。</summary>
 [Route("api/v1/audit")]
-public sealed class ArchiveController(LogArchives archives, Operations tasks, Audits audits, PlatformSettings settings) : Api
+public sealed class ArchiveController(LogArchives archives, Operations tasks, Audits audits, RuntimeSettings settings) : Api
 {
     /// <summary>查看日志保留策略。</summary>
     [HttpGet("archive-settings"), RequirePermission("audit.view", "ops.manage")]
@@ -27,4 +27,8 @@ public sealed class ArchiveController(LogArchives archives, Operations tasks, Au
     [HttpGet("archive-settings/limits"), RequirePermission("audit.view", "ops.manage")]
     public Result<ArchiveLimits> Limits() => Send(new ArchiveLimits(1, 3650, settings.Zone.Id,
         ["AUDIT", "RUNTIME", "OPEN_API", "TASK"], settings.Number("log_archive.batch_size"), settings.Number("log_archive.max_run_seconds")));
+
+    /// <summary>恢复全局归档策略和关联计划。</summary>
+    [HttpPost("archive-settings/reset"), RequirePermission("ops.manage")]
+    public Result<LogArchiveSetting> Reset() => Send(archives.Reset());
 }

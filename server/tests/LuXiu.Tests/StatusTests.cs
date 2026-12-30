@@ -24,14 +24,14 @@ public partial class ApiTests
     }
 
     [Fact]
-    public async Task PackageStatusRequiresPlatformAndVersion()
+    public async Task PackageStatusRequiresSuperAdminAndVersion()
     {
         await Login();
         var tree = Flatten(await Call("tenant-packages/grantable-menus"));
         var menu = Id(tree.First(m => m["permissionCode"]?.ToString() == "user.view"));
         var package = await Call("tenant-packages", new { status = 1, code = "toggle", name = "Toggle", menuIds = new[] { menu } }, 201);
         await ToggleStatus("tenant-packages", package);
-        await Switch(Id(await CreateTenant()));
+        await NewOwner();
         await Call($"tenant-packages/{Id(package)}/status", new { status = 2, version = 2 }, 403, "PUT");
     }
 

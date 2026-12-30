@@ -7,7 +7,7 @@ public class AuditQuery : Query
     public string? Source { get; set; }
     /// <summary>成功或失败。</summary>
     public bool? Success { get; set; }
-    /// <summary>请求所属域 PLATFORM 或 TENANT。</summary>
+    /// <summary>请求所属域 SYSTEM 或 TENANT。</summary>
     public string? Realm { get; set; }
     /// <summary>执行实例。</summary>
     public string? InstanceId { get; set; }

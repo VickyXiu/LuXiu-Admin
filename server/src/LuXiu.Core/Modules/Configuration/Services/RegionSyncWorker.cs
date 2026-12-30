@@ -110,7 +110,7 @@ public sealed class RegionSyncWorker(IServiceScopeFactory scopes, IDistributedLo
         string? failure = null;
         try
         {
-            db.SelectTenant(db.Main.Get<Tenant>(job.TenantId));
+            db.SelectTenant(db.Workspace(job.TenantId));
             db.Context.Actor = job.Actor;
             var sync = scope.ServiceProvider.GetRequiredService<RegionSync>();
             state = await sync.Run(state, next =>

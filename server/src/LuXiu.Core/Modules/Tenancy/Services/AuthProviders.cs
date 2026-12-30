@@ -1,7 +1,7 @@
 namespace LuXiu.Core;
 
 /// <summary>认证源维护。</summary>
-public sealed class AuthProviders(Database db, Access access, IDistributedLock locks)
+public sealed class AuthProviders(Database db, Access access, IDistributedLock locks, ILdapAuthenticator ldap)
 {
     private Store Store => access.Current;
     internal void Require(bool write)
@@ -58,5 +58,25 @@ public sealed class AuthProviders(Database db, Access access, IDistributedLock l
         row.Code = "deleted-" + id;
         row.SecretCipher = "";
         Store.Remove(row);
+    }
+
+    internal List<AuthProvider> List() => Store.Rows<AuthProvider>().OrderBy(p => p.SortNo).OrderBy(p => p.Id).ToList();
+
+    internal async Task<ProviderCheck> Check(long id, bool english, CancellationToken ct)
+    {
+        var row = Store.Get<AuthProvider>(id);
+        bool ok;
+        var directory = row.ProviderType == "LDAP";
+        try
+        {
+            var config = ProviderConfig.Parse(row.ProviderType, row.ConfigJson);
+            var secret = row.HasSecret ? db.Unprotect(row.SecretCipher) : "";
+            ok = directory ? await ldap.TestAsync(config, secret, ct) : secret.Length > 0;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { ok = false; }
+        var message = !ok ? (english ? "Provider check failed." : "认证源检查失败。")
+            : directory ? (english ? "Directory connection verified." : "目录连接成功。")
+            : (english ? "Authorization settings are complete." : "授权配置完整。");
+        return new ProviderCheck(ok, message);
     }
 }

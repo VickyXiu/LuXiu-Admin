@@ -7,7 +7,7 @@ namespace LuXiu.Core;
 /// <param name="Name">名称。</param>
 /// <param name="GroupCode">参数分组编码。</param>
 /// <param name="ValueType">参数值类型。</param>
-/// <param name="DefaultValue">平台默认值。</param>
+/// <param name="DefaultValue">全局默认值。</param>
 /// <param name="IsTenantOverridable">是否允许租户覆盖默认值。</param>
 /// <param name="IsSecret">是否属于敏感参数。</param>
 /// <param name="Description">说明。</param>

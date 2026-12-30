@@ -2,11 +2,16 @@ using System.Text.Json.Serialization;
 
 namespace LuXiu.Core;
 
-/// <summary>平台参数定义和默认值。</summary>
+/// <summary>全局参数定义和默认值。</summary>
 [SugarTable("sys_parameter")]
 [SugarIndex("uq_sys_parameter_code", nameof(TenantId), OrderByType.Asc, nameof(Code), OrderByType.Asc, true)]
-public sealed class Parameter : EntityBaseTenant
+public sealed class Parameter : BaselineEntry
 {
+    /// <inheritdoc/>
+    public override object SettingKey() => Code;
+    /// <inheritdoc/>
+    public override bool Shared() => BuiltIn;
+
     /// <summary>业务编码。</summary>
     [SugarColumn(ColumnName = "code", Length = 64)]
     public string Code { get; set; } = "";
@@ -19,7 +24,7 @@ public sealed class Parameter : EntityBaseTenant
     /// <summary>参数值类型。</summary>
     [SugarColumn(ColumnName = "value_type", Length = 16)]
     public string ValueType { get; set; } = "";
-    /// <summary>平台默认值。</summary>
+    /// <summary>全局默认值。</summary>
     [JsonIgnore, SugarColumn(ColumnName = "default_value", ColumnDataType = "longtext")]
     public string DefaultValue { get; set; } = "";
     /// <summary>是否允许租户覆盖默认值。</summary>
@@ -56,7 +61,7 @@ public sealed class Parameter : EntityBaseTenant
     /// <summary>按当前请求语言显示的选项名称，以 allowedValues 的原值为键。非选择型参数为空。</summary>
     [SugarColumn(IsIgnore = true)]
     public Dictionary<string, string>? OptionLabels { get; internal set; }
-    /// <summary>当前值来源，内置初值或平台维护。</summary>
+    /// <summary>当前值来源，内置初值或全局维护。</summary>
     [SugarColumn(IsIgnore = true)]
-    public string Source => BuiltInValue != null && DefaultValue == BuiltInValue ? "BUILT_IN" : TenantId == Store.Platform ? "PLATFORM" : "TENANT";
+    public string Source => IsOverridden ? "TENANT" : BuiltInValue != null && DefaultValue == BuiltInValue ? "BUILT_IN" : TenantId == Store.System ? "SYSTEM" : "TENANT";
 }

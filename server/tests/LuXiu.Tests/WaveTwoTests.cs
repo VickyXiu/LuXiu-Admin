@@ -26,8 +26,8 @@ public partial class ApiTests
         var tenant = await NewOwner();
         var tenantId = Id(tenant);
         var branding = await Call("auth/tenant-branding?host=" + tenant["host"]);
-        Assert.False(branding["isPlatform"]!.GetValue<bool>());
-        Assert.False(branding["tenants"]![0]!["isPlatform"]!.GetValue<bool>());
+        Assert.Null(branding["isPlatform"]);
+        Assert.Equal(tenantId, Id(Assert.Single(branding["tenants"]!.AsArray())!));
         var admin = api.DefaultRequestHeaders.Authorization;
         await Call("users", new { status = 1, employeeStatus = "ACTIVE", employmentType = "FULL_TIME", sortNo = 0, posId = await CreatePosition(), account = "ordinary", realName = "Staff", initialPassword = host.Password }, 201);
         await OverridePolicy("auth.session_admin", "NO", 400);
@@ -68,7 +68,7 @@ public partial class ApiTests
         var path = "parameters/" + Id(row);
         row["defaultValue"] = "4";
         var changed = await Call(path, row, method: "PUT");
-        Assert.Equal("PLATFORM", changed["source"]!.ToString());
+        Assert.Equal("SYSTEM", changed["source"]!.ToString());
         Assert.Equal("4", (await Call(path))["defaultValue"]!.ToString());
         var tenant = await CreateTenant(2, host.Password);
         var admin = api.DefaultRequestHeaders.Authorization;
@@ -234,7 +234,6 @@ public partial class ApiTests
     public async Task WaveTwoMessageAndNoticeTranslations()
     {
         await NewOwner();
-        await ConfigureInbox("NOTICE_APPROVAL");
         await OverridePolicy("notice.publish_mode", "APPROVAL");
         var row = await Call("notices", new { noticeType = "ADMIN", priority = "NORMAL", audienceType = "ALL", title = "Original", content = "Original body" }, 201);
         var path = "notices/" + Id(row);

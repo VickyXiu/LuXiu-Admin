@@ -3,16 +3,15 @@ using Microsoft.Extensions.Caching.Memory;
 namespace LuXiu.Core;
 
 /// <summary>当前租户字典管理。</summary>
-public sealed class DictionaryService(Database db, Access access, IMemoryCache cache, IDictionaryRevision revision, IEventPublisher events, IConfiguration cfg, IEnumerable<IDictionaryReferences> references, Translations translations)
+public sealed class DictionaryService(Database db, Access access, IMemoryCache cache, IDictionaryRevision revision, IConfiguration cfg, IEnumerable<IDictionaryReferences> references, Translations translations, IDistributedLock locks)
 {
     private Store Main => db.Context;
     private Store Local => access.Current;
-    private bool Platform => access.Platform;
 
     /// <summary>分页查询字典类型。</summary>
-    public ISugarQueryable<DictType> Types() => Main.Rows<DictType>();
+    public List<DictType> Types() => Main.Effective<DictType>();
     /// <summary>获取指定字典类型。</summary>
-    public DictType Type(long id) => Types().First(t => t.Id == id) ?? throw Fault.Missing();
+    public DictType Type(long id) => Types().FirstOrDefault(t => t.Id == id) ?? throw Fault.Missing();
 
 
     /// <summary>保存类型并失效缓存。</summary>
@@ -20,22 +19,21 @@ public sealed class DictionaryService(Database db, Access access, IMemoryCache c
     {
         access.Require("dict.manage");
         var type = id == null ? new DictType { TenantId = Local.TenantId } : Type(id.Value);
+        if (type.TenantId != Main.Owner) throw new Fault(ErrorCodes.DictTypeProtected);
         DictionaryRules.CheckType(type, input);
         // 公共类型可在新建或编辑时启用保护，启用后不可降级。
-        if (access.Platform && type.SysFlag != "Y") type.SysFlag = Flag(Required(input.SysFlag));
+        if (access.IsSystem && type.SysFlag != "Y") type.SysFlag = Flag(Required(input.SysFlag));
         type.Code = Key(input.Code);
         if (type.IsEnum) throw new Fault(ErrorCodes.DictEnumReadOnly);
         type.Name = Required(input.Name, 100);
-        type.IsTenant = access.Platform ? Flag(Required(input.IsTenant)) : "Y";
+        type.IsTenant = access.IsSystem ? Flag(Required(input.IsTenant)) : "Y";
         type.OrderNo = Present(input.OrderNo);
         type.Remark = Optional(input.Remark, 500);
         type.Status = Status(input.Status);
         return Main.Atomic(() =>
         {
-            if (Main.Rows<DictType>().Any(t => t.Id != type.Id && t.Code == type.Code)) throw Fault.Duplicate();
-            var result = id == null ? Main.Add(type) : Main.Save(type, input.Version);
-            events.Publish(Main, new CacheInvalidated());
-            return result;
+            if (Types().Any(t => t.Id != type.Id && t.Code == type.Code)) throw Fault.Duplicate();
+            return id == null ? Main.Add(type) : Main.Save(type, input.Version);
         });
     }
 
@@ -44,7 +42,7 @@ public sealed class DictionaryService(Database db, Access access, IMemoryCache c
     {
         access.Require("dict.manage");
         var type = Type(id);
-        if (type.SysFlag == "Y") throw new Fault(ErrorCodes.DictTypeProtected);
+        if (type.TenantId != Main.Owner || type.SysFlag == "Y") throw new Fault(ErrorCodes.DictTypeProtected);
         if (Main.Rows<DictItem>().Any(i => i.DictTypeId == id)) throw new Fault(ErrorCodes.DictTypeInUse);
         type.Code = "deleted-" + type.Id;
         Remove(Main, type);
@@ -60,22 +58,22 @@ public sealed class DictionaryService(Database db, Access access, IMemoryCache c
 
     private IEnumerable<DictItem> Items(long? typeId)
     {
-        return Main.Rows<DictItem>().WhereIF(typeId.HasValue, x => x.DictTypeId == typeId).ToList();
+        return typeId.HasValue ? Main.Effective<DictItem>(x => x.DictTypeId == typeId) : Main.Effective<DictItem>();
     }
 
     /// <summary>合并可见的公共与租户字典项。</summary>
     public Dictionary<string, DictItem[]> All(bool english) => Catalog(english, false);
 
-    internal readonly record struct CatalogKey(long TenantId, bool English, bool IncludeDisabled, long Revision);
+    internal readonly record struct CatalogKey(long TenantId, bool English, bool IncludeDisabled, string Revision);
 
     private Dictionary<string, DictItem[]> Catalog(bool english, bool includeDisabled)
     {
-        var key = new CatalogKey(Local.TenantId, english, includeDisabled, revision.Read(Local.Owner));
+        var key = new CatalogKey(Local.TenantId, english, includeDisabled, revision.Stamp(Local.Owner));
         return cache.GetOrCreate(key, entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(cfg.Number("Redis:DictionaryCacheSeconds"));
             var options = Items(null).Where(i => includeDisabled || i.Status == 1).ToLookup(i => i.DictTypeId);
-            var groups = Types().WhereIF(!includeDisabled, t => t.Status == 1).ToList();
+            var groups = Types().Where(t => includeDisabled || t.Status == 1).ToList();
             return groups.ToDictionary(type => type.Code, type =>
             {
                 var values = options[type.Id].OrderBy(i => i.OrderNo).ThenBy(i => i.Id).ToArray();
@@ -99,6 +97,15 @@ public sealed class DictionaryService(Database db, Access access, IMemoryCache c
         return copy;
     }
 
+    // 译文管理包含已停用的目标，只复制并翻译当前页所需的字典项。
+    internal Dictionary<long, string> ItemLabels(string language, HashSet<long> ids)
+    {
+        var items = Catalog(false, true).Values.SelectMany(group => group)
+            .Where(item => ids.Contains(item.Id)).Select(item => item.Copy()).ToArray();
+        translations.Items(items, language);
+        return items.ToDictionary(item => item.Id, item => item.Label);
+    }
+
     /// <summary>分页读取字典项。</summary>
     public Page<DictItem> List(long typeId, Query q, string? owner, string language)
     {
@@ -114,12 +121,12 @@ public sealed class DictionaryService(Database db, Access access, IMemoryCache c
     /// <summary>按归属读取字典项。</summary>
     public DictItem Get(long id)
     {
-        var item = Main.Get<DictItem>(id);
+        var item = Main.Setting<DictItem>(id);
         return Decorate(item, Type(item.DictTypeId));
     }
 
     private void Writable(DictType type, string? owner) =>
-        DictionaryRules.Writable(type, owner, Platform, access.Permissions.Contains("dict.manage"));
+        DictionaryRules.Writable(type, owner, access.IsSystem, access.Permissions.Contains("dict.manage"));
 
     /// <summary>校验归属并保存字典项。</summary>
     public DictItem Save(long? id, ItemInput input)
@@ -127,8 +134,10 @@ public sealed class DictionaryService(Database db, Access access, IMemoryCache c
         var item = id.HasValue ? Get(id.Value) : null;
         var type = Type(input.DictTypeId);
         Writable(type, input.OwnerScope);
-        if (item != null && (item.DictTypeId != type.Id || item.OwnerScope != input.OwnerScope))
+        if (item != null && (item.DictTypeId != type.Id || item.TenantId == Main.Owner && item.OwnerScope != input.OwnerScope))
             throw new Fault(ErrorCodes.DictOwnerImmutable);
+        if (item != null && (item.TenantId != Main.Owner || item.IsOverridden) && input.Value != item.Value)
+            throw new Fault(ErrorCodes.DictItemProtected);
         item ??= new DictItem();
         item.DictTypeId = type.Id;
         var value = Required(input.Value, 128);
@@ -149,50 +158,41 @@ public sealed class DictionaryService(Database db, Access access, IMemoryCache c
         item.OrderNo = Present(input.OrderNo);
         item.IsDefault = Present(input.IsDefault) && item.Status == 1;
         item.Remark = Optional(input.Remark, 500);
-        Write(Main, item, input.Version);
+        Write(item, input.Version);
         return Decorate(item, type);
     }
 
-    private void Write(Store store, DictItem item, int? version) =>
-        store.Atomic(() =>
+    private void Write(DictItem item, int? version)
+    {
+        // 企业可直接覆写全局类型下的项，本库未必存在字典类型行可锁。
+        using var lease = locks.TryAcquire($"dictionary:{Main.Owner}:{item.DictTypeId}") ?? throw Fault.Conflict();
+        Main.Atomic(() =>
         {
-            store.Db.Updateable<DictType>().SetColumns(x => x.Version == x.Version).Where(x => x.Id == item.DictTypeId).ExecuteCommand();
-            if (item.Code.Length != 0)
-            {
-                if (Items(item.DictTypeId).Any(x => x.Id != item.Id && string.Equals(item.Code, x.Code, StringComparison.OrdinalIgnoreCase))) throw Fault.Duplicate();
-            }
+            var others = Items(item.DictTypeId).Where(x => x.Id != item.Id).ToList();
+            if (others.Any(x => x.Value == item.Value || item.Code.Length > 0 &&
+                string.Equals(item.Code, x.Code, StringComparison.OrdinalIgnoreCase))) throw Fault.Duplicate();
             if (item.IsDefault)
             {
-                foreach (var other in store.Rows<DictItem>().Where(x => x.DictTypeId == item.DictTypeId &&
-                    x.IsDefault && x.Id != item.Id).ToList())
+                foreach (var other in others.Where(x => x.IsDefault && x.TenantId == Main.Owner))
                 {
                     other.IsDefault = false;
-                    store.Save(other, other.Version);
+                    Main.SaveSetting(other, other.Version);
                 }
             }
-            var saved = item.Id == 0 ? store.Add(item) : store.Save(item, version);
-            events.Publish(store, new CacheInvalidated());
+            var saved = Main.SaveSetting(item, version);
+            lease.Lost.ThrowIfCancellationRequested();
             return saved;
         });
+    }
 
     private void EnsureUnused(DictItem item, DictType type, bool disabling = false)
     {
         if (type.Code is not ("org_type" or "employee_status" or "employment_type" or "notice_type" or "notice_priority")) return;
-        if (Dictionaries.Groups.Any(g => g.Code == type.Code && g.Options.Any(o => o.Value == item.Value)))
+        if (item.TenantId == Main.Owner && !item.IsOverridden && Dictionaries.Groups.Any(g => g.Code == type.Code && g.Options.Any(o => o.Value == item.Value)))
             throw new Fault(ErrorCodes.DictItemProtected);
-        var value = item.Value;
-        Store[] stores = [Local];
-        foreach (var store in stores)
-        {
-            bool used = type.Code switch
-            {
-                "org_type" => store.Rows<Organization>().Any(o => o.OrgType == value),
-                "employee_status" => store.Rows<User>().Any(u => u.EmployeeStatus == value),
-                "employment_type" => store.Rows<User>().Any(u => u.EmploymentType == value),
-                _ => references.Any(r => r.InUse(store, type.Code, value))
-            };
-            if (used && (!disabling || Parameters.Resolve(Main, cfg, store, "dict.allow_disable_referenced") != "1")) throw new Fault(ErrorCodes.DictItemInUse);
-        }
+        bool used = references.Any(r => r.InUse(Local, type.Code, item.Value));
+        if (used && (!disabling || Parameters.Resolve(Main, cfg, Local, "dict.allow_disable_referenced") != "1"))
+            throw new Fault(ErrorCodes.DictItemInUse);
     }
 
     /// <summary>删除允许维护的字典项。</summary>
@@ -200,16 +200,51 @@ public sealed class DictionaryService(Database db, Access access, IMemoryCache c
     {
         var item = Get(id);
         var type = Type(item.DictTypeId);
+        if (item.IsOverridden) { Reset(id); return; }
         Writable(type, item.OwnerScope);
         EnsureUnused(item, type);
         item.Value = "deleted-" + item.Id;
         Remove(Main, item);
     }
 
+    /// <summary>删除企业覆盖项，恢复对应的全局字典项。</summary>
+    public DictItem Reset(long id)
+    {
+        var item = Get(id);
+        Writable(Type(item.DictTypeId), item.OwnerScope);
+        Main.Reset(item);
+        return Get(id);
+    }
+
     private void Remove<T>(Store store, T row) where T : EntityBase, new() => store.Atomic(() =>
     {
         store.Remove(row);
-        events.Publish(store, new CacheInvalidated());
         return true;
     });
+
+    internal Page<DictType> TypePage(Query q, string language)
+    {
+        var key = q.Text;
+        var page = q.Memory(Types().Where(t => (q.Status == null || t.Status == q.Status) &&
+            (key == "" || t.Code.Contains(key) || t.Name.Contains(key))), "orderNo");
+        translations.Types(page.Items, language);
+        return page;
+    }
+
+    /// <summary>返回当前域已启用字典的本地化名称。</summary>
+    public List<DictType> EnabledTypes(string language)
+    {
+        var types = Types().Where(t => t.Status == (int)CommonStatusEnum.Enabled).OrderBy(t => t.Code).ToList();
+        translations.Types(types, language);
+        return types;
+    }
+
+    /// <summary>按业务值核对已启用选项。未指定值时只读显式勾选的默认项。</summary>
+    public static DictItem? EnabledOption(Store store, string code, string? value)
+    {
+        var type = store.Effective<DictType>(t => t.Code == code).SingleOrDefault(t => t.Status == 1);
+        if (type == null) return null;
+        return store.Effective<DictItem>(i => i.DictTypeId == type.Id)
+            .FirstOrDefault(i => i.Status == 1 && (value == null ? i.IsDefault : i.Value == value));
+    }
 }

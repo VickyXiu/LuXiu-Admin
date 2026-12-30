@@ -3,8 +3,13 @@ namespace LuXiu.Core;
 /// <summary>公共与租户字典项的共有字段。</summary>
 [SugarTable("sys_dict_data")]
 [SugarIndex("uq_sys_dict_data_type_value", nameof(TenantId), OrderByType.Asc, nameof(DictTypeId), OrderByType.Asc, nameof(Value), OrderByType.Asc, true)]
-public sealed class DictItem : EntityBaseTenant
+public sealed class DictItem : BaselineEntry, IDefaultOption
 {
+    long IDefaultOption.DefaultGroup => DictTypeId;
+
+    /// <inheritdoc/>
+    public override object SettingKey() => (DictTypeId, Value);
+
     /// <summary>复制字典项字段。</summary>
     public DictItem Copy() => (DictItem)MemberwiseClone();
     /// <summary>字典类型编码。</summary>
@@ -16,7 +21,7 @@ public sealed class DictItem : EntityBaseTenant
     /// <summary>是否为枚举映射的只读项。</summary>
     [SugarColumn(IsIgnore = true)] public bool IsEnum => Dictionaries.Enums.ContainsKey(TypeCode);
     /// <summary>字典项归属，SYSTEM为公共项，TENANT为租户项。</summary>
-    [SugarColumn(IsIgnore = true)] public string OwnerScope => TenantId != Store.Platform ? "TENANT" : "SYSTEM";
+    [SugarColumn(IsIgnore = true)] public string OwnerScope => TenantId != Store.System ? "TENANT" : "SYSTEM";
     /// <summary>字典来源，取值为ENUM、SYSTEM或TENANT。</summary>
     [SugarColumn(IsIgnore = true)] public string Source => IsEnum ? "ENUM" : OwnerScope;
     /// <summary>所属字典类型标识。</summary>

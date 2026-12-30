@@ -1,6 +1,6 @@
 /// <summary>租户文件接口。</summary>
 [Route("api/v1/files")]
-public sealed partial class FilesController(TenantFiles files, Access access, Parameters parameters) : Api
+public sealed partial class FilesController(TenantFiles files, FilePreviews previews) : Api
 {
     /// <summary>分页查询租户文件元数据。</summary>
     [HttpGet, RequirePermission("file.view")]
@@ -12,26 +12,7 @@ public sealed partial class FilesController(TenantFiles files, Access access, Pa
 
     /// <summary>更新文件关联的业务信息。</summary>
     [HttpPut("{id:long}"), RequirePermission("file.manage")]
-    public Result<FileObject> Update(long id, FileMetadata input)
-    {
-        var row = files.PublicFile(id, "file.manage");
-        if (input.BizType != null)
-        {
-            var type = TenantFiles.PublicType(input.BizType);
-            if (type != row.BizType && (type == "NOTICE_ATTACHMENT" || row.BizType == "NOTICE_ATTACHMENT")) throw Fault.Denied();
-            row.BizType = type;
-        }
-        if (input.BizId != null) row.BizId = Optional(input.BizId, 64);
-        if (input.Description != null) row.Description = Optional(input.Description, 500);
-        if (input.Tags != null)
-        {
-            if (input.Tags.Length > 30) throw new Fault(ErrorCodes.FieldFormatInvalid, ("field", "tags"));
-            row.Tags = input.Tags.Select(t => Required(t, 40)).Distinct().ToArray();
-        }
-        if (input.Visibility != null)
-            row.Visibility = input.Visibility is "PRIVATE" or "ORG" or "SCOPE" ? input.Visibility : throw new Fault(ErrorCodes.FileVisibilityInvalid);
-        return Send(access.Current.Save(row, input.Version));
-    }
+    public Result<FileObject> Update(long id, FileMetadata input) => Send(files.Update(id, input));
 
     /// <summary>上传文件并保存元数据。</summary>
     [HttpPost("upload"), RequirePermission("file.upload", "file.manage"), Consumes("multipart/form-data")]
@@ -88,7 +69,7 @@ public sealed partial class FilesController(TenantFiles files, Access access, Pa
     /// <summary>受控在线预览文件。</summary>
     [HttpGet("{id:long}/preview"), RequirePermission("file.download", "file.view", "file.manage")]
     [Produces("image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/avif", "application/pdf", "text/plain")]
-    public FileStreamResult Preview(long id) => FilePreview.Inline(Response, files.Download(id), parameters);
+    public FileStreamResult Preview(long id) => previews.Inline(Response, files.Download(id));
 
     /// <summary>读取文件转交可选账号和组织。</summary>
     [HttpGet("transfer-options"), RequirePermission("file.transfer", "file.manage")]

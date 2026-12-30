@@ -1,24 +1,27 @@
 namespace LuXiu.Core;
 
 /// <summary>可执行开放接口目录，启动时仅补齐新增策略。</summary>
-public static class OpenCatalog
+[SeedOrder(60)]
+public sealed class OpenCatalog(IConfiguration cfg) : IModuleSeed
 {
+    void IModuleSeed.Apply(Store main) => Seed(main, cfg);
+
     /// <summary>范围代码与 HTTP 路由一一对应。</summary>
     public static IReadOnlyList<OpenEndpoint> All { get; } = [
         new("orgs.read", "GET", "/api/v1/open/orgs", "组织列表", "TENANT", "READ", "dept.view", "List organizations"),
         new("users.read", "GET", "/api/v1/open/users", "账号列表", "TENANT", "READ", "user.view", "List accounts"),
         new("notices.write", "POST", "/api/v1/open/notices", "创建公告草稿", "TENANT", "WRITE", "notice.create", "Create a notice draft"),
-        new("platform.tenant.overview", "GET", "/api/v1/open/platform/overview", "平台租户概览", "PLATFORM", "READ", "platform.tenants.view", "Get tenant overview"),
-        new("platform.tenant.list", "GET", "/api/v1/open/platform/tenants", "租户列表", "PLATFORM", "READ", "platform.tenants.view", "List tenants"),
-        new("platform.tenant.detail", "GET", "/api/v1/open/platform/tenants/{id}", "租户详情", "PLATFORM", "READ", "platform.tenants.view", "Read tenant"),
-        new("platform.tenant.create", "POST", "/api/v1/open/platform/tenants", "开通租户", "PLATFORM", "ISSUE", "platform.tenants.manage", "Create tenant"),
-        new("platform.tenant.update", "PATCH", "/api/v1/open/platform/tenants/{id}", "更新租户", "PLATFORM", "WRITE", "platform.tenants.manage", "Update tenant"),
-        new("platform.tenant.status", "PUT", "/api/v1/open/platform/tenants/{id}/status", "租户状态", "PLATFORM", "WRITE", "platform.tenants.manage", "Change tenant status"),
-        new("platform.tenant.grants.read", "GET", "/api/v1/open/platform/tenants/{id}/grants", "租户授权", "PLATFORM", "READ", "platform.tenants.view", "Read tenant features"),
-        new("platform.tenant.grants.write", "PUT", "/api/v1/open/platform/tenants/{id}/grants", "修改租户授权", "PLATFORM", "WRITE", "platform.tenants.manage", "Update tenant features"),
-        new("platform.tenant.grants.history", "GET", "/api/v1/open/platform/tenants/{id}/grant-changes", "租户授权历史", "PLATFORM", "READ", "platform.tenants.view", "List feature changes"),
-        new("platform.log.login.list", "GET", "/api/v1/open/platform/logs/login", "登录审计列表", "PLATFORM", "READ", "audit.view", "List login logs"),
-        new("platform.log.operation.list", "GET", "/api/v1/open/platform/logs/operations", "操作审计列表", "PLATFORM", "READ", "audit.view", "List operation logs"),
+        new("system.tenant.overview", "GET", "/api/v1/open/overview", "系统租户概览", "SYSTEM", "READ", "system.tenants.view", "Get tenant overview"),
+        new("system.tenant.list", "GET", "/api/v1/open/tenants", "租户列表", "SYSTEM", "READ", "system.tenants.view", "List tenants"),
+        new("system.tenant.detail", "GET", "/api/v1/open/tenants/{id}", "租户详情", "SYSTEM", "READ", "system.tenants.view", "Read tenant"),
+        new("system.tenant.create", "POST", "/api/v1/open/tenants", "开通租户", "SYSTEM", "ISSUE", "system.tenants.manage", "Create tenant"),
+        new("system.tenant.update", "PATCH", "/api/v1/open/tenants/{id}", "更新租户", "SYSTEM", "WRITE", "system.tenants.manage", "Update tenant"),
+        new("system.tenant.status", "PUT", "/api/v1/open/tenants/{id}/status", "租户状态", "SYSTEM", "WRITE", "system.tenants.manage", "Change tenant status"),
+        new("system.tenant.grants.read", "GET", "/api/v1/open/tenants/{id}/grants", "租户授权", "SYSTEM", "READ", "system.tenants.view", "Read tenant features"),
+        new("system.tenant.grants.write", "PUT", "/api/v1/open/tenants/{id}/grants", "修改租户授权", "SYSTEM", "WRITE", "system.tenants.manage", "Update tenant features"),
+        new("system.tenant.grants.history", "GET", "/api/v1/open/tenants/{id}/grant-changes", "租户授权历史", "SYSTEM", "READ", "system.tenants.view", "List feature changes"),
+        new("system.log.login.list", "GET", "/api/v1/open/system/logs/login", "登录审计列表", "SYSTEM", "READ", "audit.view", "List login logs"),
+        new("system.log.operation.list", "GET", "/api/v1/open/system/logs/operations", "操作审计列表", "SYSTEM", "READ", "audit.view", "List operation logs"),
         new("tenant.department.create", "POST", "/api/v1/open/orgs", "新建组织", "TENANT", "WRITE", "dept.manage", "Create organization"),
         new("tenant.department.update", "PATCH", "/api/v1/open/orgs/{id}", "编辑组织", "TENANT", "WRITE", "dept.manage", "Edit organization"),
         new("tenant.department.status", "PUT", "/api/v1/open/orgs/{id}/status", "组织状态", "TENANT", "WRITE", "dept.manage", "Change organization status"),
@@ -84,13 +87,14 @@ public static class OpenCatalog
 
     internal static bool IsTenantEndpoint(string code) => TenantCodes.Contains(code);
 
-    /// <summary>仅保留原三个已上线入口的初始可用状态，新能力由平台逐一开放。</summary>
+    /// <summary>仅保留原三个已上线入口的初始可用状态，新能力由系统管理员逐一开放。</summary>
     public static void Seed(Store store, IConfiguration cfg)
     {
         if (!store.Rows<OpenDefaults>().Any())
         {
             var options = cfg.GetSection("OpenApi");
             store.Add(new OpenDefaults {
+                Id = SeedId.For<OpenDefaults>("default"),
                 RateLimitPerMin = options.SeedNumber("DefaultRequestsPerMinute", 300),
                 KeyLifetimeDays = options.SeedNumber("DefaultKeyLifetimeDays", 90, max: 3650),
                 IdempotencyMinutes = options.SeedNumber("IdempotencyMinutes", 1440, max: 10080),
@@ -99,13 +103,13 @@ public static class OpenCatalog
         }
         var existing = store.Rows<EndpointPolicy>().Select(p => p.Code).ToList().ToHashSet();
         store.AddRange(All.Where(d => !existing.Contains(d.Code)).Select(d => new EndpointPolicy {
-            Code = d.Code, Enabled = d.Code is "orgs.read" or "users.read" or "notices.write", RecordMode = "SUMMARY"
+            Id = SeedId.For<EndpointPolicy>(d.Code), Code = d.Code, Enabled = d.Code is "orgs.read" or "users.read" or "notices.write", RecordMode = "SUMMARY"
         }));
     }
     /// <summary>仅支持实际执行组织数据范围的业务操作。</summary>
     public static bool SupportsDepartments(OpenEndpoint endpoint) =>
         endpoint.Permission.Split('.')[0] is "dept" or "user" or "notice" or "file" or "report" or "print";
-    /// <summary>平台总览、租户开户和登录日志只支持全局范围。</summary>
+    /// <summary>系统总览、租户开户和登录日志只支持全局范围。</summary>
     public static bool SupportsTenants(OpenEndpoint endpoint) =>
-        endpoint.Realm == "PLATFORM" && endpoint.Code is not ("platform.tenant.overview" or "platform.tenant.create" or "platform.log.login.list");
+        endpoint.Realm == "SYSTEM" && endpoint.Code is not ("system.tenant.overview" or "system.tenant.create" or "system.log.login.list");
 }

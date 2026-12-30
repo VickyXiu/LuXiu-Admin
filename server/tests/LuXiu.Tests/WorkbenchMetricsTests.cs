@@ -48,7 +48,7 @@ public partial class ApiTests
         var probe = new ApiTests(isolated);
         using var client = probe.api;
         await probe.Login();
-        var platform = client.DefaultRequestHeaders.Authorization;
+        var system = client.DefaultRequestHeaders.Authorization;
         var sharedId = Id(await probe.CreateTenant(1, isolated.Password));
         var dedicatedId = Id(await probe.CreateTenant(2, isolated.Password));
         using var scope = isolated.Services.CreateScope();
@@ -68,7 +68,7 @@ public partial class ApiTests
             store.Db.Insertable(new ScheduledTaskLog
             {
                 Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = store.Owner,
-                TaskId = store.Rows<ScheduledTask>().First().Id, Status = status,
+                TaskId = store.Effective<ScheduledTask>().First().Id, Status = status,
                 StartedAt = instant, FinishedAt = instant
             }).ExecuteCommand();
 
@@ -131,7 +131,7 @@ public partial class ApiTests
         var independent = await Metrics(1, 0, 0, null);
         Assert.Equal(1, Number(independent[2]!, "logins"));
         Assert.Equal(0, Number(independent[0]!, "logins"));
-        client.DefaultRequestHeaders.Authorization = platform;
+        client.DefaultRequestHeaders.Authorization = system;
         var own = await Metrics(1, 0, 1, 0m);
         Assert.Equal(1, Number(own[0]!, "operations"));
         Assert.Equal(0, Number(own[0]!, "logins"));
@@ -143,7 +143,7 @@ public partial class ApiTests
         await Login();
         using var scope = host.Services.CreateScope();
         var main = scope.ServiceProvider.GetRequiredService<Database>().Main;
-        const string code = "platform.tenant.overview";
+        const string code = "system.tenant.overview";
         var policy = main.Rows<EndpointPolicy>().Single(p => p.Code == code);
         try
         {

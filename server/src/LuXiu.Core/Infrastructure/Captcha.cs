@@ -51,7 +51,7 @@ public sealed class CaptchaRenderer : ICaptchaRenderer
 }
 
 /// <summary>租户隔离的验证码签发、轨迹校验和原子消费。</summary>
-public sealed class Captchas(PlatformSettings settings, ISessions sessions, ICaptchaRenderer renderer,
+public sealed class Captchas(RuntimeSettings settings, ISessions sessions, ICaptchaRenderer renderer,
     SlideGenerator slides, IValidator validator, TimeProvider clock)
 {
     /// <summary>是否启用。</summary>

@@ -1,6 +1,37 @@
 using LuXiu.Core;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+
+public class MemoryLockTests
+{
+    [Fact]
+    public void IndependentSchemasDoNotContendButNodesInTheSameNamespaceDo()
+    {
+        static MemoryDistributedLock Node(string scope) =>
+            new(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Redis:Namespace"] = scope
+            }).Build());
+
+        const string resource = "schema:bootstrap";
+        var name = Guid.NewGuid().ToString("N");
+        var first = Node(name);
+        var peer = Node(name);
+        var other = Node(name + "-other");
+        using var lease = first.TryAcquire(resource);
+        using var independent = other.TryAcquire(resource);
+        Assert.NotNull(lease);
+        Assert.NotNull(independent);
+        Assert.Null(peer.TryAcquire(resource));
+        lease.Dispose();
+        using var next = peer.TryAcquire(resource);
+        Assert.NotNull(next);
+        lease.Dispose();
+        Assert.Null(first.TryAcquire(resource));
+        Assert.Null(other.TryAcquire(resource));
+    }
+}
 
 public partial class ApiTests
 {
@@ -25,9 +56,10 @@ public partial class ApiTests
         await Login();
         var task = (await Call("ops/tasks?keyword=tenant_expiry"))["items"]![0]!;
         var path = "ops/tasks/" + Id(task);
-        var key = "task:" + Store.Platform + ":" + task["code"];
+        var key = "task:" + Store.System + ":" + task["code"];
         var locks = host.Services.GetRequiredService<IDistributedLock>();
-        IDistributedLock competitor = locks is MemoryDistributedLock ? new MemoryDistributedLock()
+        IDistributedLock competitor = locks is MemoryDistributedLock
+            ? ActivatorUtilities.CreateInstance<MemoryDistributedLock>(host.Services)
             : ActivatorUtilities.CreateInstance<RedisDistributedLock>(host.Services);
         using (var lease = competitor.TryAcquire(key))
         {

@@ -6,13 +6,11 @@ namespace LuXiu.Core;
 [SugarTable("sys_tenant")]
 [SugarIndex("uq_sys_tenant_code", nameof(Code), OrderByType.Asc, true)]
 [SugarIndex("ix_sys_tenant_host", nameof(Host), OrderByType.Asc, false)]
-public sealed class Tenant : EntityBase
+public sealed class Tenant : SiteBrand, IWorkspace
 {
     /// <summary>租户会话校验标记。</summary>
     [JsonIgnore, SugarColumn(ColumnName = "session_stamp", Length = 32, IsNullable = true)]
     public string? SessionStamp { get; set; }
-    /// <summary>是否为平台租户。</summary>
-    [SugarColumn(IsIgnore = true)] public bool IsPlatform => Id == Store.Platform;
     /// <summary>是否配置主库连接。</summary>
     [SugarColumn(IsIgnore = true)] public bool HasConnection => Connection.Length > 0;
     /// <summary>是否配置从库连接。</summary>
@@ -49,28 +47,7 @@ public sealed class Tenant : EntityBase
     /// <summary>租户绑定域名。</summary>
     [SugarColumn(ColumnName = "host", Length = 255)]
     public string Host { get; set; } = "";
-    /// <summary>本站登录背景图地址。</summary>
-    [SugarColumn(ColumnName = "login_background", Length = 512, IsNullable = true)]
-    public string? LoginBackground { get; set; }
-    /// <summary>租户标志地址。</summary>
-    [SugarColumn(ColumnName = "logo", Length = 500)]
-    public string Logo { get; set; } = "";
-    /// <summary>标题。</summary>
-    [SugarColumn(ColumnName = "title", Length = 120)]
-    public string Title { get; set; } = "";
-    /// <summary>副标题。</summary>
-    [SugarColumn(ColumnName = "vice_title", Length = 180)]
-    public string ViceTitle { get; set; } = "";
-    /// <summary>水印文本。</summary>
-    [SugarColumn(ColumnName = "watermark", Length = 120)]
-    public string Watermark { get; set; } = "";
-    /// <summary>版权信息。</summary>
-    [SugarColumn(ColumnName = "copyright", Length = 200)]
-    public string Copyright { get; set; } = "";
-    /// <summary>备案信息。</summary>
-    [SugarColumn(ColumnName = "icp", Length = 120)]
-    public string Icp { get; set; } = "";
-    /// <summary>数据库类型编号。</summary>
+    /// <summary>数据库类型编号（0=MySQL，1=SQL Server，2=SQLite，3=Oracle，4=PostgreSQL）。</summary>
     [SugarColumn(ColumnName = "db_type")]
     public int DbType { get; set; }
     /// <summary>数据库连接配置标识。</summary>

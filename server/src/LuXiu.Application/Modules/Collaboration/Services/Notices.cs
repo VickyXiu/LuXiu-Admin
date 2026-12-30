@@ -61,7 +61,7 @@ public sealed class Notices(Access access, DictionaryService dictionaries, TimeP
         if (rows.Count == 0) return;
         var ids = rows.Select(n => n.Id).ToArray();
         var files = rows.SelectMany(n => n.AttachmentFileIds ?? []).Distinct().ToArray();
-        var previewTypes = FilePreview.Allowed(settings);
+        var previewTypes = FilePreviews.Allowed(settings);
         var attachments = Store.Rows<FileObject>().Where(f => files.Contains(f.Id) && f.TrashedAt == null && f.BizType != "AVATAR")
             .ToList().ToDictionary(f => f.Id, f => new NoticeAttachment(f.Id, f.OriginalName, f.SizeBytes, f.ContentType) { CanPreview = f.PreviewType != null && previewTypes.Contains(f.PreviewType) });
         var reads = Store.Rows<NoticeRead>().Where(r => ids.Contains(r.NoticeId)).ToList().ToLookup(r => r.NoticeId);
@@ -358,5 +358,19 @@ public sealed class Notices(Access access, DictionaryService dictionaries, TimeP
         var file = Store.Get<FileObject>(fileId);
         if (file.BizType == "AVATAR" || file.TrashedAt != null) throw Fault.Missing();
         return tenantFiles.Open(Store, file);
+    }
+
+    internal Page<Notice> Mine(Query query, string? noticeType, string? priority, string language)
+    {
+        var page = List(query, true, null, noticeType, priority);
+        foreach (var row in page.Items) Translate(row, language);
+        return page;
+    }
+
+    internal Task<FileObject> UploadAttachment(long id, FileUpload input, CancellationToken ct)
+    {
+        var draft = Managed(id);
+        if (draft.Status is not ("DRAFT" or "RECONFIRM" or "APPROVED") || !InRange(draft, "edit")) throw Fault.Denied();
+        return tenantFiles.Upload(input.File, "NOTICE_ATTACHMENT", id.ToString(), ct);
     }
 }

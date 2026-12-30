@@ -3,23 +3,23 @@ namespace LuXiu.Core;
 /// <summary>按模块声明根菜单。仅为缺少的根节点分配标识。</summary>
 internal static class ModuleMenuSeed
 {
-    private sealed record Group(string Code, string Title, string Scope, string Icon, string[] Pages);
+    private sealed record Group(string Code, string Title, bool SuperAdminOnly, string Icon, string[] Pages);
 
     private static readonly Group[] Groups =
     [
-        new("platform", "平台运营", "PLATFORM", "OfficeBuilding", ["tenants", "tenant-packages"]),
-        new("organization", "组织与权限", "COMMON", "User", ["dept", "position", "role", "user"]),
-        new("tenant-settings", "系统配置", "COMMON", "Setting",
+        new("system", "系统运营", true, "OfficeBuilding", ["tenants", "tenant-packages"]),
+        new("organization", "组织与权限", false, "User", ["dept", "position", "role", "user"]),
+        new("tenant-settings", "系统配置", false, "Setting",
             ["menus", "dict", "languages", "lang-texts", "parameters", "site-settings", "regions", "auth-providers"]),
-        new("file-storage", "文件与存储", "COMMON", "Folder", ["storage-configs", "files"]),
-        new("operations", "审计与运维", "COMMON", "Monitor",
+        new("file-storage", "文件与存储", false, "Folder", ["storage-configs", "files"]),
+        new("operations", "审计与运维", false, "Monitor",
             ["audit-logs", "runtime-logs", "ops-monitor", "ops-tasks", "online-users", "cache-monitor", "interface-docs"]),
-        new("open-api", "开放接口", "COMMON", "Connection", ["openapi", "openapi-calls"]),
-        new("devtools", "开发工具", "COMMON", "Tools", ["codegen", "form-builder", "icon-library"]),
-        new("t.collaboration", "协作办理", "COMMON", "ChatDotRound",
+        new("open-api", "开放接口", false, "Connection", ["openapi", "openapi-calls"]),
+        new("devtools", "开发工具", false, "Tools", ["codegen", "form-builder", "icon-library"]),
+        new("t.collaboration", "协作办理", false, "ChatDotRound",
             ["t.notice", "messages", "notification-rules"]),
-        new("reporting", "报表与打印", "COMMON", "DataAnalysis", ["report-datasets", "report", "print"]),
-        new("oa", "OA 审批", "COMMON", "Stamp", ["oa.start", "oa.instances", "oa.tasks", "oa.definitions"])
+        new("reporting", "报表与打印", false, "DataAnalysis", ["report-datasets", "report", "print"]),
+        new("oa", "OA 审批", false, "Stamp", ["oa.start", "oa.instances", "oa.tasks", "oa.definitions"])
     ];
 
     internal static Dictionary<string, long> EnsureRoots(Store db, Dictionary<string, Menu> rows)
@@ -29,14 +29,11 @@ internal static class ModuleMenuSeed
         {
             var sort = (index + 1) * 100;
             var code = group.Code;
-            // 用户先占用新增编码时，为内置分组选择独立编码，不挂到用户菜单下。
-            for (int suffix = 1; rows.TryGetValue(code, out var occupied) && !occupied.BuiltIn; suffix++)
-                code = $"builtin.{group.Code}.{suffix}";
             if (!rows.TryGetValue(code, out var root))
             {
                 root = db.Add(new Menu
                 {
-                    Code = code, Title = group.Title, Scope = group.Scope, Icon = group.Icon,
+                    Id = SeedId.For<Menu>(code), Code = code, Title = group.Title, SuperAdminOnly = group.SuperAdminOnly, Icon = group.Icon,
                     TitleKey = group.Code == "t.collaboration" ? "notice.group" : "",
                     Visible = true, Status = (int)CommonStatusEnum.Enabled, SortNo = sort, BuiltIn = true, MenuType = "GROUP"
                 });

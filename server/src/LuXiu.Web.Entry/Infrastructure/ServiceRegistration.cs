@@ -15,11 +15,13 @@ public static class ServiceRegistration
         services.AddScoped<IErrorMessageLocalizer, LocalizedErrors>();
         services.AddScoped<Translations>();
         services.AddScoped<SecretValues>();
-        services.AddScoped<PlatformSettings>();
+        services.AddScoped<RuntimeSettings>();
         services.AddScoped<Parameters>();
+        services.AddScoped<ParameterManagement>();
         services.AddSingleton<RegionSyncWorker>();
         services.AddHostedService(sp => sp.GetRequiredService<RegionSyncWorker>());
         services.AddScoped<RegionSync>();
+        services.AddScoped<RegionDirectory>();
         services.AddHttpClient<AmapDistrictClient>((sp, client) =>
         {
             var cfg = sp.GetRequiredService<IConfiguration>();
@@ -36,10 +38,14 @@ public static class ServiceRegistration
         services.AddScoped<LocalFiles>();
         services.AddScoped<StorageConfigs>();
         services.AddScoped<TenantFiles>();
+        services.AddScoped<FilePreviews>();
         services.AddScoped<OrganizationImports>();
         services.AddSingleton<ImportCache>();
         services.AddScoped<LanguageService>();
+        services.AddScoped<ContentTranslations>();
         services.AddScoped<Database>();
+        services.AddScoped<TenantService>();
+        services.AddScoped<SiteSettings>();
         services.AddScoped<Access>();
         services.AddScoped<Bootstrap>();
         services.AddSingleton(TimeProvider.System);
@@ -69,6 +75,7 @@ public static class ServiceRegistration
         }));
         services.AddScoped<RefreshTickets>();
         services.AddScoped<AuthService>();
+        services.AddScoped<LoginEntry>();
         services.AddScoped<AuthProviders>();
         services.AddScoped<ExternalAccounts>();
         services.AddScoped<ILdapAuthenticator, LdapAuthenticator>();
@@ -78,15 +85,20 @@ public static class ServiceRegistration
             client.MaxResponseContentBufferSize = 262144;
         }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(PublicHttp.Handler);
         services.AddScoped<DictionaryService>();
+        services.AddScoped<IDictionaryReferences, OrganizationReferences>();
         services.AddScoped<Organizations>();
         services.AddScoped<Roles>();
         services.AddScoped<Users>();
+        services.AddScoped<UserCredentials>();
+        services.AddScoped<AccountPreferences>();
         services.AddScoped<FormSchemas>();
         services.AddScoped<Audits>();
         services.AddScoped<OpenApps>();
         services.AddScoped<OpenGovernance>();
         services.AddScoped<OnlineUsers>();
+        services.AddScoped<EmployeeSessions>();
         services.AddScoped<Operations>();
+        services.AddScoped<ScheduleSettings>();
         services.AddScoped<DevelopmentTools>();
         services.AddSingleton<HealthProbe>();
         services.AddHostedService<NoticeWorker>();
@@ -97,6 +109,7 @@ public static class ServiceRegistration
         services.AddScoped<RoleMembers>();
         services.AddScoped<Profiles>();
         services.AddScoped<ExpiryReminders>();
+        services.AddScoped<ReminderPreferences>();
         services.AddScoped<AccountLinks>();
         services.AddHttpClient("challenge", c => c.Timeout = TimeSpan.FromSeconds(5)).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddScoped<ManagementLists>();

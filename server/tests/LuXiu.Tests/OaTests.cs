@@ -86,7 +86,7 @@ public partial class ApiTests
         var database = scope.ServiceProvider.GetRequiredService<Database>();
         var store = database.For(database.Main.Get<Tenant>(long.Parse(tenantId)));
         var owner = store.Rows<User>().First(u => u.AccountType == 888);
-        var group = store.Rows<DictType>().First(t => t.Code == "oa_process_category");
+        var group = store.Effective<DictType>().First(t => t.Code == "oa_process_category");
         Assert.NotNull(group);
         Assert.Equal(0, store.Rows<DictItem>().Count(i => i.DictTypeId == group.Id));
         var role = store.Atomic(() =>
@@ -94,7 +94,7 @@ public partial class ApiTests
             foreach (var value in new[] { "ONE", "TWO" })
                 store.Add(new DictItem { DictTypeId = group.Id, Value = value, Label = value, Status = 1 });
             var row = store.Add(new Role { Code = "review", Name = "Reviewer", Status = 1, DataScope = 4 });
-            var menus = store.Rows<Menu>().Where(m => m.PermissionCode.StartsWith("oa.")).ToList();
+            var menus = store.Global.Rows<Menu>().Where(m => m.PermissionCode.StartsWith("oa.")).ToList();
             Assert.Contains(menus, m => m.PermissionCode == "oa.task.approve");
             store.AddRange(menus.Where(m => m.PermissionCode != "oa.monitor" && !m.PermissionCode.StartsWith("oa.definition.", StringComparison.Ordinal))
                 .Select(m => new RoleMenu { MenuId = m.Id, RoleId = row.Id }));

@@ -3,39 +3,38 @@ using Microsoft.Extensions.Logging;
 namespace LuXiu.Application;
 
 /// <summary>预约公告调度。</summary>
-public sealed class NoticeScheduler(Database db, TimeProvider clock, ILogger<NoticeScheduler> logger, IEventPublisher events, Inbox inbox, IConfiguration cfg, PlatformSettings settings) : INoticeSchedule
+public sealed class NoticeScheduler(Database db, TimeProvider clock, ILogger<NoticeScheduler> logger, IEventPublisher events, Inbox inbox, IConfiguration cfg, RuntimeSettings settings) : INoticeSchedule
 {
     /// <summary>处理到达预约时间的公告。</summary>
     public int Run(CancellationToken cancellation = default)
     {
         int errors = 0;
         var now = clock.GetUtcNow().UtcDateTime;
-        var tenants = db.Main.Rows<Tenant>().Where(t => t.Status == 1 &&
-            (t.ExpireTime == null || t.ExpireTime > now)).ToList();
-        foreach (var tenant in tenants.Where(t => db.Context.TenantId == 0 || t.Id == db.Context.Owner))
+        // 调度引擎已经按租户筛选计划，宿主任务不得再次遍历、绕过企业停用状态。
+        var store = db.Context;
+        cancellation.ThrowIfCancellationRequested();
+        try
         {
-            cancellation.ThrowIfCancellationRequested();
-            try
+            var due = store.Rows<Notice>().Where(n => n.Status == "SCHEDULED" && n.ScheduledAt <= now)
+                .OrderBy(n => n.ScheduledAt).Take(settings.Number("notice.batch_size")).ToList();
+            if (due.Count == 0) return 0;
+            var menus = Access.TenantMenus(db, db.Workspace(store.Owner));
+            foreach (var row in due)
             {
-                var store = db.For(tenant);
-                using var context = db.Enter(store);
-                var due = store.Rows<Notice>().Where(n => n.Status == "SCHEDULED" && n.ScheduledAt <= now)
-                    .OrderBy(n => n.ScheduledAt).Take(settings.Number("notice.batch_size")).ToList();
-                if (due.Count == 0) continue;
-                var menus = Access.TenantMenus(db, tenant);
-                foreach (var row in due)
+                cancellation.ThrowIfCancellationRequested();
+                try { Dispatch(store, row, menus, now); }
+                catch (Fault f) when (f.Code == ErrorCodes.VersionConflict) { /* Another worker or cancellation won. */ }
+                catch (Exception ex) when (!cancellation.IsCancellationRequested)
                 {
-                    cancellation.ThrowIfCancellationRequested();
-                    try { Dispatch(store, row, menus, now); }
-                    catch (Fault f) when (f.Code == ErrorCodes.VersionConflict) { /* Another worker or cancellation won. */ }
-                    catch (Exception ex) { errors++; logger.LogError("Notice {Id} dispatch failed: {Type}", row.Id, ex.GetType().Name); }
+                    errors++;
+                    logger.LogError("Notice {Id} dispatch failed: {Type}", row.Id, ex.GetType().Name);
                 }
             }
-            catch (Exception ex) when (!cancellation.IsCancellationRequested)
-            {
-                errors++;
-                logger.LogError("Notice schedule check failed for tenant {Id}: {Type}", tenant.Id, ex.GetType().Name);
-            }
+        }
+        catch (Exception ex) when (!cancellation.IsCancellationRequested)
+        {
+            errors++;
+            logger.LogError("Notice schedule check failed for tenant {Id}: {Type}", store.Owner, ex.GetType().Name);
         }
         return errors;
     }
@@ -47,8 +46,7 @@ public sealed class NoticeScheduler(Database db, TimeProvider clock, ILogger<Not
         var publishers = audience.Handlers(menus, "notice.publish", row);
         var canPublish = publishers.Contains(row.UpdatedBy) ||
             menus.Any(m => m.PermissionCode == "notice.publish") &&
-            db.For(db.Main.Get<Tenant>(Store.Platform)).Rows<User>().Any(u =>
-                u.Id == row.UpdatedBy && u.Status == 1 && u.AccountType == 999 && !u.MustChangePassword);
+            Users.ActiveSuperAdmin(db.Main, row.UpdatedBy);
         if (NoticeFlow.CanDispatch(row, canPublish, now, Policy("notice.missed_schedule") == "AUTO"))
         {
             try

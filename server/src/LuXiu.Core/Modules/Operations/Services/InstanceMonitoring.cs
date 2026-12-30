@@ -48,7 +48,7 @@ public sealed partial class Operations
         var nodes = selected.Select(x => x.NodeId).ToArray();
         var history = Main.Rows<ScheduledTaskLog>().Where(l => nodes.Contains(l.NodeId))
             .Select(l => new { l.NodeId, l.TaskId }).Distinct().ToList().ToLookup(l => l.NodeId, l => l.TaskId);
-        var names = Main.Rows<ScheduledTask>().ToList().ToDictionary(t => t.Id,
+        var names = TaskProgress.Read(Main).ToDictionary(t => t.Id,
             t => english ? BuiltInLabels.TaskName(t) : t.Name);
         return selected.Select(x =>
         {
@@ -63,10 +63,10 @@ public sealed partial class Operations
         }).ToArray();
     }
 
-    internal TableDiff[] Tables(ISchemaPlan plan, string? keyword)
+    internal TableDiff[] Tables(string? keyword)
     {
         var db = Main.Db;
-        var entities = plan.ExpectedTables(true).Select(t => db.EntityMaintenance.GetEntityInfo(t))
+        var entities = schema.ExpectedTables(Equals(db.CurrentConnectionConfig.ConfigId, Store.MainConfigId)).Select(t => db.EntityMaintenance.GetEntityInfo(t))
             .ToDictionary(e => e.DbTableName, StringComparer.OrdinalIgnoreCase);
         var physical = db.DbMaintenance.GetTableInfoList(false).Select(t => t.Name)
             .Where(n => GeneratorPolicy.Identifier.IsMatch(n) && !n.StartsWith("sqlite_")).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -74,9 +74,13 @@ public sealed partial class Operations
             .Where(n => n.Contains(keyword?.Trim() ?? "", StringComparison.OrdinalIgnoreCase)).Select(name =>
         {
             var model = entities.GetValueOrDefault(name);
-            string[] expected = model?.Columns.Where(c => !c.IsIgnore).Select(c => c.DbColumnName ?? c.PropertyName).ToArray() ?? [];
+            var fields = model?.Columns.Where(c => !c.IsIgnore)
+                .ToDictionary(c => c.DbColumnName ?? c.PropertyName, StringComparer.OrdinalIgnoreCase);
+            string[] expected = fields?.Keys.ToArray() ?? [];
             ColumnMetadata[] columns = !physical.Contains(name) ? [] : db.DbMaintenance.GetColumnInfosByTableName(name, false)
-                .Select(c => new ColumnMetadata(c.DbColumnName, c.DataType, c.IsNullable, c.IsPrimarykey, c.ColumnDescription ?? "")).ToArray();
+                .Select(c => new ColumnMetadata(c.DbColumnName, c.DataType, c.IsNullable, c.IsPrimarykey,
+                    string.IsNullOrWhiteSpace(c.ColumnDescription)
+                        ? fields?.GetValueOrDefault(c.DbColumnName)?.ColumnDescription ?? "" : c.ColumnDescription)).ToArray();
             var names = columns.Select(c => c.ColumnName);
             var links = names.Where(c => c.EndsWith("_id")).Select(c => new EntityLink(c, c switch
             {

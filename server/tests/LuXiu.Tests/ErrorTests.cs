@@ -146,7 +146,7 @@ public partial class ApiTests
             var cycle = await Call("orgs/" + id, new { orgType = "301", status = 1, sortNo = 0, name = "North", code = "north", parentId = id }, 400, "PUT");
             Assert.Equal("ORG_PARENT_CYCLE", cycle["code"]!.ToString());
             var grant = await Call("roles", new { dataScope = 4, sortNo = 0, status = 1, code = "example", name = "Example",
-                permissionCodes = new[] { "platform.tenants.manage" } }, 403);
+                permissionCodes = new[] { "system.tenants.manage" } }, 403);
             Assert.Equal("ROLE_GRANT_FORBIDDEN", grant["code"]!.ToString());
             foreach (var error in new[] { cycle, grant })
                 Assert.Equal(lang == "zh-CN", Regex.IsMatch(error["message"]!.ToString(), @"[\u4e00-\u9fff]"));

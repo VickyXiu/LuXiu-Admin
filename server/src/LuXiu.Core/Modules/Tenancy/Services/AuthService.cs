@@ -4,12 +4,12 @@ using Microsoft.IdentityModel.Tokens;
 
 /// <summary>登录身份和会话管理。</summary>
 public sealed class AuthService(Database db, Access access, ISessions sessions, SymmetricSecurityKey key, RefreshTickets tickets, AccountLocks locks,
-    Parameters parameters, PlatformSettings settings)
+    Parameters parameters, RuntimeSettings settings)
 {
     private const int Lifetime = 7200;
     private Session? active;
     internal string CurrentSessionId => active?.Sid ?? throw Fault.Login();
-    private Tenant originTenant = null!;
+    private IWorkspace originTenant = null!;
     private string Stamp() => Session.ComputeStamp(originTenant, access.Tenant, access.Origin, access.User);
     /// <summary>请求所属租户。</summary>
     public long RequestTenant { get; private set; }
@@ -27,10 +27,10 @@ public sealed class AuthService(Database db, Access access, ISessions sessions, 
     private void Restore(long id, long originId, long tenantId, string? stamp)
     {
         RequestTenant = tenantId;
-        originTenant = db.Main.Get<Tenant>(originId);
+        originTenant = db.Workspace(originId);
         CheckTenant(originTenant);
-        var user = db.For(originTenant).Rows<User>().First(u => u.Id == id && u.Status == 1) ?? throw Fault.Login();
-        access.Load(user, tenantId == originId ? originTenant : db.Main.Get<Tenant>(tenantId));
+        var user = Users.SessionAccount(db.For(originTenant), id);
+        access.Load(user, tenantId == originId ? originTenant : db.Workspace(tenantId));
         if (stamp != Stamp()) throw Fault.Login();
         active = tickets.Touch(id, active!);
     }
@@ -62,11 +62,11 @@ public sealed class AuthService(Database db, Access access, ISessions sessions, 
         var t = access.Tenant;
         var u = access.User;
         long orgId = u.TenantId == t.Id ? u.OrgId : 0;
-        string name = orgId == 0 ? "" : access.Current.Rows<Organization>().First(o => o.Id == orgId)?.Name ?? "";
+        string name = orgId == 0 ? "" : Organizations.Name(access.Current, orgId);
         var maximum = parameters.MaximumPageSize;
         return new(u.Id, u.Account, u.RealName, u.NickName, u.Avatar, Mask(u.Phone), u.Email, u.AccountType, access.Super,
             u.MustChangePassword || access.Origin.MustChangePassword, orgId, name,
-            new(t.Id, t.Code, t.Name, t.IsPlatform, t.TenantType, t.Logo, t.Title, t.ViceTitle, t.Watermark) { LoginBackground = t.LoginBackground },
+            new(t.Id, t.Code, t.Name, t.TenantType, t.Logo, t.Title, t.ViceTitle, t.Watermark) { LoginBackground = t.LoginBackground },
             access.OriginId, access.CanSwitch, access.Permissions.Order().ToArray(),
             parameters.SiteTitle(t), parameters.DefaultPageSize(maximum), maximum)
         {
@@ -80,7 +80,7 @@ public sealed class AuthService(Database db, Access access, ISessions sessions, 
     }
 
     /// <summary>验证账号并创建会话。</summary>
-    public LoginResult Login(LoginRequest input, Tenant tenant)
+    public LoginResult Login(LoginRequest input, IWorkspace tenant)
     {
         originTenant = tenant;
         RequestTenant = tenant.Id;
@@ -93,16 +93,15 @@ public sealed class AuthService(Database db, Access access, ISessions sessions, 
 
     internal void SetRequestTenant(long id) => RequestTenant = id;
 
-    internal LoginResult CompleteLogin(Tenant tenant, User user)
+    internal LoginResult CompleteLogin(IWorkspace tenant, User user)
     {
         originTenant = tenant;
         RequestTenant = tenant.Id;
         CheckTenant(tenant);
         var store = db.For(tenant);
-        if (user.TenantId != tenant.Id || user.Status != 1) throw new Fault(ErrorCodes.LoginFailed);
+        if (user.TenantId != tenant.Id || user.Status != 1 || (tenant.Id == Store.System) != (user.AccountType == 999)) throw new Fault(ErrorCodes.LoginFailed);
         access.Load(user, tenant);
-        store.Db.Updateable<User>().SetColumns(x => x.LastLoginAt == DateTime.UtcNow)
-            .Where(x => x.TenantId == tenant.Id && x.Id == user.Id).ExecuteCommand();
+        Users.RecordLogin(store, user.Id);
         return Issue();
     }
 
@@ -134,5 +133,20 @@ public sealed class AuthService(Database db, Access access, ISessions sessions, 
         var jwt = new JwtSecurityTokenHandler().WriteToken(token);
         var refresh = tickets.Issue(access, stamp, next, active, rotating, Lifetime);
         return new(jwt, refresh, Lifetime, RefreshTickets.Lifetime, u);
+    }
+
+    internal LoginResult SwitchTenant(SwitchRequest input)
+    {
+        if (!access.CanSwitch || !access.CanEnter(input.TenantId)) throw new Fault(ErrorCodes.TenantSwitchForbidden);
+        access.Load(access.Origin, db.Workspace(input.TenantId));
+        return Issue();
+    }
+
+    internal LoginResult ChangePassword(PasswordRequest input)
+    {
+        var user = access.User;
+        Users.ChangePassword(db.For(user.TenantId), parameters, user, input);
+        access.Load(access.Origin, access.Tenant);
+        return Issue();
     }
 }

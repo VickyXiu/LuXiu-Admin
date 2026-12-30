@@ -3,7 +3,7 @@ using System.Linq.Expressions;
 namespace LuXiu.Core;
 
 /// <summary>提醒计划设置。</summary>
-public record ReminderInput(int[] Days, string Channel, string PlatformChannel, int Version);
+public record ReminderInput(int[] Days, string Channel, string SystemChannel, int Version);
 
 /// <summary>到期提醒入队。</summary>
 public interface IExpiryQueue
@@ -29,7 +29,7 @@ public sealed class ExpiryReminders(Database db, IConfiguration cfg, TimeProvide
     private static int[] Check(ReminderInput input)
     {
         if (input.Days is not { Length: > 0 } || input.Days.Any(x => x is < 1 or > 36500)
-            || input.Channel is not ("BOTH" or "EMAIL" or "IN_APP") || input.PlatformChannel is not ("BOTH" or "EMAIL" or "IN_APP"))
+            || input.Channel is not ("BOTH" or "EMAIL" or "IN_APP") || input.SystemChannel is not ("BOTH" or "EMAIL" or "IN_APP"))
             throw new Fault(ErrorCodes.FieldFormatInvalid, ("field", "reminderPlan"));
         return input.Days.Distinct().OrderDescending().ToArray();
     }
@@ -43,9 +43,9 @@ public sealed class ExpiryReminders(Database db, IConfiguration cfg, TimeProvide
         if (saved != null) return saved;
         var local = db.For(Main.Get<Tenant>(id));
         var channel = Parameters.Resolve(Main, cfg, local, "tenant.expiry_reminder_channel");
-        var platformChannel = Parameters.Resolve(Main, cfg, null, "tenant.expiry_reminder_channel");
+        var systemChannel = Parameters.Resolve(Main, cfg, null, "tenant.expiry_reminder_channel");
         var days = Parameters.Resolve(Main, cfg, local, "tenant.expiry_reminder_days").Split(',').Select(s => int.TryParse(s, out var n) ? n : 0).ToArray();
-        return new() { TenantId = id, Days = Check(new(days, channel, channel, 0)), Channel = channel, PlatformChannel = platformChannel };
+        return new() { TenantId = id, Days = Check(new(days, channel, channel, 0)), Channel = channel, SystemChannel = systemChannel };
     }
 
     /// <summary>按版本更新提醒计划。</summary>
@@ -58,7 +58,7 @@ public sealed class ExpiryReminders(Database db, IConfiguration cfg, TimeProvide
         if (plan.Version != input.Version) throw Fault.Conflict();
         plan.Days = Check(input);
         plan.Channel = input.Channel;
-        plan.PlatformChannel = input.PlatformChannel;
+        plan.SystemChannel = input.SystemChannel;
         return plan.Id == 0 ? Main.Add(plan) : Main.Save(plan, input.Version);
     });
 
@@ -67,8 +67,8 @@ public sealed class ExpiryReminders(Database db, IConfiguration cfg, TimeProvide
     {
         var now = clock.GetUtcNow().UtcDateTime;
         int count = 0;
-        var platform = Main.Get<Tenant>(Store.Platform);
-        foreach (var customer in Main.Rows<Tenant>().Where(t => t.Id != Store.Platform && t.Status == 1 && t.ExpireTime != null).ToList())
+        var system = db.Workspace(Store.System);
+        foreach (var customer in Main.Rows<Tenant>().Where(t => t.Status == 1 && t.ExpireTime != null).ToList())
         {
             ct.ThrowIfCancellationRequested();
             var deadline = customer.ExpireTime!.Value;
@@ -83,13 +83,13 @@ public sealed class ExpiryReminders(Database db, IConfiguration cfg, TimeProvide
             }
             var plan = Get(customer.Id);
             foreach (var days in plan.Days.Where(d => (deadline - now).TotalDays <= d))
-            foreach (var target in new[] { platform, customer })
+            foreach (var target in new[] { system, customer })
             {
                 var key = $"{customer.Id}:{deadline.Ticks}:{days}:{target.Id}";
                 var delivery = Main.Rows<ExpiryDelivery>().First(x => x.EventKey == key);
                 if (delivery?.QueuedAt != null) continue;
                 delivery ??= Main.Add(new ExpiryDelivery { TenantId = customer.Id, RecipientTenantId = target.Id,
-                    Deadline = deadline, Days = days, Channel = target.IsPlatform ? plan.PlatformChannel : plan.Channel, EventKey = key });
+                    Deadline = deadline, Days = days, Channel = target.Id == Store.System ? plan.SystemChannel : plan.Channel, EventKey = key });
                 if (!queue.Enqueue(db.For(target), customer, delivery)) continue;
                 delivery.QueuedAt = now;
                 Main.Save(delivery, delivery.Version);

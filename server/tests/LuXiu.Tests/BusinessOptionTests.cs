@@ -4,10 +4,9 @@ using Xunit;
 
 public partial class ApiTests
 {
-    private const int BuiltInDictionaryCount = 81;
+    private const int BuiltInDictionaryCount = 80;
     private static readonly Dictionary<string, string> AdministrationOptions = new()
     {
-        ["menu_scope"] = "COMMON PLATFORM",
         ["menu_type"] = "GROUP ROUTE BUTTON EXTERNAL REPORT",
         ["menu_open_mode"] = "NEW_WINDOW EMBED",
         ["dict_tag_type"] = "default primary success warning danger info",
@@ -74,7 +73,7 @@ public partial class ApiTests
             ["log_source"] = "LIVE ARCHIVE ALL",
             ["log_type"] = "LOGIN OPERATION RUNTIME",
             ["log_level"] = "INFO WARN ERROR",
-            ["access_realm"] = "PLATFORM TENANT",
+            ["access_realm"] = "SYSTEM TENANT",
             ["log_result"] = "true false",
             ["notice_content_format"] = "HTML PLAIN",
             ["expiry_channel"] = "IN_APP EMAIL BOTH",
@@ -98,7 +97,7 @@ public partial class ApiTests
                 catalog["oa_cc_unread"]!.AsArray().Select(i => i!["label"]!.GetValue<string>()));
         }
 
-        foreach (var code in new[] { "menu_scope", "oa_node_type", "codegen_template_category" })
+        foreach (var code in new[] { "menu_type", "oa_node_type", "codegen_template_category" })
         {
             var item = all[code]![0]!;
             var denied = await Call("dict-items/" + Id(item), status: 409, method: "DELETE");

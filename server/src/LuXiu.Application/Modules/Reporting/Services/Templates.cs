@@ -72,7 +72,7 @@ public sealed partial class Templates(Access access, Reports reports, Users user
         return Store.Save(row, row.Version);
     }
 
-    /// <summary>打印限制随平台或企业参数修改实时生效。</summary>
+    /// <summary>打印限制随全局或企业参数修改实时生效。</summary>
     public PrintLimits Limits() => new(reports.Limit("print.max_width"),
         reports.Limit("print.max_height"), reports.Limit("print.max_elements"),
         reports.Limit("print.max_text_length"), ["tenant.name", "actor.name", "system.date"]);
@@ -98,5 +98,16 @@ public sealed partial class Templates(Access access, Reports reports, Users user
             .Select(s => new PrintSource(s.Item1, english ? s.Item3 : s.Item2, null,
                 ReportFields.Keys(s.Item1).Select(k => ReportFields.Describe(k, english)).ToArray()))
             .Concat(reports.Printable(english));
+    }
+
+    internal PrintTemplate Detail(long id) => Store.Get<PrintTemplate>(id);
+
+    internal bool Delete(long id)
+    {
+        var row = Detail(id);
+        Active(row);
+        row.Code = "deleted-" + id;
+        Store.Remove(row);
+        return true;
     }
 }

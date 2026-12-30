@@ -13,7 +13,7 @@ public sealed class ApiContract(IConfiguration cfg) : IOperationFilter
             .Select(p => string.Join(" / ", p.Any)).ToArray();
         if (permissions.Length > 0)
             operation.Description = (operation.Description + "\n所需权限（组内任一） " + string.Join("，", permissions)).Trim();
-        // 公告列表独立声明分页参数，文档展示普通列表初值，运行时按租户覆盖和平台参数决定。
+        // 公告列表独立声明分页参数，文档展示普通列表初值，运行时按租户覆盖和全局参数决定。
         if (action.RelativePath == "api/v1/notices" && action.HttpMethod == "GET" &&
             operation.Parameters?.FirstOrDefault(p => p.Name == "pageSize")?.Schema is OpenApiSchema size)
             size.Default = System.Text.Json.Nodes.JsonValue.Create(Math.Min(

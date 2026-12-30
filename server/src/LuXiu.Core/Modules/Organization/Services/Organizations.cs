@@ -199,4 +199,32 @@ public sealed class Organizations(Access access, DictionaryService dictionaries,
         Delete(id);
         return people.Count;
     });
+
+    internal Option[] PositionOptions() => Store.Rows<Position>().Where(x => x.Status == 1)
+        .OrderBy(x => x.SortNo).ToList().Select(x => new Option(x.Id, x.Code, x.Name)).ToArray();
+
+    internal Position PositionDetail(long id) => Store.Get<Position>(id);
+
+    internal Position PositionStatus(long id, StatusChange input)
+    {
+        var row = PositionDetail(id);
+        row.Status = Status(input.Status);
+        return Store.Save(row, input.Version);
+    }
+
+    internal LeaderOption[] LeaderOptions()
+    {
+        var action = access.Permissions.Contains("dept.manage") ? "dept.manage" : "user.view";
+        var rows = Leaders(action).OrderBy(u => u.RealName).ToList();
+        var ids = rows.Select(u => u.OrgId).Distinct().ToList();
+        var names = Store.Rows<Organization>().Where(o => ids.Contains(o.Id)).ToList().ToDictionary(o => o.Id, o => o.Name);
+        return rows.Select(u => new LeaderOption(u.Id, u.RealName, u.Account, names.GetValueOrDefault(u.OrgId, ""))).ToArray();
+    }
+
+    /// <summary>在当前企业内解析组织名称。</summary>
+    public static string Name(Store store, long id) => store.Rows<Organization>().First(o => o.Id == id)?.Name ?? "";
+
+    /// <summary>校验授权范围内全部组织的有效状态。</summary>
+    public static bool AllEnabled(Store store, long[] ids) =>
+        ids.Length == 0 || store.Rows<Organization>().Count(o => o.Status == 1 && ids.Contains(o.Id)) == ids.Length;
 }

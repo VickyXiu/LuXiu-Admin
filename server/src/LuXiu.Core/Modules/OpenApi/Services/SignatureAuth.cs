@@ -17,19 +17,12 @@ public sealed class SignatureAuth(Database db, Access access, IDataProtectionPro
     public EndpointPolicy? Policy { get; private set; }
     /// <summary>已匹配的目录信息。</summary>
     public OpenEndpoint Endpoint { get; private set; } = null!;
-    private Tenant Resolve(string key)
+    private IWorkspace Resolve(string key)
     {
         if (key.Length == 48 && key.All(Uri.IsHexDigit) &&
             long.TryParse(key[..16], System.Globalization.NumberStyles.HexNumber, null, out var tenantId))
-            return db.Main.Rows<Tenant>().First(x => x.Id == tenantId) ?? throw new Fault(ErrorCodes.OpenInvalid);
-        // 旧版应用标识没有租户前缀，轮换时保留应用标识。
-        if (key.Length == 32 && key.All(Uri.IsHexDigit))
-        {
-            var shared = db.Main.Rows<OpenApiApp>().ClearFilter().First(x => !x.IsDeleted && x.AppKey == key);
-            if (shared != null) return db.Main.Get<Tenant>(shared.TenantId);
-            foreach (var tenant in db.Main.Rows<Tenant>().Where(t => t.TenantType == 2 && t.Status == 1).ToList())
-                if (db.For(tenant).Rows<OpenApiApp>().Any(x => x.AppKey == key)) return tenant;
-        }
+            return tenantId == LuXiu.Core.Store.System ? db.Workspace(tenantId) :
+                TenantService.Find(db.Main, tenantId) ?? throw new Fault(ErrorCodes.OpenInvalid);
         throw new Fault(ErrorCodes.OpenInvalid);
     }
 
@@ -70,9 +63,9 @@ public sealed class SignatureAuth(Database db, Access access, IDataProtectionPro
         window.Accept(tenant.Id, key, nonce, app.RateLimitPerMin, now.ToUnixTimeMilliseconds());
         if (!app.AllowedScopes.Contains(required, StringComparer.Ordinal)) throw new Fault(ErrorCodes.OpenScope);
         Endpoint = OpenCatalog.All.Single(e => e.Code == required);
-        if ((tenant.Id == LuXiu.Core.Store.Platform) != (Endpoint.Realm == "PLATFORM")) throw new Fault(ErrorCodes.OpenScope);
+        if ((tenant.Id == LuXiu.Core.Store.System) != (Endpoint.Realm == "SYSTEM")) throw new Fault(ErrorCodes.OpenScope);
         db.SelectTenant(tenant);
-        Policy = db.Context.Rows<EndpointPolicy>().First(p => p.Code == required);
+        Policy = db.Context.Effective<EndpointPolicy>(p => p.Code == required).SingleOrDefault();
         if (Policy?.Enabled != true) throw new Fault(ErrorCodes.OpenDisabled);
         if (Policy.Maintenance) throw new Fault(ErrorCodes.OpenMaintenance);
         if (Policy.RateLimitPerMin is int cap) window.Accept(tenant.Id, key + ":" + required, nonce, cap, now.ToUnixTimeMilliseconds());

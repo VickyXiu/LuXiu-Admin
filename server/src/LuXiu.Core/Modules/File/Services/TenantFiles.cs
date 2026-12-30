@@ -44,14 +44,14 @@ public sealed class TenantFiles(Access access, LocalFiles storage, Parameters se
         return result;
     }
 
-    /// <summary>合并请求体限制、平台上限和租户扩展名策略。</summary>
+    /// <summary>合并请求体限制、全局上限和租户扩展名策略。</summary>
     public FileLimits Limits()
     {
         string[] Extensions(string code) => settings.Policy(code).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Select(v => v.TrimStart('.').ToLowerInvariant()).Distinct().ToArray();
         return new((int)Math.Min(forms.Value.MultipartBodyLengthLimit, settings.MaxFileBytes()),
             Extensions("file.allowed_extensions"), Extensions("file.blocked_extensions"),
-            FilePreview.Allowed(settings), int.Parse(settings.Policy("file.recycle_days")));
+            FilePreviews.Allowed(settings), int.Parse(settings.Policy("file.recycle_days")));
     }
 
     /// <summary>校验文件相关输入。</summary>
@@ -104,7 +104,7 @@ public sealed class TenantFiles(Access access, LocalFiles storage, Parameters se
 
     private FileObject RestrictPreview(FileObject row)
     {
-        row.CanPreview = row.TrashedAt == null && row.PreviewType != null && FilePreview.Allowed(settings).Contains(row.PreviewType);
+        row.CanPreview = row.TrashedAt == null && row.PreviewType != null && FilePreviews.Allowed(settings).Contains(row.PreviewType);
         return row;
     }
 
@@ -175,7 +175,7 @@ public sealed class TenantFiles(Access access, LocalFiles storage, Parameters se
             if (row.SizeBytes == 0) throw new Fault(ErrorCodes.FileEmpty);
             row.Sha256 = Convert.ToHexStringLower(hash.GetHashAndReset());
             using (var savedContent = File.OpenRead(path))
-                row.PreviewType = FilePreview.Detect(savedContent, row.OriginalName);
+                row.PreviewType = FilePreviews.Detect(savedContent, row.OriginalName);
             store.Add(row);
             saved = true;
             return RestrictPreview(row);
@@ -361,5 +361,40 @@ public sealed class TenantFiles(Access access, LocalFiles storage, Parameters se
     {
         access.Require("file.view");
         return Visible("file.view", trash).Where(f => f.BizType != "NOTICE_ATTACHMENT");
+    }
+
+    /// <summary>更新当前租户可维护的文件元数据。</summary>
+    public FileObject Update(long id, FileMetadata input)
+    {
+        var row = PublicFile(id, "file.manage");
+        if (input.BizType != null)
+        {
+            var type = PublicType(input.BizType);
+            if (type != row.BizType && (type == "NOTICE_ATTACHMENT" || row.BizType == "NOTICE_ATTACHMENT")) throw Fault.Denied();
+            row.BizType = type;
+        }
+        if (input.BizId != null) row.BizId = Optional(input.BizId, 64);
+        if (input.Description != null) row.Description = Optional(input.Description, 500);
+        if (input.Tags != null)
+        {
+            if (input.Tags.Length > 30) throw new Fault(ErrorCodes.FieldFormatInvalid, ("field", "tags"));
+            row.Tags = input.Tags.Select(t => Required(t, 40)).Distinct().ToArray();
+        }
+        if (input.Visibility != null)
+            row.Visibility = input.Visibility is "PRIVATE" or "ORG" or "SCOPE" ? input.Visibility : throw new Fault(ErrorCodes.FileVisibilityInvalid);
+        return access.Current.Save(row, input.Version);
+    }
+
+    /// <summary>只识别本域可用的站点背景。</summary>
+    public bool HasSiteBackground(long id, long owner) => Current.Owner == owner && Current.Rows<FileObject>()
+        .Any(f => f.Id == id && f.BizType == "SITE_BACKGROUND" && f.BizId == owner.ToString() && f.TrashedAt == null);
+
+    /// <summary>按域、用途和关联标识核准可匿名访问的站点图片。</summary>
+    public (FileStream Stream, string ContentType) OpenSiteImage(Store store, long fileId, string kind, string owner)
+    {
+        var row = store.Get<FileObject>(fileId);
+        if (kind is not ("SITE_BACKGROUND" or "SITE_LOGO") || row.BizType != kind ||
+            row.BizId != owner || row.TrashedAt != null) throw Fault.Missing();
+        return (Open(store, row).Stream, row.ContentType);
     }
 }

@@ -53,7 +53,7 @@ public static class Input
     /// <summary>隐藏手机号码中间部分。</summary>
     public static string Mask(string phone) => phone.Length > 7 ? phone[..3] + "****" + phone[^4..] : phone.Length == 0 ? "" : "****";
     /// <summary>判断租户是否启用且未到期。</summary>
-    public static bool Enabled(Tenant t) => t.Status == 1 && (t.ExpireTime == null || t.ExpireTime > DateTime.UtcNow);
+    public static bool Enabled(IWorkspace t) => t.Status == 1 && (t.ExpireTime == null || t.ExpireTime > DateTime.UtcNow);
     /// <summary>写入密码哈希并更新安全标记，仅返回自动生成的密码。</summary>
     public static string? Password(User user, string? value, bool first, int minimum, int? score = null, int? minutes = null)
     {
@@ -77,7 +77,7 @@ public static class Input
         new PasswordHasher<User>().VerifyHashedPassword(u, u.PasswordHash, password) != PasswordVerificationResult.Failed;
 
     /// <summary>拒绝停用或已到期的租户。</summary>
-    public static void CheckTenant(Tenant t)
+    public static void CheckTenant(IWorkspace t)
     {
         if (t.Status != 1) throw new Fault(ErrorCodes.TenantDisabled);
         if (!Enabled(t)) throw new Fault(ErrorCodes.TenantExpired, ("tenantId", t.Id.ToString()));

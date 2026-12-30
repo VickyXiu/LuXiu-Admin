@@ -1,9 +1,7 @@
 /// <summary>组织与岗位接口。</summary>
 [Route("api/v1")]
-public sealed partial class OrganizationsController(Organizations orgs, Access access, ManagementLists lists) : Api
+public sealed partial class OrganizationsController(Organizations orgs, ManagementLists lists) : Api
 {
-    private Store Current => access.Current;
-
     /// <summary>分页查询可见组织。</summary>
     [HttpGet("orgs"), RequirePermission("dept.view", "dept.manage")]
     public Result<Page<Organization>> List([FromQuery] Query q)
@@ -47,12 +45,11 @@ public sealed partial class OrganizationsController(Organizations orgs, Access a
 
     /// <summary>列出可选岗位。</summary>
     [HttpGet("positions/options"), RequirePermission("position.view", "position.manage", "user.view", "user.manage")]
-    public Result<Option[]> PositionOptions() => Send(Current.Rows<Position>().Where(x => x.Status == 1)
-        .OrderBy(x => x.SortNo).ToList().Select(x => new Option(x.Id, x.Code, x.Name)).ToArray());
+    public Result<Option[]> PositionOptions() => Send(orgs.PositionOptions());
 
     /// <summary>查看岗位详情。</summary>
     [HttpGet("positions/{id:long}"), RequirePermission("position.view", "position.manage")]
-    public Result<Position> PositionDetail(long id) => Send(Current.Get<Position>(id));
+    public Result<Position> PositionDetail(long id) => Send(orgs.PositionDetail(id));
 
     /// <summary>新增岗位。</summary>
     [HttpPost("positions"), RequirePermission("position.manage")]
@@ -64,12 +61,7 @@ public sealed partial class OrganizationsController(Organizations orgs, Access a
 
     /// <summary>启用或停用岗位。</summary>
     [HttpPut("positions/{id:long}/status"), RequirePermission("position.manage")]
-    public Result<Position> PositionStatus(long id, StatusChange input)
-    {
-        var row = Current.Get<Position>(id);
-        row.Status = Status(input.Status);
-        return Send(Current.Save(row, input.Version));
-    }
+    public Result<Position> PositionStatus(long id, StatusChange input) => Send(orgs.PositionStatus(id, input));
 
     /// <summary>删除岗位。</summary>
     [HttpDelete("positions/{id:long}"), RequirePermission("position.manage")]

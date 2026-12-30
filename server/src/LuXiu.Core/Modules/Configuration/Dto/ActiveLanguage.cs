@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace LuXiu.Core;
 
 /// <summary>启用语种及日期时间格式。</summary>
@@ -16,7 +18,24 @@ public record ActiveLanguage(string Code, string Name, string Direction, string 
 }
 
 /// <summary>界面文案及对应版本。</summary>
-public record LanguageBundle(string Code, Dictionary<string, string> Texts, int Version, int PublishedVersion);
+public record LanguageBundle(string Code, Dictionary<string, string> Texts, int Version, int PublishedVersion)
+{
+    /// <summary>当前版本含企业自定义内容。</summary>
+    public bool IsOverridden { get; init; }
+    /// <summary>可移除草稿或发布覆盖。</summary>
+    public bool CanReset { get; init; }
+    /// <summary>草稿或已发布版本中可单独恢复的企业覆盖键，包含已删除的词条。</summary>
+    [Required]
+    public string[] OverriddenKeys { get; init; } = [];
+}
+
+/// <summary>当前数据域可翻译的菜单节点。</summary>
+/// <param name="Id">菜单标识。</param>
+/// <param name="ParentId">上级菜单标识，根节点为零。</param>
+/// <param name="Title">当前请求语言的菜单标题。</param>
+/// <param name="SortNo">同级排序号。</param>
+public sealed record TranslationMenuOption([property: Required] long Id, [property: Required] long ParentId,
+    [property: Required] string Title, [property: Required] int SortNo);
 
 /// <summary>错误提示翻译目标。</summary>
 /// <param name="Value">用作翻译字段名的语义错误码。</param>

@@ -1,9 +1,61 @@
 using LuXiu.Core;
 using Microsoft.Extensions.DependencyInjection;
+using System.Text.Json.Nodes;
 using Xunit;
 
 public partial class ApiTests
 {
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task BlankArchiveTimeKeepsBothDailyTimeAndCustomSchedule(int kind)
+    {
+        await NewOwner(kind);
+        const string path = "audit/archive-settings";
+        async Task<JsonNode> ArchiveTask() =>
+            (await Call("ops/tasks?keyword=log_archive"))["items"]!.AsArray().Single(t => t!["code"]!.ToString() == "log_archive")!;
+
+        var policy = await Call(path);
+        policy["runAt"] = "03:17";
+        policy = await Call(path, policy, method: "PUT");
+        var daily = await ArchiveTask();
+        Assert.Equal("0 17 3 * * *", daily["cronExpression"]!.ToString());
+        policy["runAt"] = " ";
+        var retained = await Call(path, policy, method: "PUT");
+        Assert.Equal("03:17", retained["runAt"]!.ToString());
+        Assert.Equal(Number(daily, "version"), Number(await ArchiveTask(), "version"));
+
+        const string cron = "0 */15 * * * *";
+        var custom = await Call($"ops/tasks/{Id(daily)}/schedule", new
+        {
+            version = Number(daily, "version"), cronExpression = cron, misfirePolicy = "SKIP"
+        }, method: "PUT");
+        policy = await Call(path);
+        Assert.Null(policy["runAt"]);
+        foreach (var blank in new string?[] { null, "", "  " })
+        {
+            var days = Number(policy, "auditRetentionDays") + 1;
+            policy["auditRetentionDays"] = days;
+            policy["runAt"] = blank;
+            policy = await Call(path, policy, method: "PUT");
+            Assert.Null(policy["runAt"]);
+            Assert.Equal(days, Number(policy, "auditRetentionDays"));
+        }
+        policy.AsObject().Remove("runAt");
+        policy = await Call(path, policy, method: "PUT");
+        Assert.Null(policy["runAt"]);
+        foreach (var invalid in new[] { "24:00", "9:15", "03:60" })
+        {
+            policy["runAt"] = invalid;
+            Assert.Equal(ErrorCodes.ArchiveInvalid, (await Call(path, policy, 400, "PUT"))["code"]!.ToString());
+        }
+        Assert.Null((await Call(path))["runAt"]);
+        var unchanged = await ArchiveTask();
+        Assert.Equal(cron, unchanged["cronExpression"]!.ToString());
+        Assert.Equal(Number(custom, "version"), Number(unchanged, "version"));
+        Assert.Equal(custom["nextRunAt"]?.ToString(), unchanged["nextRunAt"]?.ToString());
+    }
+
     [Fact]
     public async Task GeneratorUsesCurrentOrganizationAndAccountDescriptions()
     {
@@ -94,12 +146,12 @@ public partial class ApiTests
     public async Task TaskExecutionDisplaysItsTenantOnListsDetailsAndTraces(int kind)
     {
         if (kind == 0) await Login();
-        var tenantId = kind == 0 ? Store.Platform : long.Parse(Id(await NewOwner(kind)));
+        var tenantId = kind == 0 ? Store.System : long.Parse(Id(await NewOwner(kind)));
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Database>();
-        var tenant = db.Main.Get<Tenant>(tenantId);
+        var tenant = db.Workspace(tenantId);
         var store = db.For(tenant);
-        var task = store.Rows<ScheduledTask>().Single(t => t.Code == ScheduledTaskSeed.Notices);
+        var task = store.Effective<ScheduledTask>().Single(t => t.Code == ScheduledTaskSeed.Notices);
         var path = $"ops/tasks/{task.Id}/logs";
         var traceId = Guid.NewGuid().ToString("N");
         var now = DateTime.UtcNow;
@@ -131,7 +183,7 @@ public partial class ApiTests
         var services = scope.ServiceProvider;
         var main = services.GetRequiredService<Database>().Main;
         var task = main.Rows<ScheduledTask>().Single(t => t.Code == ScheduledTaskSeed.Notices);
-        var tenant = main.Get<Tenant>(task.TenantId);
+        var tenant = services.GetRequiredService<Database>().Workspace(task.TenantId);
         var trace = Guid.NewGuid().ToString("N");
         var rows = Enumerable.Range(0, 12).Select(i => new ScheduledTaskLog
         {
@@ -146,7 +198,7 @@ public partial class ApiTests
         var lookups = 0;
         main.Db.Aop.OnLogExecuting = (sql, _) =>
         {
-            if (sql.Contains("sys_tenant", StringComparison.OrdinalIgnoreCase)) lookups++;
+            if (sql.Contains("sys_system_branding", StringComparison.OrdinalIgnoreCase)) lookups++;
         };
         var page = service.Logs(task.Id, query);
         Assert.Equal(rows.Count, page.Items.Count);
@@ -234,7 +286,7 @@ public partial class ApiTests
     {
         await Login();
         var tenantId = Id(await CreateTenant(2, host.Password));
-        var platform = api.DefaultRequestHeaders.Authorization;
+        var system = api.DefaultRequestHeaders.Authorization;
         var owner = await Call("auth/login", new { account = "owner", tenantId, password = host.Password });
         Token(owner);
         var target = Assert.Single((await Call("ops/online-users"))["items"]!.AsArray())!;
@@ -242,7 +294,7 @@ public partial class ApiTests
         await Call("audit/logs");
         await Call("form-schemas");
         await Call("devtools/tables");
-        api.DefaultRequestHeaders.Authorization = platform;
+        api.DefaultRequestHeaders.Authorization = system;
         var ops = await Call("ops/overview");
         Assert.True(ops["databaseHealthy"]!.GetValue<bool>());
         Assert.True(ops["cacheHealthy"]!.GetValue<bool>());
@@ -252,7 +304,7 @@ public partial class ApiTests
             Assert.NotNull(ops["redisLatencyMs"]);
         }
         Assert.Contains(".NET 10", ops["dotnetVersion"]!.ToString());
-        var online = (await Call("ops/online-users?tenantId=100000000000000"))["items"]!.AsArray();
+        var online = (await Call("ops/online-users?tenantId=0"))["items"]!.AsArray();
         var current = online.Single(x => x!["isCurrent"]!.GetValue<bool>())!;
         Assert.DoesNotContain("digest", current.ToString());
         foreach (var lang in new[] { "zh-CN", "en-US" })
@@ -267,7 +319,7 @@ public partial class ApiTests
         Token(owner);
         await Call("auth/me");
         await Call("auth/logout", method: "POST");
-        api.DefaultRequestHeaders.Authorization = platform;
+        api.DefaultRequestHeaders.Authorization = system;
         var tasks = await Call("ops/tasks?pageSize=1");
         Assert.Equal(9, Number(tasks, "total"));
         var path = "ops/tasks/" + Id(Assert.Single(tasks["items"]!.AsArray())!);
@@ -283,11 +335,12 @@ public partial class ApiTests
         Assert.Equal("USER", paused["updatedByType"]!.ToString());
         var triggered = await Call(path + "/trigger", method: "POST");
         Assert.Equal("SUCCESS", triggered["lastStatus"]!.ToString());
-        Assert.Equal("SYSTEM", triggered["updatedByType"]!.ToString());
-        await Call(path + "/status", new { status = 1, version = Number(paused, "version") }, 409, "PUT");
+        Assert.Equal("USER", triggered["updatedByType"]!.ToString());
+        Assert.Equal(Number(paused, "version"), Number(triggered, "version"));
+        await Call(path + "/status", new { status = 1, version = Number(paused, "version") - 1 }, 409, "PUT");
         await Call(path + "/status", new { status = 1 }, method: "PUT");
         await Call("ops/tasks/1/trigger", status: 404, method: "POST");
-        var log = (await Call($"audit/logs?operatorAccount={host.PlatformAccount}&logType=OPERATION&action=KICK"))["items"]![0]!;
+        var log = (await Call($"audit/logs?operatorAccount={host.SuperAccount}&logType=OPERATION&action=KICK"))["items"]![0]!;
         Assert.Equal(404, Number(log, "statusCode"));
         Assert.True(Number(log, "durationMs") >= 0);
         Assert.Equal(1, Number(await Call("audit/logs?traceId=" + log["traceId"]), "total"));

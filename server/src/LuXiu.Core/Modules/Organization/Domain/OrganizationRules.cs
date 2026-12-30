@@ -9,10 +9,10 @@ public static class OrganizationRules
         if (childType == "101" && parentType != "101") throw new Fault(ErrorCodes.OrgTypeInvalid);
     }
 
-    /// <summary>拒绝向普通租户开放平台节点及平台权限码。</summary>
-    public static bool InScope(Menu menu, bool platform) =>
-        (menu.Scope == "COMMON" || platform && menu.Scope == "PLATFORM") &&
-        (platform || !menu.PermissionCode.StartsWith("platform.", StringComparison.OrdinalIgnoreCase));
+    /// <summary>企业授权不能包含超管专属菜单或权限。</summary>
+    public static bool InScope(Menu menu, bool system) => system ||
+        !menu.SuperAdminOnly && !menu.PermissionCode.StartsWith("system.", StringComparison.OrdinalIgnoreCase)
+        && menu.PermissionCode != "menus.manage";
 
     /// <summary>检查上级链是否缺失或包含环。</summary>
     public static void CheckParent(long id, long parentId, IReadOnlyDictionary<long, long> parents)
@@ -24,11 +24,11 @@ public static class OrganizationRules
 
     /// <summary>限制授权菜单和自定义部门不得超出操作者的数据范围。</summary>
     public static void CheckGrant(long[] menus, int dataScope, long[] orgs, IEnumerable<Menu> available,
-        bool platform, bool admin, IReadOnlySet<long> granted, IReadOnlySet<long>? scope)
+        bool system, bool admin, IReadOnlySet<long> granted, IReadOnlySet<long>? scope)
     {
         if (dataScope is < 1 or > 5) throw new Fault(ErrorCodes.RoleScopeInvalid, ("min", 1), ("max", 5));
         if (dataScope == 5 && orgs.Length == 0) throw new Fault(ErrorCodes.RoleCustomOrgsRequired);
-        var allowed = available.Where(m => InScope(m, platform) && (admin || granted.Contains(m.Id))).Select(m => m.Id).ToHashSet();
+        var allowed = available.Where(m => InScope(m, system) && (admin || granted.Contains(m.Id))).Select(m => m.Id).ToHashSet();
         if (menus.Any(m => !allowed.Contains(m))) throw new Fault(ErrorCodes.RoleGrantForbidden);
         if (scope != null && (dataScope is 1 or 2 or 3 || orgs.Any(o => !scope.Contains(o)))) throw new Fault(ErrorCodes.RoleScopeForbidden);
     }

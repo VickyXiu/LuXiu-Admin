@@ -24,7 +24,7 @@ public sealed class EventPump : BackgroundService
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Database>();
-        db.SelectTenant(db.Main.Get<Tenant>(pointer.TenantId));
+        db.SelectTenant(db.Workspace(pointer.TenantId));
         var store = db.Context;
         var row = store.Rows<OutboxMessage>().First(x => x.Id == pointer.Id && x.TenantId == pointer.TenantId && !x.Dead);
         if (row == null) return;
@@ -53,19 +53,18 @@ public sealed class EventPump : BackgroundService
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Database>();
-        var tenants = db.Main.Rows<Tenant>().Where(t => t.Id != Store.Platform && t.Status == 1).ToList();
-        foreach (var tenant in tenants.Prepend(null))
+        foreach (var tenant in db.ActiveWorkspaces())
         {
             try
             {
-                var store = tenant == null ? db.Main : db.For(tenant);
+                var store = db.For(tenant);
                 var rows = store.Rows<OutboxMessage>().Where(x => !x.Dead).OrderBy(x => x.Id)
                     .Select(x => new { x.TenantId, x.Id }).Take(100).ToList();
                 foreach (var row in rows) await Dispatch(new(row.TenantId, row.Id), token);
             }
             catch (Exception ex) when (!token.IsCancellationRequested)
             {
-                logger.LogError("Outbox recovery failed for tenant {Tenant} ({Type})", tenant?.Id, ex.GetType().Name);
+                logger.LogError("Outbox recovery failed for tenant {Tenant} ({Type})", tenant.Id, ex.GetType().Name);
             }
         }
     }

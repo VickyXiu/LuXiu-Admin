@@ -17,7 +17,7 @@ public partial class ApiTests
         await Call("tenants", new { code, name = "Strict", tenantType = 1, status = 1, adminAccount = "owner", adminRealName = "Owner" }, 400);
         var basics = FeaturePolicy.Limit([new() { Code = "home", Id = 1 }, new() { Code = "account", Id = 2 },
             new() { Code = "messages", Id = 3 }, new() { Code = "user", Id = 4 }], null);
-        Assert.Equal(["home", "account", "messages"], basics.Select(m => m.Code));
+        Assert.Empty(basics);
     }
 
     [Fact]

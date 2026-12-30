@@ -4,15 +4,7 @@ public sealed class StorageController(StorageConfigs service) : Api
 {
     /// <summary>分页查询存储配置，隐藏密钥。</summary>
     [HttpGet, RequirePermission("settings.view", "settings.manage")]
-    public Result<Page<StorageConfig>> List([FromQuery] Query query, string? provider)
-    {
-        var page = service.List(query, provider);
-        if (English)
-            foreach (var row in page.Items)
-                if (row is { Code: "local-default", Name: "本地存储", CreatedByType: ActorTypes.System })
-                    row.Name = "Local storage";
-        return Send(page);
-    }
+    public Result<Page<StorageConfig>> List([FromQuery] Query query, string? provider) => Send(service.List(query, provider, English));
     /// <summary>查看脱敏后的存储配置。</summary>
     [HttpGet("{id:long}"), RequirePermission("settings.view", "settings.manage")]
     public Result<StorageConfig> Detail(long id) => Send(service.Detail(id));

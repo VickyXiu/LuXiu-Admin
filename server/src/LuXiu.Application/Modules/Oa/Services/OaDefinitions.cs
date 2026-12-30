@@ -1,7 +1,7 @@
 namespace LuXiu.Application;
 
 /// <summary>流程草稿与不可变发布版本。</summary>
-public sealed class OaDefinitions(Access access, OaCandidates candidates, OaHooks hooks, Translations translations)
+public sealed class OaDefinitions(Access access, OaCandidates candidates, OaHooks hooks, DictionaryService dictionaries)
 {
     private Store Db => access.Current;
 
@@ -163,10 +163,7 @@ public sealed class OaDefinitions(Access access, OaCandidates candidates, OaHook
 
     internal OaDictionaryOption[] DictionaryOptions(string language)
     {
-        var types = Db.Rows<DictType>().Where(t => t.Status == (int)CommonStatusEnum.Enabled)
-            .OrderBy(t => t.OrderNo).OrderBy(t => t.Code).ToList();
-        translations.Types(types, language);
-        return types.Select(t => new OaDictionaryOption(t.Code, t.Name)).ToArray();
+        return dictionaries.EnabledTypes(language).Select(t => new OaDictionaryOption(t.Code, t.Name)).ToArray();
     }
 
     internal Page<OaOption> Options(Query q, string kind)

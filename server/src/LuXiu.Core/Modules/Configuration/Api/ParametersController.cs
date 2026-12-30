@@ -1,9 +1,8 @@
 /// <summary>租户系统参数接口。</summary>
 [Route("api/v1/parameters")]
-public sealed class ParametersController(Parameters service, Database db, RefreshTickets tickets,
-    DictionaryService dictionaries, LanguageService languages) : Api
+public sealed class ParametersController(Parameters service, ParameterManagement management) : Api
 {
-    private OutputLabels Labels => new(dictionaries, languages, RequestLanguage.Resolve(Request), ["orgType"]);
+    private OutputLabels Labels => management.Labels(RequestLanguage.Resolve(Request));
 
     /// <summary>分页查询系统参数，敏感值脱敏。</summary>
     [HttpGet, RequirePermission("settings.view", "settings.manage")]
@@ -16,7 +15,7 @@ public sealed class ParametersController(Parameters service, Database db, Refres
     public Result<Parameter> Create(ParameterInput input) => Send(service.Save(null, input, Labels));
     /// <summary>编辑参数定义和默认值。</summary>
     [HttpPut("{id:long}"), RequirePermission("settings.manage")]
-    public Result<Parameter> Update(long id, ParameterInput input) => Changed(service.Save(id, input, Labels));
+    public Result<Parameter> Update(long id, ParameterInput input) => Send(management.Update(id, input, Labels));
     /// <summary>删除自定义参数。</summary>
     [HttpDelete("{id:long}"), RequirePermission("settings.manage")]
     public Result<bool> Delete(long id)
@@ -24,11 +23,7 @@ public sealed class ParametersController(Parameters service, Database db, Refres
         service.Delete(id);
         return Done();
     }
-    private Result<Parameter> Changed(Parameter row)
-    {
-        if (row.Code is "auth.session_limit" or "auth.session_limit_apply")
-            if (service.Policy("auth.session_limit_apply") == "IMMEDIATE")
-                tickets.Trim(db.Context.Owner, int.Parse(service.Policy("auth.session_limit")));
-        return Send(row);
-    }
+    /// <summary>恢复参数全局值。</summary>
+    [HttpPost("{id:long}/reset"), RequirePermission("settings.manage")]
+    public Result<Parameter> Reset(long id) => Send(management.Reset(id, Labels));
 }

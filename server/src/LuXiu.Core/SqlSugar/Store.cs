@@ -1,10 +1,10 @@
 namespace LuXiu.Core;
 
 /// <summary>带租户与软删除过滤的数据库访问入口。</summary>
-public sealed class Store : IDisposable
+public sealed partial class Store : IDisposable
 {
-    /// <summary>默认平台租户标识。</summary>
-    public const long Platform = 100000000000000;
+    /// <summary>系统宿主域标识，企业表中没有对应记录。</summary>
+    public const long System = IWorkspace.SystemId;
     /// <summary>主库连接配置标识。</summary>
     public const string MainConfigId = "main";
     internal AuditChanges? Changes { get; set; }
@@ -17,32 +17,49 @@ public sealed class Store : IDisposable
     /// <summary>当前写入主体。</summary>
     public Actor Actor { get; set; } = Actor.System;
 
-    /// <summary>主连接默认读取平台租户。</summary>
-    public long Owner => TenantId == 0 ? Platform : TenantId;
+    /// <summary>当前数据域的写入归属。</summary>
+    public long Owner => TenantId;
+    internal Store? Baseline { get; init; }
+    /// <summary>主库宿主域。</summary>
+    public Store Global => Baseline ?? this;
+    internal IDictionaryRevision? Revision { get; init; }
+    private readonly HashSet<long> invalidations = [];
+
+    /// <summary>事务提交后合并刷新指定域的配置修订号。</summary>
+    public void Invalidate(long? target = null)
+    {
+        var tenant = target ?? TenantId;
+        if (committed == null) Revision?.Invalidate(tenant);
+        else if (invalidations.Add(tenant)) AfterCommit(() => Revision?.Invalidate(tenant));
+    }
+
 
     /// <summary>创建带租户与软删除过滤的连接。</summary>
     public Store(ConnectionConfig config, long tenantId, ISchemaPlan? plan = null)
     {
         Plan = plan;
         TenantId = tenantId;
+        // CodeFirst 仅补充或调整模型列，绝不因应用未映射就删除物理列。
+        config.ConfigureExternalServices ??= new();
+        config.ConfigureExternalServices.EntityNameService += (_, model) => model.IsDisabledDelete = true;
         client = new SqlSugarClient(config);
         Db = client;
         Db.QueryFilter.AddTableFilter<ISoftDelete>(row => !row.IsDeleted);
-        var owner = tenantId == 0 ? Platform : tenantId;
+        var owner = tenantId;
         Db.QueryFilter.AddTableFilter<ITenantIdFilter>(row => row.TenantId == owner);
     }
 
-    /// <summary>初始化主库或租户库表结构。</summary>
-    public void InitializeTables() => SchemaMigrationRunner.For(this).Run(this);
 
     internal ISchemaPlan? Plan { get; }
 
     /// <summary>创建或升级当前迁移指定的实体表。</summary>
-    public void InitializeModels(Type[] models)
+    internal void InitializeModels(Type[] models)
     {
         var codeFirst = Db.CodeFirst;
         if (Db.CurrentConnectionConfig.DbType == DbType.Sqlite)
             codeFirst = new AuditSqliteCodeFirst { Context = codeFirst.Context };
+        if (Db.CurrentConnectionConfig.DbType == DbType.MySql)
+            codeFirst = new SafeMySqlCodeFirst { Context = codeFirst.Context };
         codeFirst.InitTables(models);
     }
 
@@ -70,6 +87,7 @@ public sealed class Store : IDisposable
         {
             foreach (var row in batch) PrepareInsert(row);
             Db.Insertable(batch).ExecuteCommand();
+            if (batch[0] is BaselineEntry or InterfacePack or Menu or Region) Invalidate();
         }
     }
 
@@ -79,6 +97,7 @@ public sealed class Store : IDisposable
         PrepareInsert(row);
         Db.Insertable(row).ExecuteCommand();
         Changes?.Capture(null, row);
+        if (row is BaselineEntry or InterfacePack or Menu or Region) Invalidate();
         return row;
     }
 
@@ -96,6 +115,7 @@ public sealed class Store : IDisposable
         if (row is ITenantIdFilter) cmd.Where("tenant_id = @boundTenant", new { boundTenant = Owner });
         if (cmd.ExecuteCommand() != 1) throw Fault.Conflict();
         Changes?.Capture(original, row);
+        if (row is BaselineEntry or InterfacePack or Menu or Region) Invalidate();
         return row;
     }
 
@@ -129,7 +149,7 @@ public sealed class Store : IDisposable
             Db.Ado.RollbackTran();
             throw;
         }
-        finally { committed = null; }
+        finally { committed = null; invalidations.Clear(); }
         foreach (var notify in callbacks) notify();
         return result;
     }

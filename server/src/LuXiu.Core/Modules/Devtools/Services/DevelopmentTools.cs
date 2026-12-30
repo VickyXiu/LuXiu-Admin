@@ -4,7 +4,7 @@ using Microsoft.Extensions.Hosting;
 namespace LuXiu.Core;
 
 /// <summary>业务代码预览。</summary>
-public sealed partial class DevelopmentTools(Database db, ISchemaPlan plan, IConfiguration config, IHostEnvironment environment, PlatformSettings settings)
+public sealed partial class DevelopmentTools(Database db, ISchemaPlan plan, IConfiguration config, IHostEnvironment environment, RuntimeSettings settings)
 {
     private static readonly Dictionary<string, HashSet<string>> Types = new Dictionaries().HasData()
         .Where(t => t.Code.StartsWith("codegen_")).ToDictionary(t => t.Code, t => t.Options.Select(o => o.Value).ToHashSet());
@@ -21,7 +21,7 @@ public sealed partial class DevelopmentTools(Database db, ISchemaPlan plan, ICon
         if (!Enabled(config, environment.EnvironmentName)) throw Fault.Denied();
         var database = db.Context.Db;
         var meta = database.DbMaintenance;
-        var models = plan.ExpectedTables(true).Select(t => database.EntityMaintenance.GetEntityInfo(t))
+        var models = plan.ExpectedTables(Equals(database.CurrentConnectionConfig.ConfigId, Store.MainConfigId)).Select(t => database.EntityMaintenance.GetEntityInfo(t))
             .ToDictionary(t => t.DbTableName, StringComparer.OrdinalIgnoreCase);
         return meta.GetTableInfoList(false).Where(t => GeneratorPolicy.Identifier.IsMatch(t.Name) &&
                 !t.Name.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase) &&
@@ -108,7 +108,7 @@ public sealed partial class DevelopmentTools(Database db, ISchemaPlan plan, ICon
             {
                 public Page<@{{entity}}> List(Query query)
                 {
-                    var store = {{(tenant ? "access.Current" : "access.Platform ? access.Current : throw Fault.Denied()")}};
+                    var store = {{(tenant ? "access.Current" : "access.IsSystem ? access.Current : throw Fault.Denied()")}};
                     return query.Read(store.Rows<@{{entity}}>(){{predicates}}, "{{input.Columns[0].PropertyName}}");
                 }
             }

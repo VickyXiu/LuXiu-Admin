@@ -1,8 +1,11 @@
 namespace LuXiu.Core;
 
 /// <summary>内置语种种子。</summary>
-public static class LanguageSeed
+[SeedOrder(30)]
+public sealed class LanguageSeed(IConfiguration cfg) : IModuleSeed
 {
+    void IModuleSeed.Apply(Store main) => Apply(main, cfg);
+
     private const string Chinese = "zh-CN";
     private const string ChineseName = "简体中文";
     private const string LeftToRight = "LTR";
@@ -11,7 +14,7 @@ public static class LanguageSeed
         cfg?["Localization:DefaultLanguageCode"]?.Trim() ?? Chinese;
 
     /// <summary>补齐内置语种及词条，提交后统一刷新当前租户的可用语种和发布版本。</summary>
-    public static void Apply(Store db, IConfiguration cfg, IDictionaryRevision revision) => db.Atomic(() =>
+    public static void Apply(Store db, IConfiguration cfg) => db.Atomic(() =>
     {
         var language = DefaultCode(cfg);
         var direction = cfg["Localization:DefaultLanguageDirection"]?.Trim() ?? LeftToRight;
@@ -27,7 +30,7 @@ public static class LanguageSeed
             var row = db.Rows<Language>().First(l => l.Code == code);
             if (row == null)
             {
-                row = db.Add(new Language { Code = code, Name = name, IsoCode = code[..2], UrlCode = code,
+                row = db.Add(new Language { Id = SeedId.For<Language>(code), Code = code, Name = name, IsoCode = code[..2], UrlCode = code,
                     Direction = code == language ? direction : LeftToRight, DateFormat = format, TimeFormat = "HH:mm:ss", WeekStart = 1,
                     Grouping = "3", DecimalPoint = ".", ThousandsSep = ",", Active = true, BuiltIn = true });
                 changed = true;
@@ -42,7 +45,6 @@ public static class LanguageSeed
             }
             if (row.BuiltIn) changed |= InterfacePackSeed.Apply(db, row);
         }
-        if (changed) db.AfterCommit(() => revision.Invalidate(db.Owner));
         return changed;
     });
 }

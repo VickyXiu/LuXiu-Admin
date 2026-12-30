@@ -6,7 +6,7 @@ using System.Net.Sockets;
 namespace LuXiu.Application;
 
 /// <summary>开发时将邮件保存为本地文件，部署时使用加密 SMTP 投递。</summary>
-public sealed class SmtpEmailChannelSender(IConfiguration config, PlatformSettings settings) : INotificationChannelSender, IAccountMail
+public sealed class SmtpEmailChannelSender(IConfiguration config, RuntimeSettings settings) : INotificationChannelSender, IAccountMail
 {
     /// <summary>邮件渠道。</summary>
     async Task<bool> IAccountMail.Deliver(string address, string title, string path, CancellationToken ct) =>
@@ -42,7 +42,7 @@ public sealed class SmtpEmailChannelSender(IConfiguration config, PlatformSettin
         if (mode == "CAPTURE")
         {
             var configured = settings.Text("mail.capture_folder");
-            var folder = Directory.CreateDirectory(settings.TenantId != Store.Platform
+            var folder = Directory.CreateDirectory(settings.TenantId != Store.System
                 ? Path.Combine(StoragePaths.Root(config), "mail", settings.TenantId.ToString())
                 : configured.Length == 0
                 ? Path.Combine(StoragePaths.Root(config), "mail")

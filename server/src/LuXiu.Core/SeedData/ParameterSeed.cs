@@ -3,8 +3,11 @@ using System.Globalization;
 namespace LuXiu.Core;
 
 /// <summary>系统参数目录。种子内置业务初值，已保存的有效记录优先。</summary>
-public static class ParameterSeed
+[SeedOrder(10)]
+public sealed class ParameterSeed(IConfiguration cfg) : IModuleSeed
 {
+    void IModuleSeed.Apply(Store main) => Apply(main, cfg);
+
     /// <summary>最小密码长度参数编码。</summary>
     public const string PasswordMinimum = "password.minLength";
     /// <summary>上传大小限制参数编码。</summary>
@@ -13,6 +16,7 @@ public static class ParameterSeed
     public const string SiteTitle = "site.title";
     /// <summary>通用分页条数参数编码。</summary>
     public const string PageSize = "pagination.defaultSize";
+    internal const string ApprovalInterval = "oa.sla_scan_ms";
     /// <summary>登录失败阈值参数编码。</summary>
     public const string Attempts = "login.maxAttempts";
     /// <summary>登录锁定时长参数编码。</summary>
@@ -27,7 +31,7 @@ public static class ParameterSeed
     [
         new("codegen.in_list", null, "新列加入列表", "codegen", true, 0, 1, 1),
         new("codegen.in_form", null, "新列加入表单", "codegen", true, 0, 1, 1),
-        new("oa.sla_scan_ms", null, "审批时限扫描间隔（毫秒）", "oa", true, 1000, 3600000, 60000),
+        new(ApprovalInterval, null, "审批时限扫描间隔（毫秒）", "oa", true, 1000, 3600000, 60000),
         new("oa.webhook_retries", null, "审批回调重试次数", "oa", true, 0, 10, 4),
         new("oa.remind_seconds", null, "审批催办间隔（秒）", "oa", true, 1, 86400, 300),
         new("watermark.enabled", null, "启用工作台水印", "watermark", true, 0, 1, 1),
@@ -121,7 +125,7 @@ public static class ParameterSeed
         new("auth.session_time_apply", "ParameterSeed:AuthSessionTimeApply", "会话时长变更生效方式", ["NEW_ONLY", "NEXT_REQUEST"], "NEW_ONLY"),
         new("auth.recovery_mode", "ParameterSeed:AuthRecoveryMode", "个人账号密码找回", ["ADMIN", "EMAIL"], "ADMIN"),
         new("auth.admin_grant_mode", "ParameterSeed:AuthAdminGrantMode", "个人管理员授权方式", ["DEDICATED", "PERSONAL_ALLOWED"], "DEDICATED"),
-        new("auth.dedicated_reset_mode", "ParameterSeed:AuthDedicatedResetMode", "专用管理员重置方式", ["PLATFORM", "PERSONAL_ALLOWED"], "PLATFORM"),
+        new("auth.dedicated_reset_mode", "ParameterSeed:AuthDedicatedResetMode", "专用管理员重置方式", ["SYSTEM", "PERSONAL_ALLOWED"], "SYSTEM"),
         new("auth.admin_demotion_mode", "ParameterSeed:AuthAdminDemotionMode", "管理员降级后的角色", ["RESTORE", "MANUAL"], "RESTORE"),
         new("org.transfer_target_scope", "ParameterSeed:OrgTransferTargetScope", "调岗目标组织范围", ["TENANT_ENABLED", "OPERATION_SCOPE"], "TENANT_ENABLED"),
         new("org.transfer_asset_owner", "ParameterSeed:OrgTransferAssetOwner", "账号调岗历史资源归属", ["KEEP", "MOVE"], "KEEP"),
@@ -181,7 +185,7 @@ public static class ParameterSeed
         if (Numbers.FirstOrDefault(d => d.Code == row.Code) is { } number)
             (row.MinValue, row.MaxValue) = (number.Min, number.Max);
     }
-    /// <summary>读取已校验的整数初值，已保存的租户值和平台值优先。</summary>
+    /// <summary>读取已校验的整数初值，已保存的租户值和全局值优先。</summary>
     public static int Number(IConfiguration cfg, string code, string? stored = null, string? local = null)
     {
         var d = Numbers.Single(x => x.Code == code);
@@ -190,21 +194,21 @@ public static class ParameterSeed
     }
 
     private static void AddChoice(Store db, IConfiguration cfg, Choice d) =>
-        db.Add(new Parameter { Code = d.Code, Name = d.Name,
+        db.Add(new Parameter { Id = SeedId.For<Parameter>(d.Code), Code = d.Code, Name = d.Name,
             GroupCode = d.Code.StartsWith("auth.") ? "security" : d.Code.Split('.')[0],
             ValueType = "STRING", DefaultValue = Initial(cfg, d.Code), IsTenantOverridable = d.Tenant, IsSecret = d.Secret, BuiltIn = true });
 
     /// <summary>内置验证码模式，用于开户及参数升级。</summary>
     public static string InitialCaptchaMode => Choices.Single(c => c.Code == "captcha.mode").InitialValue;
 
-    /// <summary>补齐缺失的内置系统参数，保留已有平台和租户设置。</summary>
+    /// <summary>补齐缺失的内置系统参数，保留已有全局和租户设置。</summary>
     public static void Apply(Store db, IConfiguration cfg)
     {
         var codes = db.Rows<Parameter>().Select(p => p.Code).ToList().ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var d in Choices.Where(x => !codes.Contains(x.Code)))
             AddChoice(db, cfg, d);
         foreach (var d in Numbers.Where(x => !codes.Contains(x.Code)))
-            db.Add(new Parameter { Code = d.Code, Name = d.Name, GroupCode = d.Group, ValueType = "NUMBER",
+            db.Add(new Parameter { Id = SeedId.For<Parameter>(d.Code), Code = d.Code, Name = d.Name, GroupCode = d.Group, ValueType = "NUMBER",
                 DefaultValue = Number(cfg, d.Code).ToString(CultureInfo.InvariantCulture),
                 IsTenantOverridable = d.Tenant, BuiltIn = true });
     }

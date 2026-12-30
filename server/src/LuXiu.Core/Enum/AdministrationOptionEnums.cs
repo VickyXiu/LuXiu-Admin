@@ -1,15 +1,5 @@
 namespace LuXiu.Core;
 
-/// <summary>菜单适用范围。</summary>
-[DictEnum("menu_scope")]
-public enum MenuScopeEnum
-{
-    /// <summary>通用。</summary>
-    [Option("COMMON", "通用", "Common", "")] Common,
-    /// <summary>平台。</summary>
-    [Option("PLATFORM", "平台", "Platform", "")] Platform,
-}
-
 /// <summary>菜单类型。</summary>
 [DictEnum("menu_type")]
 public enum MenuTypeEnum

@@ -14,7 +14,7 @@ public record GroupSeed(string Code, string Name, string IsTenant, OptionAttribu
 public sealed class DictionarySourceAttribute : Attribute;
 
 /// <summary>内置字典定义和枚举映射。</summary>
-public sealed class Dictionaries : ISqlSugarEntitySeedData<GroupSeed>
+public sealed class Dictionaries
 {
     /// <summary>字典与枚举类型的映射。</summary>
     public static readonly IReadOnlyDictionary<string, OptionAttribute[]> Enums =
@@ -132,7 +132,6 @@ public sealed class Dictionaries : ISqlSugarEntitySeedData<GroupSeed>
             new("OFF", "不打印", "Off", ""),
             new("CUSTOM", "绑定打印模板", "Custom template", ""),
         ]),
-        new("menu_scope", "菜单适用范围", "N", Enums["menu_scope"]),
         new("menu_type", "菜单类型", "N", Enums["menu_type"]),
         new("menu_open_mode", "菜单打开方式", "N", Enums["menu_open_mode"]),
         new("dict_tag_type", "字典标签样式", "N", Enums["dict_tag_type"]),

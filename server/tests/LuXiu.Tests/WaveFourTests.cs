@@ -24,7 +24,9 @@ public partial class ApiTests
             await Call("report-datasets/" + Id(dataset) + "/grants", new { tenantIds = new[] { tenantId } }, method: "PUT");
         }
         await Switch(other);
-        Assert.DoesNotContain((await Call("reports/options"))["datasets"]!.AsArray(), r => ids.ContainsValue(Id(r!)));
+        var inherited = (await Call("reports/options"))["datasets"]!.AsArray();
+        Assert.All(ids, entry => Assert.Contains(inherited, row => Id(row!) == entry.Value && row!["code"]!.ToString() == entry.Key));
+        Assert.All((await Call("report-datasets"))["items"]!.AsArray(), row => Assert.False(row!["isOverridden"]!.GetValue<bool>()));
         await Switch(tenantId);
         var admin = api.DefaultRequestHeaders.Authorization;
         var east = Id(await Call("orgs", new { parentId = 0L, orgType = "301", status = 1, sortNo = 0, code = "east", name = "=Eastern" }, 201));

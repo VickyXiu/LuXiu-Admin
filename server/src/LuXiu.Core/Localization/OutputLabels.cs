@@ -134,7 +134,7 @@ public sealed class OutputLabels
             ("auth.session_time_apply", "NEW_ONLY") => "newOnly", ("auth.session_time_apply", "NEXT_REQUEST") => "nextRequest",
             ("auth.recovery_mode", "ADMIN") => "contactAdmin", ("auth.recovery_mode", "EMAIL") => "emailRecovery",
             ("auth.admin_grant_mode", "DEDICATED") => "dedicated", ("auth.admin_grant_mode", "PERSONAL_ALLOWED") => "personal",
-            ("auth.dedicated_reset_mode", "PLATFORM") => "platformReset", ("auth.dedicated_reset_mode", "PERSONAL_ALLOWED") => "personalReset",
+            ("auth.dedicated_reset_mode", "SYSTEM") => "platformReset", ("auth.dedicated_reset_mode", "PERSONAL_ALLOWED") => "personalReset",
             ("auth.admin_demotion_mode", "RESTORE") => "restoreRoles", ("auth.admin_demotion_mode", "MANUAL") => "assignRoles",
             ("org.transfer_target_scope", "TENANT_ENABLED") => "allDepts", ("org.transfer_target_scope", "OPERATION_SCOPE") => "allowedDepts",
             ("org.merge_notice_audience", "KEEP") => "keepAudience",

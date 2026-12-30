@@ -69,10 +69,10 @@ public sealed class ManagementLists(Access access, Users users, Organizations or
         access.Require(resource switch
         {
             "users" => "user.view", "roles" => "role.view", "orgs" => "dept.view", "positions" => "position.view",
-            "dict-items" => access.SystemAdmin ? "dict.manage" : "dict.view",
+            "dict-items" => access.Super ? "dict.manage" : "dict.view",
             "parameters" => "settings.view",
-            "tenant-packages" => "platform.packages.view",
-            "tenants" => "platform.tenants.view", "audit-logs" => "audit.view", _ => throw Fault.Missing()
+            "tenant-packages" => "system.packages.view",
+            "tenants" => "system.tenants.view", "audit-logs" => "audit.view", _ => throw Fault.Missing()
         });
         q.ExportAll = true;
         var contacts = resource == "orgs" ? "dept.manage" : "user.manage";

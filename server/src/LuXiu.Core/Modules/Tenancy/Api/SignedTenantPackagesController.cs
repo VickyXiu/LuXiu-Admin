@@ -2,17 +2,17 @@
 public sealed partial class TenantPackagesController
 {
     /// <summary>开放接口，租户授权。</summary>
-    [HttpGet("/api/v1/open/platform/tenants/{id:long}/grants"), OpenScope("platform.tenant.grants.read")]
-    public Result<TenantFeatureGrant> OpenPlatformTenantGrantsRead(long id)
+    [HttpGet("/api/v1/open/tenants/{id:long}/grants"), OpenScope("system.tenant.grants.read")]
+    public Result<TenantFeatureGrant> OpenSystemTenantGrantsRead(long id)
         => Current(id);
 
     /// <summary>开放接口，修改租户授权。</summary>
-    [HttpPut("/api/v1/open/platform/tenants/{id:long}/grants"), OpenScope("platform.tenant.grants.write")]
-    public Result<TenantFeatureGrant> OpenPlatformTenantGrantsWrite(long id, FeatureInput input)
+    [HttpPut("/api/v1/open/tenants/{id:long}/grants"), OpenScope("system.tenant.grants.write")]
+    public Result<TenantFeatureGrant> OpenSystemTenantGrantsWrite(long id, FeatureInput input)
         => UpdateFeatures(id, input);
 
     /// <summary>开放接口，租户授权历史。</summary>
-    [HttpGet("/api/v1/open/platform/tenants/{id:long}/grant-changes"), OpenScope("platform.tenant.grants.history")]
-    public Result<Page<TenantFeatureGrantHistory>> OpenPlatformTenantGrantsHistory(long id, [FromQuery] Query query)
+    [HttpGet("/api/v1/open/tenants/{id:long}/grant-changes"), OpenScope("system.tenant.grants.history")]
+    public Result<Page<TenantFeatureGrantHistory>> OpenSystemTenantGrantsHistory(long id, [FromQuery] Query query)
         => History(id, query);
 }

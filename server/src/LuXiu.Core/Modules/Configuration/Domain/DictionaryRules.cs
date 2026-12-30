@@ -6,7 +6,7 @@ public static class DictionaryRules
     /// <summary>保护系统类型编码、启用状态和可用范围。</summary>
     public static void CheckType(DictType type, TypeInput input)
     {
-        var willProtect = type.SysFlag == "Y" || type.TenantId == Store.Platform && input.SysFlag == "Y";
+        var willProtect = type.SysFlag == "Y" || type.TenantId == IWorkspace.SystemId && input.SysFlag == "Y";
         if (willProtect && input.Status != 1) throw new Fault(ErrorCodes.DictTypeProtected);
         if (type.IsEnum) throw new Fault(ErrorCodes.DictEnumReadOnly);
         if (type.SysFlag == "Y" && (input.Code != type.Code || input.IsTenant != type.IsTenant))
@@ -14,12 +14,12 @@ public static class DictionaryRules
     }
 
     /// <summary>校验字典项归属与写权限。</summary>
-    public static void Writable(DictType type, string? owner, bool platform, bool manage)
+    public static void Writable(DictType type, string? owner, bool system, bool manage)
     {
-        if (!platform && owner == "SYSTEM") throw new Fault(ErrorCodes.DictSystemForbidden);
-        if (owner != (platform ? "SYSTEM" : "TENANT")) throw new Fault(ErrorCodes.DictOwnerInvalid);
         if (type.IsEnum) throw new Fault(ErrorCodes.DictEnumReadOnly);
-        if (!platform && !manage) throw new Fault(ErrorCodes.DictTenantForbidden);
+        if (!system && owner == "SYSTEM") throw new Fault(ErrorCodes.DictSystemForbidden);
+        if (owner != (system ? "SYSTEM" : "TENANT")) throw new Fault(ErrorCodes.DictOwnerInvalid);
+        if (!system && !manage) throw new Fault(ErrorCodes.DictTenantForbidden);
     }
 
 }

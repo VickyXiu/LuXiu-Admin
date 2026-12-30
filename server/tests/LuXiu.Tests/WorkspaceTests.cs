@@ -57,7 +57,7 @@ public partial class ApiTests
         const string path = "account/verify-password";
         var input = new { password = isolated.Password };
         await probe.Call(path, input, 401);
-        var login = await probe.Call("auth/login", new { account = isolated.PlatformAccount, input.password });
+        var login = await probe.Call("auth/login", new { account = isolated.SuperAccount, input.password });
         probe.Token(login);
         var sessions = $"users/{login["user"]!["userId"]}/sessions";
         async Task<string> OnlySession()
@@ -78,7 +78,7 @@ public partial class ApiTests
         await probe.OverridePolicy("login.maxAttempts", "2");
         await probe.Call(path, wrong, 400);
         Assert.Equal(ErrorCodes.AccountLocked, (await probe.Call(path, wrong, 423))["code"]!.ToString());
-        await probe.Call("auth/login", new { account = isolated.PlatformAccount, input.password }, 423);
+        await probe.Call("auth/login", new { account = isolated.SuperAccount, input.password }, 423);
     }
 
     [Fact]
@@ -99,7 +99,17 @@ public partial class ApiTests
     [Fact]
     public async Task WorkspaceMenuTabFlagsAreRequiredAndRoundTrip()
     {
+        using var isolated = new Host();
+        var client = new ApiTests(isolated);
+        using var http = client.api;
+        await client.CheckWorkspaceMenuTabFlagsAreRequiredAndRoundTrip();
+    }
+
+    private async Task CheckWorkspaceMenuTabFlagsAreRequiredAndRoundTrip()
+    {
         await NewOwner();
+        await Call("menus", status: 403);
+        await Login();
         async Task<JsonNode> Route(string code) => Flatten(await Call("menus/my")).Single(m => m["code"]!.ToString() == code);
         var home = await Route("home");
         Assert.True(home["keepAlive"]!.GetValue<bool>() && home["affixTab"]!.GetValue<bool>());
@@ -111,7 +121,7 @@ public partial class ApiTests
         Assert.False(changed["keepAlive"]!.GetValue<bool>());
         Assert.False(changed["affixTab"]!.GetValue<bool>());
         var input = new JsonObject { ["code"] = "workspace", ["parentId"] = 0, ["title"] = "Workspace",
-            ["scope"] = "COMMON", ["menuType"] = "ROUTE", ["routePath"] = "/workspace",
+            ["superAdminOnly"] = false, ["menuType"] = "ROUTE", ["routePath"] = "/workspace",
             ["visible"] = true, ["sortNo"] = 0, ["status"] = 1 };
         await Call("menus", input, 400);
         input["keepAlive"] = true;

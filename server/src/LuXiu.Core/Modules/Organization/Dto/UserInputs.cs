@@ -21,7 +21,7 @@ public record LeaderOption(long Id, string Name, string Account, string OrgName)
 /// <param name="RoleIds">已分配角色标识列表。</param>
 /// <param name="InitialPassword">新建账号的初始密码，留空时自动生成。</param>
 /// <param name="Version">乐观锁版本号。</param>
-/// <param name="AccountType">账号类型，999为平台超管，888为租户管理员，777为普通用户。</param>
+/// <param name="AccountType">账号类型，999为系统超管，888为租户管理员，777为普通用户。</param>
 /// <param name="ExtraOrgIds">附属组织，省略保留，空数组清空。</param>
 /// <param name="PosIds">任职岗位。</param>
 /// <param name="IsAdmin">企业管理员身份。</param>
