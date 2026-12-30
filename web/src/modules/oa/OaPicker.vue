@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import AdaptiveSelect from '../../components/AdaptiveSelect'
 import { computed } from 'vue'
-import { ElSelectV2 } from 'element-plus'
 import { displayError } from '../../utils/apiClient'
 import { t } from '../localization/messages'
 import ListQueryError from '../../components/ListQueryError.vue'
@@ -38,7 +38,7 @@ const unavailable = computed(() => !!data.value && ids.value.some(id => id && !o
 <template>
   <span v-if="readonly" class="oa-picker-value" :aria-busy="isFetching">{{ names }}</span>
   <div v-else class="oa-picker">
-    <el-select-v2 :model-value="modelValue ?? undefined" :options="options" filterable clearable
+    <AdaptiveSelect :scroll="{ type:'virtual' }" :model-value="modelValue ?? undefined" :options="options" filterable clearable
       :multiple="multiple" :multiple-limit="100" :disabled="disabled" :loading="isFetching"
       :aria-label="label" :placeholder="t('oa.selectHint')" @update:model-value="$emit('update:modelValue', $event)" />
     <ListQueryError v-if="error" :error="displayError(error)" retryable @retry="refetch()" />
@@ -47,6 +47,6 @@ const unavailable = computed(() => !!data.value && ids.value.some(id => id && !o
 </template>
 <style scoped>
 .oa-picker { width:100%; min-width:0 }
-.oa-picker-value { min-width:0; overflow-wrap:anywhere; color:var(--el-text-color-regular); line-height:1.6 }
-.oa-picker small { color:var(--el-color-danger); overflow-wrap:anywhere }
+.oa-picker-value { min-width:0; overflow-wrap:anywhere; color:var(--td-text-color-primary); line-height:1.6 }
+.oa-picker small { color:var(--td-error-color); overflow-wrap:anywhere }
 </style>

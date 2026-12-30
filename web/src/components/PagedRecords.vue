@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { RefreshRight, Search } from '@element-plus/icons-vue'
+import { RefreshIcon as RefreshRight, SearchIcon as Search } from 'tdesign-icons-vue-next'
 import { ref, shallowRef } from 'vue'
-import { ElButton, ElLoadingDirective as vLoading, ElTableColumn } from 'element-plus'
+import { Button as TButton } from 'tdesign-vue-next'
 import { usePaginatedQuery } from '../hooks/usePaginatedQuery'
 import { useTableTools } from '../hooks/useTableTools'
 import { onPageVisit } from '../modules/collaboration/activity'
@@ -9,7 +9,7 @@ import { t } from '../modules/localization/messages'
 import type { Row } from '../utils/apiClient'
 import { dateTime } from '../utils/displayFormatters'
 import RowActions from './RowActions'
-import AdaptiveTable from './AdaptiveTable'
+import AdaptiveTable, { RecordColumn } from './AdaptiveTable'
 import ClearableInput from './ClearableInput.vue'
 import ListPagination from './ListPagination.vue'
 import ListQueryError from './ListQueryError.vue'
@@ -19,19 +19,20 @@ import SysDict from './SysDict.vue'
 import TableRightToolbar from './TableRightToolbar.vue'
 
 const props = defineProps<{
-  title: string; path: string; labels: Record<string,string>; rowKey?: string
+  title: string; intro?: string; path: string; labels: Record<string,string>; rowKey?: string
   initialFilters?: Row; actionsWidth?: number; widths?: Record<string, number>
-  fixedFilters?: Row; hideKeyword?: boolean; columnKey?: string
+  defaultHidden?: string[]; wrapColumns?: string[]; fixedFilters?: Row; hideKeyword?: boolean; columnKey?: string
 }>()
 const keys = Object.keys(props.labels)
 const dense = keys.length >= 10
 const timeField = (key: string) => /At$|Time$/.test(key)
 function fixedWidth(key: string) {
+  if (props.wrapColumns?.includes(key)) return props.widths?.[key]
   if (!dense && timeField(key)) return 158
   if (key === 'statusCode') return 74
-  if (key === 'durationMs' || key === 'lastDurationMs') return 84
+  if (key === 'durationMs') return 84
   if (key === 'status') return props.widths?.status ?? 96
-  if (['level','source','instanceLocal','hasSecret','paperSize','orientation'].includes(key)) return dense ? 65 : 82
+  if (['level','source','hasSecret','paperSize','orientation'].includes(key)) return dense ? 65 : 82
   if (['reused','attempt','batchCount','logType','httpMethod','lastStatus'].includes(key)) return 72
 }
 function minimum(key: string, first: boolean) {
@@ -41,11 +42,11 @@ function minimum(key: string, first: boolean) {
   if (dense) return timeField(key) ? 150 : first ? 112 : 82
   return first ? 136 : 94
 }
-const tools = useTableTools(null, props.columnKey ?? props.path, Object.fromEntries(Object.entries(props.labels).slice(1)))
+const tools = useTableTools(props.columnKey ?? props.path, Object.fromEntries(Object.entries(props.labels).slice(1)), undefined, props.defaultHidden)
 const filters = ref<Row>({ ...props.initialFilters })
 const submitted = shallowRef<Row>({ ...props.initialFilters })
 const { rows, page, size, total, loading, error, retryable, emptyText, load, changeSize, retry } =
-  usePaginatedQuery(null, () => props.path, () => ({ ...submitted.value, ...props.fixedFilters }))
+  usePaginatedQuery(() => props.path, () => ({ ...submitted.value, ...props.fixedFilters }))
 function search() {
   submitted.value = { ...filters.value }
   return load(1)
@@ -58,19 +59,20 @@ onPageVisit(() => load())
 defineExpose({ load, rows })
 </script>
 <template>
-  <PageHeader :title="t(title)">
+  <PageHeader :title="t(title)" :intro="intro">
     <template v-if="$slots.tabs" #tabs><slot name="tabs" /></template>
     <template #actions>
       <slot name="header" :filters="submitted" :loading="loading" />
       <TableRightToolbar :tools="tools" :loading="loading" @refresh="load()" />
     </template>
   </PageHeader>
+  <slot name="feedback" />
   <FilterToolbar :expanded="tools.showFilters" @search="search">
     <ClearableInput v-if="!hideKeyword" v-model="filters.keyword" :placeholder="t('space.search')" :aria-label="t('space.search')" />
     <slot name="filters" :filters="filters" />
     <div class="inline-actions filter-actions">
-      <el-button :icon="Search" type="primary" native-type="submit">{{ t('common.search') }}</el-button>
-      <el-button :icon="RefreshRight" @click="reset">{{ t('common.reset') }}</el-button>
+      <t-button theme="primary" type="submit"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
+      <t-button theme="default" variant="outline" @click="reset"><template #icon><RefreshRight /></template>{{ t('common.reset') }}</t-button>
     </div>
     <template v-if="$slots['toolbar-actions']" #actions>
       <slot name="toolbar-actions" :filters="submitted" :loading="loading" />
@@ -78,24 +80,24 @@ defineExpose({ load, rows })
   </FilterToolbar>
   <ListQueryError :error="error" :retryable="retryable" @retry="retry" />
   <section class="panel">
-    <AdaptiveTable :class="{ 'dense-records': dense }" v-loading="loading" :data="rows" :row-key="rowKey || 'id'" :empty-text="emptyText" data-card-below="780">
+    <AdaptiveTable :class="{ 'dense-records': dense }" :loading="loading" :data="rows" :row-key="rowKey || 'id'" :empty-text="emptyText" data-card-below="780">
       <template v-for="(key, i) in [keys[0], ...tools.visibleIds]" :key="key">
-        <el-table-column :label="t(labels[key])" :prop="key" :show-overflow-tooltip="key !== 'status'"
+        <RecordColumn :title="t(labels[key])" :col-key="key" :ellipsis="key !== 'status' && !wrapColumns?.includes(key)"
           :width="fixedWidth(key)" :min-width="minimum(key, i === 0)"
           :class-name="/^(code|appKey|traceId|requestPath|endpoint|scope|tableName)$/.test(key) ? 'mono' : ''">
-          <template #default="{ row, $index }">
-            <slot v-if="$index >= 0" :name="key" :row="row" :loading="loading">
+          <template #default="{ row, rowIndex }">
+            <slot v-if="rowIndex >= 0" :name="key" :row="row" :loading="loading">
               <template v-if="row[key] == null || (typeof row[key] === 'string' && !row[key].trim())">—</template>
               <SysDict v-else-if="key === 'status'" code="common_status" :model-value="row.status" />
               <template v-else-if="timeField(key)">{{ dateTime(row[key]) }}</template>
               <template v-else>{{ row[key] }}</template>
             </slot>
           </template>
-        </el-table-column>
+        </RecordColumn>
       </template>
-      <el-table-column v-if="actionsWidth" fixed="right" class-name="operation-column" :label="t('common.actions')" :width="actionsWidth" :show-overflow-tooltip="false">
-        <template #default="{ row, $index }"><RowActions v-if="$index >= 0"><slot name="actions" :row="row" /></RowActions></template>
-      </el-table-column>
+      <RecordColumn v-if="actionsWidth" fixed="right" class-name="operation-column" :title="t('common.actions')" :width="actionsWidth" :ellipsis="false">
+        <template #default="{ row, rowIndex }"><RowActions v-if="rowIndex >= 0"><slot name="actions" :row="row" /></RowActions></template>
+      </RecordColumn>
     </AdaptiveTable>
   </section>
   <ListPagination :total="total" :page="page" :size="size" @change="load" @size="changeSize" />

@@ -3,29 +3,37 @@ namespace LuXiu.Core;
 /// <summary>内置字典种子。</summary>
 public static class DictionarySeed
 {
-    /// <summary>补齐缺失的内置字典。</summary>
-    public static void Apply(Store db, string? onlyCode = null)
+    /// <summary>按当前数据域补齐内置字典，补种事务提交后刷新该域的缓存版本。</summary>
+    public static void Apply(Store db, IDictionaryRevision revision) => db.Atomic(() =>
     {
-        if (onlyCode != null && db.Rows<DictType>().Any(t => t.Code == onlyCode)) return;
         var groups = db.Rows<DictType>().ToList().ToDictionary(t => t.Code);
-        var items = db.Rows<DictItem>().ToList().Select(x => (x.DictTypeId, x.Value)).ToHashSet();
+        var items = db.Rows<DictItem>().Select(x => new { x.DictTypeId, x.Value }).ToList()
+            .Select(x => (x.DictTypeId, x.Value)).ToHashSet();
+        var missing = new List<DictItem>();
+        var addedType = false;
         int index = 0;
         foreach (var seed in new Dictionaries().HasData())
         {
             index++;
-            if (onlyCode != null && onlyCode != seed.Code) continue;
-            // Operator edits and removals of non-enum options survive a restart.
+            // 已有可维护字典保留租户的增删改，仅为系统枚举补缺项。
             if (groups.TryGetValue(seed.Code, out var type))
             {
-                if (!type.IsEnum) continue;
+                if (type.SysFlag != "Y" || !type.IsEnum) continue;
             }
             else
+            {
                 type = db.Add(new DictType { Status = (int)CommonStatusEnum.Enabled, Name = seed.Name, Code = seed.Code, IsTenant = seed.IsTenant, SysFlag = "Y", OrderNo = index });
+                addedType = true;
+            }
             foreach (var (i, item) in seed.Options.Index())
-                if (!items.Contains((type.Id, item.Value)))
-                    db.Add(new DictItem { Status = (int)CommonStatusEnum.Enabled, DictTypeId = type.Id, Value = item.Value, Label = item.Label,
+                if (items.Add((type.Id, item.Value)))
+                    missing.Add(new DictItem { Status = (int)CommonStatusEnum.Enabled, DictTypeId = type.Id, Value = item.Value, Label = item.Label,
                         TagType = item.Tag, Code = item.Value, OrderNo = i + 1,
                         IsDefault = (seed.Code, item.Value) is ("codegen_control_type", "Input") or ("codegen_query_type", "EQ") });
         }
-    }
+        if (!addedType && missing.Count == 0) return false;
+        db.AddRange(missing);
+        db.AfterCommit(() => revision.Invalidate(db.Owner));
+        return true;
+    });
 }

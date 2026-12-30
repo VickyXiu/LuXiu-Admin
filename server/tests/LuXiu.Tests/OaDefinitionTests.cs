@@ -21,6 +21,61 @@ public partial class ApiTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
+    public async Task OaDictionaryOptionsAreLocalizedAndIsolatedForDesigners(int kind)
+    {
+        const string path = OaDefs + "/dictionary-options";
+        var tenantId = Id(await NewOwner(kind));
+        var material = await Call("dict-types", new { code = "oa_material", name = "材料类别",
+            sysFlag = "N", isTenant = "Y", orderNo = 0, status = 1 }, 201);
+        await Call("dict-types", new { code = "oa_disabled", name = "已停用类别",
+            sysFlag = "N", isTenant = "Y", orderNo = 1, status = 2 }, 201);
+        await Call("lang-texts/batch", new { entityName = "SysDictType", entityId = Id(material), fieldName = "name",
+            translations = new[] { new { langCode = "en-US", content = "Material category" } } }, method: "PUT");
+
+        var posId = await CreatePosition();
+        foreach (var (account, permissions) in new[]
+        {
+            ("viewer", new[] { "oa.definition.view", "dict.view" }),
+            ("designer", new[] { "oa.definition.manage" })
+        })
+        {
+            var role = await Call("roles", new { code = account, name = account, dataScope = 4, sortNo = 0,
+                status = 1, permissionCodes = permissions }, 201);
+            await Call("users", new { account, realName = account, posId, roleIds = new[] { Id(role) },
+                employeeStatus = "ACTIVE", employmentType = "FULL_TIME", sortNo = 0, status = 1, initialPassword = host.Password }, 201);
+        }
+        Token(await Call("auth/login", new { tenantId, account = "viewer", password = host.Password }));
+        await Call("dict-types");
+        Assert.Equal(ErrorCodes.Forbidden, (await Call(path, status: 403))["code"]!.ToString());
+        Token(await Call("auth/login", new { tenantId, account = "designer", password = host.Password }));
+        await Call("dict-types", status: 403);
+        var visible = (await Call("dicts/all")).AsObject();
+        Assert.Equal(BuiltInDictionaryCount + 1, visible.Count);
+        foreach (var lang in RoundTrip)
+        {
+            Language(lang);
+            var rows = (await Call(path)).AsArray();
+            Assert.All(rows, row => Assert.Equal(2, row!.AsObject().Count));
+            var names = rows.ToDictionary(row => row!["value"]!.GetValue<string>(), row => row!["label"]!.GetValue<string>());
+            Assert.Equal(visible.Select(pair => pair.Key).Order(), names.Keys.Order());
+            Assert.DoesNotContain("oa_disabled", names.Keys);
+            Assert.Equal(lang == "en-US" ? "Material category" : "材料类别", names["oa_material"]);
+            Assert.Equal(lang == "en-US" ? "Approval step type" : "审批节点类型", names["oa_node_type"]);
+            Assert.All(names, pair =>
+            {
+                Assert.False(string.IsNullOrWhiteSpace(pair.Value));
+                Assert.NotEqual(pair.Key, pair.Value);
+            });
+        }
+
+        await Login();
+        await Switch(Id(await CreateTenant()));
+        Assert.DoesNotContain((await Call(path)).AsArray(), row => row!["value"]!.ToString() == "oa_material");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
     public async Task OaVersionDetailKeepsPublishedPrintNameAfterRenameAndUnbinding(int kind)
     {
         var team = await OaSetup(kind, print: true);

@@ -1,8 +1,10 @@
+import * as icons from 'tdesign-icons-vue-next'
+import { ImageIcon, FileIcon as Document } from 'tdesign-icons-vue-next'
+import { selectOptions } from './controlQueries'
+import AdaptiveSelect from '../src/components/AdaptiveSelect'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { ElSelect, ElOption } from 'element-plus'
 import { adminRoutes } from '../src/router/adminRouteRegistry'
-import { Document, Picture } from '@element-plus/icons-vue'
 import { effectScope, h, nextTick, ref } from 'vue'
 import BrandLogo from '../src/components/BrandLogo.vue'
 import AppearanceControls from '../src/components/AppearanceControls.vue'
@@ -14,9 +16,8 @@ import IconLibraryPage from '../src/modules/devtools/pages/IconLibraryPage.vue'
 import { iconNames, menuIcon } from '../src/modules/menu/iconRegistry'
 import MenuIconPicker from '../src/modules/menu/MenuIconPicker.vue'
 import { providerIcons } from '../src/modules/identity/components/AuthProviderIcon.vue'
-import { packs, packFor } from '../src/modules/menu/offlineIcons'
+import { packs, packFor, shellIcon } from '../src/modules/menu/offlineIcons'
 import { customIcons, scanCustomIcons } from '../src/modules/menu/customIcons'
-import { elementNames } from '../src/modules/menu/elementIcons'
 import OfflineIcon from '../src/modules/menu/OfflineIcon.vue'
 
 const newIcons = [
@@ -34,8 +35,28 @@ afterEach(()=>{
 
 it('matches the common developer menu contract',()=>{
   expect(adminRoutes.find(route=>route.path==='devtools/icons')?.meta).toMatchObject({
-    titleKey:'devtools.icons.title', menuCode:'icon-library', permission:'ops.view', navigationIcon:Picture, scope:'COMMON',
+    titleKey:'devtools.icons.title', menuCode:'icon-library', permission:'ops.view', navigationIcon:ImageIcon, scope:'COMMON',
   })
+})
+
+it('renders built-in menu names synchronously with the intended offline TDesign glyphs', () => {
+  const builtIns = {
+    Translate: icons.TranslateIcon, FileSafety: icons.FileSafetyIcon, SystemLog: icons.SystemLogIcon,
+    Stamp: icons.SealIcon, Brush: icons.BrushIcon, PriceTag: icons.TagIcon, House: icons.HomeIcon,
+    OfficeBuilding: icons.BuildingIcon, Menu: icons.MenuIcon, TreeSquareDot: icons.TreeSquareDotIcon,
+    Briefcase: icons.WorkIcon, Suitcase: icons.WorkIcon, UserSafety: icons.UserSafetyIcon, Usergroup: icons.UsergroupIcon,
+    Notebook: icons.BookIcon, User: icons.UserIcon, EditPen: icons.Edit1Icon, Tickets: icons.TicketIcon,
+    Share: icons.ShareIcon, Promotion: icons.SendIcon, Collection: icons.BookIcon, Key: icons.KeyIcon,
+    Location: icons.LocationIcon, Files: icons.FileCopyIcon, Bell: icons.NotificationIcon, Setting: icons.SettingIcon,
+    Folder: icons.FolderIcon, DataBoard: icons.DashboardIcon, Monitor: icons.DesktopIcon, Timer: icons.TimeIcon,
+    Tools: icons.ToolsIcon, Picture: icons.ImageIcon, DataAnalysis: icons.ChartAnalyticsIcon, Printer: icons.PrintIcon,
+    Connection: icons.TreeRoundDotIcon, Box: icons.LayersIcon, Reading: icons.BookOpenIcon, ChatDotRound: icons.ChatBubbleIcon,
+  }
+  for (const [name, icon] of Object.entries(builtIns)) expect(menuIcon(name), name).toBe(icon)
+  expect(iconNames.filter(name => menuIcon(name) === Document)).toEqual(['Document'])
+  const view = mount({ render: () => h('nav', Object.keys(builtIns).map(name => h(menuIcon(name)))) })
+  expect(view.findAll('svg')).toHaveLength(Object.keys(builtIns).length)
+  expect(view.findComponent(OfflineIcon).exists()).toBe(false)
 })
 
 it('renders the shell and all five providers without requesting either offline collection', () => {
@@ -112,12 +133,36 @@ it('shares the three logo paths and theme colours with the favicon', () => {
   }
 })
 
+it('inlines every menu badge and rich text tool and reuses resolved icon components', () => {
+  const glyphs = [
+    'folder-3-line', 'window-line', 'bar-chart-box-line', 'external-link-line', 'equalizer-line',
+    'bold', 'italic', 'underline', 'strikethrough', 'h-2', 'h-3', 'list-unordered', 'list-ordered',
+    'double-quotes-l', 'code-block', 'link', 'align-left', 'align-center', 'align-right',
+    'arrow-go-back-line', 'arrow-go-forward-line', 'format-clear',
+  ]
+  for (const name of glyphs) {
+    const key = 'ri:' + name
+    expect(shellIcon(key)?.body, key).toBeTruthy()
+    const icon = mount(OfflineIcon, { props:{ name:key } })
+    expect(icon.find('svg').exists(), key).toBe(true)
+    expect(icon.findComponent(Document).exists(), key).toBe(false)
+  }
+  for (const name of ['WECOM', 'ri:shield-check-line', 'tdesign:home']) expect(menuIcon(name)).toBe(menuIcon(name))
+  expect(menuIcon()).toBe(icons.AppIcon)
+  expect(packs.ri.names.value).toBeUndefined()
+})
+
 it('registers the offline sets only on demand, sharing the same pending load',async()=>{
   expect(packs.ri.names.value).toBeUndefined()
   expect(packs['simple-icons'].names.value).toBeUndefined()
+  const loading = mount(OfflineIcon,{props:{name:'ri:shield-check-line'}})
+  expect(loading.findComponent(Document).exists()).toBe(false)
+  expect(loading.get('span').classes()).toEqual(expect.arrayContaining(['size-[1em]', 'opacity-0']))
   const first=packs.ri.ensure()
   expect(packs.ri.ensure()).toBe(first)
   await first
+  await nextTick()
+  expect(loading.get('svg path').attributes('d')).toBeTruthy()
   expect(packs.ri.names.value?.length).toBeGreaterThan(3000)
   expect(packs['simple-icons'].names.value).toBeUndefined()
   const icon=mount(OfflineIcon,{props:{name:'ri:shield-check-line'}})
@@ -146,13 +191,14 @@ it('loads only the matching local pack for each new menu prefix and renders its 
 
 async function openLibrary() {
   const writeText=vi.fn()
-  vi.stubGlobal('navigator',{...navigator,clipboard:{writeText}})
-  setActivePinia(createPinia())
+  vi.stubGlobal('navigator',{...navigator,userAgent:navigator.userAgent,clipboard:{writeText}})
+  const pinia = createPinia()
+  setActivePinia(pinia)
   vi.mocked(fetch).mockResolvedValueOnce(new Response('API_BASE_URL=/api\nPAGE_DEFAULT_SIZE=20\nPAGE_MAX_SIZE=100\nPAGE_SIZE_OPTIONS=20,50,100\nTENANT_SEARCH_SIZE=10\nWORKBENCH_RECENT_SIZE=5'))
     .mockResolvedValueOnce(new Response(''))
   await loadApiConfiguration()
   vi.mocked(fetch).mockClear()
-  const view=mount(IconLibraryPage,{ attachTo:document.body })
+  const view=mount(IconLibraryPage,{ attachTo:document.body, global:{ plugins:[pinia] } })
   return { view, writeText }
 }
 
@@ -164,14 +210,14 @@ it('copies on click and offers per-card actions that dismiss on escape or an out
   expect(view.find('.toolbar button[aria-pressed]').exists()).toBe(false)
   const [first,second] = view.findAll('.icon-grid button')
   await first.trigger('click')
-  expect(writeText).toHaveBeenCalledWith(elementNames[0])
+  expect(writeText).toHaveBeenCalledWith(iconNames[0])
   await second.trigger('contextmenu',{clientX:20,clientY:40})
   expect(writeText).toHaveBeenCalledTimes(1)
   expect(menuItems().map(item=>item.textContent)).toEqual(['复制图标名','复制组件代码'])
   expect(document.activeElement).toBe(menuItems()[0])
   menuItems()[0].click()
   await nextTick()
-  expect(writeText).toHaveBeenLastCalledWith(elementNames[1])
+  expect(writeText).toHaveBeenLastCalledWith(iconNames[1])
   expect(menuItems()).toHaveLength(0)
   await second.trigger('keydown',{key:'F10',shiftKey:true})
   expect(menuItems()).toHaveLength(2)
@@ -214,16 +260,17 @@ it('filters, pages and copies names and component snippets across the eight grou
   }
   const tabs=view.findAll('[role=tab]')
   expect(tabs).toHaveLength(8)
+  expect(tabs.every(tab => tab.classes().includes('t-button') && tab.find('svg').exists())).toBe(true)
   expect(tabs.map(tab=>tab.text().replace(/\s*\(\d+\)$/, ''))).toEqual([
-    '全部','Element Plus','Remix Icon','TDesign','IconPark','Ant Design','Simple Icons','自定义 SVG',
+    '全部','菜单图标','Remix Icon','TDesign','IconPark','Ant Design','Simple Icons','自定义 SVG',
   ])
   const cards=()=>view.findAll('.icon-grid button')
   const input=view.get('.library input')
-  expect(iconNames.length).toBe(98)
-  expect(elementNames.length).toBeGreaterThanOrEqual(293)
+  expect(iconNames.length).toBe(107)
+  expect(new Set(iconNames).size).toBe(iconNames.length)
   const pagination = view.getComponent(ListPagination)
-  expect(pagination.props()).toMatchObject({ page:1, size:20, total:elementNames.length, jumper:true })
-  expect(view.find('.el-pagination__jump').exists()).toBe(true)
+  expect(pagination.props()).toMatchObject({ page:1, size:20, total:iconNames.length, jumper:true })
+  expect(view.find('.t-pagination__jump').exists()).toBe(true)
   expect(cards()).toHaveLength(20)
   const grid = view.get('.icon-scroll').element
   grid.scrollTop = 120
@@ -252,25 +299,34 @@ it('filters, pages and copies names and component snippets across the eight grou
   await input.setValue('AlarmClock')
   expect(cards().map(card=>card.text())).toEqual(['AlarmClock'])
   await copyCode()
-  expect(writeText).toHaveBeenLastCalledWith('<el-icon><AlarmClock /></el-icon>')
+  expect(writeText).toHaveBeenLastCalledWith("<component :is=\"menuIcon('AlarmClock')\" />")
   await cards()[0].trigger('click')
   expect(writeText).toHaveBeenLastCalledWith('AlarmClock')
   await input.setValue('custom:luxiu-logo')
   await copyCode()
-  expect(writeText).toHaveBeenLastCalledWith('<el-icon><OfflineIcon name="custom:luxiu-logo" /></el-icon>')
+  expect(writeText).toHaveBeenLastCalledWith('<OfflineIcon name="custom:luxiu-logo" />')
   expect(cards().map(card=>card.text())).toEqual(['custom:luxiu-logo'])
   await tabs[3].trigger('click')
   await input.setValue('')
   expect(tabs[0].attributes('aria-selected')).toBe('true')
-  const full = new Set([...elementNames,...Object.values(packs).flatMap(pack=>pack.names.value!),...customIcons.keys()])
+  const full = new Set([...iconNames,...Object.values(packs).flatMap(pack=>pack.names.value!),...customIcons.keys()])
   expect(pagination.props('total')).toBe(full.size)
+  for (const tab of tabs) {
+    await tab.trigger('click')
+    await flushPromises()
+    expect(tab.attributes('aria-selected')).toBe('true')
+    expect(view.findAll('[role=tab][aria-selected=true]')).toHaveLength(1)
+    expect(view.find('.library [role=alert]').exists()).toBe(false)
+    expect(cards().length).toBeGreaterThan(0)
+    expect(cards().every(card => card.find('svg').exists() && !!card.text())).toBe(true)
+  }
   const samples = ['ri:shield-check-line',...newIcons.map(([,name])=>name),'simple-icons:wechat']
   for (const [index,name] of samples.entries()) {
     await input.setValue('')
     await tabs[index+2].trigger('click')
     await flushPromises()
     const first=cards()[0].text()
-    await view.get('.btn-next').trigger('click')
+    await view.get('.t-pagination__btn-next').trigger('click')
     await nextTick()
     expect(cards()[0].text()).not.toBe(first)
     await input.setValue(name)
@@ -278,7 +334,7 @@ it('filters, pages and copies names and component snippets across the eight grou
     await cards()[0].trigger('click')
     expect(writeText).toHaveBeenLastCalledWith(name)
     await copyCode()
-    expect(writeText).toHaveBeenLastCalledWith('<el-icon><OfflineIcon name="'+name+'" /></el-icon>')
+    expect(writeText).toHaveBeenLastCalledWith('<OfflineIcon name="'+name+'" />')
   }
   await input.setValue('')
   await tabs[7].trigger('click')
@@ -293,14 +349,14 @@ it('resolves menu options locally including pasted names and rejects unknown pre
   expect(menuIcon('unsupported:logo')).toBe(Document)
   const picker=mount(MenuIconPicker)
   await Promise.all(Object.values(packs).map(pack=>pack.ensure()))
-  picker.getComponent(ElSelect).props('filterMethod')!('home')
+  picker.getComponent(AdaptiveSelect).props('filterMethod')!('home')
   await nextTick()
-  const names = picker.findAllComponents(ElOption).map(option=>String(option.props('value')))
+  const names = selectOptions(picker).map(option=>String(option.value))
   for (const prefix of Object.keys(packs)) expect(names.slice(0,6).some(name=>name.startsWith(prefix+':'))).toBe(true)
-  for (const name of ['ri:shield-check-line','simple-icons:wechat','DArrowLeft',...newIcons.map(([,name])=>name)]) {
-    picker.getComponent(ElSelect).props('filterMethod')!(name)
+  for (const name of ['ri:shield-check-line','simple-icons:wechat','tdesign:chevron-left-double',...newIcons.map(([,name])=>name)]) {
+    picker.getComponent(AdaptiveSelect).props('filterMethod')!(name)
     await nextTick()
-    expect(picker.findAllComponents(ElOption).map(option=>option.props('value'))).toContain(name)
+    expect(selectOptions(picker).map(option => option.value)).toContain(name)
     const icon=mount({render:()=>h(menuIcon(name))})
     await vi.waitFor(()=>expect(icon.find('svg').exists()).toBe(true))
   }
@@ -326,6 +382,6 @@ it('registers local SVG basenames and accepts only vector geometry',()=>{
     const icon=mount({ render:()=>h(menuIcon(name)) })
     expect(icon.get('svg path').attributes('d')).toBe('M1 2L3 4Z')
     const picker=mount(MenuIconPicker)
-    expect(picker.findAllComponents(ElOption).some(o=>o.props('value')===name)).toBe(true)
+    expect(selectOptions(picker).some(o=>o.value===name)).toBe(true)
   } finally { customIcons.delete(name) }
 })

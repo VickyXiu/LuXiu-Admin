@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Download, View } from '@element-plus/icons-vue'
+import { Button as TButton } from 'tdesign-vue-next'
+import { DownloadIcon as Download, BrowseIcon as View } from 'tdesign-icons-vue-next'
 import { ref } from 'vue'
-import { ElButton } from 'element-plus'
 import { useRecordAction } from '../../../hooks/useRecordAction'
 import { request, saveBlob } from '../../../utils/apiClient'
 import { t } from '../../localization/messages'
@@ -19,10 +19,10 @@ function download() {
 </script>
 <template>
   <slot :preview="() => preview = true" :download="download" :busy="busy">
-    <el-button :icon="View" v-if="canPreview" link :disabled="busy" @click="preview=true">{{ t('common.preview') }}</el-button>
-    <el-button :icon="Download" link type="primary" :disabled="busy" :title="canPreview ? name : t('wave.downloadInstead')" @click="download">
+    <t-button theme="default" variant="text" v-if="canPreview" :disabled="busy" @click="preview=true"><template #icon><View /></template>{{ t('common.preview') }}</t-button>
+    <t-button theme="primary" variant="text" :disabled="busy" :title="canPreview ? name : t('wave.downloadInstead')" @click="download"><template #icon><Download /></template>
       {{ t('common.download') }}
-    </el-button>
+    </t-button>
   </slot>
   <FilePreviewDialog v-if="preview" v-model="preview" :name="name" :load="load" :download="download" />
 </template>

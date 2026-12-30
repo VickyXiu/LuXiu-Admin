@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ElWatermark } from 'element-plus'
+import { Watermark as TWatermark } from 'tdesign-vue-next'
 import { appearance } from '../appearance/useAppearance'
 import type { Identity } from '../modules/identity/stores/sessionStore'
 
@@ -19,15 +19,15 @@ const options = computed(() => {
   if (!c?.enabled || c.gapX == null || c.gapY == null || c.opacity == null || c.fontSize == null) return
   const rgb = appearance.mode === 'dark' ? '255, 255, 255' : '15, 23, 42'
   return {
-    gap: [c.gapX, c.gapY] as [number, number],
-    font: { fontSize: c.fontSize, color: 'rgba(' + rgb + ', ' + c.opacity / 100 + ')' },
+    x:c.gapX, y:c.gapY, alpha:c.opacity / 100,
+    watermarkContent:lines.value.map(text => ({ text, fontSize:c.fontSize!, fontColor:'rgb(' + rgb + ')' })),
   }
 })
 </script>
 
 <template>
-  <el-watermark v-if="lines.length && options" class="brand-watermark" aria-hidden="true"
-    :style="{ position: fullscreen ? 'fixed' : 'absolute' }" :content="lines" v-bind="options" />
+  <t-watermark v-if="lines.length && options" class="brand-watermark" aria-hidden="true"
+    :style="{ position: fullscreen ? 'fixed' : 'absolute' }" v-bind="options" />
 </template>
 
 <style scoped>

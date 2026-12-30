@@ -4,7 +4,7 @@ public sealed partial class ReportsController(Reports reports, Access access) : 
 {
     /// <summary>查询可用数据集与可见组织。</summary>
     [HttpGet("options"), RequirePermission("report.view", "report.manage")]
-    public Result<ReportOptions> Options() => Send(reports.Options(English));
+    public Result<ReportOptions> Options() => Send(reports.Options(RequestLanguage.Resolve(Request)));
     /// <summary>分页查询报表定义。</summary>
     [HttpGet, RequirePermission("report.view")]
     public Result<Page<ReportDefinition>> List([FromQuery] Query q) => Send(reports.List(q));

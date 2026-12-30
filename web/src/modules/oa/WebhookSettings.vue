@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import { Checkbox as TCheckbox, CheckboxGroup as TCheckboxGroup, FormItem as TFormItem, Input as TInput, Switch as TSwitch } from 'tdesign-vue-next'
+import { fieldFeedback } from './formModel'
+import { vNativeField } from '../../components/nativeField'
 import { computed } from 'vue'
-import { ElCollapseTransition, ElCheckbox, ElCheckboxGroup, ElFormItem, ElInput, ElSwitch } from 'element-plus'
 import type { OaWebhookInfo, OaWebhookInput } from '../../types/v1.generated'
 import { t } from '../localization/messages'
-import { hookEvents, type HookDraft } from './policies'
+import { useSessionStore } from '../identity/stores/sessionStore'
+import type { HookDraft } from './policies'
 
+const session = useSessionStore()
 const props = defineProps<{ saved?:OaWebhookInfo; error?:string; readonly:boolean }>()
 const value = defineModel<HookDraft>()
 const settings = computed<OaWebhookInput|null>(()=>value.value === undefined ?
@@ -20,35 +24,34 @@ function change(fields:Partial<OaWebhookInput>) {
 </script>
 <template>
   <section class="hook">
-    <div class="hook-title">
+    <div class="my-3 flex items-center justify-between gap-2">
       <strong>{{ t('oa.webhook') }}</strong>
-      <el-switch :model-value="!!settings" :aria-label="t('oa.webhook')" @update:model-value="toggle(!!$event)" />
+      <t-switch role="switch" :aria-checked="!!settings" :model-value="!!settings" :aria-label="t('oa.webhook')" @update:model-value="toggle(!!$event)" />
     </div>
-    <el-collapse-transition>
+    <Transition name="form-feedback">
       <div v-if="settings">
-        <el-form-item :label="t('oa.hookUrl')" required>
-          <el-input :model-value="settings.url" :aria-label="t('oa.hookUrl')" maxlength="2048" @update:model-value="change({url:$event.trim()})" />
+        <t-form-item :label="t('oa.hookUrl')" required-mark>
+          <t-input v-native-field :model-value="settings.url" :aria-label="t('oa.hookUrl')" :maxlength="2048" @update:model-value="change({url:$event.trim()})" />
           <small>{{ t('oa.urlHint') }}</small>
-        </el-form-item>
-        <el-form-item v-if="!readonly" :label="t('oa.hookSecret')" :required="!keep">
-          <el-input :model-value="settings.secret" type="password" autocomplete="new-password" maxlength="256" show-password
+        </t-form-item>
+        <t-form-item v-if="!readonly" :label="t('oa.hookSecret')" :required-mark="!keep">
+          <t-input v-native-field :model-value="settings.secret ?? undefined" type="password" autocomplete="new-password" :maxlength="256"
             :aria-label="t('oa.hookSecret')" :placeholder="t(keep?'oa.keepSecret':'oa.newSecret')"
             @update:model-value="change({secret:$event || undefined})" />
-        </el-form-item>
-        <el-form-item :label="t('oa.hookEvents')" required :error="error">
-          <el-checkbox-group :model-value="settings.events" :aria-label="t('oa.hookEvents')" @update:model-value="change({events:$event.map(String)})">
-            <el-checkbox v-for="event in hookEvents" :key="event" :value="event">{{ t('oa.event.'+event) }}</el-checkbox>
-          </el-checkbox-group>
-        </el-form-item>
+        </t-form-item>
+        <t-form-item :label="t('oa.hookEvents')" required-mark v-bind="fieldFeedback(error)">
+          <t-checkbox-group :model-value="settings.events" :aria-label="t('oa.hookEvents')" @update:model-value="change({events:$event.map(String)})">
+            <t-checkbox v-for="event in session.dicts.oa_hook_event" :key="event.value" :value="event.value" :disabled="Number(event.status) === 2">{{ event.label }}</t-checkbox>
+          </t-checkbox-group>
+        </t-form-item>
       </div>
-    </el-collapse-transition>
+    </Transition>
     <small v-if="value===null">{{ t('oa.clearHook') }}</small>
   </section>
 </template>
 <style scoped>
-.hook { border-top:1px solid var(--el-border-color-lighter); font-size:14px }
-.hook-title { display:flex; gap:8px; justify-content:space-between; align-items:center; margin-block:10px }
-small { color:var(--el-text-color-secondary); line-height:1.55; margin:4px 0 }
-.el-checkbox-group { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr)); width:100%; gap:4px }
-.el-checkbox { margin:0; height:auto; min-height:30px; white-space:normal }
+.hook { border-top:1px solid var(--td-component-stroke); font-size:14px }
+small { color:var(--td-text-color-secondary); line-height:1.55; margin:4px 0 }
+.t-checkbox-group { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr)); width:100%; gap:4px }
+.t-checkbox { margin:0; height:auto; min-height:30px; white-space:normal }
 </style>

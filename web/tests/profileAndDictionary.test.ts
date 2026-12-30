@@ -1,7 +1,8 @@
+import AdaptiveSelect from '../src/components/AdaptiveSelect'
 import { actionName } from './rowActions'
 import { flushPromises, mount } from '@vue/test-utils'
-import { ElMessage, ElSelect } from 'element-plus'
-import { createPinia, setActivePinia } from 'pinia'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AccountAvatar from '../src/components/AccountAvatar.vue'
@@ -22,8 +23,8 @@ const owner = { id: '11', displayName: 'Lin' }
 const image = '/api/tenant/users/11/avatar?v=42'
 beforeEach(() => {
   setActivePinia(createPinia())
-  vi.spyOn(ElMessage, 'success').mockImplementation(() => ({ close: vi.fn() }))
-  vi.spyOn(ElMessage, 'error').mockImplementation(() => ({ close: vi.fn() }))
+  vi.spyOn(MessagePlugin, 'success').mockImplementation(async () => ({ close: vi.fn() }))
+  vi.spyOn(MessagePlugin, 'error').mockImplementation(async () => ({ close: vi.fn() }))
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   api.mockReset()
 })
@@ -34,7 +35,7 @@ async function setup(path: string) {
     { path: '/dicts/:id/items', component: TenantDictionaryPage },
   ] })
   await router.push(path)
-  return { plugins: [router], stubs: {
+  return { plugins: [router, getActivePinia()!], stubs: {
     PageDialog: { props: ['modelValue'], template: '<section v-if="modelValue"><slot/><slot name="footer"/></section>' },
   } }
 }
@@ -59,7 +60,7 @@ it('字典项样式、默认标记来自数据，保存成功后重读同一目�
   useSessionStore().current = { tenant: { id: '1' }, permissions: ['dict.view','dict.manage'] } as any
   useSessionStore().dicts.yes_no = [{value:'1',label:'是'},{value:'2',label:'否'}]
   const item = { id: '8', label: 'Open', value: 'O', orderNo: 1, status: 1, tagType: 'success', isDefault: true, ownerScope: 'TENANT', version: 3 }
-  const type = { id: '7', name: 'Type', isTenant: 'Y', status: 1 }
+  const type = { id: '7', code: 'test_type', name: 'Type', isTenant: 'Y', status: 1 }
   api.mockImplementation((async (url: string, options: any) => {
     if (url === '/dict-items/8') return options?.method === 'PUT' ? Object.assign(item, options.body) : item
     const items = url === '/dict-types' ? [type] : [{ ...item }]
@@ -71,10 +72,10 @@ it('字典项样式、默认标记来自数据，保存成功后重读同一目�
   await view.findAll('button').find(b => actionName(b) === t('common.edit'))!.trigger('click')
   await flushPromises()
   const form = view.get('form.form-grid')
-  const select = form.findAllComponents(ElSelect).find((s: { props(name: string): unknown }) => s.props('modelValue') === 'success')!
+  const select = form.findAllComponents(AdaptiveSelect).find((s: { props(name: string): unknown }) => s.props('modelValue') === 'success')!
   select.vm.$emit('update:modelValue', 'info')
-  expect(form.get('[data-field=isDefault] .is-checked').text()).toBe('是')
-  await form.findAll('[data-field=isDefault] input[type=radio]')[1].setValue(true)
+  expect(form.get('[data-field=isDefault] .t-is-checked').text()).toBe('是')
+  await form.findAll('[data-field=isDefault] label.t-radio')[1].trigger('click')
   await form.trigger('submit')
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/dict-items/8', { method: 'PUT', body: expect.objectContaining({

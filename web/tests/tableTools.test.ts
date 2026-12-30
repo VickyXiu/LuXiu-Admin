@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { ElMessage, ElTooltip } from 'element-plus'
+import { MessagePlugin, Tooltip } from 'tdesign-vue-next'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import TableActionIcon from '../src/components/TableActionIcon.vue'
@@ -12,7 +12,7 @@ import LogColumnSettings from '../src/components/LogColumnSettings.vue'
 import { t } from '../src/modules/localization/locale'
 import TableRightToolbar from '../src/components/TableRightToolbar.vue'
 import { request, saveBlob } from '../src/utils/apiClient'
-import { useSessionStore } from '../src/modules/identity/stores/sessionStore'
+import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
 
 vi.mock('../src/utils/apiClient', async original => ({
   ...await original<typeof import('../src/utils/apiClient')>(),
@@ -20,11 +20,14 @@ vi.mock('../src/utils/apiClient', async original => ({
 }))
 
 const columns = { code: 'common.code', phone: 'profile.phone' }
-const toolsFor = (path = '/users') => useTableTools('t', path, columns, 'user.view')
+const toolsFor = (path = '/users') => useTableTools(path, columns, 'user.view')
+function signIn(userId:string, tenantId:string, permissions:string[], isPlatform=false) {
+  useSessionStore().current = {userId,tenant:{id:tenantId,isPlatform},permissions} as Identity
+}
 beforeEach(() => {
   localStorage.clear()
   setActivePinia(createPinia())
-  useSessionStore().t = { user: { id: '3' }, tenant: { id: '8' }, effectiveCodes: ['user.view'] }
+  signIn('3','8',['user.view'])
 })
 afterEach(() => {
   localStorage.clear()
@@ -36,17 +39,29 @@ it('列偏好按账号、租户、表格隔离，支持恢复默认', () => {
   const tools = toolsFor()
   tools.toggle('phone', false)
   expect(toolsFor().visible('phone')).toBe(false)
-  expect(toolsFor('/depts').visible('phone')).toBe(true)
-  const session = useSessionStore()
-  session.t!.tenant.id = '9'
+  expect(toolsFor('/orgs').visible('phone')).toBe(true)
+  signIn('3','9',['user.view'])
   expect(tools.visible('phone')).toBe(true)
-  session.t!.tenant.id = '8'
-  session.t!.user.id = '4'
+  signIn('4','8',['user.view'])
   expect(tools.visible('phone')).toBe(true)
-  session.t!.user.id = '3'
+  signIn('3','8',['user.view'])
   expect(tools.visible('phone')).toBe(false)
   tools.reset()
   expect(toolsFor().visible('phone')).toBe(true)
+})
+
+it('drops export permissions and cached columns when there is no current account',()=>{
+  const tools=toolsFor()
+  tools.toggle('phone',false)
+  expect(tools.canExport).toBe(true)
+  expect(localStorage.getItem('luxiu:table-columns:["3","8","/users"]')).not.toBeNull()
+  useSessionStore().clear()
+  expect(tools.canExport).toBe(false)
+  expect(tools.visible('phone')).toBe(true)
+  tools.toggle('code',false)
+  signIn('3','8',['user.view'])
+  expect(tools.visible('code')).toBe(true)
+  expect(tools.visible('phone')).toBe(false)
 })
 
 it('表格工具栏使用前置图标，按钮文字随查询栏状态同步', async () => {
@@ -55,7 +70,7 @@ it('表格工具栏使用前置图标，按钮文字随查询栏状态同步', a
   const controls = bar.findAll('.tools-controls button')
   expect(controls).toHaveLength(4)
   for (const button of controls) {
-    expect(button.get('.el-icon').element.nextElementSibling?.textContent?.trim()).toBe(button.attributes('aria-label'))
+    expect(button.get('.t-icon').element.nextElementSibling?.textContent?.trim()).toBe(button.attributes('aria-label'))
     expect(button.text()).toBeTruthy()
   }
   expect(controls[1].attributes('aria-label')).toBe(t('table.columns'))
@@ -100,21 +115,20 @@ it('折叠不丢筛选，刷新与导出分离，下载期间防连点并保持�
   expect(saveBlob).toHaveBeenCalledWith(blob, 'People.xlsx')
   await controls[0].trigger('click')
   expect(filters.keyword).toBe('new')
-  useSessionStore().t!.effectiveCodes = []
+  signIn('3','8',[])
   await flushPromises()
   expect(view.find('.table-tools > button').exists()).toBe(false)
   view.unmount()
 })
 
 it('平台导出仅遵守现有管理权限，错误响应不保存为工作簿且可重试', async () => {
-  const session = useSessionStore()
-  session.p = { user: { id: '4' }, effectiveCodes: ['platform.tenants.view'] }
-  const tools = useTableTools('p', '/tenant-settings/defaults', columns, 'settings.manage')
+  signIn('4','1',['platform.tenants.view'],true)
+  const tools = useTableTools('/tenant-settings/defaults', columns, 'settings.manage')
   const view = mount(TableRightToolbar, { props: { tools, filters: { keyword: 'email' } } })
   expect(tools.canExport).toBe(false)
-  session.p.effectiveCodes = ['settings.manage']
+  signIn('4','1',['settings.manage'],true)
   await flushPromises()
-  const notify = vi.spyOn(ElMessage, 'error').mockImplementation(() => ({ close: vi.fn() }))
+  const notify = vi.spyOn(MessagePlugin, 'error').mockImplementation(async () => ({ close: vi.fn() }))
   vi.mocked(request).mockResolvedValueOnce(new Blob(['{}'], { type: 'application/json' }))
     .mockRejectedValueOnce(new Error('unavailable'))
   const button = view.get('.table-tools > button')
@@ -129,6 +143,10 @@ it('平台导出仅遵守现有管理权限，错误响应不保存为工作簿�
   view.unmount()
 })
 
+it('contains the previous table header width before the card layout updates',()=>{
+  expect(recordsCss).toMatch(/\.responsive-table \.t-table__header\s*\{[^}]*contain:\s*paint/)
+})
+
 it('pairs an icon-only action with a delayed tooltip and a disabled reason', async () => {
   const label = t('common.delete')
   const hint = t('departments.rootProtected')
@@ -137,17 +155,52 @@ it('pairs an icon-only action with a delayed tooltip and a disabled reason', asy
   expect(button.attributes('aria-label')).toBe(label)
   expect(button.classes()).toContain('danger-action')
   expect(button.find('svg').exists()).toBe(true)
-  expect(button.text()).toBe('')
-  expect(view.getComponent(ElTooltip).props()).toMatchObject({
-    content:hint, placement:'top', showAfter:150, enterable:false, hideAfter:0, popperClass:'table-action-hint',
+  expect(button.get('.sr-only').text()).toBe(label)
+  expect(recordsCss).toMatch(/\.table-action\.t-button[^{}]+\.t-button__text[^{}]*\{\s*margin-inline-start:\s*0\b/)
+  expect(view.getComponent(Tooltip).props()).toMatchObject({
+    content:hint, popperOptions:{ strategy:'fixed' }, placement:'top', delay:150, duration:0, overlayClassName:'table-action-hint',
   })
-  expect(recordsCss).toMatch(/\.el-popper\.table-action-hint\s*\{\s*pointer-events:\s*none/)
+  expect(recordsCss).toMatch(/\.t-popup\.table-action-hint\s*\{\s*pointer-events:\s*none/)
   await button.trigger('click')
   expect(view.emitted('click')).toBeUndefined()
   await view.setProps({ disabled: false, hint: undefined })
-  expect(view.getComponent(ElTooltip).props('content')).toBe(label)
+  expect(view.getComponent(Tooltip).props('content')).toBe(label)
   await button.trigger('click')
   expect(view.emitted('click')).toHaveLength(1)
+  view.unmount()
+})
+
+it('抑制行操作触发弹窗前排队的提示，仅在下一次移入后允许重新显示', async () => {
+  const view = mount(TableActionIcon, { attachTo:document.body, props:{ action:'edit', label:t('common.edit') } })
+  const tip = view.getComponent(Tooltip)
+  const trigger = view.get('.table-action-wrap')
+  vi.spyOn(trigger.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(120, 80, 28, 28))
+  const requestShow = () => tip.props('onVisibleChange')!(true, { trigger:'trigger-element-hover' })
+  await trigger.trigger('pointerenter')
+  requestShow()
+  await flushPromises()
+  expect(tip.props('visible')).toBe(true)
+  const layer = document.getElementsByClassName(String(tip.props('overlayInnerClassName')))[0]?.closest<HTMLElement>('.table-action-hint')
+  expect(layer?.hidden).toBe(false)
+  const button = view.get('button').element
+  button.focus()
+  button.dispatchEvent(new Event('pointerdown',{bubbles:true}))
+  // 不能等 Vue 更新或过渡结束，弹窗出现前的首个合成帧也必须无旧提示。
+  expect(layer?.hidden).toBe(true)
+  expect(document.activeElement).not.toBe(button)
+  let hiddenAtClick = false
+  button.addEventListener('click', () => { hiddenAtClick = !!layer?.hidden }, { once:true })
+  button.click()
+  expect(hiddenAtClick).toBe(true)
+  await flushPromises()
+  expect(tip.props('visible')).toBe(false)
+  requestShow()
+  await flushPromises()
+  expect(tip.props('visible')).toBe(false)
+  await trigger.trigger('pointerenter')
+  requestShow()
+  await flushPromises()
+  expect(tip.props('visible')).toBe(true)
   view.unmount()
 })
 
@@ -159,15 +212,29 @@ it('keeps the first two actions visible and labels dropdown icons with destructi
     h(TableActionIcon, { action: 'delete', label: t('common.delete'), disabled: true }),
     h(TableActionIcon, { action: 'history', label: t('space.changes'), onClick: pick }),
   ] } })
-  expect(view.findAll('button.el-button').map(btn => btn.attributes('aria-label')))
+  expect(view.findAll('button.t-button').map(btn => btn.attributes('aria-label')))
     .toEqual([t('common.edit'),t('menus.addChild'),t('table.more')])
-  expect(view.findAll('button').every(btn => !btn.text() && btn.find('svg').exists())).toBe(true)
+  expect(view.findAll('button').every(btn => btn.text() === btn.attributes('aria-label') && btn.find('svg').exists())).toBe(true)
+  const more = view.findAllComponents(Tooltip).find(tip=>tip.props('content')===t('table.more'))
+  expect(more?.props('popperOptions')).toMatchObject({ strategy: 'fixed' })
   const history = await moreItem(view,t('space.changes'))
   expect(history.find('svg').exists()).toBe(true)
-  const items = history.element.parentElement!.querySelectorAll('[role="menuitem"]')
+  const items = (history.element as HTMLElement).closest('.t-dropdown')!.querySelectorAll('.t-dropdown__item')
   expect(Array.from(items, item => item.textContent?.trim())).toEqual([t('space.changes'),t('common.delete')])
-  expect(items[1].getAttribute('aria-disabled')).toBe('true')
+  expect(Array.from(items).every(item => (item as HTMLElement).style.maxWidth === 'var(--lx-dropdown-width)')).toBe(true)
+  expect(items[1].classList.contains('t-dropdown__item--disabled')).toBe(true)
   await history.trigger('click')
   expect(pick).toHaveBeenCalledOnce()
   view.unmount()
+})
+
+it('honors explicit per-user columns and restores the initial hidden set on reset', () => {
+  const create = () => useTableTools('/files',{visibility:'wave.visibility',sha256:'settings.hash'},undefined,['sha256'])
+  const tools = create()
+  expect(tools.visibleIds).toEqual(['visibility'])
+  tools.toggle('sha256',true)
+  const restored = create()
+  expect(restored.visibleIds).toEqual(['visibility','sha256'])
+  restored.reset()
+  expect(restored.visibleIds).toEqual(['visibility'])
 })

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { findStep, flowProblem, makeNode, type Step, validateRule } from '../src/modules/oa/flow'
 import { designerGraph, graphLayout } from '../src/modules/oa/graph'
+import { t } from '../src/modules/localization/messages'
 import type { BuilderField } from '../src/modules/devtools/formSchema'
 
 const fields: BuilderField[] = [
@@ -13,6 +14,14 @@ const approval=(key:string):Step=>({key,name:key,type:'APPROVAL',selector:{type:
 const flow=(middle:Step[]):Step[]=>[
   {key:'s',type:'START',name:'Apply',fieldPermissions:perms},...middle,{key:'e',type:'END',name:'End'},
 ]
+it('locates the exact branch that requires a dropdown before dictionary comparisons',()=>{
+  const tree=flow([{key:'gate',type:'CONDITION',name:'Travel cost',branches:[
+    {priority:1,nodes:[approval('a')]},
+    {priority:0,conditions:[{source:'DICT',operator:'',value:''}],nodes:[approval('b')]},
+  ]}])
+  const issue=flowProblem(tree,fields.map(field=>({...field,options:undefined})))
+  expect(issue).toEqual({key:'gate',lane:1,message:['Travel cost',t('oa.lane',{n:2}),t('oa.noDictionaryField')].join(' · ')})
+})
 it('builds a nested approval tree with explicit user choices, stable branch order and shared joins',()=>{
   const tree=flow([{key:'gate',type:'CONDITION',name:'Amount',branches:[
     {priority:0,conditions:[{source:'FIELD',field:'cost',operator:'GE',value:'1.50'}],nodes:[{key:'fork',name:'Parallel',type:'PARALLEL',

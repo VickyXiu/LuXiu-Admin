@@ -1,22 +1,11 @@
-import { onMounted, onBeforeUnmount } from 'vue'
+import { useEventListener } from '@vueuse/core'
 
-/**
- * Element 的搜索下拉即使已经合起也会吞掉 Escape。
- * 有检索词或面板展开时先由组件自行处理，下一次才请求所属弹层按自身关闭规则退出。
- */
+/** 由组件库管理弹层栈，长按 Escape 或结束输入法组字时不能连带关闭下一层。 */
 export function useOverlayKeys() {
-  function handle(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat) return
-    const input = event.target
-    if (!(input instanceof HTMLInputElement) || !input.closest('.el-select') ||
-        input.getAttribute('aria-expanded') !== 'false' || input.value) return
-    const dialog = input.closest<HTMLElement>('.el-dialog')
-    const close = dialog?.querySelector<HTMLButtonElement>(':scope > header .el-dialog__headerbtn:enabled')
-    if (!close) return
-    event.preventDefault()
-    event.stopPropagation()
-    close.click()
-  }
-  onMounted(() => document.addEventListener('keydown', handle, true))
-  onBeforeUnmount(() => document.removeEventListener('keydown', handle, true))
+  useEventListener(document, 'keydown', event => {
+    if (event.key !== 'Escape' || (!event.repeat && !event.isComposing)) return
+    if (event.target instanceof Element && event.target.closest('.t-dialog, .t-popup, .t-drawer')) {
+      event.stopPropagation()
+    }
+  }, { capture: true })
 }

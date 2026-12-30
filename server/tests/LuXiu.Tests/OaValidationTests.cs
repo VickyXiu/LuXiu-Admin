@@ -209,9 +209,13 @@ public partial class ApiTests
     {
         var document = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!;
         var paths = document["paths"]!.AsObject();
-        Assert.Equal(56, paths.Where(p => p.Key.StartsWith("/api/v1/oa/", StringComparison.Ordinal))
+        Assert.Equal(57, paths.Where(p => p.Key.StartsWith("/api/v1/oa/", StringComparison.Ordinal))
             .Sum(p => p.Value!.AsObject().Count));
         var schemas = document["components"]!["schemas"]!;
+        Assert.Contains("oa.definition.manage", paths["/api/v1/oa/definitions/dictionary-options"]!["get"]!["description"]!.ToString());
+        var dictionaryFields = schemas["OaDictionaryOption"]!["properties"]!.AsObject();
+        Assert.Equal(new[] { "label", "value" }, dictionaryFields.Select(f => f.Key).Order());
+        Assert.All(dictionaryFields, f => Assert.Equal("string", f.Value!["type"]!.ToString()));
         foreach (var name in new[] { "OaInstance", "OaVersion", "OaDefinition", "FormSchema", "OaDelivery", "OaComment", "OaRecord" })
         {
             var fields = schemas[name]!["properties"]!.AsObject();
@@ -239,7 +243,8 @@ public partial class ApiTests
         var required = schemas["OaStartInput"]!["required"]!.AsArray();
         Assert.Contains(required, s => s!.ToString() == "data");
         Assert.Contains(required, s => s!.ToString() == "processVersion");
-        foreach (var path in new[] { OaApps, OaTasks, OaDefs, OaAgents }) await Call(path, status: 401);
+        foreach (var path in new[] { OaApps, OaTasks, OaDefs, OaAgents, OaDefs + "/dictionary-options" })
+            await Call(path, status: 401);
         foreach (var url in new[] { "/oa/tasks?taskId=", "/oa/tasks?ccId=", "/oa/instances?detail=" })
         {
             Assert.True(DeliveryRules.Safe(url + "12"));

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, watchEffect } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 import OfflineIcon from '../../menu/OfflineIcon.vue'
 import { appearance } from '../../../appearance/useAppearance'
 import { useMotionDisabled } from '../../../appearance/motion'
@@ -32,6 +33,18 @@ let template: Template | undefined
 const box = computed(() => toolsFor(props.source, props.limits))
 const icons = ['text','text-block','braces-line','table-line','subtract-line','subtract-line','rectangle-line','barcode-line','qr-code-line']
 
+// 仅计算屏幕预览比例，纸张尺寸和打印比例仍由原始模板决定。
+function fitPreview() {
+  const doc = frame.value?.contentDocument
+  const paper = doc?.getElementById('paper')
+  const sheet = paper?.querySelector<HTMLElement>('.hiprint-printPaper')
+  if (!doc || !paper || !sheet?.offsetWidth || !sheet.offsetHeight) return
+  const { clientWidth, clientHeight } = doc.documentElement
+  const scale = Math.min(1, (clientWidth - 8) / sheet.offsetWidth, (clientHeight - 8) / sheet.offsetHeight)
+  if (scale > 0) paper.style.setProperty('--preview-scale', String(scale))
+}
+if (preview) useResizeObserver(frame, fitPreview)
+
 function applyTheme() {
   const body = frame.value?.contentDocument?.body
   if (!body || !frame.value) return
@@ -45,8 +58,10 @@ function applyTheme() {
 watch([appearance, motionDisabled], applyTheme, { flush:'post' })
 watch([() => props.paperSize, () => props.orientation], ([paper, direction]) => {
   if (!template || !paper || !direction) return
-  const size = dimensions(paper, direction)
-  template.setPaper(size.width, size.height)
+  try {
+    const size = dimensions(paper, direction)
+    template.setPaper(size.width, size.height)
+  } catch { emit('error', t('printing.unsupported')) }
 })
 watch(() => props.scale, scale => { if (scale) template?.zoom(scale) })
 watch([box, toolbox], ([group, target]) => {
@@ -57,17 +72,37 @@ watchEffect(() => { if (toolbox.value) toolbox.value.parentElement!.inert = !!pr
 async function load() {
   const el = frame.value
   if (!el || engine) return
+  let layout: ReturnType<typeof readLayout>
   try {
-    const layout = readLayout(props.layoutJson, props.limits)
+    layout = readLayout(props.layoutJson, props.limits)
+  } catch {
+    emit('error', t('printing.unsupported'))
+    return
+  }
+  const { paperSize, orientation } = props
+  try {
     const { createEngine } = await import('../hiprint')
-    if (!frame.value) return
-    engine = await createEngine(el, nonce)
-    if (!frame.value) return
+    if (frame.value !== el) return
+    const loaded = await createEngine(el, nonce)
+    if (frame.value !== el) return
+    engine = loaded
+  } catch {
+    if (frame.value === el) emit('error', t('printing.loadFailed'))
+    return
+  }
+  try {
     applyTheme()
-    if (preview) engine.preview(layout, props.printData!)
-    else {
+    if (preview) {
+      engine.preview(layout, props.printData!)
+      fitPreview()
+    } else {
       template = engine.design(layout, box.value, () => emit('changed'))
-      // iframe 内的按键不会冒泡到外层 ElDialog，转交未被编辑器消费的 Esc。
+      // 只同步引擎加载期间发生的纸张切换，保留已存布局的自定义尺寸。
+      if (props.paperSize && props.orientation && (paperSize !== props.paperSize || orientation !== props.orientation)) {
+        const size = dimensions(props.paperSize, props.orientation)
+        template.setPaper(size.width, size.height)
+      }
+      // iframe 内的按键不会冒泡到外层 PageDialog，转交未被编辑器消费的 Esc。
       el.contentDocument!.addEventListener('keydown', onFrameKey)
       const settings = el.contentDocument!.getElementById('settings')
       if (settings) settings.dataset.placeholder = t('printing.properties')
@@ -124,5 +159,5 @@ defineExpose({ serialize, clear: () => template?.clear(), print: () => frame.val
 </template>
 
 <style scoped>
-.print-frame { display:block; width:100%; min-width:0; height:clamp(420px,58dvh,840px); border:1px solid var(--border); border-radius:9px; }
+.print-frame { display:block; width:100%; min-width:0; height:clamp(420px,58dvh,840px); border:1px solid var(--border); border-radius:8px; }
 </style>

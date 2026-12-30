@@ -1,7 +1,10 @@
+import { useSessionStore } from '../src/modules/identity/stores/sessionStore'
+import { createPinia } from 'pinia'
+import { MessagePlugin, InputNumber as TInputNumber, Slider as TSlider } from 'tdesign-vue-next'
+import * as dialogs from '../src/components/confirmAction'
 import { compileScript, parse } from 'vue/compiler-sfc'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { VueDraggable } from 'vue-draggable-plus'
-import { ElInputNumber, ElMessage, ElMessageBox, ElSlider } from 'element-plus'
 import { afterEach, expect, it, vi } from 'vitest'
 import { t } from '../src/modules/localization/locale'
 import FormBuilderPage from '../src/modules/devtools/pages/FormBuilderPage.vue'
@@ -11,13 +14,15 @@ import { fieldKinds, type FieldKind } from '../src/modules/devtools/fieldKinds'
 
 enableAutoUnmount(afterEach)
 afterEach(() => {
-  ElMessage.closeAll()
+  MessagePlugin.closeAll()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
-function open() {
-  return mount(FormBuilderPage, { global: { stubs: {
+function open(attachTo?:HTMLElement) {
+  const pinia = createPinia()
+  useSessionStore(pinia).dicts = { form_field_kind:Object.entries(fieldKinds).map(([value,key]) => ({value,label:t(key)})) }
+  return mount(FormBuilderPage, { attachTo, global: { plugins:[pinia], stubs: {
     SchemaToolbar: true,
     PageDialog: { props: ['modelValue'], template: '<div class="dialog" v-if="modelValue"><slot /><slot name="footer" /></div>' },
   } } })
@@ -48,7 +53,7 @@ it('表单构建器仅在画布、导入草稿有改动或等待保存时拦截�
   expect(blocked()).toBe(false)
   await view.get('.dialog textarea').setValue('[{"label":"A"}]')
   expect(blocked()).toBe(true)
-  vi.spyOn(ElMessageBox,'confirm').mockResolvedValueOnce('confirm' as any)
+  vi.spyOn(dialogs,'confirmAction').mockResolvedValueOnce(undefined)
   await click(view,'common.cancel','.dialog')
   expect(blocked()).toBe(false)
 })
@@ -59,7 +64,7 @@ it('六种可视控件均支持往返导入，类型变更时清除无关参数'
   select.multiple = true
   select.options = [{ value: false, label: 'No' }, { value: 1, label: 'First' }]
   expect(parseFields(JSON.stringify(fields))).toEqual(fields)
-  expect(initialValues(fields)).toEqual({ select1: [], switch1: false })
+  expect(initialValues(fields)).toEqual({ select1: [] })
   changeKind(select, 'integer')
   expect(select.options).toBeUndefined()
   expect(select.multiple).toBeUndefined()
@@ -101,15 +106,21 @@ it('常用比例、标尺与精调控件实时同步，画布和预览共用列�
   const cols = (selector: string) => page.findAll<HTMLElement>(selector).map(el => el.element.style.gridColumn)
   expect(cols('.field-list.schema-grid .schema-cell')).toEqual(['span 24','span 13','span 24'])
   expect(toolbar.props('fields')[0]).not.toHaveProperty('span')
-  const slider = page.getComponent(ElSlider)
-  const number = page.getComponent(ElInputNumber)
+  const slider = page.getComponent(TSlider)
+  const number = page.getComponent(TInputNumber)
   for (const control of [slider, number]) expect(control.props()).toMatchObject({ min:1, max:24, step:1, modelValue:24 })
+  const headings = page.findAll('.span-heading')
+  expect(headings.map(item => item.classes())).toEqual([['span-heading'], ['span-heading']])
+  expect(headings[1].findAll('span').map(item => item.text())).toEqual([t('devtools.formBuilder.spanPresets'), '24 / 24'])
   const buttons = page.findAll('.span-presets button')
   expect(buttons.map(item => item.get('small').text())).toEqual(['1/6','1/4','1/3','1/2','2/3','3/4',t('devtools.formBuilder.fullRow')])
   expect(page.findAll('.span-ruler span')).toHaveLength(24)
   for (const [i, count] of [4,6,8,12,16,18,24].entries()) {
     await buttons[i].trigger('click')
     expect(buttons[i].attributes('aria-pressed')).toBe('true')
+    expect(headings[1].get('span:last-child').text()).toBe(count + ' / 24')
+    expect(page.findAll('.span-presets .t-button--variant-base[aria-pressed=true]')).toHaveLength(1)
+    expect(page.findAll('.span-presets .t-button--variant-outline[aria-pressed=false]')).toHaveLength(6)
     expect(page.findAll('.span-ruler .filled')).toHaveLength(count)
     expect(page.get('.span-heading output').text()).toBe(Math.round(count / 24 * 1000) / 10 + '%')
     expect(page.get('.field.active .span-badge').text()).toBe(count + '/24')
@@ -172,7 +183,7 @@ it('拖到空画布只新增一个字段并选中，保留工具、点击追加�
   await click(page, 'devtools.formBuilder.date')
   expect(page.findAll('.field code').map(node => node.text())).toEqual(['date1', 'date2'])
   await click(page, 'devtools.formBuilder.preview')
-  expect(page.findAll('.dialog .el-date-editor')).toHaveLength(2)
+  expect(page.findAll('.dialog .t-date-picker')).toHaveLength(2)
 })
 
 it('拖入已有画布插入与追加，克隆出独立的字段并同步属性面板', async () => {
@@ -181,7 +192,10 @@ it('拖入已有画布插入与追加，克隆出独立的字段并同步属性�
   await click(page, 'devtools.formBuilder.date')
   await dragControl(page, 'select', 1)
   expect(page.get('.field.active code').text()).toBe('select1')
-  expect(page.findAll('.option-row')).toHaveLength(2)
+  expect(page.findAll('.option-row')).toHaveLength(0)
+  await click(page, 'common.append')
+  expect(page.findAll('.option-row')).toHaveLength(1)
+  expect(page.findAll<HTMLInputElement>('.option-row input').every(input => !input.element.value)).toBe(true)
   await dragControl(page,'text')
   expect(page.findAll('.field code').map(node => node.text())).toEqual(['text1', 'select1', 'date1', 'text2'])
   expect(page.get('.field.active code').text()).toBe('text2')
@@ -212,6 +226,7 @@ it('字段增删、复制、排序与属性编辑相互独立，能清空或载�
   await click(page, 'devtools.formBuilder.text')
   await page.get('.inspector input').setValue('Order')
   await click(page, 'devtools.formBuilder.select')
+  await click(page, 'common.append')
   await click(page, 'devtools.formBuilder.duplicate', '.field-actions')
   await page.get('.option-row input').setValue('Copy')
   expect(page.findAll('.field')).toHaveLength(3)
@@ -221,7 +236,7 @@ it('字段增删、复制、排序与属性编辑相互独立，能清空或载�
   await click(page, 'common.delete', '.field-actions')
   expect((page.get('.option-row input').element as HTMLInputElement).value).not.toBe('Copy')
   expect(page.get('.field strong').text()).toBe('Order')
-  const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  const confirm = vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   confirm.mockRejectedValueOnce('cancel')
   await click(page, 'appearance.clear')
   expect(page.findAll('.field')).toHaveLength(2)
@@ -238,8 +253,8 @@ it('真实动态弹窗校验必填、日期与数字控件，预览仅在本地�
   await click(page, 'devtools.formBuilder.date')
   await click(page, 'devtools.formBuilder.integer')
   await click(page, 'devtools.formBuilder.preview')
-  expect(page.find('.dialog .el-date-editor').exists()).toBe(true)
-  expect(page.find('.dialog .el-input-number').exists()).toBe(true)
+  expect(page.find('.dialog .t-date-picker').exists()).toBe(true)
+  expect(page.find('.dialog .t-input-number').exists()).toBe(true)
   await page.get('.dialog form').trigger('submit')
   expect(page.get('.field-error').text()).toContain(t('devtools.formBuilder.text'))
   await page.get('.dialog input').setValue('Sample')
@@ -247,6 +262,49 @@ it('真实动态弹窗校验必填、日期与数字控件，预览仅在本地�
   await flushPromises()
   expect(page.find('.dialog').exists()).toBe(false)
   expect(page.findAll('.field')).toHaveLength(3)
+})
+
+it('fits the three-column builder below the real header and releases the fixed height on narrow screens',async()=>{
+  vi.stubGlobal('innerWidth',1920)
+  vi.stubGlobal('innerHeight',911)
+  vi.stubGlobal('visualViewport',Object.assign(new EventTarget(),{height:911}))
+  const host=document.createElement('main')
+  host.dataset.workspaceScroll=''
+  document.body.append(host)
+  try {
+    const page=open(host)
+    const builder=page.get<HTMLElement>('.builder').element
+    const bounds=new DOMRect(0,224,1600,1172)
+    vi.spyOn(builder,'getClientRects').mockReturnValue([bounds] as unknown as DOMRectList)
+    vi.spyOn(builder,'getBoundingClientRect').mockReturnValue(bounds)
+    window.dispatchEvent(new Event('resize'))
+    await vi.waitFor(()=>expect(builder.style.height).toBe('669px'))
+    vi.stubGlobal('innerWidth',390)
+    window.dispatchEvent(new Event('resize'))
+    await vi.waitFor(()=>expect(builder.style.height).toBe(''))
+  } finally { host.remove() }
+})
+
+it('reveals the current code file when a desktop preview narrows to 390px',async()=>{
+  let resize:()=>void
+  vi.stubGlobal('ResizeObserver',class {
+    constructor(private notify:()=>void) {}
+    observe(el:Element) { if(el.classList.contains('t-tabs__nav-scroll')) resize=this.notify }
+    disconnect() {}
+    unobserve() {}
+  })
+  const files=Array.from({length:5},(_,i)=>({path:'service-'+i+'.cs',language:'csharp',content:'class S'+i+' {}'}))
+  const page=mount(CodePreviewDialog,{props:{title:'Code',files},global:{stubs:{PageDialog:{template:'<div><slot/></div>'}}}})
+  await vi.dynamicImportSettled()
+  await page.findAll('.t-tabs__nav-item')[4].trigger('click')
+  const bar=page.get('.t-tabs__nav-scroll').element
+  const active=page.get('.t-tabs__nav-item.t-is-active').element
+  vi.spyOn(bar,'getBoundingClientRect').mockReturnValue(new DOMRect(28,100,314,40))
+  vi.spyOn(active,'getBoundingClientRect').mockReturnValue(new DOMRect(547,100,178,40))
+  active.scrollIntoView=vi.fn()
+  resize!()
+  expect(active.scrollIntoView).toHaveBeenCalledWith({inline:'nearest',block:'nearest'})
+  expect(page.get('.file-path').text()).toBe('service-4.cs')
 })
 
 it('highlights the selected grammar locally and keeps embedded HTML literal', async () => {
@@ -257,11 +315,11 @@ it('highlights the selected grammar locally and keeps embedded HTML literal', as
   const page = mount(CodePreviewDialog,{ props:{title:'Code',files},global:{stubs:{PageDialog:{template:'<div><slot/></div>'}}}})
   await vi.dynamicImportSettled()
   expect(page.get('.code-header .file-path').text()).toBe('Test.cs')
-  expect(page.get('.code-header .el-tag').text()).toBe('C#')
+  expect(page.get('.code-header .t-tag').text()).toBe('C#')
   expect(page.get('.code-header button').text()).toBe(t('common.copy'))
   expect(page.get('code .hljs-keyword').text()).toBe('public')
-  await page.findAll('[role="tab"]')[1].trigger('click')
-  expect(page.get('.code-header .el-tag').text()).toBe('Vue')
+  await page.findAll('.t-tabs__nav-item')[1].trigger('click')
+  expect(page.get('.code-header .t-tag').text()).toBe('Vue')
   expect(page.get('.code-header .file-path').text()).toBe('page.vue')
   expect(page.get('code').text()).toBe(files[1].content)
   expect(page.find('.hljs-tag').exists()).toBe(true)
@@ -277,9 +335,9 @@ it('非法 JSON 保留原画布，修正后导入，按选定格式复制，生�
   await click(page, 'devtools.formBuilder.import')
   await page.get('.dialog textarea').setValue('[{}]')
   await click(page, 'devtools.formBuilder.import', '.dialog')
-  expect(page.find('.dialog .el-alert').exists()).toBe(true)
+  expect(page.find('.dialog .t-alert').exists()).toBe(true)
   expect(page.get('.field code').text()).toBe('text1')
-  vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   await page.get('.dialog textarea').setValue(JSON.stringify(fields))
   await click(page, 'devtools.formBuilder.import', '.dialog')
   expect(page.get('.field code').text()).toBe('name')
@@ -295,4 +353,18 @@ it('非法 JSON 保留原画布，修正后导入，按选定格式复制，生�
   const { descriptor, errors } = parse(snippet, { filename: 'Preview.vue' })
   expect(errors).toEqual([])
   expect(compileScript(descriptor, { id: 'preview', inlineTemplate: true }).content).toContain('DynamicFormDialog')
+})
+
+it('删除前一选项时不重建后一选项输入框，也不串用输入值', async () => {
+  const page = open()
+  await click(page, 'devtools.formBuilder.select')
+  await click(page, 'common.append')
+  await click(page, 'common.append')
+  const [first, second] = page.findAll('.option-row')
+  const input = second.get<HTMLInputElement>('input')
+  await input.setValue('Remaining')
+  await first.get('button').trigger('click')
+  expect(page.findAll('.option-row')).toHaveLength(1)
+  expect(page.get('.option-row input').element).toBe(input.element)
+  expect(input.element.value).toBe('Remaining')
 })

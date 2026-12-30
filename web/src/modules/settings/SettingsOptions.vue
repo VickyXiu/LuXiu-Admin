@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { Bell, Check, Close, OfficeBuilding, Setting } from '@element-plus/icons-vue'
+import { Button as TButton, Input as TInput, Option as TOption, MessagePlugin } from 'tdesign-vue-next'
+import { vNativeField } from '../../components/nativeField'
+import AdaptiveSelect from '../../components/AdaptiveSelect'
+import { NotificationIcon as Bell, CheckIcon as Check, CloseIcon as Close, BuildingIcon as OfficeBuilding, SettingIcon as Setting } from 'tdesign-icons-vue-next'
 import { computed, ref } from 'vue'
-import { ElButton, ElInput, ElMessage, ElOption, ElSelect } from 'element-plus'
 import { PageDialog } from '../../components/PageOverlays'
 import { usePageGuard } from '../../hooks/workspaceState'
 import { confirmFormClose } from '../../hooks/useUnsavedForm'
@@ -57,7 +59,7 @@ async function save() {
   busy.value = true
   try {
     if (mode.value === 'draftPolicy') {
-      if (!policy.value.publishMode || !policy.value.receiptMode || !policy.value.contentFormat) return ElMessage.warning(t('parameters.selectValid'))
+      if (!policy.value.publishMode || !policy.value.receiptMode || !policy.value.contentFormat) return MessagePlugin.warning(t('parameters.selectValid'))
       await request('/notices/draft-defaults',{method:'PUT',body:policy.value})
       mode.value = undefined
       emit('saved')
@@ -67,25 +69,25 @@ async function save() {
       await refreshLanguageOptions()
     } else {
       const values = reminderDays(days.value)
-      if (!values.length || !channel.value) return ElMessage.warning(t('parameters.selectValid'))
+      if (!values.length || !channel.value) return MessagePlugin.warning(t('parameters.selectValid'))
       await request('/expiry-reminders',{method:'PUT',body:{days:values,channel:channel.value}})
       mode.value = undefined
       emit('saved')
     }
-    ElMessage.success(t('common.saved'))
+    MessagePlugin.success(t('common.saved'))
   } catch (e) { showError(e) }
   finally { busy.value = false }
 }
 </script>
 <template>
-  <el-button :icon="Bell" :disabled="busy" @click="open('reminders')">{{ t('wave.reminders') }}</el-button>
-  <el-button :icon="OfficeBuilding" v-if="enterprise" :disabled="busy" @click="open('tenantLanguages')">{{ t('wave.tenantLanguages') }}</el-button>
-  <el-button :icon="Setting" v-if="enterprise" :disabled="busy" @click="open('draftPolicy')">{{ t('wave.draftPolicy') }}</el-button>
+  <t-button theme="default" variant="outline" :disabled="busy" @click="open('reminders')"><template #icon><Bell /></template>{{ t('wave.reminders') }}</t-button>
+  <t-button theme="default" variant="outline" v-if="enterprise" :disabled="busy" @click="open('tenantLanguages')"><template #icon><OfficeBuilding /></template>{{ t('wave.tenantLanguages') }}</t-button>
+  <t-button theme="default" variant="outline" v-if="enterprise" :disabled="busy" @click="open('draftPolicy')"><template #icon><Setting /></template>{{ t('wave.draftPolicy') }}</t-button>
   <PageDialog v-if="mode" :model-value="true" :title="t('wave.' + mode)" :before-close="close" width="min(520px,94vw)">
-    <div v-if="mode === 'tenantLanguages'" class="field-label">
-      <el-select v-model="codes" multiple filterable allow-create default-first-option :disabled="!writable || busy" :aria-label="t('wave.tenantLanguages')">
-        <el-option v-for="item in activeLanguages" :key="item.code" :label="item.name" :value="item.code" />
-      </el-select>
+    <div v-if="mode === 'tenantLanguages'" class="form-grid">
+      <AdaptiveSelect v-model="codes" multiple filterable allow-create :disabled="!writable || busy" :aria-label="t('wave.tenantLanguages')">
+        <t-option v-for="item in activeLanguages" :key="item.code" :label="item.name" :value="item.code" />
+      </AdaptiveSelect>
       <small>{{ t('wave.languageHint') }}</small>
     </div>
     <div v-else-if="mode === 'draftPolicy'" class="form-grid">
@@ -93,24 +95,19 @@ async function save() {
       <label>{{ t('notice.publishMode') }}<SysDict v-model="policy.publishMode" code="notice_publish_mode" mode="select" :disabled="!writable || busy" /></label>
       <label>{{ t('notice.receiptMode') }}<SysDict v-model="policy.receiptMode" code="receipt_mode" mode="select" :disabled="!writable || busy" /></label>
       <label>{{ t('wave.noticeMode') }}
-        <el-select v-model="policy.contentFormat" :disabled="!writable || busy">
-          <el-option value="HTML" :label="t('wave.html')" />
-          <el-option value="PLAIN" :label="t('wave.plain')" />
-        </el-select>
+        <SysDict mode="select" code="notice_content_format" v-model="policy.contentFormat" :disabled="!writable || busy" />
       </label>
     </div>
     <div v-else class="form-grid">
       <p v-if="locked">{{ t('wave.explicit') }}</p>
-      <label>{{ t('wave.days') }}<el-input v-model="days" :disabled="!writable || busy" /></label>
+      <label>{{ t('wave.days') }}<t-input v-native-field v-model="days" :disabled="!writable || busy" /></label>
       <label>{{ t('wave.channel') }}
-        <el-select v-model="channel" :disabled="!writable || busy">
-          <el-option v-for="item in ['IN_APP','EMAIL','BOTH']" :key="item" :value="item" :label="t('wave.'+item)" />
-        </el-select>
+        <SysDict mode="select" code="expiry_channel" v-model="channel" :disabled="!writable || busy" />
       </label>
     </div>
     <template #footer>
-      <el-button :icon="Close" @click="close">{{ t('common.close') }}</el-button>
-      <el-button :icon="Check" v-if="writable" type="primary" :loading="busy" @click="save">{{ t('common.save') }}</el-button>
+      <t-button theme="default" variant="outline" @click="close"><template #icon><Close /></template>{{ t('common.close') }}</t-button>
+      <t-button theme="primary" v-if="writable" :loading="busy" @click="save"><template #icon><Check /></template>{{ t('common.save') }}</t-button>
     </template>
   </PageDialog>
 </template>

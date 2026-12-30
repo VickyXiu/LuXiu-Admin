@@ -97,7 +97,7 @@ internal sealed partial class OaRuntime
     internal void Start(Dictionary<string, JsonElement> values, Dictionary<string, long[]>? selections)
     {
         instance.Id = YitIdHelper.NextId();
-        instance.SerialNo = $"OA-{instance.Id}";
+        instance.SerialNo = OaSerialNumber.Create(now);
         Prepare(values, selections);
         events.Add(("START", tree[0].Key, null));
         Record("START", tree[0].Key);

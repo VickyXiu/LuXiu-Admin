@@ -20,4 +20,11 @@ public sealed class UserIdentity : EntityBaseTenant
     [SugarColumn(ColumnName = "external_name", Length = 128)] public string ExternalName { get; set; } = "";
     /// <summary>绑定时间。</summary>
     [SugarColumn(ColumnName = "bound_at")] public DateTime BoundAt { get; set; }
+
+    // 身份标识仅用于关联账号，不能作为姓名展示或持久化。
+    internal static string? NameForDisplay(string externalId, string? value)
+    {
+        var name = value?.Trim();
+        return string.IsNullOrEmpty(name) || name == externalId.Trim() ? null : name;
+    }
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Badge as TBadge } from 'tdesign-vue-next'
 import { computed } from 'vue'
-import { ElBadge } from 'element-plus'
 import { useActivity } from '../modules/collaboration/activity'
 import type { MenuNode } from './navigation'
 
@@ -14,5 +14,5 @@ function count(node: MenuNode): number {
 const total = computed(() => count(props.node))
 </script>
 <template>
-  <el-badge v-if="total > 0" :value="total" :max="99" class="menu-count" />
+  <t-badge v-if="total > 0" :count="total" :max-count="99" class="menu-count" />
 </template>

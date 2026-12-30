@@ -7,11 +7,9 @@ type LanguageResponse = Required<BusinessOperations['publishedLanguages']['respo
 type LanguageDirection = 'LTR' | 'RTL' | 'ltr' | 'rtl'
 export type LocaleOption = Omit<LanguageResponse, 'direction' | 'fallbackCode'> & { direction: LanguageDirection; fallbackCode?: string | null }
 type BundleResponse = Required<BusinessOperations['getLocaleResource']['response']>
-export type LocaleResource = Omit<BundleResponse, 'direction' | 'fallbackCode' | 'fallbackKeys'> & {
+export type LocaleResource = Omit<BundleResponse, 'direction' | 'fallbackCode'> & {
   direction: LanguageDirection
   fallbackCode?: string | null
-  /** 合并后来自回退语种的键。旧版语言包没有此字段。 */
-  fallbackKeys?: BundleResponse['fallbackKeys']
 }
 type SettingsResponse = Required<BusinessOperations['tenantLanguageOptions']['response']>
 export type TenantLanguages = Omit<SettingsResponse, 'languages'> & { languages?: LocaleOption[] }

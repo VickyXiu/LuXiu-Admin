@@ -2,6 +2,16 @@
 [Route("api/v1/lang-texts"), RequirePermission("languages.manage")]
 public sealed class LanguageTextsController(Database db, LanguageService service) : Api
 {
+    /// <summary>列出可翻译的错误提示。</summary>
+    [HttpGet("error-options")]
+    public Result<TranslationErrorOption[]> ErrorOptions()
+    {
+        var english = English;
+        return Send(ErrorCatalog.All.OrderBy(entry => entry.Key, StringComparer.Ordinal)
+            .Select(entry => new TranslationErrorOption(entry.Key, english ? entry.Value.English : entry.Value.Chinese))
+            .ToArray());
+    }
+
     /// <summary>分页查询译文。</summary>
     [HttpGet]
     public Result<Page<LangText>> List([FromQuery] Query query, string? entityName, long? entityId, string? fieldName, string? langCode)

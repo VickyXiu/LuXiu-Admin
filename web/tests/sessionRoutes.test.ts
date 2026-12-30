@@ -1,9 +1,11 @@
 import { queryClient, queryScope } from '../src/utils/queryClient'
 import { mockTransport } from './mockTransport'
 import { createPinia } from 'pinia'
-import { createMemoryHistory } from 'vue-router'
+import { computed } from 'vue'
+import { createMemoryHistory, matchedRouteKey, type Router } from 'vue-router'
 import { flushPromises, shallowMount } from '@vue/test-utils'
-import { ElDropdown, ElMessageBox } from 'element-plus'
+import * as dialogs from '../src/components/confirmAction'
+import { Dropdown as TDropdown } from 'tdesign-vue-next'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { createRoutes } from '../src/router'
 import { useSessionStore } from '../src/modules/identity/stores/sessionStore'
@@ -62,6 +64,8 @@ it('prevents a second sign-out and cancels late 401s before they can replay an o
   expect(session.current).toBeNull()
   expect(hasAccessToken()).toBe(false)
 })
+// Shallow mounted layouts still need the parent RouterView record for navigation guards.
+const layoutRoute = (router: Router) => ({ [matchedRouteKey]: computed(() => router.currentRoute.value.matched[0]) })
 it('keeps the menu trail above the tab strip, omitting both during mandatory password change', async () => {
   const pinia = createPinia()
   const router = createRoutes(pinia, createMemoryHistory())
@@ -74,7 +78,7 @@ it('keeps the menu trail above the tab strip, omitting both during mandatory pas
   await router.push('/tenants')
   vi.stubGlobal('matchMedia', () => ({ matches:true, addEventListener() {}, removeEventListener() {} }))
   const warnHandler=vi.fn()
-  const view = shallowMount(AdminLayout, {global:{plugins:[pinia,router],config:{warnHandler}}})
+  const view = shallowMount(AdminLayout, {global:{plugins:[pinia,router],provide:layoutRoute(router),config:{warnHandler}}})
   try {
     const bar = view.getComponent({name:'WorkspaceTabs'})
     expect(bar.props('tabs').map((tab:{route:{path:string}}) => tab.route.path)).toEqual(['/home','/tenants'])
@@ -82,7 +86,7 @@ it('keeps the menu trail above the tab strip, omitting both during mandatory pas
     expect(view.find('.open-navigation').exists()).toBe(true)
     expect(warnHandler).not.toHaveBeenCalled()
     expect(view.findAll('.workspace-header .crumb span').map(el=>el.text())).toEqual(['Operations','Clients','Tenants'])
-    expect(view.find('.workspace-top > .workspace-header + workspace-tabs-stub').exists()).toBe(true)
+    expect(view.find('.workspace > .workspace-main .workspace-top > workspace-tabs-stub').exists()).toBe(true)
     expect(router.resolve('/tenants/42/feature-grants').name).toBe('missing')
     await router.push('/account')
     expect(view.findAll('.crumb span').map(el=>el.text())).toEqual([t('common.account')])
@@ -100,18 +104,18 @@ it('keeps the signed-in identity on the watermark across profile and tenant chan
   http.mockResolvedValueOnce(result(current('1'))).mockResolvedValueOnce(result([])).mockResolvedValueOnce(result({}))
   await router.push('/home')
   vi.stubGlobal('matchMedia', () => ({ matches:false, addEventListener() {}, removeEventListener() {} }))
-  const view = shallowMount(AdminLayout, { global:{ plugins:[pinia, router], stubs:{ BrandWatermark:false } } })
+  const view = shallowMount(AdminLayout, { global:{ plugins:[pinia, router], provide:layoutRoute(router), stubs:{ BrandWatermark:false } } })
   try {
     const main = view.get('#workspace-content').element
-    expect(view.getComponent({name:'ElWatermark'}).props('content')).toEqual(['Demo'])
-    const layer = view.getComponent({name:'ElWatermark'})
-    expect(layer.props('gap')).toEqual([140,100])
-    expect(layer.props('font')).toMatchObject({fontSize:17,color:expect.stringContaining('0.12')})
+    expect(view.getComponent({name:'TWatermark'}).props('watermarkContent')).toMatchObject([{text:'Demo'}])
+    const layer = view.getComponent({name:'TWatermark'})
+    expect(layer.props()).toMatchObject({x:140,y:100,alpha:0.12})
+    expect(layer.props('watermarkContent')).toMatchObject([{fontSize:17,fontColor:expect.stringContaining('rgb')}])
     expect(layer.attributes('style')).toContain('position: fixed')
     let enabled = false
     http.mockImplementation(async url => result(url === '/api/v1/auth/me' ? { ...current('1'), watermarkConfig:{ ...current('1').watermarkConfig, enabled } } : {}))
     await session.refreshDefaults()
-    expect(view.findComponent({name:'ElWatermark'}).exists()).toBe(false)
+    expect(view.findComponent({name:'TWatermark'}).exists()).toBe(false)
     enabled = true
     await session.refreshDefaults()
     for (const [id, watermark, realName, account, expected] of [
@@ -125,9 +129,9 @@ it('keeps the signed-in identity on the watermark across profile and tenant chan
     ] as const) {
       session.current = {...session.current!, realName, account, tenant:{...session.tenant!, id, watermark}}
       await flushPromises()
-      const layer = view.findComponent({name:'ElWatermark'})
+      const layer = view.findComponent({name:'TWatermark'})
       expect(layer.exists()).toBe(expected.length > 0)
-      if (layer.exists()) expect(layer.props('content')).toEqual(expected)
+      if (layer.exists()) expect(layer.props('watermarkContent').map((item:{text:string}) => item.text)).toEqual(expected)
       expect(view.get('#workspace-content').element).toBe(main)
     }
   } finally { view.unmount() }
@@ -145,12 +149,12 @@ it.each([
   http.mockResolvedValueOnce(result({ ...current('1'), logoutMode })).mockResolvedValueOnce(result([])).mockResolvedValueOnce(result({}))
   await router.push('/home')
   vi.stubGlobal('matchMedia', () => ({ matches:false, addEventListener() {}, removeEventListener() {} }))
-  const confirm = vi.spyOn(ElMessageBox,'confirm').mockRejectedValueOnce('cancel')
-    .mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
-  const view = shallowMount(AdminLayout, { global:{ plugins:[pinia, router] } })
+  const confirm = vi.spyOn(dialogs,'confirmAction').mockRejectedValueOnce('cancel')
+    .mockResolvedValue(undefined)
+  const view = shallowMount(AdminLayout, { global:{ plugins:[pinia, router], provide:layoutRoute(router) } })
   try {
-    const selector = view.findAllComponents(ElDropdown)[0]
-    const selectLanguage = (code: string) => selector.vm.$emit('command', code, { command: code })
+    const selector = view.findAllComponents(TDropdown)[0]
+    const selectLanguage = (code: string) => selector.vm.$emit('click', {value:code})
     const languagePrompt = t('workspace.languageSignOut')
     selectLanguage('en-US')
     expect(confirm).not.toHaveBeenCalled()
@@ -208,7 +212,7 @@ it('discards previous queries, menus, options and late responses including 401 o
     .mockResolvedValueOnce(result([{ id: '1' }])).mockResolvedValueOnce(result({ first: [] }))
   await session.login({ account: 'Demo', password: 'sample' })
   expect(session.refreshToken).toBe('first-r')
-  session.listSearch.t.users = { filters: { keyword: 'sample' }, page: 1, size: 20 }
+  session.listSearch.users = { filters: { keyword: 'sample' }, page: 1, size: 20 }
   let resolve!: (response: Response) => void
   http.mockImplementationOnce(() => new Promise(done => { resolve = done }))
   const previous = queryScope.value
@@ -222,7 +226,7 @@ it('discards previous queries, menus, options and late responses including 401 o
   expect(queryClient.getQueryData(['page', previous, 'private'])).toBeUndefined()
   resolve(Response.json({ code: 'AUTH_REQUIRED' }, { status: 401 }))
   await expect(old).rejects.toMatchObject({ name: 'AbortError' })
-  expect(session.listSearch.t).toEqual({})
+  expect(session.listSearch).toEqual({})
   expect(session.menus).toEqual([{ id: '2' }])
   expect(session.dicts).toEqual({ second: [] })
   expect(session.allowed('platform.tenants.view')).toBe(false)
@@ -413,26 +417,20 @@ it('cancelling one request does not cancel another page’s renewal or replay ca
   expect(http.mock.calls.filter(([url]) => url.endsWith('/users'))).toHaveLength(1)
 })
 
-it('maps only registered legacy destinations and runs the normal guards after redirect',async () => {
-  const pinia = createPinia()
-  const router = createRoutes(pinia,createMemoryHistory())
-  await router.push('/t/inbox/notices/123?from=mail#section')
-  expect(router.currentRoute.value.query.next).toBe('/messages?from=mail&category=NOTICE&detail=123#section')
-  await router.push('/p/login')
-  expect(router.currentRoute.value.path).toBe('/login')
-  await router.push('/t/unknown/path')
-  expect(router.currentRoute.value.name).toBe('missing')
-  setAccessToken('example')
-  http.mockResolvedValueOnce(result(current('2'))).mockResolvedValueOnce(result([])).mockResolvedValueOnce(result({}))
-  await router.push('/t/roles/123')
-  expect(router.currentRoute.value.fullPath).toBe('/roles?detail=123')
-  await router.push('/p/tenants/2/grants')
-  expect(router.currentRoute.value.name).toBe('missing')
-  await router.push('/t/menus')
-  expect(router.currentRoute.value.path).toBe('/home')
-  await router.push('/not-a-route')
-  expect(router.currentRoute.value.name).toBe('missing')
+it('sends unregistered prefixed links to the missing page without redirecting or loading a session', async () => {
+  const router = createRoutes(createPinia(),createMemoryHistory())
+  http.mockClear()
+  for (const signedIn of [false,true]) {
+    if (signedIn) setAccessToken('active')
+    for (const path of ['/t/depts', '/p/login', '/t/roles/123', '/t/inbox/notices/123?from=mail#section']) {
+      await router.push(path)
+      expect(router.currentRoute.value.name).toBe('missing')
+      expect(router.currentRoute.value.fullPath).toBe(path)
+    }
+  }
+  expect(http).not.toHaveBeenCalled()
 })
+
 it('keeps the authenticated workspace on a temporary navigation outage and respects an empty recovery',async () => {
   const pinia = createPinia()
   const router = createRoutes(pinia,createMemoryHistory())
@@ -469,16 +467,12 @@ it.each([true, false])('resolves notice links after restoring the session (manag
     .mockResolvedValueOnce(result([])).mockResolvedValueOnce(result({}))
   await router.push('/notices/123')
   expect(router.currentRoute.value.fullPath).toBe(manager ? '/notices?detail=123' : '/messages?category=NOTICE&detail=123')
-  for (const link of ['/notices/mine','/t/inbox/notices']) {
-    await router.push(link)
-    expect(router.currentRoute.value.fullPath).toBe('/messages?category=NOTICE')
-  }
-  for (const link of ['/notices/mine/123', '/t/inbox/notices/123','/notices/mine?detail=123']) {
+  await router.push('/notices/mine')
+  expect(router.currentRoute.value.fullPath).toBe('/messages?category=NOTICE')
+  for (const link of ['/notices/mine/123', '/notices/mine?detail=123']) {
     await router.push(link)
     expect(router.currentRoute.value.fullPath).toBe('/messages?category=NOTICE&detail=123')
   }
-  for (const link of ['/notices/manage/123', '/t/notices/123']) {
-    await router.push(link)
-    expect(router.currentRoute.value.fullPath).toBe(manager ? '/notices?detail=123' : '/home')
-  }
+  await router.push('/notices/manage/123')
+  expect(router.currentRoute.value.fullPath).toBe(manager ? '/notices?detail=123' : '/home')
 })

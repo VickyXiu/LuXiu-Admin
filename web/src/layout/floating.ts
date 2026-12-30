@@ -30,7 +30,7 @@ export function headingToPanel(previous: Point, current: Point, panel: Anchor) {
 export function focusRow(event: KeyboardEvent, scope: HTMLElement, selector: string) {
   // 收起时子项仍有布局尺寸，但已从导航数据中移除，不能再接受方向键焦点。
   const options = Array.from(scope.querySelectorAll<HTMLElement>(selector)).filter(el =>
-    !el.closest('[inert], .el-collapse-transition-leave-active, .tree-row-leave-active, .el-zoom-in-top-leave-active') &&
+    !el.closest('[inert], .workspace-popup-leave-active, .tree-row-leave-active') &&
     el.getClientRects().length)
   if (!options.length) return
   const from = options.indexOf(event.target as HTMLElement)

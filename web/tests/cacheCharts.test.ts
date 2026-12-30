@@ -54,7 +54,8 @@ it('charts all seven dates, including zero days, and uses the server success per
       series:[{type:'line',data:[0,1,2,3,4,5,6],areaStyle:expect.anything()},{type:'line',data:[10,9,8,7,6,5,4]}],
     })
     expect(ring.mock.calls.at(-1)?.[0]).toMatchObject({series:[{type:'pie',data:[{value:2},{value:1}]}]})
-    expect(view.get('.ring .center strong').text()).toBe('66.67%')
+    expect(view.find('.ring').exists()).toBe(false)
+    expect(view.get('.health-ring .center strong').text()).toBe('66.67%')
     for (const code of ['zh-CN','en-US']) {
       localeState.code=code
       await nextTick()
@@ -62,7 +63,7 @@ it('charts all seven dates, including zero days, and uses the server success per
       expect(ring.mock.calls.at(-1)?.[0].series[0].data[1].name).toBe(t('status.FAILURE'))
     }
     await view.setProps({health:{total:1,succeeded:0,failed:1,successRate:0},trend:null})
-    expect(view.get('.ring .center strong').text()).toBe('0%')
+    expect(view.get('.health-ring .center strong').text()).toBe('0%')
     expect(view.find('.trend-card').exists()).toBe(false)
     expect(init.mock.results[0].value.dispose).toHaveBeenCalledOnce()
   } finally {
@@ -199,6 +200,8 @@ it('shows Redis proportions and microseconds from the summary, with keyboard and
   const view = mount(CacheCharts, { attachTo:document.body, props: { summary: { ...summary, commandStats } } })
   await vi.dynamicImportSettled()
   expect(init).toHaveBeenCalledTimes(3)
+  expect(view.find('.ring').exists()).toBe(false)
+  expect(view.findAll('.cache-ring .e-chart')).toHaveLength(2)
   const [memory, hits, pie] = init.mock.results.map(result => result.value)
   expect(memory.setOption.mock.calls[0][0].series[0]).toMatchObject({ type:'gauge', data:[{ value:40 }] })
   expect(hits.setOption.mock.calls[0][0].series[0]).toMatchObject({ type:'gauge', data:[{ value:95 }] })

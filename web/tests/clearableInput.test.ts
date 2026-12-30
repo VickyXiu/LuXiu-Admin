@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { ElForm, ElFormItem } from 'element-plus'
+import { Form as TForm, FormItem as TFormItem } from 'tdesign-vue-next'
 import { defineComponent, ref } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import ClearableInput from '../src/components/ClearableInput.vue'
@@ -45,9 +45,9 @@ it('保留事件顺序、原始键盘查询与焦点，清空按钮不是表单�
 it('跟随表单禁用、只读、零值、标签和语言，禁用时不可触发清空', async () => {
   const clear = vi.fn()
   const w = mount(defineComponent({
-    components: { ClearableInput, ElForm, ElFormItem },
+    components: { ClearableInput, TForm, TFormItem },
     setup() { return { locked: ref(true), readonly: ref(false), value: ref<number|string>(0), clear } },
-    template: '<el-form :disabled="locked"><el-form-item label="业务编号"><ClearableInput v-model="value" :readonly="readonly" @clear="clear" /></el-form-item></el-form>',
+    template: '<t-form :disabled="locked"><t-form-item label="业务编号"><ClearableInput v-model="value" :readonly="readonly" @clear="clear" /></t-form-item></t-form>',
   }), { attachTo:document.body })
   const input = w.getComponent(ClearableInput)
   expect(w.get('input').element.disabled).toBe(true)

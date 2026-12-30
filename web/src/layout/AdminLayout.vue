@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch, watchEffect } from 'vue'
+import { Button as TButton, HeadMenu as THeadMenu, Dropdown as TDropdown } from 'tdesign-vue-next'
+import { confirmAction } from '../components/confirmAction'
+import { h, computed, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Check, Document, FullScreen, Lock, Menu as MenuIcon, RefreshRight, ScaleToOriginal, SwitchButton, User } from '@element-plus/icons-vue'
-import { ElButton, ElIcon, ElMenu, ElDropdown, ElDropdownItem, ElDropdownMenu, ElMessageBox } from 'element-plus'
+import { ChevronDownIcon as ArrowDown, AppIcon, FullscreenIcon as FullScreen, LockOnIcon as Lock, MenuIcon as MenuIcon, RefreshIcon as RefreshRight, FullscreenExitIcon as ScaleToOriginal, LogoutIcon as SwitchButton, UserIcon as User } from 'tdesign-icons-vue-next'
 import AccountAvatar from '../components/AccountAvatar.vue'
 import AppearanceControls from '../components/AppearanceControls.vue'
 import BrandLogo from '../components/BrandLogo.vue'
@@ -77,7 +78,7 @@ const crumbs = computed(() => {
   const trail = activeTrail(pages.value, menuPath.value)
   const title = pageTitle(route.meta)
   if (title && trail.at(-1)?.path !== menuPath.value) {
-    trail.push({ key: route.path, label: title, icon: route.meta.navigationIcon ?? Document })
+    trail.push({ key: route.path, label: title, icon: route.meta.navigationIcon ?? AppIcon })
   }
   return trail
 })
@@ -121,11 +122,9 @@ async function logout(language?: string, all = false) {
   const epoch = session.epoch
   leaving.value = true
   try {
-    if (all) await ElMessageBox.confirm(t('wave.logoutAll'), t('workspace.logoutAll'), { type:'warning' })
+    if (all) await confirmAction(t('wave.logoutAll'), t('workspace.logoutAll'), t('common.logout'))
     if (language) {
-      await ElMessageBox.confirm(t('workspace.languageSignOut'), t('common.language'), {
-        type: 'warning', confirmButtonClass: 'box-logout', confirmButtonText: t('common.logout'), cancelButtonText: t('common.cancel'),
-      })
+      await confirmAction(t('workspace.languageSignOut'), t('common.language'), t('common.logout'))
     }
     if (epoch !== session.epoch || !await confirm() || epoch !== session.epoch) return
     const mode = all || who.value.logoutMode === 'ALL' ? 'ALL' : 'CURRENT'
@@ -135,25 +134,40 @@ async function logout(language?: string, all = false) {
   } catch (error) { showRequestError(error) }
   finally { leaving.value = false }
 }
+const languageMenu = computed(() => activeLanguages.value.map(item => ({
+  content:item.name, value:item.code, prefixIcon:() => h(Globe), disabled:localeState.code === item.code,
+})))
+const densityMenu = computed(() => options.tableDensity.map(value => ({
+  value, content:t('workspace.' + value), active:value === preferences.tableDensity,
+  prefixIcon:() => h(densityIcons[value]), onClick:() => selectDensity(value),
+})))
+const accountMenu = computed(() => [
+  ...restricted.value ? [] : [
+    { content:t('common.account'), prefixIcon:() => h(User), onClick:() => navigate('/account') },
+    { content:t('workspace.lock'), prefixIcon:() => h(Lock), onClick:lock },
+    ...['BOTH','ALL'].includes(who.value!.logoutMode) ? [
+      { content:t('workspace.logoutAll'), prefixIcon:() => h(SwitchButton), disabled:leaving.value, onClick:() => logout(undefined,true) },
+    ] : [],
+  ],
+  ...restricted.value || who.value?.logoutMode !== 'ALL' ? [
+    { content:t('common.logout'), prefixIcon:() => h(SwitchButton), disabled:leaving.value, onClick:() => logout() },
+  ] : [],
+])
 </script>
 
 <template>
   <div v-if="who" :key="session.epoch" class="workspace" :class="{ 'workspace-rail': preferences.sidebarCollapsed && !mobile, 'workspace-plain': restricted, 'no-sidebar': !sidebar, 'is-maximized':maximized }"
     :data-tab-style="preferences.tabStyle" :data-width="preferences.contentWidth">
-    <WorkspaceSidebar v-if="sidebar" :dark="preferences.darkSidebar" :key="scope" v-model:showing="menuOpen" :brand="session.brand" :nodes="sidebarNodes" home="/home" :rail="preferences.sidebarCollapsed" :path="menuPath" :mobile="mobile" @toggle="toggleMenu" @navigate="navigate" />
-    <div class="workspace-main" :data-workspace-scroll="mobile ? undefined : ''">
-      <div class="workspace-top">
-      <header v-show="!maximized" class="workspace-header">
-        <BrandLogo v-if="restricted" v-bind="session.brand" />
-        <template v-else>
-          <el-button text :icon="MenuIcon" v-if="mobile" class="icon-button open-navigation" :aria-label="t('workspace.open')"
-            :aria-expanded="menuOpen" @click="menuOpen = true" />
+      <header v-show="!maximized" class="workspace-header flex min-w-0 items-center bg-surface">
+        <BrandLogo v-if="restricted || !mobile" v-bind="session.brand" />
+        <template v-if="!restricted">
+          <t-button variant="text" v-if="mobile" class="icon-button open-navigation" :aria-label="t('workspace.open')"
+            :aria-expanded="menuOpen" @click="menuOpen = true"><template #icon><component :is="MenuIcon" /></template></t-button>
           <template v-if="top">
-            <BrandLogo v-if="!sidebar" v-bind="session.brand" compact />
-            <el-menu mode="horizontal" class="top-navigation" :aria-label="t('workspace.navigation')"
-              :default-active="mixed ? primary?.key : menuPath">
+            <t-head-menu class="top-navigation" :aria-label="t('workspace.navigation')"
+              :value="mixed ? primary?.key : menuPath">
               <TopMenuItems v-for="node in menu" :key="node.key" :nodes="[node]" :mixed="mixed" @choose="chooseTop" />
-            </el-menu>
+            </t-head-menu>
           </template>
           <nav v-else class="workspace-breadcrumb" :aria-label="t('workspace.breadcrumb')" :title="crumbs.map(item => item.label).join(' / ')">
             <span v-for="(item, index) in crumbs" :key="item.key" class="crumb"
@@ -163,67 +177,47 @@ async function logout(language?: string, all = false) {
             </span>
           </nav>
         </template>
-        <div class="workspace-tools">
+        <div class="workspace-tools min-w-0">
           <PageFinder v-if="who && !restricted" :key="scope" :menu="pages" :recent="recent"
             @navigate="navigate" @clear-recent="clearRecent" />
-          <el-button v-if="!restricted && !mobile && isSupported" text class="icon-button fullscreen-trigger"
-            :icon="isFullscreen ? ScaleToOriginal : FullScreen" :aria-label="fullscreenLabel" :title="fullscreenLabel"
-            :aria-pressed="isFullscreen" @click="toggleFullscreen().catch(showRequestError)" />
+          <t-button v-if="!restricted && !mobile && isSupported" variant="text" class="icon-button fullscreen-trigger"
+            :aria-label="fullscreenLabel" :title="fullscreenLabel"
+            :aria-pressed="isFullscreen" @click="toggleFullscreen().catch(showRequestError)"><template #icon><component :is="isFullscreen ? ScaleToOriginal : FullScreen" /></template></t-button>
           <InboxLink v-if="!restricted" :key="'inbox:' + scope" />
           <TenantSwitcher v-if="!restricted" :confirm="confirm" />
-          <el-dropdown trigger="click" :disabled="leaving" @command="logout($event)">
-            <el-button text :icon="Globe" class="icon-button" :title="t('common.language')" :aria-label="t('common.language')" />
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item :icon="Globe" v-for="item in activeLanguages" :key="item.code" :command="item.code" :disabled="localeState.code === item.code">
-                  {{ item.name }} · {{ item.code }}
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-          <el-dropdown v-if="!restricted" trigger="click" placement="bottom-end" popper-class="density-menu"
-            :disabled="leaving || session.switching" @command="selectDensity($event)">
-            <el-button text class="icon-button density-trigger" :icon="LineHeight"
+          <t-dropdown max-column-width="var(--lx-dropdown-width)" trigger="click" :options="languageMenu" :disabled="leaving" @click="item => logout(String(item.value))">
+            <t-button variant="text" class="icon-button" :title="t('common.language')" :aria-label="t('common.language')"><template #icon><component :is="Globe" /></template></t-button>
+          </t-dropdown>
+          <t-dropdown max-column-width="var(--lx-dropdown-width)" v-if="!restricted" trigger="click" placement="bottom-right" :options="densityMenu"
+            :disabled="leaving || session.switching" >
+            <t-button variant="text" class="icon-button density-trigger"
               :title="t('workspace.tableDensity')" :aria-label="t('workspace.tableDensity')"
-              :aria-description="t('workspace.' + preferences.tableDensity)" />
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item v-for="density in options.tableDensity" :key="density" :command="density"
-                  :icon="densityIcons[density]" :aria-current="density === preferences.tableDensity">
-                  {{ t('workspace.' + density) }}
-                  <el-icon v-if="density === preferences.tableDensity" class="density-check" aria-hidden="true"><Check /></el-icon>
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+              :aria-description="t('workspace.' + preferences.tableDensity)"><template #icon><component :is="LineHeight" /></template></t-button>
+          </t-dropdown>
           <AppearanceControls v-if="!restricted">
             <template #trigger>
-              <el-button text class="icon-button preference-trigger" :icon="Palette" aria-haspopup="dialog"
+              <t-button variant="text" class="icon-button preference-trigger" aria-haspopup="dialog"
                 :aria-expanded="preferencesOpen" :aria-label="t('workspace.preferences')" :title="t('workspace.preferences')"
-                @click="preferencesOpen=true" />
+                @click="preferencesOpen=true"><template #icon><component :is="Palette" /></template></t-button>
             </template>
           </AppearanceControls>
-          <el-dropdown trigger="click" placement="bottom-end" popper-class="profile-panel">
-            <el-button text class="account-toggle" :title="identity + ' · ' + accountName" :aria-label="t('workspace.profile')">
+          <span class="account-separator" aria-hidden="true" />
+          <t-dropdown max-column-width="var(--lx-dropdown-width)" trigger="click" placement="bottom-right" :options="accountMenu">
+            <template #panelTopContent><div class="profile-identity"><b>{{ accountName }}</b><small>{{ identity }}</small></div></template>
+            <t-button variant="text" class="account-toggle" :title="identity + ' · ' + accountName" :aria-label="t('workspace.profile')">
               <AccountAvatar :name="accountName" :url="who.avatar" unified />
               <span class="account-name">{{ accountName }}</span><ArrowDown aria-hidden="true" />
-            </el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <li class="profile-identity" role="presentation"><b>{{ accountName }}</b><small>{{ identity }}</small></li>
-                <el-dropdown-item v-if="!restricted" :icon="User" @click="navigate('/account')">{{ t('common.account') }}</el-dropdown-item>
-                <el-dropdown-item v-if="!restricted" :icon="Lock" @click="lock">{{ t('workspace.lock') }}</el-dropdown-item>
-                <el-dropdown-item v-if="!restricted && ['BOTH','ALL'].includes(who.logoutMode)" :icon="SwitchButton" :disabled="leaving" @click="logout(undefined,true)">{{ t('workspace.logoutAll') }}</el-dropdown-item>
-                <el-dropdown-item v-if="restricted || who.logoutMode !== 'ALL'" :icon="SwitchButton" :disabled="leaving" @click="logout()">{{ t('common.logout') }}</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+            </t-button>
+          </t-dropdown>
         </div>
       </header>
+    <WorkspaceSidebar v-if="sidebar" :dark="preferences.darkSidebar" :key="scope" v-model:showing="menuOpen" :brand="session.brand" :nodes="sidebarNodes" home="/home" :rail="preferences.sidebarCollapsed" :path="menuPath" :mobile="mobile" @toggle="toggleMenu" @navigate="navigate" />
+    <div class="workspace-main" :data-workspace-scroll="mobile ? undefined : ''">
+      <div class="workspace-top">
       <WorkspaceTabs v-if="!restricted" :tabs="tabs" :active="current" :maximized="maximized" @act="act" @select="navigate" />
       <div v-if="session.menuUnavailable && !restricted" class="inline-actions" role="status">
         {{ t('workspace.menuFallback') }}
-        <el-button link :icon="RefreshRight" :disabled="retrying" @click="retryMenus">{{ t('common.retry') }}</el-button>
+        <t-button variant="text" :disabled="retrying" @click="retryMenus"><template #icon><component :is="RefreshRight" /></template>{{ t('common.retry') }}</t-button>
       </div>
       <PendingBar v-if="!restricted" v-show="!maximized" />
       </div>

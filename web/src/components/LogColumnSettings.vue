@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { t } from '../modules/localization/locale'
-import { ElButton, ElButtonGroup, ElCheckbox, ElPopover } from 'element-plus'
+import { Button as TButton, Checkbox as TCheckbox, Popup as TPopup } from 'tdesign-vue-next'
 /** 组件 --> 调整表格可选列的显隐和顺序。 */
-import { ArrowDown, ArrowUp, RefreshRight, Setting } from '@element-plus/icons-vue'
+import { ChevronDownIcon as ArrowDown, ChevronUpIcon as ArrowUp, RefreshIcon as RefreshRight, SettingIcon as Setting } from 'tdesign-icons-vue-next'
 import type { TableColumn } from '../hooks/useColumnPreferences'
 import { onDeactivated, ref } from 'vue'
 
@@ -17,33 +17,31 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <el-popover v-model:visible="open" placement="bottom-end" trigger="click" transition="el-zoom-in-top" :width="340" :teleported="true">
-    <template #reference>
-      <el-button :icon="Setting" :title="t('table.columns')" :aria-label="t('table.columns')" :aria-expanded="open">
-        {{ t('table.columns') }}
-      </el-button>
+  <t-popup v-model:visible="open" placement="bottom-right" trigger="click" :overlay-style="{ width: 'min(344px, calc(100dvw - 16px))' }">
+    <t-button theme="default" variant="outline" :title="t('table.columns')" :aria-label="t('table.columns')" :aria-expanded="open"><template #icon><Setting /></template>
+      {{ t('table.columns') }}
+    </t-button>
+    <template #content>
+      <ul class="column-settings" :aria-label="t(compact ? 'table.columns' : 'table.columnList')">
+        <li v-for="(column, index) in columns" :key="column.id">
+          <t-checkbox :model-value="column.visible" @change="emit('toggle', column.id, $event === true)">
+            {{ column.label }}
+          </t-checkbox>
+          <div class="ms-auto inline-flex flex-wrap gap-1" v-if="!compact || sortable">
+            <t-button theme="default" variant="outline"
+              :aria-label="t('table.moveUp', {name:column.label})"
+              :disabled="index === 0"
+              @click="emit('move', column.id, -1)"><template #icon><ArrowUp /></template>{{ t('common.moveUp') }}</t-button>
+            <t-button theme="default" variant="outline"
+              :aria-label="t('table.moveDown', {name:column.label})"
+              :disabled="index === columns.length - 1"
+              @click="emit('move', column.id, 1)"><template #icon><ArrowDown /></template>{{ t('common.moveDown') }}</t-button>
+          </div>
+        </li>
+      </ul>
+      <t-button theme="primary" variant="text" @click="emit('reset')"><template #icon><RefreshRight /></template>{{ t(compact ? 'table.resetColumns' : 'dashboard.reset') }}</t-button>
     </template>
-    <ul class="column-settings" :aria-label="t(compact ? 'table.columns' : 'table.columnList')">
-      <li v-for="(column, index) in columns" :key="column.id">
-        <el-checkbox :model-value="column.visible" @change="emit('toggle', column.id, $event === true)">
-          {{ column.label }}
-        </el-checkbox>
-        <el-button-group v-if="!compact || sortable">
-          <el-button
-            :aria-label="t('table.moveUp', {name:column.label})"
-            :disabled="index === 0"
-            :icon="ArrowUp"
-            @click="emit('move', column.id, -1)">{{ t('common.moveUp') }}</el-button>
-          <el-button
-            :aria-label="t('table.moveDown', {name:column.label})"
-            :disabled="index === columns.length - 1"
-            :icon="ArrowDown"
-            @click="emit('move', column.id, 1)">{{ t('common.moveDown') }}</el-button>
-        </el-button-group>
-      </li>
-    </ul>
-    <el-button :icon="RefreshRight" text type="primary" @click="emit('reset')">{{ t(compact ? 'table.resetColumns' : 'dashboard.reset') }}</el-button>
-  </el-popover>
+  </t-popup>
 </template>
 
 <style scoped>
@@ -59,21 +57,19 @@ const emit = defineEmits<{
 
 .column-settings li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.column-settings :deep(.el-checkbox) {
+.column-settings :deep(.t-checkbox) {
   min-width: 0;
   margin: 0;
   white-space: normal;
 }
 
-.column-settings :deep(.el-checkbox__label) { overflow-wrap: anywhere; }
+.column-settings :deep(.t-checkbox__label) { overflow-wrap: anywhere; }
 
-.column-settings :deep(.el-button) { padding-inline: 6px; font-size: 12px; }
-.column-settings :deep(.el-button-group) {
-  flex-shrink: 0;
-}
+.column-settings :deep(.t-button) { padding-inline: 4px; font-size: 12px; }
 </style>

@@ -1,23 +1,26 @@
 <script setup lang="ts">
+import DirectoryFilter from './DirectoryFilter.vue'
+import { Checkbox as TCheckbox, Option as TOption, Tag as TTag } from 'tdesign-vue-next'
+import LogTimeFilter from './LogTimeFilter.vue'
+import SysDict from '../../components/SysDict.vue'
 import ClientValue from './ClientValue.vue'
 import TableActionIcon from '../../components/TableActionIcon.vue'
 import { computed, inject, onDeactivated, ref, shallowRef } from 'vue'
 import { routeLocationKey } from 'vue-router'
-import { ElCheckbox, ElDatePicker, ElOption, ElTag } from 'element-plus'
 import ArchiveControls from './ArchiveControls.vue'
 import RecordExport from '../../components/RecordExport.vue'
 import PagedRecords from '../../components/PagedRecords.vue'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
 import ClearableInput from '../../components/ClearableInput.vue'
 import AuditTrace from './AuditTrace.vue'
-import { t } from '../localization/messages'
+import { booleanOptions, t } from '../localization/messages'
 import { useSessionStore } from '../identity/stores/sessionStore'
 
 import { request } from '../../utils/apiClient'
 import type { AuditLog } from '../../types/v1.generated'
 import { useRecordAction } from '../../hooks/useRecordAction'
 import LogDetail from './LogDetail.vue'
-import { actionLabel, clientLabels, clientWidths, logLabel, logPath, readable, resourceLabel, sources, sourceLabel } from './logPresentation'
+import { actionLabel, clientLabels, clientWidths, logLabel, logPath, readable, resourceLabel, sourceLabel } from './logPresentation'
 
 const props = defineProps<{ runtime?: boolean }>()
 const session = useSessionStore()
@@ -41,7 +44,6 @@ const path = props.runtime ? '/audit/runtime-logs' : base + '/logs'
 const types: Record<string,string> = { LOGIN:'audit.login.title', OPERATION:'audit.operations.title', RUNTIME:'audit.runtime.title' }
 const filters: Record<string,string> = { operatorAccount:'audit.actor', action:'audit.actionType', traceId:'audit.traceId', instanceId:'audit.instanceId',
       exceptionType:'wave.exception', requestPath:'monitor.path', statusCode:'monitor.statusCode' }
-filters.tenantId = 'monitor.tenantId'
 const labels: Record<string,string> = props.runtime ?
   { createdAt:'monitor.createdAt', level:'monitor.level', resource:'wave.resource', detail:'common.message', requestPath:'monitor.path', operatorAccount:'audit.actor', action:'audit.actionType', tenantName:'space.tenant' } :
   { createdAt:'monitor.createdAt', logType:'audit.logType', operatorAccount:'audit.actor', action:'audit.actionType', tenantName:'space.tenant', requestPath:'monitor.path' }
@@ -60,29 +62,21 @@ const audit = ref<InstanceType<typeof AuditTrace>>()
     :widths="{ ...clientWidths, resource:218, detail:200, requestPath:192, traceId:240, tenantName:180, instanceId:182, action:146 }">
     <template v-if="!runtime" #header="{ filters: applied, loading }">
       <ArchiveControls @archived="records?.load()" />
-      <el-checkbox v-if="allowIp" v-model="fullIp">{{ t('audit.exportIp') }}</el-checkbox>
+      <t-checkbox v-if="allowIp" v-model="fullIp">{{ t('audit.exportIp') }}</t-checkbox>
       <RecordExport :path="path + '/export'" name="audit-logs" :filters="allowIp && fullIp ? { ...applied, fullIp:true } : applied"
         :confirmation="allowIp && fullIp ? t('wave.ipWarning') : undefined" :disabled="loading" />
     </template>
     <template #filters="{ filters: form }">
-      <AdaptiveSelect v-if="!runtime" v-model="form.logType" clearable :placeholder="t('audit.logType')" :aria-label="t('audit.logType')">
-        <el-option v-for="(label,value) in types" :key="value" :value="value" :label="t(label)" />
-      </AdaptiveSelect>
-      <AdaptiveSelect v-if="runtime" v-model="form.level" clearable :placeholder="t('monitor.level')" :aria-label="t('monitor.level')">
-        <el-option v-for="level in ['INFO','WARN','ERROR']" :key="level" :value="level" :label="logLabel(level)" />
-      </AdaptiveSelect>
+      <DirectoryFilter kind="tenant" v-model="form.tenantId" />
+      <SysDict mode="select" code="log_type" v-if="!runtime" v-model="form.logType" clearable :placeholder="t('audit.logType')" :aria-label="t('audit.logType')" />
+      <SysDict mode="select" code="log_level" v-if="runtime" v-model="form.level" clearable :placeholder="t('monitor.level')" :aria-label="t('monitor.level')" />
       <ClearableInput v-for="(label,key) in filters" :key="key" v-model="form[key]" :placeholder="t(label)" :aria-label="t(label)" />
-      <AdaptiveSelect v-model="form.source" clearable :placeholder="t('audit.source')" :aria-label="t('audit.source')">
-        <el-option v-for="(label,key) in sources" :key="key" :value="key" :label="t(label)" />
-      </AdaptiveSelect>
-      <AdaptiveSelect v-model="form.realm" clearable :placeholder="t('wave.realm')" :aria-label="t('wave.realm')">
-        <el-option v-for="value in ['PLATFORM','TENANT']" :key="value" :value="value" :label="t('space.' + value)" />
-      </AdaptiveSelect>
+      <SysDict mode="select" code="log_source" v-model="form.source" clearable :placeholder="t('audit.source')" :aria-label="t('audit.source')" />
+      <SysDict mode="select" code="access_realm" v-model="form.realm" clearable :placeholder="t('wave.realm')" :aria-label="t('wave.realm')" />
       <AdaptiveSelect v-model="form.success" clearable :placeholder="t('wave.outcome')" :aria-label="t('wave.outcome')">
-        <el-option :value="true" :label="t('status.SUCCESS')" /><el-option :value="false" :label="t('status.FAILURE')" />
+        <t-option v-for="item in booleanOptions(session.dicts.log_result)" :key="String(item.value)" v-bind="item" />
       </AdaptiveSelect>
-      <el-date-picker v-for="key in ['from','to']" :key="key" v-model="form[key]" type="datetime"
-        :placeholder="t('monitor.' + key)" :aria-label="t('monitor.' + key)" value-format="YYYY-MM-DDTHH:mm:ssZ" />
+      <LogTimeFilter v-for="key in ['from','to']" :key="key" v-model="form[key]" :label="'monitor.' + key" />
     </template>
     <template #source="{ row }">{{ sourceLabel(row.source) }}</template>
     <template #tenantName="{ row }">{{ readable(row.tenantName) }}</template>
@@ -99,7 +93,7 @@ const audit = ref<InstanceType<typeof AuditTrace>>()
     <template #action="{ row }"><span class="log-action">{{ actionLabel(row.action, row.resource) }}</span></template>
     <template #detail="{ row }">{{ logLabel(row.detail) }}</template>
     <template #level="{ row }">
-      <el-tag :type="row.level === 'ERROR' ? 'danger' : row.level === 'WARN' ? 'warning' : 'info'">{{ logLabel(row.level) }}</el-tag>
+      <t-tag :theme="row.level === 'ERROR' ? 'danger' : row.level === 'WARN' ? 'warning' : 'default'">{{ logLabel(row.level) }}</t-tag>
     </template>
     <template #logType="{ row }">{{ t(types[row.logType] || 'audit.operations.title') }}</template>
   </PagedRecords>

@@ -1,5 +1,6 @@
 import { mockTransport } from './mockTransport'
 import { flushPromises } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { effectScope } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { normalizeMeta, publicMeta } from '../src/config/runtimeLimits'
@@ -72,7 +73,8 @@ it('迟到的元数据不覆盖已主动选择的语种', async () => {
   expect(localeState.direction).toBe('ltr')
 })
 
-it('首屏先按部署值读取，仅用已提交查询重取新容量，过大的容量不能经手动修改或旧页签恢复', async () => {
+it('首屏不提交默认容量，元数据更新不重放请求，手动修改和恢复页签均受上限约束', async () => {
+  setActivePinia(createPinia())
   const scope = effectScope()
   const submitted = { keyword: 'search' }
   const urls: URL[] = []
@@ -81,19 +83,19 @@ it('首屏先按部署值读取，仅用已提交查询重取新容量，过大�
     return reply({ items: [], total: 0, page: 1 })
   })
   try {
-    const list = scope.run(() => usePaginatedQuery('t', () => '/users', () => submitted))!
+    const list = scope.run(() => usePaginatedQuery(() => '/users', () => submitted))!
     await list.load()
     submitted.keyword = 'new'
     publicMeta.value = normalizeMeta({ paginationDefaultSize: 9, paginationMaxSize: 32 })
     await flushPromises()
     await list.changeSize(200)
     expect(urls.map(url => [url.searchParams.get('keyword'), url.searchParams.get('pageSize')]))
-      .toEqual([['search', '20'], ['search', '9'], ['new', '32']])
+      .toEqual([['search', null], ['new', '32']])
     const saved = { page: 1, size: 90, filters: {} }
-    scope.run(() => usePaginatedQuery('t', () => '/users', undefined, saved))
+    scope.run(() => usePaginatedQuery(() => '/users', undefined, saved))
     expect(saved.size).toBe(32)
     publicMeta.value = normalizeMeta({ paginationDefaultSize: 15, paginationMaxSize: 34 })
     expect(list.size.value).toBe(32)
-    expect(urls).toHaveLength(3)
+    expect(urls).toHaveLength(2)
   } finally { scope.stop() }
 })

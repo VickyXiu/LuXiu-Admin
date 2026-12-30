@@ -83,11 +83,14 @@ describe('approval design and exchange rules',()=>{
   it('omits secrets and versions from exchange and never carries a key to a changed webhook',()=>{
     const saved={url:'https://example.org/oa',events:['START'],hasSecret:true}
     const hook={url:saved.url,events:['START']}
-    expect(validHook(hook,saved)).toBe(true)
-    expect(validHook({...hook,url:saved.url+'/moved'},saved)).toBe(false)
-    expect(validHook(null,saved)).toBe(true)
+    const options=[{value:'START',label:'Start'}]
+    expect(validHook(hook,saved,options)).toBe(true)
+    expect(validHook(hook,saved,[])).toBe(false)
+    expect(validHook(hook,saved,[{...options[0],status:2}])).toBe(false)
+    expect(validHook({...hook,url:saved.url+'/moved'},saved,options)).toBe(false)
+    expect(validHook(null,saved,options)).toBe(true)
     for(const url of ['http://example.org','https://user@example.org','https://example.org/?secret=test','https://example.org/#test'])
-      expect(validHook({...hook,url,secret:'x'.repeat(16)})).toBe(false)
+      expect(validHook({...hook,url,secret:'x'.repeat(16)},undefined,options)).toBe(false)
     const def:OaDefinitionInput={code:'FORM',name:'Test',category:'TEST',bindingMode:'FORM_SCHEMA',formId:'43',status:1,nodes:tree}
     const exported=portableDefinition({...def,version:4,webhook:{...hook,secret:'x'.repeat(16)}})
     expect(exported).not.toHaveProperty('webhook')

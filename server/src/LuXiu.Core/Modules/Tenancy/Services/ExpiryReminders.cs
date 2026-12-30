@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+
 namespace LuXiu.Core;
 
 /// <summary>提醒计划设置。</summary>
@@ -6,14 +8,24 @@ public record ReminderInput(int[] Days, string Channel, string PlatformChannel, 
 /// <summary>到期提醒入队。</summary>
 public interface IExpiryQueue
 {
-    /// <summary>按提醒批次写入接收域。</summary>
-    void Enqueue(Store store, Tenant tenant, ExpiryDelivery delivery);
+    /// <summary>按提醒批次写入接收域。已入队返回真，未配置可用渠道或无接收人时返回假。</summary>
+    bool Enqueue(Store store, Tenant tenant, ExpiryDelivery delivery);
 }
 
 /// <summary>到期结算与提醒调度。</summary>
 public sealed class ExpiryReminders(Database db, IConfiguration cfg, TimeProvider clock, IExpiryQueue queue)
 {
     private Store Main => db.Main;
+
+    /// <summary>先按接收域或到期企业筛选分页，再解析当页到期企业的名称。</summary>
+    internal static Page<ExpiryDelivery> Deliveries(Store main, Query query, Expression<Func<ExpiryDelivery, bool>> scope)
+    {
+        var page = query.Read(main.Rows<ExpiryDelivery>().Where(scope));
+        var names = TenantService.Names(main, page.Items.Select(d => d.TenantId));
+        foreach (var delivery in page.Items) delivery.TenantName = names.GetValueOrDefault(delivery.TenantId);
+        return page;
+    }
+
     private static int[] Check(ReminderInput input)
     {
         if (input.Days is not { Length: > 0 } || input.Days.Any(x => x is < 1 or > 36500)
@@ -78,7 +90,7 @@ public sealed class ExpiryReminders(Database db, IConfiguration cfg, TimeProvide
                 if (delivery?.QueuedAt != null) continue;
                 delivery ??= Main.Add(new ExpiryDelivery { TenantId = customer.Id, RecipientTenantId = target.Id,
                     Deadline = deadline, Days = days, Channel = target.IsPlatform ? plan.PlatformChannel : plan.Channel, EventKey = key });
-                queue.Enqueue(db.For(target), customer, delivery);
+                if (!queue.Enqueue(db.For(target), customer, delivery)) continue;
                 delivery.QueuedAt = now;
                 Main.Save(delivery, delivery.Version);
                 count++;

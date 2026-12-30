@@ -9,6 +9,64 @@ using Xunit;
 
 public partial class ApiTests
 {
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task PrintRecordOptionsRespectOaDefinitionAndCurrentParticipation(int kind)
+    {
+        var team = await OaSetup(kind);
+        var copy = new { type = "CC", name = "抄送", key = "info", emptyPolicy = "ADMIN",
+            selector = new { type = "USER", ids = new[] { team.C } }, fieldPermissions = OaFields() };
+        var nodes = OaTree(copy, OaReview("review", [team.A, team.B], "SEQ"));
+        var definitionId = await PublishOa(team, nodes);
+        var second = await PublishOa(team, nodes, "other");
+        var template = await Call("print-templates", new
+        {
+            paperSize = "A4", orientation = "PORTRAIT", status = 1, code = "applications", name = "审批单",
+            layoutJson = Hiprint(HiprintText("process.title")), binding = new { type = "oa", definitionId }
+        }, 201);
+        var path = "print-templates/" + Id(template) + "/record-options";
+        var application = await StartOa(definitionId, 87);
+        await StartOa(second, 91);
+        async Task CheckParticipant()
+        {
+            var page = await Call(path);
+            Assert.Equal(1, Number(page, "total"));
+            var option = Assert.Single(page["items"]!.AsArray())!;
+            Assert.Equal(Id(application), option["value"]!.GetValue<string>());
+            Assert.Contains("申请-87", option["label"]!.ToString());
+            Assert.DoesNotContain(Id(application), option["label"]!.ToString());
+            Assert.DoesNotContain("confidential-content", page.ToJsonString());
+        }
+        await CheckParticipant();
+        Assert.Equal(0, Number(await Call(path + "?keyword=91"), "total"));
+        Assert.Equal(1, Number(await Call(path + "?keyword=87"), "total"));
+        await SwitchOa(team, "reviewa");
+        await Call(OaApps + "/" + Id(application));
+        await Call(path, status: 403); // 经办人有 OA 打印权，尚无打印模板查看权。
+        using var scope = host.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<Database>();
+        var store = database.For(database.Main.Get<Tenant>(long.Parse(team.Tenant)));
+        var menu = store.Rows<Menu>().Single(m => m.PermissionCode == "print.view");
+        store.Add(new RoleMenu { RoleId = team.Role, MenuId = menu.Id });
+        store.Add(new RoleMenu { RoleId = team.EmptyRole, MenuId = menu.Id });
+        store.Add(new UserRole { RoleId = team.EmptyRole, UserId = team.Member });
+        await SwitchOa(team, "outsider");
+        await Call(path, status: 403);
+        await SwitchOa(team, "reviewb");
+        Assert.Equal(0, Number(await Call(path), "total"));
+        await SwitchOa(team, "reviewc");
+        await CheckParticipant();
+        await SwitchOa(team, "reviewa");
+        await CheckParticipant();
+        await OaVote(await MyOaTask(Id(application)));
+        await SwitchOa(team, "reviewb");
+        await CheckParticipant();
+        await StartOa(definitionId, 99);
+        await SwitchOa(team, "owner");
+        await CheckParticipant(); // 监控权限不会使其他人发起的申请进入候选项。
+    }
+
     [Fact]
     public async Task OaCommentNotifiesOnlyParticipantsAndDoesNotChangeTaskVersion()
     {

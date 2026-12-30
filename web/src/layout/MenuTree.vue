@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import CollapseTransition from '../components/CollapseTransition.vue'
 import MenuBadge from './MenuBadge.vue'
 import { t } from '../modules/localization/locale'
-import { ArrowDown } from '@element-plus/icons-vue'
-import { ElCollapseTransition } from 'element-plus'
+import { ChevronDownIcon as ArrowDown } from 'tdesign-icons-vue-next'
 import { currentItem, type MenuNode } from './navigation'
 
 defineProps<{ nodes: MenuNode[]; path: string; expanded: Set<string>; depth: number }>()
@@ -22,10 +22,10 @@ const emit = defineEmits<{ choose: [node: MenuNode] }>()
         <ArrowDown v-if="node.children" class="nav-chevron" aria-hidden="true" />
         <i v-else-if="currentItem(node, path)" class="nav-marker" aria-hidden="true" />
       </button>
-      <el-collapse-transition v-if="node.children">
+      <CollapseTransition v-if="node.children">
         <MenuTree v-if="expanded.has(node.key)" :nodes="node.children" :expanded="expanded"
           :depth="depth + 1" :path="path" @choose="emit('choose', $event)" />
-      </el-collapse-transition>
+      </CollapseTransition>
     </li>
   </ul>
 </template>

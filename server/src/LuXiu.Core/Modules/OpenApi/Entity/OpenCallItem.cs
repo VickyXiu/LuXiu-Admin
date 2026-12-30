@@ -14,6 +14,12 @@ public sealed class OpenCallItem : EntityBaseTenant
     /// <summary>业务记录标识。</summary>
     [SugarColumn(ColumnName = "resource_id")]
     public long ResourceId { get; set; }
+    /// <summary>调用批次处理的资源类型名称。</summary>
+    [SugarColumn(IsIgnore = true)]
+    public string? ResourceType { get; set; }
+    /// <summary>当前账号可查看的资源名称。</summary>
+    [SugarColumn(IsIgnore = true)]
+    public string? ResourceName { get; set; }
     /// <summary>处理结果。</summary>
     [SugarColumn(ColumnName = "status_code")]
     public int StatusCode { get; set; }

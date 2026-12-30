@@ -1,14 +1,18 @@
 <script setup lang="ts">
+import { FormItem as TFormItem, InputNumber as TInputNumber, Switch as TSwitch } from 'tdesign-vue-next'
+import { vNativeField } from '../../components/nativeField'
 import { computed } from 'vue'
-import { ElCollapseTransition, ElFormItem, ElInputNumber, ElSwitch } from 'element-plus'
-import { t } from '../localization/messages'
+import { useSessionStore } from '../identity/stores/sessionStore'
+import { dictionaryChoices, t } from '../localization/messages'
 import type { Step } from './flow'
-import { operationKey, poolActions, resubmitModes, selfPolicies, slaActions, stepActions } from './policies'
+import { poolActions } from './policies'
 import OaPicker from './OaPicker.vue'
 import ProtocolChoice from './ProtocolChoice.vue'
 
 const props = defineProps<{step:Step; readonly:boolean}>()
-const actions = computed(() => props.step.candidatePool ? [...stepActions,...poolActions] : stepActions)
+const session = useSessionStore()
+const actions = computed(() => dictionaryChoices(session.dicts.oa_step_action)
+  .filter(({value}) => props.step.candidatePool || !poolActions.some(action => action === value)))
 function pool(enabled:boolean) {
   const node = props.step
   node.candidatePool = enabled
@@ -39,70 +43,70 @@ function escalate(value:string) {
 <template>
   <section class="rules">
     <h4>{{ t('oa.reviewPolicy') }}</h4>
-    <el-form-item :label="t('oa.selfPolicy')">
-      <ProtocolChoice group="self" :codes="selfPolicies" :label="t('oa.selfPolicy')" :model-value="step.selfPolicy"
+    <t-form-item :label="t('oa.selfPolicy')">
+      <ProtocolChoice code="oa_self_policy" :label="t('oa.selfPolicy')" :model-value="step.selfPolicy"
         @update:model-value="step.selfPolicy=$event || undefined" />
-    </el-form-item>
-    <el-form-item :label="t('oa.resubmitMode')">
-      <ProtocolChoice group="resubmit" :codes="resubmitModes" :label="t('oa.resubmitMode')" :model-value="step.resubmitMode"
+    </t-form-item>
+    <t-form-item :label="t('oa.resubmitMode')">
+      <ProtocolChoice code="oa_resubmit_mode" :label="t('oa.resubmitMode')" :model-value="step.resubmitMode"
         @update:model-value="step.resubmitMode=$event || undefined" />
-    </el-form-item>
-    <div v-for="key in (['skipRepeated','signatureRequired'] as const)" :key="key" class="toggle">
+    </t-form-item>
+    <div v-for="key in (['skipRepeated','signatureRequired'] as const)" :key="key" class="toggle flex min-w-0 items-center justify-between gap-2 wrap-anywhere">
       <span>{{ t('oa.'+key) }}</span>
-      <el-switch :model-value="step[key] === true" :aria-label="t('oa.'+key)" @update:model-value="step[key]=!!$event" />
+      <t-switch role="switch" :aria-checked="!!(step[key] === true)" :model-value="step[key] === true" :aria-label="t('oa.'+key)" @update:model-value="step[key]=!!$event" />
     </div>
-    <el-collapse-transition>
-      <div v-if="step.mode==='OR'" class="toggle">
+    <Transition name="form-feedback">
+      <div v-if="step.mode==='OR'" class="toggle flex min-w-0 items-center justify-between gap-2 wrap-anywhere">
         <span>{{ t('oa.candidatePool') }}</span>
-        <el-switch :model-value="step.candidatePool===true" :aria-label="t('oa.candidatePool')" @update:model-value="pool(!!$event)" />
+        <t-switch role="switch" :aria-checked="!!(step.candidatePool===true)" :model-value="step.candidatePool===true" :aria-label="t('oa.candidatePool')" @update:model-value="pool(!!$event)" />
       </div>
-    </el-collapse-transition>
-    <div class="toggle">
+    </Transition>
+    <div class="toggle flex min-w-0 items-center justify-between gap-2 wrap-anywhere">
       <span>{{ t('oa.allowedActions') }}</span>
-      <el-switch :model-value="step.allowedActions!=null" :aria-label="t('oa.allowedActions')"
+      <t-switch role="switch" :aria-checked="!!(step.allowedActions!=null)" :model-value="step.allowedActions!=null" :aria-label="t('oa.allowedActions')"
         @update:model-value="step.allowedActions=$event?[]:undefined" />
     </div>
-    <el-collapse-transition>
+    <Transition name="form-feedback">
       <div v-if="step.allowedActions">
         <small>{{ t('oa.actionHint') }}</small>
-        <div class="actions">
-          <div v-for="code of actions" :key="code" class="toggle">
-            <span>{{ t(operationKey(code)) }}</span>
-            <el-switch size="small" :aria-label="t(operationKey(code))" :model-value="step.allowedActions.includes(code)"
+        <div class="actions my-3 grid gap-x-4 gap-y-2 rounded-lg p-3">
+          <div v-for="{value:code,label} in actions" :key="code" class="toggle flex min-w-0 items-center justify-between gap-2 wrap-anywhere">
+            <span>{{ label }}</span>
+            <t-switch role="switch" :aria-checked="!!(step.allowedActions.includes(code))" size="small" :aria-label="label" :model-value="step.allowedActions.includes(code)"
               @update:model-value="toggle(code,!!$event)" />
           </div>
         </div>
       </div>
-    </el-collapse-transition>
+    </Transition>
     <h4>{{ t('oa.sla') }}</h4>
-    <el-form-item :label="t('oa.hours')">
-      <el-input-number :model-value="step.sla?.hours" :aria-label="t('oa.hours')" :controls="false"
-        :max="87600" :precision="3" :placeholder="t('oa.noSla')" @update:model-value="hours" />
-    </el-form-item>
-    <el-collapse-transition>
+    <t-form-item :label="t('oa.hours')">
+      <t-input-number v-native-field :model-value="step.sla?.hours" :aria-label="t('oa.hours')" theme="normal"
+        :max="87600" :decimal-places="3" :placeholder="t('oa.noSla')" @update:model-value="hours" />
+    </t-form-item>
+    <Transition name="form-feedback">
       <div v-if="step.sla">
-        <el-form-item required :label="t('oa.timeoutAction')">
-          <ProtocolChoice group="timeout" :codes="slaActions" :label="t('oa.timeoutAction')" :model-value="step.sla.action" @update:model-value="timeout" />
-        </el-form-item>
+        <t-form-item required-mark :label="t('oa.timeoutAction')">
+          <ProtocolChoice code="oa_timeout_action" :label="t('oa.timeoutAction')" :model-value="step.sla.action" @update:model-value="timeout" />
+        </t-form-item>
         <template v-if="step.sla.action==='ESCALATE'">
-          <el-form-item required :label="t('oa.escalateTo')">
-            <ProtocolChoice group="escalate" :codes="['MANAGER','USER']" :label="t('oa.escalateTo')" :model-value="step.sla.escalateTo"
+          <t-form-item required-mark :label="t('oa.escalateTo')">
+            <ProtocolChoice code="oa_escalate_to" :label="t('oa.escalateTo')" :model-value="step.sla.escalateTo"
               @update:model-value="escalate" />
-          </el-form-item>
-          <el-form-item v-if="step.sla.escalateTo==='USER'" required :label="t('oa.targetUser')">
+          </t-form-item>
+          <t-form-item v-if="step.sla.escalateTo==='USER'" required-mark :label="t('oa.targetUser')">
             <OaPicker :readonly="readonly" kind="APPROVER" :label="t('oa.targetUser')" :model-value="step.sla.targetUserId"
               @update:model-value="step.sla!.targetUserId=typeof $event==='string'?$event:undefined" />
-          </el-form-item>
+          </t-form-item>
         </template>
       </div>
-    </el-collapse-transition>
+    </Transition>
   </section>
 </template>
 <style scoped>
-.rules { margin-top:14px; border-top:1px solid var(--el-border-color-lighter); font-size:14px }
-h4 { margin:14px 0 10px }
-.toggle { display:flex; align-items:center; justify-content:space-between; gap:8px; line-height:1.45; overflow-wrap:anywhere }
-.toggle .el-switch { flex:none }
-.actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(134px,100%),1fr)); gap:6px 14px; margin:10px 0; padding:10px; border-radius:8px; background:var(--el-fill-color-lighter) }
-small { color:var(--el-text-color-secondary); line-height:1.6 }
+.rules { margin-top:16px; border-top:1px solid var(--td-component-stroke); font-size:14px }
+h4 { margin:16px 0 12px }
+.toggle { line-height:1.5 }
+.toggle .t-switch { flex:none }
+.actions { grid-template-columns:repeat(auto-fit,minmax(min(136px,100%),1fr)); background:var(--td-bg-color-secondarycontainer) }
+small { color:var(--td-text-color-secondary); line-height:1.6 }
 </style>

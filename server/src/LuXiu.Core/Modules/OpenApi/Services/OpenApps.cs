@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.DataProtection;
 namespace LuXiu.Core;
 
 /// <summary>开放应用和调用记录。</summary>
-public sealed class OpenApps(Database db, Access access, IDataProtectionProvider keys, OpenGovernance governance, TimeProvider clock)
+public sealed class OpenApps(Database db, Access access, Users users, IDataProtectionProvider keys, OpenGovernance governance, TimeProvider clock)
 {
     private Store Store => access.Current;
     /// <summary>开放端点目录。</summary>
@@ -84,10 +84,18 @@ public sealed class OpenApps(Database db, Access access, IDataProtectionProvider
     }
 
     /// <summary>批次内逐项结果，整批事务失败时所有行标为失败。</summary>
-    public Page<OpenCallItem> Items(long id, Query q)
+    public Page<OpenCallItem> Items(long id, Query q, bool english)
     {
         Detail(id);
-        return q.Read(Store.Rows<OpenCallItem>().Where(c => c.CallId == id), "itemNo");
+        var page = q.Read(Store.Rows<OpenCallItem>().Where(c => c.CallId == id), "itemNo");
+        // ApiGuard 仅为用户批处理登记逐项结果，查看调用日志不授予用户目录权限。
+        foreach (var item in page.Items) item.ResourceType = english ? "User" : "用户";
+        var ids = page.Items.Select(i => i.ResourceId).Distinct().ToArray();
+        if (ids.Length == 0 || !access.Permissions.Contains("user.view")) return page;
+        var names = users.Visible().Where(u => ids.Contains(u.Id)).Select(u => new { u.Id, u.RealName })
+            .ToList().ToDictionary(u => u.Id, u => u.RealName);
+        foreach (var item in page.Items) item.ResourceName = names.GetValueOrDefault(item.ResourceId);
+        return page;
     }
 
     private (ApplicationKey Key, string Secret) Issue(OpenApiApp app, bool primary, DateTime? expires)

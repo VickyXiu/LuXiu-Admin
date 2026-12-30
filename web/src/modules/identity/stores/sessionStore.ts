@@ -1,10 +1,9 @@
 import { queryClient, queryScope } from '../../../utils/queryClient'
 import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
-import { ApiError, isRequestCancelled, getRefreshToken, hasAccessToken, readPaginationConfiguration, request, setAccessToken, siteLogoUrl, type Realm, type Row } from '../../../utils/apiClient'
+import { ApiError, isRequestCancelled, getRefreshToken, hasAccessToken, readPaginationConfiguration, request, setAccessToken, siteLogoUrl, type Row } from '../../../utils/apiClient'
 import { brandTitle } from '../brand'
 import type { LoginResult, LoginRequest, MeInfo, PasswordRequest } from '../../../types/v1.generated'
-import type { Impersonation } from '../impersonation'
 import { loadLanguages, invalidateLanguages } from '../../localization/activeLanguages'
 import { localeState, t } from '../../localization/messages'
 
@@ -69,22 +68,11 @@ export const useSessionStore = defineStore('session', () => {
   const epoch = ref(0)
   const switching = ref(false)
   const loggingOut = ref(false)
-  const listSearch = ref<Record<Realm, Record<string, ListSearchState>>>({ p: {}, t: {} })
+  const listSearch = ref<Record<string, ListSearchState>>({})
   let changing = false
   let defaultsRevision = 0
   let loading: Promise<Identity | null> | undefined
 
-  // 未迁移的组件仍接收旧摘要形状。两个视图共用唯一上下文，不保存第二套身份或令牌。
-  const snapshot = ref<Row | null>(null)
-  function projection(scope: Realm) {
-    return computed({
-      get: () => snapshot.value?.scope === scope ? snapshot.value.row as Row : null,
-      set: (row: Row | null) => { snapshot.value = row && { scope, row } },
-    })
-  }
-  const p = projection('p')
-  const legacyTenant = projection('t')
-  const simulation = computed<Impersonation | undefined>(() => legacyTenant.value?.impersonation?.active ? legacyTenant.value.impersonation : undefined)
   // 隐含的列表查看权限不能用于下载、库选或文件写操作。
   function directlyAllowed(...codes:string[]) {
     const user = current.value
@@ -97,22 +85,16 @@ export const useSessionStore = defineStore('session', () => {
     if (user.mustChangePassword || (permission.startsWith('platform.') && !user.tenant.isPlatform)) return false
     return user.permissions?.includes(permission) === true
   }
-  function can(scope: Realm, permission?: string) {
-    if (current.value) return allowed(permission)
-    const row = scope === 'p' ? p.value : legacyTenant.value
-    return !!row && (!permission || (scope === 'p' && (row.isSuperAdmin || row.effectiveCodes === undefined)) || row.effectiveCodes?.includes(permission) === true)
-  }
-  function clear(_scope?: Realm) {
+  function clear() {
     epoch.value++
     invalidateLanguages()
     loading = undefined
     current.value = null
-    snapshot.value = null
     menus.value = []
     menuUnavailable.value = false
     dicts.value = {}
     branding.value = undefined
-    listSearch.value = { p: {}, t: {} }
+    listSearch.value = {}
     setAccessToken('')
   }
   async function loadBranding(signal?: AbortSignal, tenantCode?: string) {
@@ -171,7 +153,7 @@ export const useSessionStore = defineStore('session', () => {
     if (me.sessionAdmin === 'BOTH' || me.sessionAdmin === 'SELF' || me.sessionAdmin === 'ALL') policy.sessionAdmin = me.sessionAdmin
     current.value = { ...current.value, siteTitle, defaultPageSize, maxPageSize, watermarkConfig, ...policy }
   }
-  function refresh(_scope?: Realm) { return loadContext() }
+  function refresh() { return loadContext() }
   async function loadContext(supplied?: Identity) {
     if (!hasAccessToken()) return null
     if (loading) return loading
@@ -256,5 +238,5 @@ export const useSessionStore = defineStore('session', () => {
   }
   return { current, tenant, inOriginTenant, siteTitle, brand, pagination, refreshDefaults, refreshToken, branding, menus, dicts, epoch, switching, loggingOut, loadBranding, allowed, directlyAllowed, clear, login, externalLogin, logout,
     changeTenant, changePassword, refresh, reloadMenus, menuUnavailable, reloadDictionaries, reloadTranslations,
-    listSearch, can, p, t: legacyTenant, simulation }
+    listSearch }
 })

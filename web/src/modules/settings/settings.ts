@@ -1,21 +1,36 @@
-import { initialStatus, type DictOption } from '../identity/stores/sessionStore'
+import { initialChoice, initialStatus, type DictOption } from '../identity/stores/sessionStore'
 import type { FormField } from '../../components/DynamicFormDialog.vue'
 import type { Row } from '../../utils/apiClient'
 import type { Parameter } from '../../types/v1.generated'
-import { binaryOptions, dictionaryLabel, t } from '../localization/messages'
+import { binaryOptions, dictionaryChoices, t } from '../localization/messages'
 import type { Language } from '../localization/activeLanguages'
+
+// 仅映射内置参数分组的展示名称，租户自定义分组保留原文。
+const parameterGroupKeys: Record<string, string> = {
+  auth: 'operations.cache.category.session', security: 'messages.category.SECURITY', captcha: 'operations.cache.category.captcha',
+  branding: 'site.settings', site: 'navigation.systemConfiguration', web: 'notice.link', tenant: 'space.tenant', org: 'organization.departments.title',
+  localization: 'translation.settings', dict: 'configuration.dictionaries.title', watermark: 'space.watermark', region: 'regions.group',
+  notice: 'messages.category.NOTICE', notification: 'notificationRules.title', mail: 'wave.EMAIL', oa: 'menu.oa',
+  file: 'wave.files', excel: 'imports.excel', pagination: 'table.capacity', print: 'oa.template', report: 'menus.report',
+  codegen: 'devtools.codegen.title', log_archive: 'operations.task.log_archive',
+}
+export function parameterGroupLabel(value?: string | null) {
+  const code = value?.trim()
+  if (!code) return '—'
+  return Object.hasOwn(parameterGroupKeys, code) ? t(parameterGroupKeys[code]) : code
+}
 
 export const resources = {
   languages: { title: 'localization.system.title', fields: 'code name isoCode urlCode direction dateFormat timeFormat weekStart grouping decimalPoint thousandsSep active isDefault',
     columns: 'name code direction dateFormat timeFormat active isDefault publishedVersion builtIn', filters: 'keyword active' },
   'lang-texts': { title: 'settings.translations', fields: 'entityName entityId fieldName langCode content',
-    columns: 'content entityName entityId fieldName langCode', filters: 'keyword entityName entityId fieldName langCode' },
+    columns: 'content entityName fieldName langCode', filters: 'keyword entityName fieldName langCode' },
   parameters: { title: 'settings.parameters', fields: 'code name groupCode valueType isTenantOverridable isSecret defaultValue description',
     columns: 'name code groupCode valueType defaultValue builtInValue source isTenantOverridable isSecret builtIn description', filters: 'keyword groupCode' },
   'storage-configs': { title: 'storage.title', fields: 'code name provider basePath endpoint bucket region pathStyle accessKey secretKey isDefault status remark',
     columns: 'name code provider basePath endpoint bucket hasCredentials isDefault status', filters: 'keyword provider status' },
-  files: { title: 'settings.files', fields: 'bizType bizId',
-    columns: 'originalName sizeBytes contentType ownerUserId orgId visibility bizType bizId sha256 createdAt', filters: 'keyword bizType orgId ownerUserId' },
+  files: { title: 'settings.files', fields: 'bizType',
+    columns: 'originalName sizeBytes contentType ownerUserId orgId visibility bizType sha256 createdAt', filters: 'keyword bizType orgId ownerUserId' },
 } as const
 export type Resource = keyof typeof resources
 const labels: Record<string, string> = {
@@ -34,14 +49,17 @@ const remote = ['pathStyle', 'endpoint', 'region', 'accessKey', 'secretKey']
 const switches = ['pathStyle', 'active', 'isTenantOverridable', 'isSecret', 'isDefault']
 
 export function initialForm(resource: Resource, row?: Row, dicts: Dictionaries = {}): Row {
-  const providers = dicts.storage_provider ?? []
-  const defaults: Partial<Record<Resource, Row>> = {
-    languages: { direction: 'LTR', active: true, isDefault:false },
-    parameters: { isSecret: false, isTenantOverridable: false },
-    'storage-configs': { provider: providers.find(item => item.isDefault === true && Number(item.status) !== 2)?.value, pathStyle:false,
-      isDefault: false, status: initialStatus(dicts.common_status) },
+  const selected = (code: string) => dicts[code]?.find(item => item.isDefault === true && Number(item.status) !== 2)?.value
+  const result: Row = {}
+  if (!row) {
+    for (const key of keys(resource, result)) {
+      if (switches.includes(key)) result[key] = initialChoice(key === 'active' ? dicts.common_status : dicts.yes_no, true, false)
+      else if (key === 'provider') result.provider = selected('storage_provider')
+      else if (key === 'status') result.status = initialStatus(dicts.common_status)
+      else if (key === 'direction') result.direction = selected('language_direction')
+      else if (key === 'valueType') result.valueType = selected('parameter_value_type')
+    }
   }
-  const result: Row = { ...defaults[resource] }
   if (row) for (const key of resources[resource].fields.split(' ')) {
     if (['accessKey','secretKey'].includes(key) || (row.isSecret && ['defaultValue','value'].includes(key))) continue
     result[key] = row[key === 'value' ? 'effectiveValue' : key]
@@ -50,7 +68,7 @@ export function initialForm(resource: Resource, row?: Row, dicts: Dictionaries =
     const key = resource === 'parameters' ? 'defaultValue' : 'value'
     result[key] = result[key]?.toLowerCase()
   }
-  // 失效的选项不交给 el-select 回显原码，也不替用户选择替代值。
+  // 失效的选项不回显内部原码，也不替用户选择替代值。
   if (resource === 'parameters' && row?.allowedValues?.length && !row.allowedValues.includes(result.defaultValue))
     result.defaultValue = undefined
   return result
@@ -100,11 +118,11 @@ function validateValue(type: string, input: unknown, row?:Row) {
 export function options(key: string, languages: Language[] = [], dicts: Dictionaries = {}): FormField['options'] {
   switch (key) {
     case 'provider': return (dicts.storage_provider ?? []).map(({ value, label }) => ({ value, label }))
-    case 'direction': return ['LTR','RTL'].map(value => ({ value, label: t('localization.' + value.toLowerCase()) }))
+    case 'direction': return dictionaryChoices(dicts.language_direction)
     case 'langCode': return languages.map(row => ({ value: row.code, label: row.name + ' (' + row.code + ')' }))
-    case 'valueType': return ['STRING','NUMBER','BOOLEAN','JSON'].map(value => ({ value, label: t('settings.' + value) }))
-    case 'status': return (dicts.common_status ?? []).map(item => ({
-      value:Number(item.value), label:dictionaryLabel('common_status', item),
+    case 'valueType': return dictionaryChoices(dicts.parameter_value_type)
+    case 'status': return dictionaryChoices(dicts.common_status).map(item => ({
+      value:Number(item.value), label:item.label,
     }))
     case 'active': return binaryOptions(dicts.common_status, true, false)
   }
@@ -119,8 +137,10 @@ export function formFields(resource: Resource, model: Row, row?: Row, languages?
       'groupCode','valueType','direction','weekStart','fieldName','langCode','entityName','entityId','content'].includes(key) }
     if (resource === 'languages' && key === 'isDefault') field.label = t('localization.default')
     const choices = options(key, languages, dicts)
-    if (switches.includes(key)) field.kind = 'switch'
-    else if (choices) Object.assign(field, { kind: 'select', options: choices })
+    if (switches.includes(key)) {
+      const flags = key === 'active' ? dicts?.common_status : dicts?.yes_no
+      Object.assign(field, { kind: 'select', required: true, options: binaryOptions(flags, true, false) })
+    } else if (choices) Object.assign(field, { kind: 'select', options: choices })
     if (row) field.disabled = ['code','valueType','isSecret'].includes(key) || (row.builtIn && key === 'isTenantOverridable')
     if (key === 'weekStart') Object.assign(field, { kind: 'integer', min: 0, max: 6 })
     if (key === 'code') field.max = resource === 'languages' ? 32 : 64
@@ -135,7 +155,7 @@ export function formFields(resource: Resource, model: Row, row?: Row, languages?
       field.validate = value => /^[1-9]\d*$/.test(String(value)) ? '' : t('error.FIELD_FORMAT_INVALID', { field: field.label })
     }
     if (['content','description','remark'].includes(key)) Object.assign(field, { kind: 'textarea', max: key === 'content' ? undefined : 500 })
-    if (['bizId','bizType'].includes(key)) field.max = 64
+    if (key === 'bizType') field.max = 64
     if (['value','defaultValue'].includes(key)) {
       const type = row?.valueType ?? model.valueType
       const secret = row?.isSecret ?? model.isSecret
@@ -167,6 +187,7 @@ export function formFields(resource: Resource, model: Row, row?: Row, languages?
     if (key === 'active' && (row?.isDefault || model.isDefault)) field.disabled = true
     if (key === 'status' && model.isDefault) field.disabled = true
     if (key === 'isDefault') field.disabled = row?.isDefault === true || (resource === 'storage-configs' && model.status !== 1) || (resource === 'languages' && !model.active)
+    if (field.disabled) field.required = false
     if (key === 'bucket') {
       field.required = model.provider !== 'LOCAL'
       field.max = 128

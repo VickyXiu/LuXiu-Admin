@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { RefreshRight } from '@element-plus/icons-vue'
-import { computed, ref, shallowRef, watch } from 'vue'
-import { ElButton, ElCheckbox, ElOption, ElTag } from 'element-plus'
+import { Button as TButton, Checkbox as TCheckbox, Tag as TTag } from 'tdesign-vue-next'
+import { RefreshIcon as RefreshRight } from 'tdesign-icons-vue-next'
+import { computed } from 'vue'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
+import { useLocalPagination } from '../../hooks/useLocalPagination'
+import ListPagination from '../../components/ListPagination.vue'
 import { useSessionStore } from '../identity/stores/sessionStore'
 import { t } from '../localization/messages'
-import { flatten } from '../directory/resources'
-import { collectPaginatedItems, displayError, request, type Row } from '../../utils/apiClient'
+import { useDirectoryChoices } from '../organization/useDirectoryChoices'
+import { displayError } from '../../utils/apiClient'
 import type { OpenGrant } from '../../types/v1.generated'
 import { policyLabel, targetField, type Endpoint } from './governance'
 
@@ -14,72 +17,63 @@ const props = defineProps<{ endpoints:Endpoint[]; scopes:string[]; readonly?:boo
 const grants = defineModel<OpenGrant[]>({required:true})
 const session = useSessionStore()
 const platform = !!session.tenant?.isPlatform
-const options = shallowRef<Row[]>([])
-const loading = ref(false)
-const error = ref('')
 const selected = computed(() => props.scopes.map(code => {
   const endpoint = props.endpoints.find(e => e.code === code)
   const grant = grants.value.find(g => g.code === code)
   return { code, endpoint, grant, field:endpoint && targetField(endpoint) }
 }))
+const { visible, pagination } = useLocalPagination(() => selected.value, [() => props.scopes])
 function restrict(code:string, field:'tenantIds'|'orgIds', active:boolean) {
   const others = grants.value.filter(item => item.code !== code)
   grants.value = active ? [...others, {code,[field]:[]}] : others
 }
-const canRead = platform ? ['platform.tenants.view','platform.tenants.manage'].some(session.allowed)
-  : ['dept.view','dept.manage','user.view','user.manage','role.manage'].some(session.allowed)
-async function load() {
-  if (!canRead || loading.value || props.readonly) return
-  loading.value = true
-  error.value = ''
-  try {
-    options.value = platform
-      ? (await collectPaginatedItems<Row>((page,pageSize) => request('/tenants',{query:{page,pageSize}}),
-          undefined,session.pagination.maxSize)).filter(row => !row.isPlatform)
-      : flatten(await request<Row[]>('/orgs/tree')).filter(row => row.status === 1)
-  } catch (e) { error.value = displayError(e as Error) }
-  finally { loading.value = false }
+const { canRead, options, loading, problem, reload } = useDirectoryChoices(platform ? 'tenant' : 'org',
+  () => selected.value.some(row => row.grant && row.field))
+const targetNames = computed(() => new Map(options.value.map(item => [item.value,item.label])))
+function grantNames(grant:OpenGrant) {
+  return (grant.tenantIds ?? grant.orgIds)?.map(id => targetNames.value.get(id) || '—').join(' · ') || '—'
 }
-watch(() => selected.value.some(row => row.grant && row.field), enabled => {
-  if (enabled && !options.value.length) void load()
-}, {immediate:true})
 </script>
 <template>
-  <div class="full-line">
-    <p v-if="!readonly" class="muted">{{ t('wave.scopeHint') }}</p>
+  <div class="full-line min-w-0">
+    <p v-if="!readonly" class="muted mb-3">{{ t('wave.scopeHint') }}</p>
     <p v-if="!selected.length">{{ t('openapi.noGrants') }}</p>
     <Transition name="form-feedback">
-      <p v-if="error" role="alert">{{ error }} <el-button :icon="RefreshRight" link type="primary" @click="load">{{ t('common.retry') }}</el-button></p>
+      <p v-if="problem" role="alert">{{ displayError(problem) }} <t-button theme="primary" variant="text" @click="reload()"><template #icon><RefreshRight /></template>{{ t('common.retry') }}</t-button></p>
     </Transition>
-    <article v-for="row in selected" :key="row.code">
-      <div>
-        <strong>{{ row.code }}</strong>
-        <el-tag size="small" :type="row.endpoint?.policy?.enabled && !row.endpoint.policy.maintenance ? 'success' : 'info'">{{ policyLabel(row.endpoint?.policy) }}</el-tag>
-        <div>{{ row.endpoint?.description }}</div>
-        <small>{{ row.endpoint?.method }} {{ row.endpoint?.path }}</small>
-      </div>
-      <div v-if="readonly">
-        <span v-if="row.grant">{{ t(row.grant.tenantIds ? 'openapi.tenantScope' : 'wave.orgRange') }} · {{ (row.grant.tenantIds || row.grant.orgIds)?.join(', ') }}</span>
-        <span v-else>{{ t('wave.allTargets') }}</span>
-      </div>
-      <div v-else-if="row.field">
-        <el-checkbox :model-value="!!row.grant" :disabled="pending" @change="restrict(row.code,row.field!,!!$event)">
-          {{ t(platform ? 'openapi.selectedTenants' : 'wave.orgRange') }}
-        </el-checkbox>
-        <AdaptiveSelect v-if="row.grant" v-model="row.grant[row.field]" multiple filterable collapse-tags collapse-tags-tooltip
-          :allow-create="!canRead || !!error" :multiple-limit="500" :loading="loading" :disabled="pending"
-          :placeholder="t(!canRead || error ? 'wave.idEntry' : 'form.pick')" :aria-label="row.code + ' ' + t('wave.limited')">
-          <el-option v-for="target in options" :key="target.id" :label="target.name + ' · ' + target.id" :value="target.id" />
-        </AdaptiveSelect>
-        <small v-else>{{ t('wave.allTargets') }}</small>
-      </div>
-      <span v-else>{{ t('wave.allTargets') }}</span>
-    </article>
+    <template v-if="selected.length">
+      <AdaptiveTable class="selected-interfaces" :data="visible" row-key="code" size="small" data-card-below="560">
+        <RecordColumn :title="t('openapi.endpoint')" min-width="180">
+          <template #default="{ row }">
+            <strong>{{ row.endpoint?.description?.trim() || '—' }}</strong>
+            <small class="block text-muted">{{ row.endpoint?.method }} {{ row.endpoint?.path }}</small>
+          </template>
+        </RecordColumn>
+        <RecordColumn :title="t('common.status')" min-width="104">
+          <template #default="{ row }">
+            <t-tag size="small" :theme="row.endpoint?.policy?.enabled && !row.endpoint.policy.maintenance ? 'success' : 'default'">{{ policyLabel(row.endpoint?.policy) }}</t-tag>
+          </template>
+        </RecordColumn>
+        <RecordColumn :title="t('integrations.scopes')" min-width="252" :ellipsis="false">
+          <template #default="{ row }">
+            <template v-if="readonly">
+              <span v-if="row.grant">{{ t(row.grant.tenantIds ? 'openapi.tenantScope' : 'wave.orgRange') }} · {{ grantNames(row.grant) }}</span>
+              <span v-else>{{ t('wave.allTargets') }}</span>
+            </template>
+            <div v-else-if="row.field" class="grid min-w-0 gap-1">
+              <t-checkbox :checked="!!row.grant" :disabled="pending || !canRead || !!problem || loading" @change="restrict(row.code,row.field,!!$event)">
+                {{ t(platform ? 'openapi.selectedTenants' : 'wave.orgRange') }}
+              </t-checkbox>
+              <AdaptiveSelect v-if="row.grant" v-model="row.grant[row.field]" multiple filterable collapse-tags collapse-tags-tooltip
+                :options="options" :multiple-limit="500" :loading="loading" :disabled="pending || !canRead || !!problem"
+                :placeholder="t('form.pick')" :aria-label="(row.endpoint?.description || '—') + ' ' + t('wave.limited')" />
+              <small v-else>{{ t('wave.allTargets') }}</small>
+            </div>
+            <span v-else>{{ t('wave.allTargets') }}</span>
+          </template>
+        </RecordColumn>
+      </AdaptiveTable>
+      <ListPagination v-bind="pagination" />
+    </template>
   </div>
 </template>
-<style scoped>
-article { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr)); gap:10px; padding:12px 0; border-top:1px solid var(--border); overflow-wrap:anywhere }
-article > div { min-width:0 }
-.el-tag { margin-inline-start:6px }
-small { display:block; color:var(--muted) }
-</style>

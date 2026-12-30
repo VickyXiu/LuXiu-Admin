@@ -1,6 +1,5 @@
 /** 组合式函数 --> 在当前浏览器内记住同一账号的表格列顺序和显隐。 */
 import { computed, shallowRef, watch, type Ref } from 'vue'
-import type { Realm } from '../utils/apiClient'
 import { useSessionStore } from '../modules/identity/stores/sessionStore'
 
 /** 页面从当前可见的字段中声明可调整的列，详情和导出由各自权限处理。 */
@@ -11,6 +10,7 @@ export interface TableColumn {
   width?: number
   minWidth?: number
   tooltip?: boolean
+  defaultHidden?: boolean
 }
 
 /** 单列的本地布局状态。存储中只保存列标识及显隐。 */
@@ -32,20 +32,17 @@ function readPreferences(key: string): ColumnPreference[] {
   }
 }
 
-/** 按身份域、账号、当前租户和页面隔离布局，同时按页面即时权限过滤保存的列。 */
+/** 按账号、当前租户和页面隔离布局，同时按页面即时权限过滤保存的列。 */
 export function useColumnPreferences(
-  realm: Realm | null,
   storagePrefix: string,
   page: Readonly<Ref<string>>,
   allowed: Readonly<Ref<readonly TableColumn[]>>,
 ) {
   const session = useSessionStore()
   const key = computed(() => {
-    if (!realm) return session.current?.userId && session.current.tenant?.id ? storagePrefix + JSON.stringify([session.current.userId, session.current.tenant.id, page.value]) : null
-    const account = session[realm]?.user?.id
-    const tenant = realm === 'p' ? null : session.t?.tenant?.id
-    if (account == null || (realm === 't' && tenant == null)) return null
-    return storagePrefix + JSON.stringify([realm, String(account), tenant == null ? null : String(tenant), page.value])
+    const account = session.current?.userId
+    const tenant = session.tenant?.id
+    return account && tenant ? storagePrefix + JSON.stringify([account, tenant, page.value]) : null
   })
   const stored = shallowRef<ColumnPreference[]>([])
   watch(key, (current) => {
@@ -63,7 +60,7 @@ export function useColumnPreferences(
       remaining.delete(item.id)
     }
     for (const column of remaining.values()) {
-      result.push({ ...column, visible: true })
+      result.push({ ...column, visible: !column.defaultHidden })
     }
     return result
   })

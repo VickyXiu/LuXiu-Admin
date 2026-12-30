@@ -1,12 +1,12 @@
 <script setup lang="ts">
+import { Button as TButton, Checkbox as TCheckbox, Switch as TSwitch } from 'tdesign-vue-next'
 import { computed, ref, watch } from 'vue'
-import { ElButton, ElCheckbox, ElSwitch } from 'element-plus'
-import { ArrowRight, CircleCheck, Remove, Search } from '@element-plus/icons-vue'
+import { ChevronRightIcon as ArrowRight, CheckCircleIcon as CircleCheck, MinusCircleIcon as Remove, SearchIcon as Search } from 'tdesign-icons-vue-next'
 import ClearableInput from '../../components/ClearableInput.vue'
 import TreeExpansionActions from '../../components/TreeExpansionActions.vue'
 import { branchKeys, filterBranches, toggleBranch, useTreeExpansion } from '../../components/facetTree'
 import type { Menu } from '../identity/stores/sessionStore'
-import { t, listSeparator } from '../localization/messages'
+import { t } from '../localization/messages'
 import { menuTitle } from '../../layout/contextMenu'
 import MenuTypeBadge from './MenuTypeBadge.vue'
 
@@ -82,20 +82,20 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
 }
 </script>
 <template>
-  <section class="menu-choices" :aria-label="t('space.menuIds')">
-    <div class="choice-toolbar">
+  <section class="menu-choices grid grid-cols-1 gap-3" :aria-label="t('space.menuIds')">
+    <div class="choice-toolbar flex flex-wrap items-center gap-x-4 gap-y-2">
       <strong aria-live="polite">{{ t('platform.selected',{ count:selected.length }) }}</strong>
       <TreeExpansionActions v-model="active" :branches="branches" />
-      <div class="code-toggle">
+      <div class="code-toggle flex flex-wrap items-center gap-2">
         <span>{{ t('permissions.showCodes') }}</span>
-        <el-switch v-model="showCodes" :aria-label="t('permissions.showCodes')" />
+        <t-switch role="switch" :aria-checked="!!showCodes" v-model="showCodes" :aria-label="t('permissions.showCodes')" />
       </div>
       <ClearableInput v-model="keyword" class="choice-search" :prefix-icon="Search"
         :placeholder="t('roles.searchPermissions')" :aria-label="t('roles.searchPermissions')" @keydown.enter.prevent />
     </div>
     <Transition name="form-feedback">
       <div v-if="missing.length" class="missing" role="alert">
-        {{ t('roles.unavailable') }} · {{ missing.join(listSeparator()) }}
+        {{ t('roles.unavailable') }} · {{ missing.length }}
       </div>
     </Transition>
     <div class="choices" role="table" :aria-label="t('space.menuIds')">
@@ -116,7 +116,7 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
               <ArrowRight />
             </button>
             <span v-else class="branch" aria-hidden="true" />
-            <el-checkbox :model-value="item.menuType === 'GROUP' ? count === total : checked.has(item.id)"
+            <t-checkbox :model-value="item.menuType === 'GROUP' ? count === total : checked.has(item.id)"
               :indeterminate="item.menuType === 'GROUP' && count > 0 && count < total"
               :disabled="disabled || (!!search && item.menuType === 'GROUP')"
               :data-menu-id="item.id" @change="toggle(item, !!$event)">
@@ -125,13 +125,13 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
                 <span>{{ menuTitle(item) }} <small v-if="item.adminOnly">{{ t('permissions.adminOnly') }}</small></span>
                 <code v-if="showCodes" dir="ltr">{{ item.permissionCode || item.code }}</code>
               </span>
-            </el-checkbox>
+            </t-checkbox>
             <span v-if="total > 1" class="count">{{ count }}/{{ total }}</span>
           </div>
           <div v-if="item.menuType !== 'GROUP'" class="action-cell" role="cell">
             <template v-if="actions.length">
-              <div class="pills">
-                <el-checkbox v-for="action in actions" :key="action.id" :data-menu-id="action.id"
+              <div class="pills flex min-w-0 flex-1 flex-wrap gap-2">
+                <t-checkbox v-for="action in actions" :key="action.id" :data-menu-id="action.id"
                   class="action-pill" :disabled="disabled" :model-value="checked.has(action.id)"
                   @change="toggle(action, !!$event)">
                   <MenuTypeBadge type="BUTTON" :selected="checked.has(action.id)" />
@@ -139,13 +139,13 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
                     <span>{{ menuTitle(action) }} <small v-if="action.adminOnly">{{ t('permissions.adminOnly') }}</small></span>
                     <code v-if="showCodes" dir="ltr">{{ action.permissionCode || action.code }}</code>
                   </span>
-                </el-checkbox>
+                </t-checkbox>
               </div>
-              <el-button class="row-batch" text size="small" :icon="allActions ? Remove : CircleCheck"
+              <t-button theme="default" variant="text" class="row-batch" size="small"
                 :disabled="disabled" :aria-label="menuTitle(item) + ' · ' + t(allActions ? 'permissions.clearButtons' : 'permissions.selectButtons')"
-                @click="toggle(item, !allActions, actions)">
+                @click="toggle(item, !allActions, actions)"><template #icon><component :is="allActions ? Remove : CircleCheck" /></template>
                 {{ t(allActions ? 'permissions.clearButtons' : 'permissions.selectButtons') }}
-              </el-button>
+              </t-button>
             </template>
             <span v-else class="access-only">{{ t('permissions.noButtons') }}</span>
           </div>
@@ -158,57 +158,54 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
 <style scoped>
 .menu-choices {
   container-type: inline-size;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
   color: var(--ink);
   font-size: 13px;
   font-weight: 400;
   --sky-text: color-mix(in srgb, var(--menu-button-sky) 74%, var(--ink));
 }
 :root[data-mode="dark"] .menu-choices { --sky-text: color-mix(in srgb, var(--menu-button-sky) 48%, white); }
-.choice-toolbar, .code-toggle { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
-.choice-toolbar strong { color: var(--accent); font-weight: 650; font-variant-numeric: tabular-nums; }
-.code-toggle { margin-inline-start: auto; gap: 7px; color: var(--text); }
-.choice-search.el-input { flex: 0 1 290px; min-width: 0; }
+.choice-toolbar strong { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.code-toggle { margin-inline-start: auto; color: var(--text); }
+.choice-search.t-input__wrap { flex: 0 1 290px; min-width: 0; }
 .missing { color: var(--bad); overflow-wrap: anywhere; }
 .choices {
   max-height: min(52dvh, 540px);
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--panel);
 }
+.page-dialog .choices { max-height: none; overflow: visible; }
 .matrix-row { display: grid; grid-template-columns: minmax(260px, 33%) minmax(0, 1fr); }
 .matrix-row + .matrix-row { border-block-start: 1px solid var(--hair); }
-.matrix-row > div { display: flex; min-width: 0; align-items: center; padding: calc(10px + var(--density-step)) 12px; }
+.matrix-row > div { display: flex; min-width: 0; align-items: center; padding: calc(12px + var(--density-step)) 12px; }
 .matrix-row > div + div { border-inline-start: 1px solid var(--hair); }
 .matrix-header { position: sticky; top: 0; z-index: 2; background: var(--sub); color: var(--text); font-weight: 600; box-shadow: 0 1px var(--border); }
 .matrix-header > div { padding-block: 8px; }
 .group { background: color-mix(in srgb, var(--accent) 4%, var(--panel)); }
-.group > .node { grid-column: 1/-1; padding-block: 7px; }
-.matrix-row > .node { padding-inline-start: calc(5px + var(--depth) * 12px); gap: 4px; }
-.branch { display: grid; place-items: center; flex: 0 0 24px; height: 26px; color: var(--muted); border-radius: 6px; }
+.group > .node { grid-column: 1/-1; padding-block: 8px; }
+.matrix-row > .node { padding-inline-start: calc(4px + var(--depth) * 12px); gap: 4px; }
+.branch { display: grid; place-items: center; flex: 0 0 24px; height: 28px; color: var(--muted); border-radius: 6px; }
 button.branch:hover { background: var(--hover); color: var(--accent); }
-.branch svg { width: 14px; height: 14px; transition: transform var(--motion-fold) var(--ease-standard); }
+.branch svg { width: 16px; height: 16px; transition: transform var(--motion-fold) var(--ease-standard); }
 [dir=rtl] .branch svg { transform: rotate(180deg); }
 .branch[aria-expanded=true] svg { transform: rotate(90deg); }
-.count { margin-inline-start: auto; padding-inline-start: 3px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.choices .el-checkbox { max-width: 100%; min-width: 0; height: auto; min-height: 30px; margin: 0; white-space: normal; }
-.choices :deep(.el-checkbox__label) {
+.count { margin-inline-start: auto; padding-inline-start: 4px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.choices .t-checkbox { max-width: 100%; min-width: 0; height: auto; min-height: 32px; margin: 0; white-space: normal; }
+.choices :deep(.t-checkbox__label) {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
-  padding-inline-start: 7px;
+  padding-inline-start: 8px;
 }
-.node :deep(.el-checkbox__label) { flex-wrap: wrap; row-gap: 3px; }
+.node :deep(.t-checkbox__label) { flex-wrap: wrap; row-gap: 4px; }
 .node .choice-text { min-width: min(76px, 100%); }
 .choice-text {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -217,43 +214,43 @@ button.branch:hover { background: var(--hover); color: var(--accent); }
   line-height: 1.4;
   font-weight: 500;
 }
-.group .choice-text { font-weight: 650; }
+.group .choice-text { font-weight: 600; }
 .choice-text small { color: var(--warning); font-size: 12px; font-weight: 500; }
 .choice-text code { text-align: start; color: var(--muted); font: 12px/1.35 ui-monospace, Consolas, monospace; }
 .action-cell { gap: 8px; }
-.pills { display: flex; flex: 1; flex-wrap: wrap; min-width: 0; gap: 7px; }
 .choices .action-pill {
-  padding: 6px 14px;
+  padding: 4px 12px;
   border: 1px solid var(--border);
   border-radius: 24px;
   background: var(--panel);
   --action: var(--menu-button-sky);
   --lx-accent-border: var(--menu-button-sky);
   --lx-accent-ink: var(--menu-button-ink);
-  --el-checkbox-input-border-color-hover: var(--menu-button-sky);
+  --td-brand-color: var(--menu-button-sky);
+  --td-brand-color-hover: var(--menu-button-sky);
 }
-.action-pill:not(.is-disabled):hover, .action-pill:focus-within { border-color: var(--menu-button-sky); }
-.action-pill.is-checked {
+.action-pill:not(.t-is-disabled):hover, .action-pill:focus-within { border-color: var(--menu-button-sky); }
+.action-pill.t-is-checked {
   background: color-mix(in srgb, var(--menu-button-sky) 8%, var(--panel));
   border-color: color-mix(in srgb, var(--menu-button-sky) 74%, var(--panel));
 }
-.action-pill.is-checked .choice-text { color: var(--sky-text); font-weight: 600; }
-.action-cell .row-batch { margin: 0; padding-inline: 5px; min-height: 30px; }
+.action-pill.t-is-checked .choice-text { color: var(--sky-text); font-weight: 600; }
+.action-cell .row-batch { margin: 0; padding-inline: 4px; min-height: 32px; }
 .row-batch:not(:disabled) { color: var(--sky-text); }
 .access-only, .empty { color: var(--muted); }
 .empty { padding: 32px 12px; text-align: center; }
 @container (max-width: 850px) {
-  .choice-search.el-input { flex-basis: 100%; }
+  .choice-search.t-input__wrap { flex-basis: 100%; }
 }
 @container (max-width: 640px) {
-  .choice-toolbar { justify-content: space-between; gap: 6px 10px; }
+  .choice-toolbar { justify-content: space-between; gap: 8px 12px; }
   .code-toggle { order: 1; margin-inline-start: 0; }
   .choice-toolbar :deep(.tree-expansion) { order: 2; }
-  .choice-search.el-input { order: 3; }
+  .choice-search.t-input__wrap { order: 3; }
   .matrix-row { grid-template-columns: minmax(0, 1fr); }
   .matrix-header { display: flex; justify-content: space-between; }
   .matrix-row > div + div { border: 0; }
-  .matrix-row > .node { padding-inline-start: calc(4px + var(--depth) * 6px); }
+  .matrix-row > .node { padding-inline-start: calc(4px + var(--depth) * 8px); }
   span.branch { display: none; }
   .matrix-row:not(.group) > .node { padding-inline-start: 12px; }
   .matrix-row > .action-cell { flex-direction: column; align-items: stretch; padding-block-start: 0; }

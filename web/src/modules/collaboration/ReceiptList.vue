@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { Close } from '@element-plus/icons-vue'
+import { Button as TButton } from 'tdesign-vue-next'
+import { CloseIcon as Close } from 'tdesign-icons-vue-next'
 import { onMounted, ref } from 'vue'
-import { ElButton, ElTableColumn } from 'element-plus'
 import { PageDialog } from '../../components/PageOverlays'
-import AdaptiveTable from '../../components/AdaptiveTable'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import ListPagination from '../../components/ListPagination.vue'
 import ListQueryError from '../../components/ListQueryError.vue'
 import { useSessionStore } from '../identity/stores/sessionStore'
@@ -35,14 +35,14 @@ onMounted(read)
     <template v-else-if="data && !error">
       <ReceiptSummary :counts="data" />
       <AdaptiveTable :data="data.items" data-card-below="540" :empty-text="t('common.noRecords')">
-        <el-table-column prop="userName" :label="t('space.realName')" />
-        <el-table-column prop="orgName" :label="t('accounts.department')" />
-        <el-table-column :label="t('notice.recordedAt')" min-width="170">
+        <RecordColumn col-key="userName" :title="t('space.realName')" />
+        <RecordColumn col-key="orgName" :title="t('accounts.department')" />
+        <RecordColumn :title="t('notice.recordedAt')" min-width="170">
           <template #default="{ row }">{{ dateTime(row.confirmedAt) }}</template>
-        </el-table-column>
+        </RecordColumn>
       </AdaptiveTable>
       <ListPagination :total="data.total" :page="page" :size="data.pageSize ?? size ?? session.pagination.defaultSize" @change="read" @size="size = $event; read(1)" />
     </template>
-    <template #footer><el-button :icon="Close" @click="$emit('close')">{{ t('common.close') }}</el-button></template>
+    <template #footer><t-button theme="default" variant="outline" @click="$emit('close')"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
   </PageDialog>
 </template>

@@ -1,9 +1,10 @@
+import * as dialogs from '../src/components/confirmAction'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
+import { setupOaSession } from './oaSession'
 import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import { ElButton, ElDatePicker, ElMessageBox, ElMessage } from 'element-plus'
-import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
+import { Button as TButton, DatePicker as TDatePicker, MessagePlugin } from 'tdesign-vue-next'
+import { useSessionStore } from '../src/modules/identity/stores/sessionStore'
 import { localeState, t } from '../src/modules/localization/messages'
 import { resetQueries } from '../src/utils/queryClient'
 import { request, saveBlob } from '../src/utils/apiClient'
@@ -27,23 +28,21 @@ const task={id:'2',assigneeId:'10',assigneeName:'April',version:8,nodeName:'Revi
 const instance={id:'1',title:'Travel',status:'RUNNING',version:3}
 const detail={instance,tasks:[task],flowGraph:{nodes:[{name:'Review',key:'review',type:'APPROVAL'}]}}
 const page=(items:unknown[])=>({items,total:items.length,pageSize:10,page:1})
-const button=(view:ReturnType<typeof mount>,key:string)=>view.findAllComponents(ElButton).find(item=>item.text()===t(key))!
+const button=(view:ReturnType<typeof mount>,key:string)=>view.findAllComponents(TButton).find(item=>item.text()===t(key))!
 enableAutoUnmount(afterEach)
 beforeEach(()=>{
   resetQueries()
   vi.clearAllMocks()
   api.mockReset()
-  setActivePinia(createPinia())
-  const session=useSessionStore()
-  session.current={userId:'10',originTenantId:'8',tenant:{id:'8'}} as Identity
+  const session = setupOaSession()
   session.allowed=permission=>permission==='oa.monitor'
-  vi.spyOn(ElMessage,'success').mockImplementation(()=>({close:vi.fn()}))
+  vi.spyOn(MessagePlugin, 'success')
 })
 afterEach(()=>vi.restoreAllMocks())
 
 it.each(['force-transfer','terminate','jump'])('requires a reason, a second confirmation and the instance version for %s',async op=>{
   api.mockImplementation(async key=>key.endsWith('options')?page([{id:'10',name:'April'},{id:'21',name:'Ellie'}]):{})
-  const confirm=vi.spyOn(ElMessageBox,'confirm').mockRejectedValueOnce('cancel').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  const confirm=vi.spyOn(dialogs, 'confirmAction').mockRejectedValueOnce('cancel').mockResolvedValue(undefined)
   const view=mount(Intervention,{global,props:{detail,stale:false}})
   const submit=button(view,'form.confirm')
   expect(submit.props('disabled')).toBe(true)
@@ -52,7 +51,7 @@ it.each(['force-transfer','terminate','jump'])('requires a reason, a second conf
   if (op==='force-transfer') {
     await flushPromises()
     expect(api).toHaveBeenCalledWith('/oa/definitions/options',expect.objectContaining({query:expect.objectContaining({kind:'APPROVER'})}))
-    view.findAllComponents(AdaptiveSelect).at(-1)!.vm.$emit('update:modelValue','2')
+    view.findAllComponents(AdaptiveSelect).find(item=>item.props('ariaLabel')===t('oa.task'))!.vm.$emit('update:modelValue','2')
     await nextTick()
     expect(view.getComponent(OaPicker).props('exclude')).toEqual(['10'])
     view.getComponent(OaPicker).vm.$emit('update:modelValue','21')
@@ -85,10 +84,11 @@ it('does not intervene after completion and does not widen a missing monitor per
   expect(api).not.toHaveBeenCalled()
 })
 it('scopes delivery attempts to the selected request and filters the server page by status',async()=>{
+  useSessionStore().dicts.oa_hook_event=[{value:'TIMEOUT',label:'Custom timeout label'}]
   api.mockResolvedValue(page([{id:'12',status:'DELIVERED',eventType:'TIMEOUT',attempts:1,history:[{result:'200'}]}]))
   const view=mount(Deliveries,{props:{instanceId:'2',definitionId:'7'},global})
   await flushPromises()
-  expect(view.text()).toContain(t('oa.event.TIMEOUT'))
+  expect(view.text()).toContain('Custom timeout label')
   expect(view.text()).toContain(t('oa.delivery.DELIVERED'))
   expect(view.text()).toContain(t('openapi.httpStatus')+' 200')
   const filter=view.getComponent(AdaptiveSelect)
@@ -138,7 +138,7 @@ it('charts outcomes and timeouts and exports exactly the selected historical pro
   expect(bars({}).series[0].data).toEqual([13])
   expect(bars({}).yAxis.data).toEqual(['Review\nFinance'])
   view.getComponent(OaPicker).vm.$emit('update:modelValue','6')
-  const [from,to]=view.findAllComponents(ElDatePicker)
+  const [from,to]=view.findAllComponents(TDatePicker)
   const start=new Date('2026-01-01T01:00:00+08:00')
   const end=new Date('2026-01-23T00:00:00+08:00')
   from.vm.$emit('update:modelValue',start)

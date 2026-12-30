@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { Check, Close, Refresh, Switch } from '@element-plus/icons-vue'
+import { Button as TButton, Option as TOption, Textarea as TTextarea, MessagePlugin } from 'tdesign-vue-next'
+import { vNativeField } from '../../../components/nativeField'
+import AdaptiveSelect from '../../../components/AdaptiveSelect'
+import SysDict from '../../../components/SysDict.vue'
+import { CheckIcon as Check, CloseIcon as Close, RefreshIcon as Refresh, SwapIcon as Switch } from 'tdesign-icons-vue-next'
 import { onMounted, ref } from 'vue'
-import { ElButton, ElInput, ElMessage, ElOption, ElSelect } from 'element-plus'
 import { PageDialog } from '../../../components/PageOverlays'
 import { usePageGuard } from '../../../hooks/workspaceState'
 import { confirmFormClose } from '../../../hooks/useUnsavedForm'
 import { useRequestError } from '../../../hooks/useRequestError'
 import { ApiError, request } from '../../../utils/apiClient'
-import { dateTime, fileSize } from '../../../utils/displayFormatters'
+import { dateTime, fileSize, relationName } from '../../../utils/displayFormatters'
 import { useSessionStore } from '../../identity/stores/sessionStore'
 import { t } from '../../localization/messages'
 import type { FileMetadata,FileObject,FileTransfer,TransferOptions } from '../../../types/v1.generated'
@@ -58,8 +61,8 @@ async function save() {
   const {version} = record.value
   const {ownerUserId,orgId} = target.value
   const tags = [...new Set(form.value.tags.map(tag=>tag.trim()))]
-  if (props.transfer && [ownerUserId,orgId].some(id=>id && !/^[1-9]\d{0,18}$/.test(id))) return ElMessage.warning(t('error.FILE_TRANSFER_INVALID'))
-  if (!props.transfer && (tags.length>30 || tags.some(tag=>!tag || tag.length>40))) return ElMessage.warning(t('wave.tagHint'))
+  if (props.transfer && [ownerUserId,orgId].some(id=>id && !/^[1-9]\d{0,18}$/.test(id))) return MessagePlugin.warning(t('error.FILE_TRANSFER_INVALID'))
+  if (!props.transfer && (tags.length>30 || tags.some(tag=>!tag || tag.length>40))) return MessagePlugin.warning(t('wave.tagHint'))
   const body:FileTransfer|FileMetadata = props.transfer
     ? {version,ownerUserId:ownerUserId || undefined,orgId:orgId || undefined}
     : {version,tags,description:form.value.description.trim(),visibility:form.value.visibility || undefined}
@@ -78,59 +81,53 @@ async function save() {
   <PageDialog :model-value="true" :title="t(transfer?'files.transferTitle':'common.detail')" width="min(700px,94vw)" :before-close="close">
     <div v-if="record" class="details">
       <strong>{{ record.originalName }} · {{ fileSize(record.sizeBytes!) }}</strong>
-      <p>{{ t('file.id') }} · <span class="mono">{{ record.id }}</span></p>
-      <p>{{ t('wave.ownerUserId') }} · {{ record.ownerUserId || record.createdBy }}　{{ t('wave.orgId') }} · {{ record.orgId || '—' }}</p>
       <template v-if="transfer">
         <p>{{ t('wave.transferHint') }}</p>
         <template v-if="options">
           <label>{{ t('wave.ownerUserId') }}
-            <el-select v-model="target.ownerUserId" filterable clearable :disabled="busy">
-              <el-option v-for="user in options.users" :key="user.id" :value="user.id!" :label="[user.name,user.username,user.id].filter(Boolean).join(' · ')" />
-            </el-select>
+            <AdaptiveSelect v-model="target.ownerUserId" filterable clearable :disabled="busy">
+              <t-option v-for="user in options.users" :key="user.id" :value="user.id!" :label="[relationName(user.id,user.name),relationName(user.id,user.username)].filter(Boolean).join(' · ') || '—'" />
+            </AdaptiveSelect>
           </label>
           <label>{{ t('wave.orgId') }}
-            <el-select v-model="target.orgId" filterable clearable :disabled="busy">
-              <el-option v-for="org in options.orgs" :key="org.id" :value="org.id!" :label="org.name+' · '+org.id" />
-            </el-select>
+            <AdaptiveSelect v-model="target.orgId" filterable clearable :disabled="busy">
+              <t-option v-for="org in options.orgs" :key="org.id" :value="org.id!" :label="relationName(org.id,org.name) || '—'" />
+            </AdaptiveSelect>
           </label>
         </template>
-        <template v-else>
-          <small>{{ t('wave.transferId') }}</small>
-          <label>{{ t('wave.ownerUserId') }}<el-input v-model.trim="target.ownerUserId" maxlength="19" :disabled="busy" /></label>
-          <label>{{ t('wave.orgId') }}<el-input v-model.trim="target.orgId" maxlength="19" :disabled="busy" /></label>
-        </template>
+        <small class="muted text-xs" v-else>{{ t('wave.transferId') }}</small>
       </template>
       <template v-else>
-        <p>{{ record.contentType }} · {{ t('files.uploader') }} {{ record.createdByName || record.createdBy }} · {{ dateTime(record.createdAt) }}</p>
-        <p>{{ t('settings.bizType') }} · {{ record.bizType || '—' }}　{{ t('settings.bizId') }} · {{ record.bizId || '—' }}</p>
-        <small>{{ t('settings.hash') }} · {{ record.sha256 }}</small>
-        <label>{{ t('wave.description') }}<el-input v-model="form.description" type="textarea" maxlength="500" :disabled="busy || !canWrite" /></label>
+        <p>{{ record.contentType }} · {{ t('files.uploader') }} {{ relationName(record.createdBy,record.createdByName) || '—' }} · {{ dateTime(record.createdAt) }}</p>
+        <small class="muted text-xs">{{ t('settings.hash') }} · {{ record.sha256 }}</small>
+        <label>{{ t('wave.description') }}<t-textarea v-native-field v-model="form.description" :maxlength="500" :disabled="busy || !canWrite" /></label>
         <label>{{ t('wave.tags') }}
-          <el-select v-model="form.tags" multiple allow-create filterable default-first-option :multiple-limit="30" :disabled="busy || !canWrite">
-            <el-option v-for="tag in record.tags" :key="tag" :value="tag" :label="tag" />
-          </el-select>
-          <small v-if="canWrite">{{ t('wave.tagHint') }}</small>
+          <AdaptiveSelect v-model="form.tags" multiple allow-create filterable :multiple-limit="30" :disabled="busy || !canWrite">
+            <t-option v-for="tag in record.tags" :key="tag" :value="tag" :label="tag" />
+          </AdaptiveSelect>
+          <small class="muted text-xs" v-if="canWrite">{{ t('wave.tagHint') }}</small>
         </label>
         <label>{{ t('wave.visibility') }}
-          <el-select v-model="form.visibility" :disabled="busy || !canWrite">
-            <el-option v-for="code in ['SCOPE','ORG','PRIVATE']" :key="code" :value="code" :label="t('wave.'+code)" />
-          </el-select>
+          <SysDict mode="select" code="file_visibility" v-model="form.visibility" :disabled="busy || !canWrite" />
         </label>
-        <div v-if="downloadable">
-          <small v-if="!record.canPreview">{{ t('wave.downloadInstead') }}</small>
+        <div v-if="downloadable" class="file-actions flex flex-wrap items-center gap-2">
+          <small class="muted text-xs" v-if="!record.canPreview">{{ t('wave.downloadInstead') }}</small>
           <FileAccess :path="path" :name="record.originalName!" :can-preview="record.canPreview" />
         </div>
       </template>
     </div>
     <p v-else-if="busy">{{ t('common.loading') }}</p>
     <template #footer>
-      <el-button :icon="Close" :disabled="busy" @click="close">{{ t('common.close') }}</el-button>
-      <el-button :icon="Refresh" v-if="stale || !record" :loading="busy" @click="load">{{ t('common.refresh') }}</el-button>
-      <el-button :icon="transfer ? Switch : Check" v-else-if="canWrite" type="primary" :loading="busy" :disabled="!dirty()" @click="save">{{ t(transfer?'files.transfer':'common.save') }}</el-button>
+      <t-button theme="default" variant="outline" :disabled="busy" @click="close"><template #icon><Close /></template>{{ t('common.close') }}</t-button>
+      <t-button theme="default" variant="outline" v-if="stale || !record" :loading="busy" @click="load"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>
+      <t-button theme="primary" v-else-if="canWrite" :loading="busy" :disabled="!dirty()" @click="save"><template #icon><component :is="transfer ? Switch : Check" /></template>{{ t(transfer?'files.transfer':'common.save') }}</t-button>
     </template>
   </PageDialog>
 </template>
 <style scoped>
-.details {display:grid; gap:10px; overflow-wrap:anywhere; grid-template-columns:minmax(0,1fr)}
-.details label {display:grid; gap:5px; min-width:0}
+.details {display:grid; gap:12px; overflow-wrap:anywhere; grid-template-columns:minmax(0,1fr)}
+.details label {display:grid; gap:8px; min-width:0}
+.file-actions :deep(.t-button) { padding-inline:8px; margin:0 }
+.file-actions { margin-inline-start:-8px }
+.file-actions small { flex-basis:100%; padding-inline-start:8px }
 </style>

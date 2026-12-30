@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ArrowLeft } from '@element-plus/icons-vue'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { ChevronLeftIcon as ArrowLeft } from 'tdesign-icons-vue-next'
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import { useSessionStore } from '../stores/sessionStore'
 import { consume } from '../oauth'
 import { displayError, request } from '../../../utils/apiClient'
@@ -28,7 +28,7 @@ onMounted(async()=>{
     if (pending.bind) {
       const result=await request<CallbackResult>(url,{method:'POST',body:{code,state},signal})
       if (!result.bound) { error.value=t('authx.invalid'); return }
-      ElMessage.success(t('authx.bound'))
+      MessagePlugin.success(t('authx.bound'))
       await router.replace('/account')
     } else {
       const user=await session.externalLogin(url,{code,state},signal)

@@ -56,6 +56,7 @@ function apply(next: LoginAppearance) {
   const { theme, mode } = next
   root.dataset.theme = theme
   root.dataset.mode = mode
+  root.setAttribute('theme-mode',mode)
   const colors = palette[theme][mode]
   for (const [index, name] of accentProperties.entries()) {
     root.style.setProperty('--lx-' + name, colors[index])

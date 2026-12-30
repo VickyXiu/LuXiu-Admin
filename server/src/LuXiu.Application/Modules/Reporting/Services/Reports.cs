@@ -23,7 +23,6 @@ public sealed partial class Reports(Database db, Access access, Users users, Org
     {
         if (english && row.BuiltIn && row.Code == ReportDatasetSeed.Staff)
         {
-            if (row.Name == "组织人员汇总") row.Name = "Organization staffing summary";
             if (row.Description == "按组织汇总可见账号与在职人员")
                 row.Description = "Visible accounts and active employees by organization";
         }
@@ -38,7 +37,11 @@ public sealed partial class Reports(Database db, Access access, Users users, Org
         var page = q.Read(Main.Rows<ReportDataset>().WhereIF(q.Text != "", d => d.Name.Contains(q.Text) || d.Code.Contains(q.Text))
             .WhereIF(q.Status.HasValue, d => d.Status == q.Status));
         Populate(page.Items);
-        foreach (var row in page.Items) Display(row, english);
+        foreach (var row in page.Items)
+        {
+            row.SourceType = ReportFields.Source(row);
+            Display(row, english);
+        }
         return page;
     }
 
@@ -58,6 +61,8 @@ public sealed partial class Reports(Database db, Access access, Users users, Org
         row.Code = Key(input.Code);
         row.Name = Required(input.Name, 100);
         row.SourceType = Required(input.SourceType, 32);
+        if (!ReportFields.Names.ContainsKey(row.SourceType)) throw new Fault(ErrorCodes.DatasetSourceUnsupported);
+        if (row.BuiltIn && row.SourceType != row.Code) throw new Fault(ErrorCodes.DatasetProtected);
         row.Description = Optional(input.Description, 500);
         row.ColumnsJson = Documents.Validate(input.ColumnsJson ?? throw new Fault(ErrorCodes.FieldRequired, ("field", "columnsJson")), "columnsJson");
         row.Status = Status(input.Status);
@@ -102,7 +107,7 @@ public sealed partial class Reports(Database db, Access access, Users users, Org
     {
         var tenant = access.Tenant.Id;
         var ids = Grants().Where(g => g.TenantId == tenant).Select(g => g.DatasetId).ToList();
-        var sources = ReportFields.Names.Keys.Append(ReportDatasetSeed.Staff)
+        var sources = ReportFields.Names.Keys
             .Where(k => access.Permissions.Contains(ReportFields.Permission(k))).ToArray();
         return Main.Rows<ReportDataset>().Where(d => d.Status == 1 &&
             (!d.GrantConfigured || ids.Contains(d.Id)) &&
@@ -112,12 +117,31 @@ public sealed partial class Reports(Database db, Access access, Users users, Org
     private ReportDataset Check(long id) => Available().First(d => d.Id == id)
         ?? throw new Fault(ErrorCodes.DatasetUnavailable);
 
-    /// <summary>获取可见数据集和组织。</summary>
-    public ReportOptions Options(bool english) => new(
-        Available().OrderBy(d => d.Id).ToList().Select(d => Display(d, english)).Select(d => new DatasetOption(d.Id, d.Code, d.Name, d.Description,
-            ReportFields.Source(d), ReportFields.Keys(ReportFields.Source(d)).Select(k => ReportFields.Describe(k, english)).ToArray(),
-            ReportFields.Metrics(ReportFields.Source(d)))).ToList(),
-        organizations.Visible("report.view").OrderBy(o => o.SortNo).ToList().Select(o => new ReportOrg(o.Id, o.ParentId, o.Name)).ToList());
+    /// <summary>支持的报表来源和字段，不包含租户数据集、授权或组织信息。</summary>
+    public static ReportSourceOption[] Sources(bool english) => ReportFields.Names
+        .Select(pair => new ReportSourceOption(pair.Key, english ? pair.Value.En : pair.Value.Zh,
+            ReportFields.Keys(pair.Key).Select(k => ReportFields.Describe(k, english)).ToArray())).ToArray();
+
+    /// <summary>获取可见数据集、组织与来源。</summary>
+    public ReportOptions Options(string language)
+    {
+        var english = RequestLanguage.IsEnglish(language);
+        var sources = Sources(english);
+        var fields = sources.ToDictionary(s => s.Value, s => s.Fields);
+        var available = Available().OrderBy(d => d.Id).ToList();
+        var codes = available.Select(ReportFields.Source).Distinct()
+            .SelectMany(source => ReportFields.FilterKeys(source).Select(key => ReportFields.FilterDictionary(source, key)))
+            .OfType<string>().Distinct().ToArray();
+        var catalog = codes.Length == 0 ? new Dictionary<string, DictItem[]>() : dictionaries.Localized(language, codes);
+        var datasets = available.Select(d => Display(d, english)).Select(d =>
+        {
+            var source = ReportFields.Source(d);
+            return new DatasetOption(d.Id, d.Code, d.Name, d.Description, source, fields[source],
+                ReportFields.Metrics(source), ReportFields.Filters(source, english, catalog));
+        }).ToList();
+        return new(datasets, organizations.Visible("report.view").OrderBy(o => o.SortNo).ToList()
+            .Select(o => new ReportOrg(o.Id, o.ParentId, o.Name)).ToList(), sources);
+    }
 
     /// <summary>分页查询报表定义。</summary>
     public Page<ReportDefinition> List(Query q)

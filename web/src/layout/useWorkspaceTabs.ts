@@ -1,6 +1,7 @@
+import { MessagePlugin } from 'tdesign-vue-next'
+import { confirmAction } from '../components/confirmAction'
 import { computed, nextTick, ref, reactive, shallowReactive, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
 import { useSessionStore } from '../modules/identity/stores/sessionStore'
 import { t } from '../modules/localization/locale'
 import { confirmFormClose, useBeforeUnload } from '../hooks/useUnsavedForm'
@@ -31,7 +32,7 @@ export function tabLabel(route: RouteLocationNormalizedLoaded, item?: MenuNode) 
   if (item) return item.label
   const title = pageTitle(route.meta)
   const key = route.params.id ?? route.params.code
-  return key ? title + ' · ' + String(key) : title
+  return key && !/^\d+$/.test(String(key).trim()) ? title + ' · ' + String(key) : title
 }
 
 /** 菜单禁用条件与实际执行共用同一份范围。固定页签可以刷新但不会被批量关闭。 */
@@ -70,7 +71,7 @@ export function useWorkspaceTabs(findMenu?: (path: string) => MenuNode | undefin
 
   async function confirm(discard: WorkspaceTab[] = tabs) {
     if (discard.some(tabPending)) {
-      ElMessage.info(t('workspace.saving'))
+      MessagePlugin.info(t('workspace.saving'))
       return false
     }
     return confirmFormClose(discard.some(tabDirty), false)
@@ -212,7 +213,7 @@ export function useWorkspaceTabs(findMenu?: (path: string) => MenuNode | undefin
   onBeforeRouteUpdate(async to => {
     // 一次性凭据只能在发起页当场交付。普通保存/读取仍可正常切换标签。
     if (scope.value && current.value && [...current.value.state.guards].some(guard => guard.delivering?.())) {
-      ElMessage.info(t('workspace.delivering'))
+      MessagePlugin.info(t('workspace.delivering'))
       return false
     }
     const existing = tabs.find(item => keyOf(item.route.path) === keyOf(to.path))
@@ -222,13 +223,11 @@ export function useWorkspaceTabs(findMenu?: (path: string) => MenuNode | undefin
       if (!await confirm([owner])) return false
     } else if (owner && existing !== owner && !processing && tabDirty(owner)) {
       if (tabPending(owner)) {
-        ElMessage.info(t('workspace.saving'))
+        MessagePlugin.info(t('workspace.saving'))
         return false
       }
       try {
-        await ElMessageBox.confirm(t('workspace.keepDraft'), t('workspace.unsaved'), {
-          type:'warning', confirmButtonText:t('form.confirm'), cancelButtonClass: 'box-edit', cancelButtonText:t('workspace.edit'),
-        })
+        await confirmAction(t('workspace.keepDraft'), t('workspace.unsaved'), t('form.confirm'), t('workspace.edit'))
       } catch { return false }
       if (owner !== current.value || tabPending(owner)) return false
     }
@@ -269,7 +268,7 @@ export function useWorkspaceTabs(findMenu?: (path: string) => MenuNode | undefin
           last = fresh
           restore(fresh)
         }
-        ElMessage.success(t('workspace.updated', { title: tabLabel(target.route, target.menu) }))
+        MessagePlugin.success(t('workspace.updated', { title: tabLabel(target.route, target.menu) }))
         return
       }
       const active = current.value

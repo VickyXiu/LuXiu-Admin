@@ -23,7 +23,12 @@ public static class NotificationPolicy
     /// <summary>校验时间窗、时区、催办配置以及渠道依赖。</summary>
     public static void Validate(RuleInput input, bool configured)
     {
-        if (!Present(input.InboxEnabled) && !Present(input.EmailEnabled) && !Present(input.WebhookEnabled))
+        Present(input.Enabled);
+        Present(input.ReminderEnabled);
+        var inbox = Present(input.InboxEnabled);
+        var email = Present(input.EmailEnabled);
+        var webhook = Present(input.WebhookEnabled);
+        if (!inbox && !email && !webhook)
             throw new Fault(ErrorCodes.RuleChannelRequired);
         if (Present(input.WorkdayStartHour) < 0 || Present(input.WorkdayEndHour) > 24 || Present(input.WorkdayStartHour) >= Present(input.WorkdayEndHour))
             throw new Fault(ErrorCodes.RuleHoursInvalid);
@@ -32,7 +37,7 @@ public static class NotificationPolicy
         if (string.IsNullOrWhiteSpace(input.TimeZoneId) || input.TimeZoneId.Length > 64 ||
             !TimeZoneInfo.TryFindSystemTimeZoneById(input.TimeZoneId, out _))
             throw new Fault(ErrorCodes.RuleZoneInvalid);
-        if (SecretValues.Keep(input.WebhookUrl) ? Present(input.WebhookEnabled) && !configured : !ValidUrl(input.WebhookUrl))
+        if (SecretValues.Keep(input.WebhookUrl) ? webhook && (!configured || input.ClearWebhook) : !ValidUrl(input.WebhookUrl))
             throw new Fault(ErrorCodes.RuleWebhookInvalid);
     }
 

@@ -1,0 +1,242 @@
+---
+title: OA 审批与流程引擎：24 栅格表单、通用流程引擎与 hiprint 打印
+module: modules.oa-workflow
+scope: fullstack
+code_paths:
+  - server/src/LuXiu.Application/Modules/Oa/
+  - server/src/LuXiu.Core/Modules/Devtools/Entity/FormSchema.cs
+  - server/src/LuXiu.Application/Modules/Reporting/
+  - web/src/modules/oa/
+  - web/src/modules/devtools/pages/FormBuilderPage.vue
+  - web/src/modules/printing/
+updated: 2026-12-29
+---
+
+# OA 审批与流程引擎：24 栅格表单、通用流程引擎与 hiprint 打印
+
+**一句话结论**：OA 是「有序树流程 + 冻结版本 + 内存计算后整事务提交」的通用审批引擎，覆盖 8 类节点、7 种选人规则、4 种表决模式、子流程、SLA、签名回调、离岗代理、候选池、加减签、监控干预、统计与台账导出、JSON 导入导出/克隆；表单使用 24 栅格自定义字段并按节点投影字段权限，审批单可绑定已发布的 hiprint 打印模板快照。
+
+## 1. 核心代码入口表
+
+| 关注点 | 真实代码路径 |
+| --- | --- |
+| 接口 | `server/src/LuXiu.Application/Modules/Oa/Api/{OaDefinitionsController,OaInstancesController,OaTasksController,OaDelegatesController}.cs` |
+| 契约 | `server/src/LuXiu.Application/Modules/Oa/Dto/{OaContracts,OaExtendedContracts}.cs` |
+| 实体（10 张 `oa_process_*` 表） | `server/src/LuXiu.Application/Modules/Oa/Entity/{OaDefinition,OaVersion,OaNode,OaInstance,OaTask,OaRecord,OaCc,OaDelegate,OaComment,OaDelivery}.cs` |
+| 流程规则与校验 | `Services/OaFlow.cs`（发布校验、条件匹配、表决判定、分支选择） |
+| 执行引擎 | `Services/OaRuntime.cs`（状态与游标）、`OaRouting.cs`（选人计划与预览）、`OaActions.cs`（同意/拒绝/退回/转办/委派/加减签/抄送）、`OaChildren.cs`（子流程）、`OaInterventions.cs`（签收、监控干预、SLA 超时）、`OaCollaboration.cs`（`OaProcesses.Claim` 签收与释放、`Batch` 逐项处理批量同意） |
+| 选人与候选 | `Services/OaPeople.cs`、`Services/OaCandidates.cs` |
+| 表单 | `Services/OaForm.cs`；表单结构实体 `server/src/LuXiu.Core/Modules/Devtools/Entity/FormSchema.cs`（`sys_form_schema`）；表单接口 `LuXiu.Core/Modules/Devtools/Api/FormSchemasController.cs` |
+| 定义与版本 | `Services/OaDefinitions.cs`、`Services/OaBinding.cs`（绑定模式、子流程版本锁定） |
+| 事务入口与权限边界 | `Services/OaProcesses.cs`、`Services/OaLedger.cs`（统计与台账导出）、`Services/OaReader.cs`（详情裁剪）、`Services/OaOutput.cs`（打印/导出投影）、`Services/OaGraphProjection.cs`（只读流程图）、`Services/OaEvidence.cs`（佐证与签名） |
+| 回调与调度 | `Services/OaHooks.cs`、`Services/OaDispatcher.cs`、`Services/OaSchedule.cs`（SLA 扫描）、`server/src/LuXiu.Web.Entry/Infrastructure/ApprovalDeliveryWorker.cs` |
+| 打印 | `server/src/LuXiu.Application/Modules/Reporting/Services/{Templates,PrintRendering,ApprovalPrinting}.cs`、`Domain/{PrintDocument,PrintPolicy}.cs`、`Api/PrintTemplatesController.cs` |
+| 前端 | `web/src/modules/oa/`（`DefinitionsPage`、`Designer`、`FlowCanvas`、`StepEditor`、`StepSettings`、`BranchSettings`、`ConditionEditor`、`PolicySettings`、`SubProcessSettings`、`WebhookSettings`、`Versions`、`Deliveries`、`StartPage`、`StartDialog`、`ApprovalCenter`、`ApprovalDetail`、`ApprovalProgress`、`ApprovalFields`、`BatchApproval`、`TransferDialog`、`Intervention`、`Statistics`、`DelegateList`、`Comments`、`EvidenceEditor`、`SignatureInput`、`RecordEvidence`、`OaPicker`、`UserField`、`RoutePreview`、`RouteSteps`、`StateTag` + `actions.ts`/`flow.ts`/`graph.ts`/`options.ts`/`policies.ts`/`formModel.ts`/`transfer.ts`）；`web/src/modules/devtools/pages/FormBuilderPage.vue`；`web/src/modules/printing/{hiprint,layout}.ts`、`components/HiprintFrame.vue` |
+
+## 2. 流程模型
+
+### 2.1 定义、版本与节点
+
+| 实体 | 关键字段 |
+| --- | --- |
+| `oa_process_def`（草稿 + 发布指针） | `code`（租户内唯一）、`name`、`category`（字典 `oa_process_category`）、`form_id`、`print_template_id`、`status`、`published_version`、`remark`、`nodes_json`（草稿树）、`binding_mode`（`FORM_SCHEMA`/`CUSTOM_ROUTE`）、`business_type`、`detail_route`（可含 `{businessKey}`）、`webhook_cipher` |
+| `oa_process_version`（发布冻结） | `version_no`、`code`、`name`、`category`、`form_id`、`form_version`、`print_template_version_id`、`form_json`、`nodes_json`、`binding_mode`、`business_type`、`detail_route`、`webhook_cipher`、`children_json`（子流程节点 → 锁定版本 ID） |
+| `oa_process_node`（不可变索引） | `process_version_id`、`node_key`、`name`、`node_type`、`parent_key`、`branch_index`、`sort_no`、`config_json`（不含子树） |
+| `oa_process_instance` | `definition_id`、`process_version_id`、`process_version`、`form_id`、`form_version`、`serial_no`（租户内唯一的独立业务单号）、`title`、`process_name`、`category`、`initiator_*`、`status`、`finished_at`、`reminded_at`、`data_json`、`state_json`、`binding_mode`、`business_type`、`detail_route`、`business_key`、`parent_instance_id`、`parent_node_key` |
+| `oa_process_task` | `instance_id`、`batch_id`、`node_key`、`node_name`、`kind`（`APPROVAL`/`DELEGATE`/`PRE_SIGN`/`POST_SIGN`）、`parent_task_id`、`sort_no`、`original_user_id`、`assignee_id`、`assignee_name`、`status`、`activated_at`、`finished_at`、`claimed_at`、`claim_state`（`OPEN`/`CLAIMED`/`RESERVED`）、`due_at`、`timeout_at` |
+| `oa_process_record`（只追加） | `instance_id`、`task_id`、`node_key`、`action`、`operator_id`、`operator_name`、`target_user_id`、`target_node_key`、`comment`、`target_user_name`、`attachment_ids`、`signature_file_id` |
+| `oa_process_cc` / `oa_process_comment` / `oa_process_delegate` / `oa_process_delivery` | 抄送与阅读状态、参与人评论、离岗代理、回调投递 |
+
+### 2.2 节点类型与校验（`OaFlow.Validate`）
+
+| 类型 | 规则 |
+| --- | --- |
+| `START` | 只能出现在顶层序列第 0 位 |
+| `END` | 只能出现在顶层序列最后一位 |
+| `APPROVAL` | 必须有 `selector` 与 `emptyPolicy`（`MANAGER`/`ADMIN`/`AUTO_PASS`）；`mode` 为 `OR`/`AND`/`RATIO`/`SEQ`（`RATIO` 时 `ratio` 1–100，其他模式禁止 `ratio`）；可配 `selfPolicy`（`AUTO_APPROVE`/`MANAGER`）、`skipRepeated`、`resubmitMode`（`RESTART`/`DIRECT_BACK`）、`allowedActions`、`signatureRequired`、`candidatePool`（仅 `OR`）、`sla`、`fieldPermissions` |
+| `CC` | 必须有 `selector` 与 `emptyPolicy`；字段权限不得为 `EDIT` |
+| `CONDITION` / `PARALLEL` / `INCLUSIVE` | 分支数 2–20；`PARALLEL` 分支不得有优先级与条件；`CONDITION`/`INCLUSIVE` 分支优先级必须非负且互不相同，**仅最后一个分支条件为空**（兜底），每分支条件 ≤20 |
+| `SUB_PROCESS` | 必须有 `subProcess{definitionId>0, mode: SYNC\|ASYNC, fieldMap?}`；计入「至少一个审批节点」的要求 |
+
+通用约束：节点数 ≥3、首个为 `START`、末个为 `END`；嵌套深度 ≤6；`nodeKey` 大小写不敏感唯一且总数 ≤150；名称 ≤100；非网关节点禁止携带分支；`allowedActions` 必须去重、至少包含 `APPROVE` 或 `REJECT`，且仅在 `candidatePool=true` 时允许 `CLAIM`/`UNCLAIM`；需要手写签名或存在「必填且可编辑字段」的节点禁止 `selfPolicy=AUTO_APPROVE`、`skipRepeated=true`、`emptyPolicy=AUTO_PASS`，SLA 也禁止 `AUTO_APPROVE`（签名节点禁止 `AUTO_REJECT`）。
+
+### 2.3 选人规则（`OaSelector` + `OaPeople.Resolve`）
+
+| `type` | 解析 |
+| --- | --- |
+| `USER` | 指定账号（1–100 个、去重、必须启用且具备 `oa.task.approve`（抄送为 `oa.cc.view`）授权） |
+| `ROLE` / `POSITION` | 指定启用角色 / 岗位下的全部账号 |
+| `MANAGER` | 发起人直属主管上溯 `levels`（1–20）级的第 N 级 |
+| `MANAGER_CHAIN` | 连续上溯 `levels` 级，或上溯到 `untilRoleId` / `untilPositionId`（二者互斥且与 `levels` 互斥） |
+| `ORG_LEADER` | 发起组织的负责人 |
+| `SELF_SELECT` | 发起人在发起页手动指定（`OaStartForm.selections`） |
+| `FORM_USER` | 引用表单中 `user` / `select` / `integer` 字段的值 |
+
+空人处理：`AUTO_PASS` 直接通过并记录 `AUTO_PASS`；`MANAGER` 交给发起人直属主管；`ADMIN` 交给本租户管理员（`AccountType` 888/999，按 ID 升序）。单节点解析人数上限 500。`selfPolicy=MANAGER` 时若解析结果含发起人则替换为其主管。接收人必须通过 `OaCandidates` 的授权校验（**不接受只凭账号标识的指派**）。
+
+### 2.4 条件与表决
+
+| 规则 | 实现 |
+| --- | --- |
+| 条件来源 | `FIELD`（数值比较）、`DICT`（字典选项，仅 `EQ`/`NE` 且选项必须启用）、`ORG` / `POSITION`（发起人组织/岗位快照，仅 `EQ`/`NE`） |
+| 条件选择器 | `oa/options.ts` 的 `useConditionDictionaries` 以当前会话和语言区分缓存，仅在条件来源为 `DICT` 且具备 `oa.definition.manage` 时查询并过滤缺名类型。`ConditionEditor.vue` 再通过 `conditionOptions` 和会话字典排除没有可用选项的类型。条件来源和运算符来自 `oa_condition_source` 与 `oa_condition_operator`，提交时仍受来源对应的运算符约束 |
+| 操作符 | `EQ`、`NE`、`GT`、`GE`、`LT`、`LE`；值长度 ≤256 |
+| 分支选择 | `PARALLEL` 全选；`CONDITION` 取按优先级升序的第一个命中分支；`INCLUSIVE` 取全部命中；无命中走最后一个（兜底）分支；结果写入 `state.Choices`/`state.Lanes` **首次进入即冻结** |
+| 表决 | `OR` 任一同意即通过；`AND`/`SEQ` 全票通过（`SEQ` 逐个激活）；`RATIO` 用整数交叉相乘比较 `votes*100 >= ratio*total`，避免先舍入百分比 |
+| 去重 | `skipRepeated=true` 时跳过上一个审批节点中已同意的相同办理人（记录 `AUTO_SKIP`） |
+| 发起人自审 | `selfPolicy=AUTO_APPROVE` 时本人票自动通过（记录 `AUTO_APPROVE`） |
+
+## 3. 24 栅格自定义表单
+
+### 3.1 表单结构（`sys_form_schema` + `OaForm`）
+
+| 项 | 规则 |
+| --- | --- |
+| 存储 | `sys_form_schema`：`code`、`name`、`schema_json`（草稿）、`published_schema_json`（发布冻结）、`status`、`published_version`；接口 `GET /api/v1/form-schemas`、`GET /api/v1/form-schemas/{id}` 需 `ops.view`。`POST /api/v1/form-schemas`、`PUT /api/v1/form-schemas/{id}`、`DELETE /api/v1/form-schemas/{id}`、`POST /api/v1/form-schemas/{id}/publish` 需 `ops.manage` |
+| 字段 | `key`（≤64，`[a-zA-Z_][a-zA-Z0-9_]*`，禁止 `__proto__`/`prototype`/`constructor` 等保留键与 `__v_` 前缀）、`label`、`kind`（`text`/`textarea`/`integer`/`date`/`select`/`switch`/`user`）、`required`、`disabled`、`placeholder`、`help`、`min`/`max`/`precision`（仅 `integer`，`precision` 仅 0）、`multiple`/`clearable`（仅 `select`/`user`）、`options`（仅 `select`，值唯一且为标量）、`span`（**1–24 栅格**） |
+| 规模 | 字段数 1–200；表单数据 JSON ≤512,000 字节；文本 ≤32,768 字符 |
+| 值校验 | `text`/`textarea` 字符串、`integer` 整数且在 `min`/`max` 内、`date` 严格 `yyyy-MM-dd`、`switch` 布尔、`select` 单选/多选必须命中未禁用选项且不重复、`user` 与 `multiple` 形态一致且 ≤100 个启用账号 |
+| 字段权限 | 每个 `START`/`APPROVAL`/`CC` 节点必须给出覆盖全部字段的 `fieldPermissions`（`EDIT`/`READONLY`/`HIDDEN`）；`CC` 与 `disabled` 字段不得 `EDIT`；`HIDDEN` 字段不返回；办理时仅接受本节点 `EDIT` 字段的变更，必填且 `EDIT` 的字段缺失即 `OA_FIELD_INVALID` |
+| 监控裁剪 | `OaForm.MonitorPermissions`：监控人不占用办理节点，任一节点显式 `HIDDEN` 的字段都不通过监控详情披露 |
+
+### 3.2 栅格一致性（`AGENTS.md` 一.6）
+
+`web/src/components/formGrid.ts`（`formColumns = 24`、`validSpan`、`fieldColumn`）被四处共用：表单设计器画布（`devtools/pages/FormBuilderPage.vue`）、表单预览弹窗（`components/DynamicFormDialog.vue`）、OA 发起申请弹窗（`oa/StartDialog.vue` + `ApprovalFields.vue`）、OA 申请详情（`oa/ApprovalDetail.vue` + `ApprovalFields.vue`）；`assets/styles/pages.css` 的 `.schema-grid` 在窄屏折为单列。缺省宽度只影响排版，载入与导出时不向字段补写 `span`。
+
+## 4. 运行时流程
+
+**发起申请入口**　 [StartPage.vue](../../web/src/modules/oa/StartPage.vue) 按关键词调用 `GET /api/v1/oa/definitions/available`，用 `collectPaginatedItems` 取齐授权范围内的接口分页，再按启用的 `oa_process_category` 统计和分组。未匹配分类显示「未分类」。页面展示全部匹配卡片，保留上方分类和搜索栏，`useViewportRoom` 让卡片区占满余高并内部滚动，无底部分页条。
+
+卡片仅显示离线图标、可读流程名和发起操作。名称缺失时显示 `—`，不显示内部编码、主键或技术字段。切换到非原租户或缺少 `definitionId` 时卡片禁用。见[跨页分组与双端布局测试](../../web/tests/oaPages.test.ts)。
+
+```mermaid
+sequenceDiagram
+  participant U as 发起人
+  participant P as OaProcesses
+  participant R as OaRuntime
+  participant D as Store（事务）
+  U->>P: POST /api/v1/oa/instances {definitionId, processVersion, title, data, selections}
+  P->>P: OaDefinitions.Lock → Active（校验启用 + 已发布 + 版本号一致）
+  P->>R: new OaRuntime(db, user, now, inbox, candidates, hooks, row, version)
+  R->>R: Start 生成实例主键和独立审批单号
+  R->>R: Prepare 记录组织与岗位快照，校验选人和字段
+  R->>R: Record(START) → Advance()
+  R->>R: Run(sequence)：APPROVAL 开批次 / CC 抄送 / SUB_PROCESS 启子流程 / 网关选分支
+  R->>D: Commit()：实例、任务、记录、抄送、站内消息、回调出箱同事务提交（以实例版本为并发边界）
+  P-->>U: 201 + 实例
+```
+
+`OaRuntime.Start` 用 `YitIdHelper.NextId()` 生成实例主键，另由 [OaSerialNumber.Create](../../server/src/LuXiu.Application/Modules/Oa/Domain/OaSerialNumber.cs) 生成 `OA-yyyyMMdd-XXXXXXXXXXXX`。日期按上海时区取发起日，末段为从 `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` 中独立随机选取的 12 个字符，排除 `I`、`O`、`0`、`1`。唯一索引为 `(TenantId, SerialNo)`。检索、通知摘要、台账和打印字段 `process.serialNo` 使用业务单号，接口的实例 ID 仍用于定位记录。`ApprovalCenter.vue` 与 `ApprovalDetail.vue` 通过 `readableOaName` 显示单号，缺失或不可读时显示 `—`。旧库由 [迁移 20261229_001](../foundation/backend-and-data.md) 同步单号和同租户通知摘要。
+
+### 4.1 任务动作（`OaTasksController`）
+
+| 动作 | 接口 | 权限 | 规则 |
+| --- | --- | --- | --- |
+| 同意 | `POST /oa/tasks/{id}/approve` | `oa.task.approve` | 可同时提交本节点可编辑字段、佐证附件、手写签名；委派任务只收集意见不形成最终票；后签完成后回到原任务 |
+| 拒绝 | `POST /oa/tasks/{id}/reject` | `oa.task.approve` | 直接办结为 `REJECTED` |
+| 退回 | `GET /oa/tasks/{id}/return-nodes` → `POST /oa/tasks/{id}/return` | `oa.task.approve` | 只能退回发起人或本轮已完成的审批节点（同一并行网关的其他分支不算前驱）；退回发起人时按 `resubmitMode` 决定 `RESTART`（清空进度）或 `DIRECT_BACK`（保留已完成节点与网关选择） |
+| 转办 | `POST /oa/tasks/{id}/transfer` | `oa.task.transfer` | 重新指派并重置时限 |
+| 委派 | `POST /oa/tasks/{id}/delegate` | `oa.task.delegate` | 生成 `DELEGATE` 子任务，原任务 `BLOCKED`，受托人意见返回后 `RESUME` |
+| 前加签 / 后加签 / 减签 | `POST /oa/tasks/{id}/add-before`、`/add-after`、`/remove-sign` | `oa.task.sign` | 生成 `PRE_SIGN` / `POST_SIGN` 子任务；减签只能移除同批次未办理任务 |
+| 抄送 | `POST /oa/tasks/{id}/cc` | `oa.task.cc` | 抄送当前节点可见内容 |
+| 签收 / 释放 | `POST /oa/tasks/{id}/claim`、`/unclaim` | `oa.task.approve` | 候选池（`candidatePool=true`）任务需先签收；签收后同批其他候选人变为 `RESERVED` |
+| 批量同意 | `POST /oa/tasks/batch-approve` | `oa.task.approve` | 1–100 条不重复待办；逐项独立提交，需签名或缺必填字段的任务跳过并返回原因码 |
+| 我的待办 / 抄送 | `GET /oa/tasks`、`GET /oa/tasks/cc`、`GET /oa/tasks/cc/{id}`、`PUT /oa/tasks/cc/{id}/read` | `oa.task.view` / `oa.cc.view` | 仅 `activated_at` 非空的任务赋予查看权（未轮到即取消的任务无查看权） |
+
+### 4.2 申请单动作（`OaInstancesController`）
+
+| 动作 | 接口 | 权限 |
+| --- | --- | --- |
+| 发起 | `POST /oa/instances` | `oa.start` |
+| 我的申请 / 监控列表 | `GET /oa/instances`（`scope=MINE` 默认，`scope=ALL` 需 `oa.monitor`） | `oa.instance.view` / `oa.monitor` |
+| 详情（含只读流程图、轨迹、字段裁剪） | `GET /oa/instances/{id}`（可带 `taskId`/`ccId`/`scope`） | `oa.instance.view` / `oa.start` / `oa.task.view` / `oa.cc.view` / `oa.monitor` |
+| 撤回 | `POST /oa/instances/{id}/withdraw` | `oa.instance.withdraw` |
+| 催办 | `POST /oa/instances/{id}/remind` | `oa.instance.remind`（间隔 `oa.remind_seconds`，默认 300 秒，超限 429） |
+| 退回后重提 | `POST /oa/instances/{id}/resubmit` | `oa.start` |
+| 打印快照 | `GET /oa/instances/{id}/print` | `oa.instance.print`（需版本绑定打印模板快照） |
+| 佐证下载 | `GET /oa/instances/{id}/evidence/{fileId}` | 与详情同级权限 |
+| 评论 | `GET /api/v1/oa/instances/{id}/comments`、`POST /api/v1/oa/instances/{id}/comments` | 与详情同级权限（只能提醒本单有效参与人） |
+
+### 4.3 子流程（`OaChildren` + `OaBinding`）
+
+| 规则 | 说明 |
+| --- | --- |
+| 版本锁定 | 发布时 `OaBinding.Pin` 把每个 `SUB_PROCESS` 节点锁定到子流程的当前发布版本（写入 `children_json`）；**运行中绝不追随最新草稿** |
+| 引用约束 | 子流程必须启用且已发布；禁止循环引用与超过 6 层嵌套；子流程总数 ≤64；子流程不得含 `SELF_SELECT` 节点；`CUSTOM_ROUTE` 父子绑定模式与业务类型必须一致 |
+| 字段映射 | `fieldMap` 从子表单键指向父表单键；源字段必须在父表单中可读、类型一致，且子流程发起节点对该字段为 `EDIT`；子流程必填可编辑字段必须全部有映射 |
+| 同步 / 异步 | `SYNC` 等待子流程办结（`state.WaitingFor`），通过 `NotifyParent` 唤醒父单（`SUB_END` 继续 / `SUB_REJECT` 父单 `REJECTED`）；`ASYNC` 启动后父单继续 |
+| 取消 | 父单办结或终止时 `CancelChildren` 把仍在 `RUNNING`/`RETURNED` 的子流程置为 `TERMINATED` |
+
+### 4.4 SLA 与超时（`OaSla` + `OaSchedule`）
+
+| 规则 | 说明 |
+| --- | --- |
+| 配置 | `sla{hours(>0, ≤87600, 最多 3 位小数), action: REMIND\|ESCALATE\|AUTO_APPROVE\|AUTO_REJECT, escalateTo: MANAGER\|USER, targetUserId}` |
+| 计时 | 任务激活时 `due_at = now + hours`，`timeout_at` 为空表示未处理 |
+| 扫描 | 任务 `oa_sla`（间隔参数 `oa.sla_scan_ms`，默认 60000ms，范围 1000–3600000）；`OaSchedule.Run` 按 ID 游标每批 100 条扫描 `PENDING && due_at <= now && timeout_at == null`，逐条独立事务，单条失败不回滚其他 |
+| 动作 | `REMIND` 记录 `TIMEOUT` + `REMIND` 并催办；`ESCALATE` 转交指定人或当前办理人上级（不重置时限）；`AUTO_APPROVE` / `AUTO_REJECT` 直接形成表决 |
+| 统计 | `OaLedger.Statistics` 按 `TIMEOUT` 记录聚合节点超时排行 |
+
+### 4.5 离岗代理（`OaDelegates` + `OaRuntime.Receiver`）
+
+- `oa_process_delegate`：`user_id`、`agent_id`、`starts_at`（含）、`ends_at`（不含）、`status`；接口 `GET /api/v1/oa/delegates`、`POST /api/v1/oa/delegates`、`PUT /api/v1/oa/delegates/{id}`、`DELETE /api/v1/oa/delegates/{id}`（`oa.delegate.manage`）。
+- **按任务变为待办的时点确定最终接收人**；同一次流转只读取一次生效代理，链式代理会检测循环（`OA_DELEGATE_INVALID`）；同一时段重复设置返回 `OA_DELEGATE_OVERLAP`；代理产生的接收人变化记录 `AUTO_DELEGATE`。
+
+### 4.6 监控干预（`oa.monitor`）
+
+| 动作 | 接口 | 规则 |
+| --- | --- | --- |
+| 强制转办 | `POST /oa/instances/{id}/force-transfer` | 必须填写原因（≤1000 字），目标为 `PENDING` 任务 |
+| 终止 | `POST /oa/instances/{id}/terminate` | 办结为 `TERMINATED` 并取消未完成任务与子流程 |
+| 跳转 | `POST /oa/instances/{id}/jump` | 跳到冻结版本的指定节点，跳过的节点记入 `Bypassed`（不伪造通过记录）；目标为 `START` 时置 `RETURNED` |
+| 统计 | `GET /oa/instances/statistics` | 申请量、通过率（通过 /（通过 + 拒绝））、已办结平均用时、超时排行；时间区间为 UTC 左闭右开 |
+| 台账导出 | `GET /oa/instances/export?definitionId=&format=&from=&to=` | xlsx / csv，≤10000 行、≤1000 列，跨版本仅取监控可见字段 |
+
+### 4.7 定义管理（`OaDefinitionsController`）
+
+| 动作 | 接口 | 权限 |
+| --- | --- | --- |
+| 草稿列表 / 详情 | `GET /oa/definitions`、`GET /oa/definitions/{id}` | `oa.definition.view` |
+| 新建 / 更新草稿 | `POST /oa/definitions`、`PUT /oa/definitions/{id}` | `oa.definition.manage`（草稿树 ≤1,000,000 字符） |
+| 启停 | `PUT /oa/definitions/{id}/status` | `oa.definition.manage` |
+| 发布（冻结版本） | `POST /oa/definitions/{id}/publish` | `oa.definition.publish` |
+| 版本历史 / 版本详情 | `GET /oa/definitions/{id}/versions`、`GET /oa/definitions/{id}/versions/{number}` | `oa.definition.view` |
+| 删除 | `DELETE /oa/definitions/{id}?version=` | `oa.definition.manage`（仍有 `RUNNING`/`RETURNED` 申请时拒绝 `OA_DEFINITION_IN_USE`） |
+| 可发起流程 / 发起页表单 | `GET /oa/definitions/available`、`GET /oa/definitions/{id}/start-form` | `oa.start` |
+| 表单字段 | `GET /oa/definitions/forms/{id}/fields` | `oa.definition.manage` |
+| 设计资源选项 | `GET /oa/definitions/options?kind=USER\|APPROVER\|CC\|ROLE\|POSITION\|ORG\|PROCESS\|FORM\|PRINT` | `oa.definition.manage` / `oa.start` / `oa.task.view` / `oa.delegate.manage` / `oa.monitor` |
+| 条件字典类型 | `GET /api/v1/oa/definitions/dictionary-options` | `oa.definition.manage`。返回当前租户启用的类型，按 `orderNo`、`code` 排序，`value` 为类型编码，`label` 为本地化名称。无需字典管理权限 |
+| 路径预览 | `POST /oa/definitions/{id}/preview-route` | `oa.start`（不写入流程、不发消息） |
+| JSON 导出 / 导入 / 克隆 | `GET /oa/definitions/{id}/export`、`POST /oa/definitions/import`、`POST /oa/definitions/{id}/clone` | `oa.definition.manage` |
+| 回调投递日志 | `GET /oa/definitions/{id}/deliveries` | `oa.definition.manage` / `oa.monitor` |
+
+字典条件要求绑定表单中存在至少一个含可用选项的下拉字段。`flow.ts` 的 `dictionaryField` 按 `kind === 'select'` 和未禁用选项判断。没有符合条件的字段时，`ConditionEditor.vue` 显示 `oa.noDictionaryField`，流程校验也使用同一提示。
+
+`WebhookSettings.vue` 和 `Designer.vue` 按 `oa_hook_event` 展示及校验事件，禁用项不可选。`Deliveries.vue` 按 `oa_delivery_state` 筛选投递状态，事件名称取自 `oa_hook_event`，未识别的事件显示 `—`。
+
+导出内容为 `OaDefinitionInput`（**不含回调、实例与内部游标**）；导入会校验当前租户的分类、表单、打印模板与子流程引用，**必须使用新的流程编码**且不得携带 `webhook` 或 `version`；克隆按新编码复制草稿，不复制回调与发布历史，且仅绑定原定义的打印模板不可自动授权给新定义。
+
+`OaOptionEnums.cs` 提供 [19 组审批枚举](system-config.md)，覆盖流程绑定、节点、选人、条件、审批策略、干预和状态。`ApprovalCenter.vue` 按页签读取 `oa_task_state`、`oa_instance_state` 或 `oa_cc_unread`。`Versions.vue`、`Deliveries.vue` 和 `BatchApproval.vue` 使用紧凑表格、弹窗内滚与贴底分页。
+
+## 5. hiprint 打印
+
+| 环节 | 规则 |
+| --- | --- |
+| 模板 | `sys_print_template` + `sys_print_template_version`（发布快照：`binding_json`、`page_json`、`layout_json`、`published_at`、`published_by_name`）；退役（`retired_at`）后仅保留查看与样例预览 |
+| 绑定 | `binding.type` 取 `user`/`org`/`notice`/`file`/`report`（需 `reportId`）或 `oa`（可指定 `definitionId`）；保存与发布都会校验绑定权限 |
+| 打印记录选择 | `GET /api/v1/print-templates/{id}/record-options` 对 OA 绑定要求 `print.view` 和 `oa.instance.print`，并由 `OaReader.Printable` 限定本人发起、已激活的本人任务或本人抄送范围及相应读取权限。`oa.monitor` 不扩展打印范围，指定 `definitionId` 进一步缩小结果 |
+| OA 打印 | 流程发布时锁定 `print_template_version_id`（模板必须启用、已发布、未退役，且绑定类型为 `oa`、绑定定义匹配）；`GET /oa/instances/{id}/print` 按查看人权限重新裁剪字段后渲染，输出 `process.*`、`form.*`、`records.*`（含节点名、操作人、动作、意见、时间、手写签名与佐证附件名） |
+| 布局安全 | `PrintDocument.Validate` 仅接受静态选项与 10 类元素，限制面板/元素/尺寸/文本长度并拒绝脚本与外链；详见 [接口契约与错误体系](../foundation/api-and-errors.md) |
+| 前端 | `printing/hiprint.ts` 在 CSP 受限 iframe 中加载 `vue-plugin-hiprint`（替换其 `eval` 页码模板）、jQuery、JsBarcode、minicolors、bwip-js；`HiprintFrame.vue` 提供设计器（工具箱、属性面板、缩放、纸张）与预览（`@page` 尺寸注入） |
+
+## 6. 常见注意事项与 `AGENTS.md` 红线关联
+
+1. **24 栅格四处一致**（一.6）：设计器画布、预览弹窗、发起弹窗、详情弹窗必须共用 `formGrid.ts`，不得各自实现栅格。
+2. **审批流转记录正向时间顺序**（一.6）：`ApprovalProgress.vue` 按 `createdAt` 升序排列，禁止倒序。
+3. **禁止裸露雪花 ID 与内部枚举码**（一.7）：节点名、办理人、接收人、动作、状态一律显示名称（`OaReader.Names`、`StateTag`、`actionLabel`、`SysDict`）；`validId` 仅用于参数校验。
+4. **默认按钮常显置灰**（一.5）：批量同意、统计分析等子页签私有按钮放工具栏最右侧并常显；未选任务时 `disabled` 而非隐藏。
+5. **子页签紧跟标题**（一.5）：`ApprovalCenter.vue` 的 `.page-section-tabs` 位于 `<h1>` 右侧靠左，切换 0px 跳动。
+6. **无代码默认值**（二.2）：表单字段默认值只能来自参数或字典默认项；`StartDialog` 不得为下拉自动选第一项。
+7. **流程定义不得跨租户复用**：导出 JSON 不含回调与实例，导入必须使用新编码并重新校验引用；子流程版本在发布时锁定，运行中不得追随草稿。
+8. **回调安全**：URL 必须为公网 HTTPS，密钥仅写入、修改地址必须重设密钥；事件正文不含表单字段、评论、签名与人员资料。
+9. **Git 纪律**（三.4）：未经负责人明确指示，禁止 `git commit` / `git push`。

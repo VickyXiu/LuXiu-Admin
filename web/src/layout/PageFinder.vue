@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import ClearableInput from '../components/ClearableInput.vue'
+import { Button as TButton, Dialog as TDialog, Input as TInput } from 'tdesign-vue-next'
+import { hasOpenModal } from '../components/PageOverlays'
+import { h } from 'vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ElButton, ElDialog } from 'element-plus'
-import { Delete, Right, Search } from '@element-plus/icons-vue'
+import { DeleteIcon as Delete, ArrowRightIcon as Right, SearchIcon as Search } from 'tdesign-icons-vue-next'
 import { t } from '../modules/localization/locale'
 import { destinations, visitMenu, type Destination, type MenuNode } from './navigation'
 
@@ -11,7 +12,7 @@ const emit = defineEmits<{ navigate: [path: string]; clearRecent: [] }>()
 const visible = ref(false)
 const query = ref('')
 const cursor = ref(0)
-const search = ref<InstanceType<typeof ClearableInput>>()
+const search = ref<InstanceType<typeof TInput>>()
 const results = ref<HTMLElement>()
 const matches = computed(() => {
   const needle = query.value.toLocaleLowerCase().trim().replace(/\s+/g, '')
@@ -23,15 +24,16 @@ watch(matches, () => { cursor.value = 0 })
 function shortcut(e: KeyboardEvent) {
   if (!e.altKey && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
-    if (document.querySelector('dialog[open],.el-overlay[style*="z-index"]:not([style*="display: none"])') && !visible.value) return
+    if (!visible.value && hasOpenModal()) return
     visible.value = !visible.value
   }
 }
-function open() {
+watch(visible, shown => {
+  if (!shown) return
   query.value = ''
   cursor.value = 0
-  void nextTick(() => search.value?.focus())
-}
+  void nextTick(() => search.value?.$el.querySelector("input")?.focus())
+})
 function move(delta: number) {
   const n = matches.value.length
   if (!n) return
@@ -46,25 +48,26 @@ function choose(index: number) {
 }
 function clearRecent() {
   emit('clearRecent')
-  search.value?.focus()
+  search.value?.$el.querySelector("input")?.focus()
 }
 onMounted(() => window.addEventListener('keydown', shortcut))
 onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
 </script>
 
 <template>
-  <el-button text :icon="Search" class="page-finder icon-button" :title="t('workspace.shortcuts')" :aria-label="t('workspace.search')"
-    aria-keyshortcuts="Control+k Meta+k" @click="visible = true">
+  <t-button variant="text" class="page-finder icon-button" :title="t('workspace.shortcuts')" :aria-label="t('workspace.search')"
+    aria-keyshortcuts="Control+k Meta+k" @click="visible = true"><template #icon><component :is="Search" /></template>
     <span>{{ t('workspace.search') }}</span><kbd dir="ltr">Ctrl K</kbd>
-  </el-button>
-  <el-dialog v-model="visible" class="jump-dialog" width="min(540px,94vw)" :title="t('workspace.shortcuts')" append-to-body
-    @open="open" @opened="search?.focus()">
-    <ClearableInput ref="search" v-model="query" :prefix-icon="Search" :placeholder="t('workspace.search')"
-      :aria-label="t('workspace.search')" :aria-activedescendant="matches.length ? 'goto-' + cursor : undefined"
-      @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)" @keydown.enter.prevent="choose(cursor)" />
+  </t-button>
+  <t-dialog attach="body" placement="center" dialog-class-name="page-dialog" v-model:visible="visible" class="jump-dialog" width="min(540px,94vw)" :header="t('workspace.shortcuts')"
+    @opened="search?.$el.querySelector('input')?.focus()" destroy-on-close :footer="false">
+    <div @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)" @keydown.enter.prevent="choose(cursor)">
+      <t-input clearable ref="search" v-model="query" :prefix-icon="() => h(Search)" :placeholder="t('workspace.search')"
+      :aria-label="t('workspace.search')" :aria-activedescendant="matches.length ? 'goto-' + cursor : undefined" />
+    </div>
     <div v-if="!query.trim()" class="recent-heading">
       <strong>{{ t('workspace.recent') }}</strong>
-      <el-button v-if="matches.length" link :icon="Delete" @click="clearRecent">{{ t('workspace.clearRecent') }}</el-button>
+      <t-button v-if="matches.length" variant="text" @click="clearRecent"><template #icon><component :is="Delete" /></template>{{ t('workspace.clearRecent') }}</t-button>
     </div>
     <div ref="results" class="search-results" role="listbox" :aria-label="t(query.trim() ? 'workspace.search' : 'workspace.recent')">
       <button v-for="(node,index) in matches" :id="'goto-' + index" :key="node.key" role="option" :aria-selected="index === cursor"
@@ -75,10 +78,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
       </button>
     </div>
     <p v-if="!matches.length" class="muted">{{ t(query.trim() ? 'workspace.noResults' : 'workspace.noRecent') }}</p>
-  </el-dialog>
+  </t-dialog>
 </template>
 
 <style scoped>
 .recent-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:16px; color:var(--muted); font-size:13px }
-.recent-heading + .search-results { margin-block-start:6px }
+.recent-heading + .search-results { margin-block-start:8px }
 </style>

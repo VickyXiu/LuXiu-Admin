@@ -1,19 +1,21 @@
 <script setup lang="ts">
-import { Check, Close, Refresh, RefreshRight, Remove } from '@element-plus/icons-vue'
+import { Alert as TAlert, Button as TButton, Input as TInput, Option as TOption, TabPanel as TTabPanel, Tabs as TTabs, MessagePlugin } from 'tdesign-vue-next'
+import { confirmAction } from '../../components/confirmAction'
+import { vNativeField } from '../../components/nativeField'
+import { CheckIcon as Check, CloseIcon as Close, RefreshIcon as Refresh, RefreshIcon as RefreshRight, MinusCircleIcon as Remove } from 'tdesign-icons-vue-next'
 import TableActionIcon from '../../components/TableActionIcon.vue'
 import { menuTitle } from '../../layout/contextMenu'
 import { computed, onMounted, ref } from 'vue'
 import { confirmFormClose } from '../../hooks/useUnsavedForm'
 import { PageDialog } from '../../components/PageOverlays'
-import { ElMessageBox, ElAlert, ElButton, ElInput, ElMessage, ElOption, ElTableColumn } from 'element-plus'
-import AdaptiveSelect from '../../components/AdaptiveSelect'
-import AdaptiveTable from '../../components/AdaptiveTable'
+import AdaptiveSelect, { matchesNamedOption } from '../../components/AdaptiveSelect'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import ListPagination from '../../components/ListPagination.vue'
 import ListQueryError from '../../components/ListQueryError.vue'
 import { useRecordAction } from '../../hooks/useRecordAction'
 import { usePaginatedQuery } from '../../hooks/usePaginatedQuery'
 import { usePageGuard } from '../../hooks/workspaceState'
-import { dateTime } from '../../utils/displayFormatters'
+import { dateTime, relationName } from '../../utils/displayFormatters'
 import { ApiError, displayError, collectPaginatedItems, request } from '../../utils/apiClient'
 import { useSessionStore, type Menu } from '../identity/stores/sessionStore'
 import { listSeparator, t } from '../localization/messages'
@@ -25,9 +27,10 @@ const props = defineProps<{ id:string; name:string }>()
 const emit = defineEmits<{ close:[]; saved:[] }>()
 const path = '/tenants/' + props.id + '/feature-grants'
 const session = useSessionStore()
+const tab = ref('grants')
 const manage = session.allowed('platform.tenants.manage')
 const { busy, perform } = useRecordAction()
-const { rows, page, size, total, error, retry, load, changeSize } = usePaginatedQuery<TenantFeatureGrantHistory>(null, () => path + '/history', () => ({}))
+const { rows, page, size, total, error, retry, load, changeSize } = usePaginatedQuery<TenantFeatureGrantHistory>(() => path + '/history', () => ({}))
 const packages = ref<TenantPackage[]>([])
 const menus = ref<Menu[]>([])
 const names = computed(() => new Map(flatten(menus.value).map(item => [item.id, menuTitle(item)])))
@@ -69,10 +72,10 @@ function apply(id?:string) {
   draft.value.packageId = item?.id ?? null
   if (item) draft.value.grantedMenuIds = [...(item.menuIds ?? [])]
 }
-const packageName = (id?:string|null) => packages.value.find(row => row.id === id)?.name ?? id ?? t('platform.packages.none')
+const packageName = (id?:string|null) => id ? relationName(id, packages.value.find(row => row.id === id)?.name) || '—' : t('platform.packages.none')
 function diff(after:string[], before:string[]) {
   const old = new Set(before)
-  return after.filter(id => !old.has(id)).map(id => names.value.get(id) || id).join(listSeparator()) || '—'
+  return after.filter(id => !old.has(id)).map(id => names.value.get(id) || '—').join(listSeparator()) || '—'
 }
 const stale = ref(false)
 const history = ref<TenantFeatureGrantHistory>()
@@ -94,10 +97,10 @@ function save() {
         t('platform.granted') + ' · ' + diff(impact.addedMenuIds ?? [],[]),
         t('platform.revoked') + ' · ' + diff(impact.removedMenuIds,[]),
         t('wave.impact',{roles:impact.affectedRoles,users:impact.affectedUsers})].filter(Boolean).join(' / ')
-      try { await ElMessageBox.confirm(message,t('form.confirm'),{type:'warning'}) } catch { return }
+      try { await confirmAction(message,t('form.confirm'),t('form.confirm')) } catch { return }
       reset(await request<TenantFeatureGrant>(path, { method:'PUT', body:{ ...body,
         packageVersion:impact.packageVersion, confirmedRemovedMenuIds:impact.removedMenuIds } }))
-      ElMessage.success(t('platform.grantsSaved'))
+      MessagePlugin.success(t('platform.grantsSaved'))
       emit('saved')
       await load(1)
     } catch (e) {
@@ -109,73 +112,85 @@ function save() {
 onMounted(() => { void init(); void load() })
 </script>
 <template>
-  <PageDialog :model-value="true" :title="[t('platform.featureGrants.title'), name].filter(Boolean).join(' · ')"
-    width="min(1040px, 94vw)" align-center append-to-body :before-close="close">
-    <ListQueryError :error="failure" retryable @retry="init" />
-    <section v-if="draft" class="panel grants">
-      <div class="heading-actions">
-        <strong>{{ t('platform.packages.bound') }} · {{ packageName(original?.packageId) }}</strong>
-        <template v-if="manage">
-          <AdaptiveSelect :model-value="draft.packageId || undefined" clearable filterable :disabled="busy"
-            :placeholder="t('platform.packages.choose')" :aria-label="t('platform.packages.choose')" @change="apply">
-            <el-option v-for="item in packages" :key="item.id" :value="item.id!" :disabled="item.status !== 1" :label="[item.name, item.code].filter(Boolean).join(' · ')" />
-          </AdaptiveSelect>
-          <el-button :icon="Check" :disabled="busy || !packages.some(item => item.id === draft?.packageId && item.status === 1)" @click="apply(draft.packageId!)">{{ t('platform.packages.apply') }}</el-button>
-          <el-button :icon="Remove" :disabled="busy || !draft.packageId" @click="apply()">{{ t('platform.packages.unlink') }}</el-button>
-        </template>
-      </div>
-      <Transition name="form-feedback">
-        <el-alert v-if="manage" type="info" :closable="false" :title="t('platform.packages.rules')" />
-      </Transition>
-      <small>{{ t('platform.commonHint') }}</small>
-      <MenuChoices v-model="draft.grantedMenuIds" :menus="menus" :disabled="!manage || busy" />
-      <div class="form-grid">
-        <label>{{ t('platform.remark') }}<el-input v-model="draft.remark" :disabled="!manage || busy" /></label>
-        <label v-if="manage">{{ t('common.reason') }}<el-input v-model="draft.reason" :disabled="busy" /></label>
-      </div>
-      <Transition name="form-feedback">
-        <el-alert v-if="stale" :title="t('wave.stale')" type="warning" :closable="false">
-          <el-button :icon="Refresh" :disabled="busy" @click="perform(init,t('wave.reload'))">{{ t('common.refresh') }}</el-button>
-        </el-alert>
-      </Transition>
-    </section>
-    <section class="panel">
-      <h2>{{ t('platform.grantHistory.title') }}</h2>
-      <ListQueryError :error="error" retryable @retry="retry" />
-      <AdaptiveTable :data="rows" data-card-below="780">
-        <el-table-column :label="t('monitor.createdAt')" min-width="158"><template #default="{row}">{{ dateTime(row.createdAt) }}</template></el-table-column>
-        <el-table-column prop="operatorName" :label="t('audit.actor')" />
-        <el-table-column :label="t('platform.packages.title')"><template #default="{row}">{{ packageName(row.packageId) }}</template></el-table-column>
-        <el-table-column :label="t('platform.granted')"><template #default="{row}">{{ diff(row.afterMenuIds,row.beforeMenuIds) }}</template></el-table-column>
-        <el-table-column :label="t('platform.revoked')"><template #default="{row}">{{ diff(row.beforeMenuIds,row.afterMenuIds) }}</template></el-table-column>
-        <el-table-column prop="reason" :label="t('common.reason')">
-          <template #default="{row}">{{ row.reason?.trim() || '—' }}</template>
-        </el-table-column>
-        <el-table-column fixed="right" class-name="operation-column" width="78" :show-overflow-tooltip="false" :label="t('common.detail')"><template #default="{row}">
-          <TableActionIcon action="detail" :label="t('common.detail')" :disabled="busy" @click="viewHistory(row.id)" />
-        </template></el-table-column>
-      </AdaptiveTable>
-      <PageDialog v-if="history" append-to-body :model-value="true" :title="t('platform.grantHistory.title')" width="min(640px,94vw)" @close="history = undefined">
-        <p>{{ [history.operatorName || history.operatorId, dateTime(history.createdAt)].filter(Boolean).join(' · ') }}</p>
-        <p>{{ [packageName(history.packageId), history.reason?.trim()].filter(Boolean).join(' · ') }}</p>
-        <h3>{{ t('wave.before') }}</h3><p>{{ diff(history.beforeMenuIds ?? [],[]) }}</p>
-        <h3>{{ t('wave.after') }}</h3><p>{{ diff(history.afterMenuIds ?? [],[]) }}</p>
-        <template #footer><el-button :icon="Close" @click="history = undefined">{{ t('common.close') }}</el-button></template>
-      </PageDialog>
-      <ListPagination :total="total" :page="page" :size="size" @change="load" @size="changeSize" />
-    </section>
+  <PageDialog :model-value="true" :title="[t('platform.featureGrants.title'), name?.trim() || '—'].join(' · ')"
+    width="min(1040px, 94vw)" align-center :before-close="close">
+    <t-tabs v-model="tab" class="grant-tabs">
+      <t-tab-panel value="grants" :label="t('space.menuIds')" :destroy-on-hide="false">
+        <ListQueryError :error="failure" retryable @retry="init" />
+        <section v-if="draft" class="panel grants">
+          <div class="heading-actions">
+            <strong>{{ t('platform.packages.bound') }} · {{ packageName(original?.packageId) }}</strong>
+            <template v-if="manage">
+              <AdaptiveSelect :model-value="packages.some(item => item.id === draft?.packageId) ? draft.packageId : undefined" clearable filterable :disabled="busy"
+                :title="draft.packageId ? packageName(draft.packageId) : undefined" :filter="matchesNamedOption"
+                :placeholder="t('platform.packages.choose')" :aria-label="t('platform.packages.choose')" @change="apply">
+                <t-option v-for="item in packages" :key="item.id" :value="item.id!" :disabled="item.status !== 1"
+                  :label="relationName(item.id, item.name) || '—'" :data-code="item.code">
+                  {{ relationName(item.id, item.name) || '—' }}<span v-if="item.code" class="option-code"> · {{ item.code }}</span>
+                </t-option>
+              </AdaptiveSelect>
+              <t-button theme="default" variant="outline" :disabled="busy || !packages.some(item => item.id === draft?.packageId && item.status === 1)" @click="apply(draft.packageId!)"><template #icon><Check /></template>{{ t('platform.packages.apply') }}</t-button>
+              <t-button theme="default" variant="outline" :disabled="busy || !draft.packageId" @click="apply()"><template #icon><Remove /></template>{{ t('platform.packages.unlink') }}</t-button>
+            </template>
+          </div>
+          <Transition name="form-feedback">
+            <t-alert v-if="manage" theme="info" :title="t('platform.packages.rules')" />
+          </Transition>
+          <small>{{ t('platform.commonHint') }}</small>
+          <MenuChoices v-model="draft.grantedMenuIds" :menus="menus" :disabled="!manage || busy" />
+          <div class="form-grid">
+            <label>{{ t('platform.remark') }}<t-input v-native-field v-model="draft.remark" :disabled="!manage || busy" /></label>
+            <label v-if="manage">{{ t('common.reason') }}<t-input v-native-field v-model="draft.reason" :disabled="busy" /></label>
+          </div>
+          <Transition name="form-feedback">
+            <t-alert v-if="stale" :title="t('wave.stale')" theme="warning">
+              <t-button theme="default" variant="outline" :disabled="busy" @click="perform(init,t('wave.reload'))"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>
+            </t-alert>
+          </Transition>
+        </section>
+      </t-tab-panel>
+      <t-tab-panel value="history" :label="t('platform.grantHistory.title')" lazy destroy-on-hide>
+        <section class="grant-history">
+          <ListQueryError :error="error" retryable @retry="retry" />
+          <AdaptiveTable :data="rows" data-card-below="780">
+            <RecordColumn :title="t('monitor.createdAt')" min-width="158"><template #default="{row}">{{ dateTime(row.createdAt) }}</template></RecordColumn>
+            <RecordColumn col-key="operatorName" :title="t('audit.actor')">
+              <template #default="{row}">{{ row.operatorName?.trim() || '—' }}</template>
+            </RecordColumn>
+            <RecordColumn :title="t('platform.packages.title')"><template #default="{row}">{{ packageName(row.packageId) }}</template></RecordColumn>
+            <RecordColumn :title="t('platform.granted')"><template #default="{row}">{{ diff(row.afterMenuIds,row.beforeMenuIds) }}</template></RecordColumn>
+            <RecordColumn :title="t('platform.revoked')"><template #default="{row}">{{ diff(row.beforeMenuIds,row.afterMenuIds) }}</template></RecordColumn>
+            <RecordColumn col-key="reason" :title="t('common.reason')">
+              <template #default="{row}">{{ row.reason?.trim() || '—' }}</template>
+            </RecordColumn>
+            <RecordColumn fixed="right" class-name="operation-column" width="78" :ellipsis="false" :title="t('common.detail')"><template #default="{row}">
+              <TableActionIcon action="detail" :label="t('common.detail')" :disabled="busy" @click="viewHistory(row.id)" />
+            </template></RecordColumn>
+          </AdaptiveTable>
+          <PageDialog v-if="history" :model-value="true" :title="t('platform.grantHistory.title')" width="min(640px,94vw)" @close="history = undefined">
+            <p>{{ [history.operatorName?.trim() || '—', dateTime(history.createdAt)].filter(Boolean).join(' · ') }}</p>
+            <p>{{ [packageName(history.packageId), history.reason?.trim()].filter(Boolean).join(' · ') }}</p>
+            <h3>{{ t('wave.before') }}</h3><p>{{ diff(history.beforeMenuIds ?? [],[]) }}</p>
+            <h3>{{ t('wave.after') }}</h3><p>{{ diff(history.afterMenuIds ?? [],[]) }}</p>
+            <template #footer><t-button theme="default" variant="outline" @click="history = undefined"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
+          </PageDialog>
+          <ListPagination :total="total" :page="page" :size="size" @change="load" @size="changeSize" />
+        </section>
+      </t-tab-panel>
+    </t-tabs>
     <template #footer>
-      <el-button :icon="Close" :disabled="busy" @click="close">{{ t('common.close') }}</el-button>
-      <template v-if="manage && draft">
-        <el-button :icon="RefreshRight" :disabled="busy || !dirty()" @click="reset(original!)">{{ t('common.reset') }}</el-button>
-        <el-button :icon="Check" type="primary" :loading="busy" :disabled="!dirty() || stale" @click="save">{{ t('common.save') }}</el-button>
+      <t-button theme="default" variant="outline" :disabled="busy" @click="close"><template #icon><Close /></template>{{ t('common.close') }}</t-button>
+      <template v-if="tab === 'grants' && manage && draft">
+        <t-button theme="default" variant="outline" :disabled="busy || !dirty()" @click="reset(original!)"><template #icon><RefreshRight /></template>{{ t('common.reset') }}</t-button>
+        <t-button theme="primary" :loading="busy" :disabled="!dirty() || stale" @click="save"><template #icon><Check /></template>{{ t('common.save') }}</t-button>
       </template>
     </template>
   </PageDialog>
 </template>
 <style scoped>
-.panel > h2 { padding:12px var(--panel-inset); font-size:16px }
-.grants { padding:var(--panel-inset); display:grid; grid-template-columns:minmax(0,1fr); gap:10px; margin-bottom:12px }
-.panel > .pager { padding-inline:var(--panel-inset) }
-.grants .el-select { width:min(280px,100%) }
+.grant-tabs.t-tabs { overflow:visible }
+.grant-tabs :deep(.t-tabs__header) { position:sticky; top:calc(-1 * var(--panel-inset)); z-index:5; background:var(--panel) }
+.grant-tabs :deep(.t-tabs__content) { overflow:visible }
+.grants { padding:var(--panel-inset); display:grid; grid-template-columns:minmax(0,1fr); gap:12px }
+.grants .t-select__wrap { width:min(280px,100%) }
 </style>

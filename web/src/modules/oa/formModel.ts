@@ -42,11 +42,20 @@ function accepts(field: Field, value: unknown) {
   }
 }
 
+/** 使用已有业务校验结果驱动 TDesign 表单项，避免延迟提交或在切换节点时重置字段。 */
+export function fieldFeedback(message?:string) {
+  return message ? { status: 'error' as const, tips: message } : {}
+}
+
 export function displayField(field: Field, value: unknown): string {
   if (empty(value)) return '—'
   if (Array.isArray(value)) return value.map(item => displayField(field, item)).join(' / ')
-  const label = field.options?.find(option => option.value === value)?.label
-  return label ?? (typeof value === 'boolean' ? t(value ? 'common.yes' : 'common.no') : String(value))
+  if (field.kind === 'select') {
+    const label = field.options?.find(option => option.value === value)?.label?.trim()
+    return label && !/^\d{15,}$/.test(label) ? label : '—'
+  }
+  if (field.kind === 'user') return '—' // 用户关联由 UserField 按权限查询显示名。
+  return typeof value === 'boolean' ? t(value ? 'common.yes' : 'common.no') : String(value)
 }
 
 // 再次发起使用最新发布的表单，不能把上一个版本隐藏或失效的字段带入新申请。

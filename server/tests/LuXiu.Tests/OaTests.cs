@@ -149,7 +149,9 @@ public partial class ApiTests
         var path = $"{OaDefs}/{def}";
         var oldPath = $"{OaApps}/{Id(old)}";
         Assert.Equal("RUNNING", old["status"]!.ToString());
-        Assert.StartsWith("OA-", old["serialNo"]!.ToString());
+        var serial = old["serialNo"]!.GetValue<string>();
+        Assert.Matches(@"^OA-[0-9]{8}-[A-Z2-9]{12}$", serial);
+        Assert.DoesNotContain(Id(old), serial);
         Assert.Equal(team.FormId, old["formId"]!.ToString());
         Assert.Equal(1, Number(old, "formVersion"));
         Assert.Equal(1, Number(await Call(OaDefs + "/available"), "total"));
@@ -193,6 +195,7 @@ public partial class ApiTests
         Assert.DoesNotContain("confidential-content", detail.ToJsonString());
         Assert.DoesNotContain("stateJson", detail.ToJsonString());
         var print = await Call(oldPath + "/print?taskId=" + Id(mine));
+        Assert.Equal(serial, print["printData"]!["process"]!["serialNo"]!.ToString());
         Assert.Equal("&lt;example&gt;", print["printData"]!["form"]!["note"]!.ToString());
         Assert.DoesNotContain("confidential-content", print.ToJsonString());
         Assert.Contains("panels", print["layoutJson"]!.ToString());

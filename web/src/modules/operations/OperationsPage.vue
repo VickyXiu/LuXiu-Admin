@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { clientLabels, clientWidths, logLabel, readable } from './logPresentation'
+import { Button as TButton, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
+import LogTimeFilter from './LogTimeFilter.vue'
+import { clientLabels, clientWidths, logLabel, readable, taskLabel } from './logPresentation'
 import ClientValue from './ClientValue.vue'
 import ClientDetails from './ClientDetails.vue'
-import { SwitchButton } from '@element-plus/icons-vue'
+import { PoweroffIcon as SwitchButton } from 'tdesign-icons-vue-next'
 import { PageDialog } from '../../components/PageOverlays'
 import RowStatusSwitch from '../../components/RowStatusSwitch.vue'
 import TableActionIcon from '../../components/TableActionIcon.vue'
@@ -11,8 +13,7 @@ import { routeLocationKey } from 'vue-router'
 import ScheduleEditor from './ScheduleEditor.vue'
 import ArchiveControls from './ArchiveControls.vue'
 import { canRun } from './taskSchedule'
-import ClearableInput from '../../components/ClearableInput.vue'
-import { ElDatePicker, ElButton, ElMessage, ElTag } from 'element-plus'
+import DirectoryFilter from './DirectoryFilter.vue'
 import type { OnlineUser, TaskStatusInput } from '../../types/v1.generated'
 import { t } from '../localization/messages'
 import TaskMessage from './TaskMessage.vue'
@@ -63,37 +64,39 @@ async function act(row: Row, kind:'kick'|'trigger'|'status', status?:number) {
     const url = path + '/' + encodeURIComponent(props.online ? row.sid : row.id) + '/' + kind
     const result = await request(url, kind === 'status' ?
       { method:'PUT', body:{ status, version:row.version } satisfies TaskStatusInput } : { method:'POST' })
-    if (kind === 'kick') { detail.value = undefined; ElMessage.success(t('operations.onlineUsers.ended')) }
-    if (kind === 'status') ElMessage.success(t('common.saved'))
-    if (kind === 'trigger') ElMessage.info(logLabel(result.lastMessage || result.lastStatus))
+    if (kind === 'kick') { detail.value = undefined; MessagePlugin.success(t('operations.onlineUsers.ended')) }
+    if (kind === 'status') MessagePlugin.success(t('common.saved'))
+    if (kind === 'trigger') MessagePlugin.info(logLabel(result.lastMessage || result.lastStatus))
     await list.value?.load()
   }, prompt)
 }
 </script>
 <template>
   <PagedRecords ref="list" :title="online ? 'operations.onlineUsers.title' : 'monitor.tasks'" :path="path" :labels="labels"
-    :widths="online ? clientWidths : { name:164, code:166, status:148, lastMessage:210 }"
+    :default-hidden="online ? undefined : ['code']"
+    :wrap-columns="online ? undefined : ['name','lastDurationMs','instanceLocal']"
+    :widths="online ? clientWidths : { name:196, code:166, status:148, lastDurationMs:116, lastMessage:210, instanceLocal:148 }"
     :row-key="online ? 'sid' : 'id'" :actions-width="manage ? (online ? 90 : 120) : 78">
     <template v-if="!online && manage" #header>
       <ArchiveControls @archived="list?.load()" />
     </template>
     <template v-if="online" #filters="{filters}">
-      <ClearableInput v-model="filters.tenantId" :placeholder="t('monitor.tenantId')" :aria-label="t('monitor.tenantId')" />
-      <ClearableInput v-model="filters.userId" :placeholder="t('wave.userId')" :aria-label="t('wave.userId')" />
-      <el-date-picker v-for="key in ['from','to']" :key="key" v-model="filters[key]" type="datetime"
-        :placeholder="t('monitor.' + key)" :aria-label="t('monitor.' + key)" value-format="YYYY-MM-DDTHH:mm:ssZ" />
+      <DirectoryFilter kind="tenant" v-model="filters.tenantId" />
+      <DirectoryFilter kind="user" v-model="filters.userId" />
+      <LogTimeFilter v-for="key in ['from','to']" :key="key" v-model="filters[key]" :label="'monitor.' + key" />
     </template>
     <template #status="{row,loading}">
       <RowStatusSwitch v-if="manage && [1,2,3].includes(row.status)" :value="row.status === 1"
         :name="row.name" :writable="manage" :disabled="busy || loading" :toggle="next => act(row,'status',next ? 1 : 3)" />
-      <el-tag v-if="!manage || row.status === 2 || !statusKeys[row.status]" :type="row.status === 1 ? 'success' : row.status === 2 ? 'warning' : 'info'">
-        {{ statusKeys[row.status] ? t(statusKeys[row.status]) : row.status }}
-      </el-tag>
+      <t-tag v-if="!manage || row.status === 2 || !statusKeys[row.status]" :theme="row.status === 1 ? 'success' : row.status === 2 ? 'warning' : 'default'">
+        {{ statusKeys[row.status] ? t(statusKeys[row.status]) : '—' }}
+      </t-tag>
     </template>
+    <template #name="{row}">{{ taskLabel(row.code,row.name) }}</template>
     <template #lastMessage="{row}"><TaskMessage :message="row.lastMessage" /></template>
     <template #lastStatus="{row}"><TaskResult :status="row.lastStatus" /></template>
     <template #instanceLocal="{row}">{{ t(row.instanceLocal ? 'wave.local' : 'wave.cluster') }}</template>
-    <template #account="{ row }">{{ readable(row.account) }} <el-tag v-if="row.isCurrent" size="small">{{ t('operations.onlineUsers.current') }}</el-tag></template>
+    <template #account="{ row }">{{ readable(row.account) }} <t-tag v-if="row.isCurrent" size="small">{{ t('operations.onlineUsers.current') }}</t-tag></template>
     <template #tenantName="{ row }">{{ readable(row.tenantName) }}</template>
     <template v-for="(_, field) in clientLabels" :key="field" #[field]="{ row }"><ClientValue :client="row" :field="field" /></template>
     <template #actions="{ row }">
@@ -109,13 +112,17 @@ async function act(row: Row, kind:'kick'|'trigger'|'status', status?:number) {
     </template>
   </PagedRecords>
   <ScheduleEditor v-if="editor" :task="editor" @close="editor = undefined" @saved="refresh" />
-  <PageDialog v-if="detail" :model-value="true" :title="t('wave.session')" append-to-body align-center width="min(680px,94vw)" @close="detail = undefined">
-    <b>{{ readable(detail.account) }}</b>
-    <p>{{ t('space.tenant') }} · {{ readable(detail.tenantName) }}</p>
-    <ClientDetails :client="detail" />
-    <p>{{ t('operations.onlineUsers.issuedAt') }} · {{ dateTime(detail.loginAt) }}</p>
-    <p>{{ t('space.expireTime') }} · {{ dateTime(detail.expiresAt) }}</p>
-    <el-button :icon="SwitchButton" v-if="manage" type="danger" :disabled="busy || detail.isCurrent" @click="act(detail,'kick')">{{ t('operations.onlineUsers.end') }}</el-button>
+  <PageDialog v-if="detail" :model-value="true" :title="t('wave.session')" align-center width="min(680px,94vw)" @close="detail = undefined">
+    <div class="grid min-w-0 grid-cols-1 gap-2 wrap-anywhere">
+      <b>{{ readable(detail.account) }}</b>
+      <p>{{ t('space.tenant') }} · {{ readable(detail.tenantName) }}</p>
+      <ClientDetails :client="detail" />
+      <p>{{ t('operations.onlineUsers.issuedAt') }} · {{ dateTime(detail.loginAt) }}</p>
+      <p>{{ t('space.expireTime') }} · {{ dateTime(detail.expiresAt) }}</p>
+    </div>
+    <template v-if="manage" #footer>
+      <t-button theme="danger" :disabled="busy || detail.isCurrent" @click="act(detail,'kick')"><template #icon><SwitchButton /></template>{{ t('operations.onlineUsers.end') }}</t-button>
+    </template>
   </PageDialog>
   <TaskExecutionHistory v-if="history" :node-id="history.nodeId" :disabled="activeTask?.status === 3" @changed="refresh" :id="history.id" :name="activeTask?.name || ''" @close="history = undefined" />
 </template>

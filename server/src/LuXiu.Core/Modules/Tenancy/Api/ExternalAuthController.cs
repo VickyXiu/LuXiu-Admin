@@ -65,7 +65,10 @@ public sealed class ExternalAuthController(ExternalAccounts accounts, AuthServic
     {
         RequireOwnAccount();
         var uid = access.User.Id;
-        return Send(access.Current.Rows<UserIdentity>().Where(x => x.UserId == uid).ToList());
+        var bindings = access.Current.Rows<UserIdentity>().Where(x => x.UserId == uid).ToList();
+        foreach (var item in bindings)
+            item.ExternalName = UserIdentity.NameForDisplay(item.ExternalId, item.ExternalName) ?? "";
+        return Send(bindings);
     }
 
     /// <summary>解除本人的一条外部身份绑定。</summary>

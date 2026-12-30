@@ -18,7 +18,6 @@ type Allowed = (code: string) => boolean
 export type Context = 'mine' | 'task' | 'cc' | 'monitor'
 export interface Reference { context: Context; id: string }
 
-export const instanceStates = ['RUNNING','RETURNED','APPROVED','REJECTED','WITHDRAWN','TERMINATED'] as const
 export const acceptsEvidence = (op:Operation) => op === 'approve' || op === 'reject' || op === 'return'
 export function signTargets(task: OaTask, detail: OaInstanceDetail) {
   return (detail.tasks ?? []).filter(other => other.batchId === task.batchId && other.id !== task.id &&

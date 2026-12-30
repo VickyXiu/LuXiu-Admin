@@ -1,9 +1,12 @@
+import AdaptiveSelect from '../src/components/AdaptiveSelect'
+import * as dialogs from '../src/components/confirmAction'
+import { tableColumn, selectOptions } from './controlQueries'
 import { actionName, moreItem, clickAction } from './rowActions'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { providerIcons } from '../src/modules/identity/components/AuthProviderIcon.vue'
-import { ElDatePicker, ElMessage, ElMessageBox, ElInputNumber, ElOption, ElSelect, ElSwitch } from 'element-plus'
+import { DatePicker as TDatePicker, Input as TInput, Textarea as TTextarea, InputNumber as TInputNumber, Switch as TSwitch, MessagePlugin } from 'tdesign-vue-next'
 import { useSessionStore, type Identity, type Menu } from '../src/modules/identity/stores/sessionStore'
 import { ApiError, request, type Row } from '../src/utils/apiClient'
 import { t } from '../src/modules/localization/messages'
@@ -55,13 +58,17 @@ it('protects platform tenants only when explicitly flagged by the server',()=>{
   expect(platformTenant({isPlatform:'false'})).toBe(false)
 })
 beforeEach(() => {
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   setActivePinia(createPinia())
+  useSessionStore().dicts.menu_scope = [{value:'COMMON',label:'General'},{value:'PLATFORM',label:'Platform'}]
+  useSessionStore().dicts.menu_type = [{value:'EXTERNAL',label:'Website'},{value:'REPORT',label:'Report'}]
+  useSessionStore().dicts.menu_open_mode = [{value:'EMBED',label:'In workspace'}]
   useSessionStore().dicts.yes_no = [{label:'Yes',value:'1'},{label:'No',value:'2'}]
   vi.stubGlobal('matchMedia',() => ({matches:false,addEventListener(){},removeEventListener(){}}))
-  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+
   send.mockReset()
 })
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); ElMessage.closeAll() })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); MessagePlugin.closeAll() })
 
 it.each([0, '0', null, undefined, ''])('shows a dash for missing primary position %s in account details', async posId => {
   identity(['user.view'])
@@ -81,7 +88,7 @@ it.each([false,true])('requires an explicit primary position before saving an ac
     : url === '/users/88' ? row : url === '/users' ? page() : [])
   const view = mount(RecordEditor,{global,props:{resource:'users',target:editing ? row : undefined}})
   await flushPromises()
-  const select = (key:string) => view.findAllComponents(ElSelect).find(c => c.props('ariaLabel') === t(labelKey(key)))!
+  const select = (key:string) => view.findAllComponents(AdaptiveSelect).find(c => c.props('ariaLabel') === t(labelKey(key)))!
   const primary = select('posId')
   expect(primary.props('modelValue')).toBeUndefined()
   expect(primary.element.closest('.field-label')?.querySelector('b')?.textContent?.trim()).toBe('*')
@@ -111,7 +118,7 @@ it.each([false,true])('requires an explicit primary position before saving an ac
   await submit()
   expect(view.findAll('[role=tab]')[0].attributes('aria-selected')).toBe('true')
   expect(view.get('[role=alert]').text()).toContain(t('form.required',{label:t('common.sortOrder')}))
-  const sort = view.getComponent(ElInputNumber)
+  const sort = view.getComponent(TInputNumber)
   expect(sort.props('modelValue') == null).toBe(true)
   expect(send).toHaveBeenCalledWith('/users', { query:expect.objectContaining({status:1}) })
   sort.vm.$emit('update:modelValue',0)
@@ -128,31 +135,31 @@ it('loads enabled managers and languages without selecting a default and sends a
   const view=mount(RecordEditor,{global,props:{resource:'users'}})
   await flushPromises()
   const field=(key:string)=>view.get('[data-field="'+key+'"]')
-  const manager=field('managerUserId').getComponent(ElSelect)
-  const language=field('languageCode').getComponent(ElSelect)
-  const date=view.getComponent(ElDatePicker)
+  const manager=field('managerUserId').getComponent(AdaptiveSelect)
+  const language=field('languageCode').getComponent(AdaptiveSelect)
+  const date=view.getComponent(TDatePicker)
   for (const control of [manager.props(),language.props(),date.props()]) {
     expect([undefined,null,'']).toContain(control.modelValue)
     expect(control.clearable).toBe(true)
   }
   expect(manager.props('filterable')).toBe(true)
-  expect(date.props('valueFormat')).toBe('YYYY-MM-DD')
-  expect(field('jobNum').get('input').attributes('maxlength')).toBe('32')
-  expect(field('remark').get('textarea').attributes('maxlength')).toBe('500')
+  expect(date.props('valueType')).toBe('YYYY-MM-DD')
+  expect(field('jobNum').getComponent(TInput).props('maxlength')).toBe(32)
+  expect(field('remark').getComponent(TTextarea).props('maxlength')).toBe(500)
   expect(field('sortNo').get('b').text()).toBe('*')
   expect(send).toHaveBeenCalledWith('/languages/active',expect.objectContaining({query:expect.objectContaining({tenantId:'22'})}))
-  expect(language.findAllComponents(ElOption).map(o=>o.props('value'))).toEqual(['fr-FR'])
+  expect(selectOptions(language).map(o => o.value)).toEqual(['fr-FR'])
   for(const [key,value] of Object.entries({account:'sample',realName:'Test',jobNum:'E-101'})) await field(key).get('input').setValue(value)
   await field('remark').get('textarea').setValue('New account')
   date.vm.$emit('update:modelValue','2026-12-22')
   manager.vm.$emit('update:modelValue','91')
   language.vm.$emit('update:modelValue','fr-FR')
-  field('sortNo').getComponent(ElInputNumber).vm.$emit('update:modelValue',3)
-  field('posId').getComponent(ElSelect).vm.$emit('update:modelValue','7')
+  field('sortNo').getComponent(TInputNumber).vm.$emit('update:modelValue',3)
+  field('posId').getComponent(AdaptiveSelect).vm.$emit('update:modelValue','7')
   for(const [key,value] of Object.entries({employeeStatus:'ACTIVE',employmentType:'FULL',status:1})) {
     field(key).getComponent(SysDict).vm.$emit('update:modelValue',value)
   }
-  expect(field('isAdmin').findComponent(ElSwitch).exists()).toBe(true)
+  expect(field('isAdmin').findComponent(TSwitch).exists()).toBe(true)
   send.mockRejectedValueOnce(new ApiError(400,{code:'ROLE_DISABLED'}))
   await view.get('form').trigger('submit')
   await flushPromises()
@@ -172,16 +179,16 @@ it('excludes self, retains the saved user fields and submits explicit clears',as
   const view=mount(RecordEditor,{global,props:{resource:'users',target:row}})
   await flushPromises()
   const field=(key:string)=>view.get('[data-field="'+key+'"]')
-  const manager=field('managerUserId').getComponent(ElSelect)
-  expect(manager.findAllComponents(ElOption).map(o=>o.props('value'))).toEqual(['91'])
+  const manager=field('managerUserId').getComponent(AdaptiveSelect)
+  expect(selectOptions(manager).map(o => o.value)).toEqual(['91'])
   expect(manager.props('modelValue')).toBe('91')
-  expect(view.getComponent(ElDatePicker).props('modelValue')).toBe(row.joinDate)
-  expect(field('languageCode').getComponent(ElSelect).props('modelValue')).toBe('fr-FR')
+  expect(view.getComponent(TDatePicker).props('modelValue')).toBe(row.joinDate)
+  expect(field('languageCode').getComponent(AdaptiveSelect).props('modelValue')).toBe('fr-FR')
   await field('jobNum').get('input').setValue('')
   await field('remark').get('textarea').setValue('')
   manager.vm.$emit('update:modelValue',undefined)
-  field('languageCode').getComponent(ElSelect).vm.$emit('update:modelValue',undefined)
-  view.getComponent(ElDatePicker).vm.$emit('update:modelValue',null)
+  field('languageCode').getComponent(AdaptiveSelect).vm.$emit('update:modelValue',undefined)
+  view.getComponent(TDatePicker).vm.$emit('update:modelValue',null)
   await view.get('form').trigger('submit')
   await flushPromises()
   expect(send).toHaveBeenLastCalledWith('/users/88',{method:'PUT',body:expect.objectContaining({
@@ -204,6 +211,33 @@ it('shows account metadata with a manager name, and dashes for missing values',a
   }
 })
 
+it('preserves an inaccessible department leader without showing their identifier',async()=>{
+  identity(['dept.manage'])
+  const row={id:'88',parentId:'0',name:'Team',code:'TEAM',orgType:'101',leaderUserId:'8912345678901234',status:1,sortNo:1,version:2}
+  send.mockImplementation(async url=>url==='/orgs/88'?row:[])
+  const view=mount(RecordEditor,{global,props:{resource:'orgs',target:row}})
+  await flushPromises()
+  const leader=view.findAllComponents(AdaptiveSelect).find(item=>item.props('modelValue')===row.leaderUserId)!
+  expect(selectOptions(leader)[0].label).toBe('—')
+  expect(view.text()).not.toContain(row.leaderUserId)
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(send).toHaveBeenCalledWith('/orgs/88',expect.objectContaining({method:'PUT',body:expect.objectContaining({leaderUserId:row.leaderUserId})}))
+})
+it('never substitutes unresolved position or organization IDs in directory detail',async()=>{
+  identity(['role.view','user.view'])
+  const missing='8912345678901234'
+  send.mockImplementation(async url=>url==='/orgs/tree'||url.endsWith('/grantable-menus')?[]:
+    url==='/users/88'?{id:'88',posId:missing,posIds:[missing],extraOrgIds:[missing]}:
+    {...role,dataScope:5,customOrgIds:[missing],permissionScopes:[{permissionCode:'test.3',dataScope:5,customOrgIds:[missing]}]})
+  for(const resource of ['users','roles'] as const){
+    const view=mount(RecordDetails,{global,props:{id:'88',resource}})
+    await flushPromises()
+    expect(view.text()).not.toContain(missing)
+    expect(view.text()).toContain('—')
+    view.unmount()
+  }
+})
 it('shows readable role and organization assignments in record details',async()=>{
   identity(['role.view','user.view'])
   const orgId='8912345678901234'
@@ -219,6 +253,7 @@ it('shows readable role and organization assignments in record details',async()=
     if(resource==='roles') {
       expect(view.findAll('.inline-actions strong').map(node=>node.text())).toContain('Menu 3')
       expect(view.text().split('Research')).toHaveLength(3)
+      expect(view.get('.inline-actions').text()).not.toContain('test.3')
     }
   }
 })
@@ -232,7 +267,7 @@ it.each([['users','user.manage'],['roles','role.manage'],['orgs','dept.manage'],
     const label=t(status===1?'common.disable':'common.enable')
     await view.get('.row-status-switch').trigger('click')
     await flushPromises()
-    const prompt=vi.mocked(ElMessageBox.confirm).mock.calls.at(-1)?.[0]
+    const prompt=vi.mocked(dialogs.confirmAction).mock.calls.at(-1)?.[0]
     expect(prompt).toContain(label)
     expect(String(prompt).includes(t('wave.positionHint'))).toBe(status===1 && resource==='positions')
     expect(send).toHaveBeenCalledWith('/'+resource+'/88/status',{method:'PUT',body:{version:7,status:status===1?2:1}})
@@ -252,9 +287,9 @@ it.each([
   const view = mount(DirectoryPage,{global,props:{resource}})
   await flushPromises()
   const control = view.get('.row-status-switch')
-  expect(control.classes()).toContain('is-disabled')
+  expect(control.classes()).toContain('t-is-disabled')
   await control.trigger('click')
-  expect(ElMessageBox.confirm).not.toHaveBeenCalled()
+  expect(dialogs.confirmAction).not.toHaveBeenCalled()
   expect(send.mock.calls.some(([,o]) => o?.method === 'PUT')).toBe(false)
 })
 it('switches only a writable dictionary item, keeping its type and raw label',async()=>{
@@ -314,14 +349,17 @@ it.each([true,false])('uses one menu editor with scoped destinations (platform=%
   send.mockImplementation(async path=>path==='/reports'?page({id:'13',name:'Orders'}):page())
   const editor=mount(RecordEditor,{global,props:{resource:'menus'}})
   await flushPromises()
-  const select=(value:string)=>editor.findAllComponents(ElSelect).find(s=>s.props('modelValue')===value)!
-  const field=(key:string)=>editor.findAllComponents(ElSelect).find(s=>s.props('ariaLabel')===t(labelKey(key)))!
+  const select=(value:string)=>editor.findAllComponents(AdaptiveSelect).find(s=>s.props('modelValue')===value)!
+  const field=(key:string)=>editor.findAllComponents(AdaptiveSelect).find(s=>s.props('ariaLabel')===t(labelKey(key)))!
   const scope=field('scope')
-  expect(scope.props('disabled')).toBe(!platform)
-  expect(scope.findAllComponents({name:'ElOption'}).map(o=>o.props('value'))).toEqual(platform?['COMMON','PLATFORM']:['COMMON'])
+  expect(scope.props('disabled')).toBe(false)
+  expect(scope.props('modelValue')).toBeUndefined()
+  expect(selectOptions(scope).map(o => o.value)).toEqual(platform?['COMMON','PLATFORM']:['COMMON'])
+  expect(selectOptions(field('menuType')).map(o => o.label)).toEqual(['Website','Report'])
   field('menuType').vm.$emit('update:modelValue','EXTERNAL')
   await flushPromises()
   expect(field('openMode').props('modelValue')).toBeUndefined()
+  expect(selectOptions(field('openMode')).map(o => o.label)).toEqual(['In workspace'])
   select('EXTERNAL').vm.$emit('update:modelValue','REPORT')
   await flushPromises()
   expect(editor.text()).toContain(t('menus.report'))
@@ -340,10 +378,10 @@ it('keeps protected menu deletion disabled and moves translation from the list t
   send.mockImplementation(async path=>path==='/menus' ? page(row) : page())
   const view=mount(DirectoryPage,{global,props:{resource:'menus'}})
   await flushPromises()
-  const permission = view.findAllComponents({name:'ElTableColumn'}).find(c => c.props('prop') === 'permissionCode')!
-  expect(Number(permission.props('minWidth'))).toBeGreaterThanOrEqual(210)
+  const permission = tableColumn(view, 'permissionCode')
+  expect(Number(permission.minWidth)).toBeGreaterThanOrEqual(210)
   expect(view.findAll('tbody button.table-action')).toHaveLength(3)
-  expect((await moreItem(view,t('common.delete'))).attributes('aria-disabled')).toBe('true')
+  expect((await moreItem(view,t('common.delete'))).props('disabled')).toBe(true)
   expect(view.findAll('button').map(actionName)).not.toContain(t('localization.content'))
   expect(view.find('.language-trigger').exists()).toBe(false)
   expect(send).not.toHaveBeenCalledWith('/lang-texts',expect.anything())
@@ -363,7 +401,7 @@ it('assembles paged menus into a tree and preselects only the route parent and c
   const buttons = view.findAll('tbody tr button').filter(b => actionName(b) === t('menus.addChild'))
   await buttons[1].trigger('click')
   await flushPromises()
-  expect(view.getComponent(RecordEditor).findAllComponents(ElSelect).map(s => s.props('modelValue'))).toEqual(expect.arrayContaining(['2','PLATFORM',undefined]))
+  expect(view.getComponent(RecordEditor).findAllComponents(AdaptiveSelect).map(s => s.props('modelValue'))).toEqual(expect.arrayContaining(['2','PLATFORM',undefined]))
 })
 
 it('requires an explicit sort order and accepts zero for new positions',async()=>{
@@ -374,7 +412,7 @@ it('requires an explicit sort order and accepts zero for new positions',async()=
   await flushPromises()
   await view.get('input[aria-label="'+t('common.name')+'"]').setValue('Architect')
   await view.get('input[aria-label="'+t('common.code')+'"]').setValue('architect')
-  const order=view.getComponent(ElInputNumber)
+  const order=view.getComponent(TInputNumber)
   expect(order.props('modelValue')).toBeUndefined()
   await view.get('form').trigger('submit')
   expect(view.text()).toContain(t('form.required',{label:t('common.sortOrder')}))
@@ -392,10 +430,10 @@ it('offers the registered icons and leaves new menus without a status without ov
   const editor = mount(RecordEditor,{global,props:{resource:'menus'}})
   await flushPromises()
   const picker = editor.getComponent(MenuIconPicker)
-  const select = picker.getComponent(ElSelect)
+  const select = picker.getComponent(AdaptiveSelect)
   expect(select.props()).toMatchObject({filterable:true,clearable:true})
-  expect(editor.findAllComponents(ElSelect).map(s=>s.props('modelValue'))).not.toContain(1)
-  expect(picker.findAllComponents({name:'ElOption'}).map(opt=>opt.props('value'))).toEqual([...iconNames,...Object.keys(providerIcons),...customIcons.keys()])
+  expect(editor.findAllComponents(AdaptiveSelect).map(s=>s.props('modelValue'))).not.toContain(1)
+  expect(selectOptions(picker).map(opt => opt.value)).toEqual([...iconNames,...Object.keys(providerIcons),...customIcons.keys()])
   select.vm.$emit('update:modelValue','Folder')
   await flushPromises()
   expect(picker.props('modelValue')).toBe('Folder')
@@ -404,20 +442,22 @@ it('offers the registered icons and leaves new menus without a status without ov
   expect(picker.props('modelValue')).toBeNull()
   const edit = mount(RecordEditor,{global,props:{resource:'menus',target:row}})
   await flushPromises()
-  expect(edit.findAllComponents(ElSelect).map(s=>s.props('modelValue'))).toEqual(expect.arrayContaining(['LegacyLogo',2]))
+  expect(edit.findAllComponents(AdaptiveSelect).map(s=>s.props('modelValue'))).toEqual(expect.arrayContaining(['LegacyLogo',2]))
 })
 
 it('does not let a filtered department root issue a delete, but permits an ordinary child', async () => {
   identity(['dept.manage'])
-  const root = {id:'7',parentId:'0',name:'Head',children:[{id:'8',parentId:'7',name:'Leaf'}]}
+  const root = {id:'7',parentId:'0',name:'LuXiu 平台',children:[{id:'8',parentId:'7',name:'Leaf'}]}
   send.mockImplementation(async url => url === '/orgs/tree' ? [root] : true)
   const view = mount(DirectoryPage,{global,props:{resource:'orgs'}})
   await flushPromises()
+  expect(tableColumn(view, 'name')).toMatchObject({width:360,ellipsis:false})
+  expect(view.get('.tree-title[data-kind="ORG"] .tree-name').text()).toBe(root.name)
   expect(view.text()).toContain(t('departments.rootProtected'))
-  expect((await moreItem(view,t('common.delete'))).attributes('aria-disabled')).toBe('true')
+  expect((await moreItem(view,t('common.delete'))).props('disabled')).toBe(true)
   await view.get('form input').setValue('Leaf')
   await view.get('form').trigger('submit')
-  expect((await moreItem(view,t('common.delete'))).attributes('aria-disabled')).toBe('true')
+  expect((await moreItem(view,t('common.delete'))).props('disabled')).toBe(true)
   await (await moreItem(view,t('common.delete'),1)).trigger('click')
   await flushPromises()
   expect(send).toHaveBeenCalledWith('/orgs/8',{method:'DELETE'})
@@ -432,7 +472,7 @@ it('marks mixed groups, selects ancestors, and clears hidden actions when their 
   await check('3').setValue(true)
   await flushPromises()
   expect(new Set(view.props('modelValue'))).toEqual(new Set(['1','2','3']))
-  expect(view.find('[data-menu-id="1"] .is-indeterminate').exists()).toBe(true)
+  expect(view.find('[data-menu-id="1"].t-is-indeterminate').exists()).toBe(true)
   await check('1').setValue(true)
   await flushPromises()
   expect(view.props('modelValue')).toContain('4')
@@ -489,13 +529,13 @@ it('selects and clears just the buttons on a page, without revoking access or ch
   await flushPromises()
   expect(view.emitted('update:modelValue')).toHaveLength(1)
   expect(new Set(view.props('modelValue'))).toEqual(new Set(['1','2','3','4','5','6','999']))
-  expect(view.findAll('.action-pill.is-checked .menu-type-badge.solid')).toHaveLength(3)
+  expect(view.findAll('.action-pill.t-is-checked .menu-type-badge.solid')).toHaveLength(3)
   expect(batch().text()).toBe(t('permissions.clearButtons'))
   await batch().trigger('click')
   await flushPromises()
   expect(new Set(view.props('modelValue'))).toEqual(new Set(['1','2','5','6','999']))
   expect(view.get<HTMLInputElement>('[data-menu-id="2"] input').element.checked).toBe(true)
-  expect(view.get('[role=alert]').text()).toContain('999')
+  expect(view.get('[role=alert]').text()).toBe(t('roles.unavailable') + ' · 1')
   expect(view.get('[aria-live=polite]').text()).toBe(t('platform.selected',{count:5}))
 })
 
@@ -528,8 +568,8 @@ it('hides codes without changing search, keeps admin labels, and scopes batch ac
     'onUpdate:modelValue':(ids:string[])=>view.setProps({modelValue:ids})}})
   expect(view.get('[data-menu-id="3"] code').text()).toBe('M3')
   expect(view.get('[data-menu-id="4"] code').text()).toBe('test.4')
-  expect(view.getComponent(ElSwitch).props('modelValue')).toBe(true)
-  await view.get('.el-switch').trigger('click')
+  expect(view.getComponent(TSwitch).props('modelValue')).toBe(true)
+  await view.get('.t-switch').trigger('click')
   expect(view.find('code').exists()).toBe(false)
   expect(view.emitted('update:modelValue')).toBeUndefined()
   await view.get('input[type=text]').setValue('m3')
@@ -563,7 +603,7 @@ it('keeps read-only matrix navigation and code visibility usable without allowin
   expect(view.find('.action-pill').exists()).toBe(false)
   await click(view,'facet.expand')
   expect(view.findAll('.action-pill')).toHaveLength(2)
-  await view.get('.el-switch').trigger('click')
+  await view.get('.t-switch').trigger('click')
   expect(view.find('code').exists()).toBe(false)
   expect(view.emitted('update:modelValue')).toBeUndefined()
 })
@@ -579,7 +619,7 @@ it.each(['roles','tenant-packages','tenants'] as const)('opens %s details with v
   expect(details.text()).toContain('Sales')
   expect(details.text()).not.toContain('should-not-render')
   if (resource !== 'tenants') {
-    expect(details.get('[role="alert"]').text()).toContain('999')
+    expect(details.get('[role="alert"]').text()).toBe(t('roles.unavailable') + ' · 1')
     expect(details.get<HTMLInputElement>('[data-menu-id="3"] input').element.disabled).toBe(true)
   }
   expect(send.mock.calls.every(([path,o])=> !o?.method && path !== '/orgs/tree')).toBe(true)
@@ -605,7 +645,7 @@ it('previews changes before a single versioned PUT and retains draft on conflict
   expect(send).toHaveBeenCalledWith('/roles/88',{method:'PUT',body:expect.objectContaining({version:7,name:'Local'})})
   expect(view.get('.comparison').text()).toContain('Remote')
   expect(view.get('.comparison').text()).toContain('Local')
-  vi.mocked(ElMessageBox.confirm).mockRejectedValueOnce('cancel')
+  vi.mocked(dialogs.confirmAction).mockRejectedValueOnce('cancel')
   await click(view,'roles.reload')
   expect(name().element.value).toBe('Local')
   await click(view,'roles.reload')
@@ -688,13 +728,16 @@ it('lets a platform manager use the account and role screens with department and
   const paths = fallbackMenu(true,store.allowed).map(row=>row.path)
   expect(paths).toEqual(expect.arrayContaining(['/roles','/users']))
   expect(paths).not.toContain('/orgs')
-  send.mockImplementation(async path=>path==='/users'?page({id:'9',accountType:999,account:'root',realName:'Admin'}):[])
+  const orgName = '杭州澄海文化展览运营中心'
+  send.mockImplementation(async path=>path==='/users'?page({id:'9',accountType:999,account:'root',realName:'Admin',orgName}):[])
   const view=mount(DirectoryPage,{global,props:{resource:'users'}})
   await flushPromises()
+  expect(tableColumn(view,'orgName')).toMatchObject({width:212,ellipsis:false})
+  expect(view.get('tbody').text()).toContain(orgName)
   expect(send.mock.calls.map(([path])=>path)).toEqual(expect.arrayContaining(['/users','/roles/options','/positions/options','/orgs/tree']))
   expect(button(view,'common.edit').element.disabled).toBe(true)
   for (const key of ['space.reset','common.delete']) {
-    expect((await moreItem(view,t(key))).attributes('aria-disabled')).toBe('true')
+    expect((await moreItem(view,t(key))).props('disabled')).toBe(true)
   }
   expect(view.text()).toContain(t('wave.transfer'))
 })
@@ -703,6 +746,7 @@ it('bulk scope applies only to selected permission codes and clears previous cus
   identity(['role.manage'])
   const view = mount(PermissionScopes,{global,props:{menus:[group],ids:['2','3'],orgs:[],disabled:false,
     modelValue:[{permissionCode:'test.3',dataScope:5,customOrgIds:['10']}]}})
+  expect(view.get('.scopes').text()).not.toMatch(/test\.[23]/)
   view.findAllComponents(SysDict)[0].vm.$emit('update:modelValue',3)
   await flushPromises()
   await click(view,'wave.apply')
@@ -725,9 +769,9 @@ it('uses only declared route alternatives for manage-only users',()=>{
 it('separates identity changes from ordinary employee roles and includes the current version',async()=>{
   identity(['user.manage'],false,888)
   send.mockResolvedValue([{id:'3',name:'Member'}])
-  const view=mount(EmployeeActions,{global,props:{row:{id:'9',accountType:777,roleIds:['3'],version:7}}})
+  const view=mount(EmployeeActions,{global,props:{row:{id:'9',account:'operator',accountType:777,roleIds:['3'],version:7}}})
   await click(view,'wave.assigned')
-  await view.getComponent(DynamicFormDialog).get('.el-switch').trigger('click')
+  await view.getComponent(DynamicFormDialog).get('.t-switch').trigger('click')
   await view.getComponent(DynamicFormDialog).get('form').trigger('submit')
   await flushPromises()
   expect(send).toHaveBeenCalledWith('/users/9/roles',{method:'PUT',body:{roleIds:['3'],isAdmin:true,version:7}})
@@ -748,12 +792,12 @@ it.each([
   await flushPromises()
   expect(send.mock.calls.map(([url])=>url)).toEqual(['/users','/positions/options','/roles/options','/orgs/tree'])
   for (const action of ['common.add','common.edit','common.delete','common.detail','space.roleIds','space.reset','accounts.unlock']) {
-    expect(view.findAll('.el-table__body button').some(control=>actionName(control)===t(action))).toBe(action===key || action==='common.detail')
+    expect(view.findAll('.t-table tbody button').some(control=>actionName(control)===t(action))).toBe(action===key || action==='common.detail')
   }
   await click(view,key)
   if (permission==='user.assign') {
     const form=view.getComponent(DynamicFormDialog)
-    expect(form.find('.el-switch').exists()).toBe(false)
+    expect(form.find('.t-switch').exists()).toBe(false)
     await form.get('form').trigger('submit')
     await flushPromises()
     expect(send).toHaveBeenCalledWith('/users/93/roles',{method:'PUT',body:{roleIds:['7'],version:4}})
@@ -783,16 +827,16 @@ it.each([
   send.mockImplementation(async (path,options)=>options?.method ? {id:createdId} : path==='/languages' ? languagePage() : page())
   const editor=mount(RecordEditor,{global,props:{resource,dictionary:{id:'12',isTenant:'Y'}}})
   await flushPromises()
-  const field=(key:string)=>editor.findAllComponents(ElSelect).find(s=>s.props('ariaLabel')===t(labelKey(key)))!
+  const field=(key:string)=>editor.findAllComponents(AdaptiveSelect).find(s=>s.props('ariaLabel')===t(labelKey(key)))!
   if (resource==='menus') {
     for (const [key,value] of Object.entries({scope:'COMMON',menuType:'ROUTE',parentId:'0'})) field(key).vm.$emit('update:modelValue',value)
   }
   for (const key of resource==='menus' ? ['visible','keepAlive','affixTab'] : resource==='dict-types' ? ['sysFlag','isTenant'] : ['isDefault']) {
     const choices = editor.get('[data-field='+key+']')
-    expect(choices.find('.is-checked').exists()).toBe(false)
-    await choices.findAll('input[type=radio]')[1].setValue(true)
+    expect(choices.find('.t-is-checked').exists()).toBe(false)
+    await choices.findAll('label.t-radio')[1].trigger('click')
   }
-  editor.getComponent(ElInputNumber).vm.$emit('update:modelValue',0)
+  editor.getComponent(TInputNumber).vm.$emit('update:modelValue',0)
   editor.getComponent(SysDict).vm.$emit('update:modelValue',1)
   await flushPromises()
   for(const [key,value] of Object.entries(values)) await editor.get('input[aria-label="'+t(labelKey(key))+'"]').setValue(value)
@@ -822,14 +866,14 @@ it.each([
   const editor=mount(RecordEditor,{global,props:{resource:'dict-items',target:editing?item:undefined,dictionary:{id:'1',isTenant:'Y'}}})
   await flushPromises()
   const scope=editor.get('[data-field=ownerScope]')
-  expect(scope.findComponent(ElSelect).exists()).toBe(false)
+  expect(scope.findComponent(AdaptiveSelect).exists()).toBe(false)
   const input=scope.get<HTMLInputElement>('input').element
   expect(input.readOnly).toBe(true)
   expect(input.value).toBe(t('space.'+ownerScope))
   if (!editing) {
     for (const key of ['label','value'] as const) await editor.get('input[aria-label="'+t(labelKey(key))+'"]').setValue(item[key])
-    await editor.findAll('[data-field=isDefault] input[type=radio]')[1].setValue(true)
-    editor.getComponent(ElInputNumber).vm.$emit('update:modelValue',0)
+    await editor.findAll('[data-field=isDefault] label.t-radio')[1].trigger('click')
+    editor.getComponent(TInputNumber).vm.$emit('update:modelValue',0)
     editor.getComponent(SysDict).vm.$emit('update:modelValue',1)
   }
   await editor.get('form').trigger('submit')
@@ -854,9 +898,9 @@ it('loads tenant item translations, guards edits and retries a partial save with
   expect(dialog.input('en-US').element.value).toBe('Previous')
   await dialog.input('en-US').setValue('')
   await dialog.close(true)
-  vi.mocked(ElMessageBox.confirm).mockRejectedValueOnce('cancel')
+  vi.mocked(dialogs.confirmAction).mockRejectedValueOnce('cancel')
   await click(editor,'common.cancel')
-  expect(ElMessageBox.confirm).toHaveBeenCalled()
+  expect(dialogs.confirmAction).toHaveBeenCalled()
   expect(editor.emitted('close')).toBeUndefined()
   await editor.get('form').trigger('submit')
   await flushPromises()
@@ -874,7 +918,7 @@ it('omits translation actions for both read-only enums and editable items on the
   identity(['languages.manage','dict.manage'],true)
   useSessionStore().current!.isSuperAdmin=true
   send.mockResolvedValue(page({id:'41',isEnum:true,label:'Enum'},{id:'42',label:'Editable',ownerScope:'SYSTEM'}))
-  const view=mount(DirectoryPage,{global,props:{resource:'dict-items',dictionary:{id:'12'}}})
+  const view=mount(DirectoryPage,{global,props:{resource:'dict-items',dictionary:{id:'12',code:'status'}}})
   await flushPromises()
   const rows=view.findAll('tbody tr')
   for (const row of rows) {
@@ -925,7 +969,7 @@ it('keeps a plain input without translation permissions and never loads language
   const editor=mount(RecordEditor,{global,props:{resource:'menus'}})
   await flushPromises()
   expect(editor.find('.language-trigger').exists()).toBe(false)
-  expect(editor.find('.el-input-group__append').exists()).toBe(false)
+  expect(editor.find('.language-trigger').exists()).toBe(false)
   await editor.get('.multi-lang-input input').setValue('Original')
   expect(send.mock.calls.map(([url])=>url)).toEqual(['/menus'])
 })
@@ -938,18 +982,18 @@ it.each(['new','N','Y'])('requires explicit dictionary flags and locks the built
   await flushPromises()
   const control=editor.get('[data-field=sysFlag]')
   expect(control.get<HTMLInputElement>('input').element.disabled).toBe(flag==='Y')
-  expect(control.find('.is-checked').exists()).toBe(!!target)
+  expect(control.find('.t-is-checked').exists()).toBe(!!target)
   if(flag==='Y')return
-  await control.get('input').setValue(true)
-  expect(control.get('.is-checked').text()).toBe('Yes')
+  await control.get('label.t-radio').trigger('click')
+  expect(control.get('.t-is-checked').text()).toBe('Yes')
   if(!target){
-    editor.getComponent(ElInputNumber).vm.$emit('update:modelValue',0)
+    editor.getComponent(TInputNumber).vm.$emit('update:modelValue',0)
     editor.getComponent(SysDict).vm.$emit('update:modelValue',1)
     await editor.get('input[aria-label="'+t('common.name')+'"]').setValue('Color')
     await editor.get('input[aria-label="'+t('common.code')+'"]').setValue('color')
     await editor.get('form').trigger('submit')
     expect(editor.get('[data-field=isTenant] [role=alert]').text()).toContain(t('space.isTenant'))
-    await editor.get('[data-field=isTenant] input').setValue(true)
+    await editor.get('[data-field=isTenant] label.t-radio').trigger('click')
     expect(editor.find('[data-field=isTenant] [role=alert]').exists()).toBe(false)
   }
   await editor.get('form').trigger('submit')
@@ -964,9 +1008,9 @@ it('locks the required built-in flag to N on tenant dictionary creation',async()
   await flushPromises()
   expect(editor.text()).not.toContain(t('space.sysFlag'))
   expect(editor.findAll('[data-field=isTenant] input[type=radio]')).toHaveLength(1)
-  expect(editor.find('[data-field=isTenant] .is-checked').exists()).toBe(false)
-  await editor.get('[data-field=isTenant] input').setValue(true)
-  editor.getComponent(ElInputNumber).vm.$emit('update:modelValue',0)
+  expect(editor.find('[data-field=isTenant] .t-is-checked').exists()).toBe(false)
+  await editor.get('[data-field=isTenant] label.t-radio').trigger('click')
+  editor.getComponent(TInputNumber).vm.$emit('update:modelValue',0)
   editor.getComponent(SysDict).vm.$emit('update:modelValue',1)
   await editor.get('input[aria-label="'+t('common.name')+'"]').setValue('Color')
   await editor.get('input[aria-label="'+t('common.code')+'"]').setValue('color')

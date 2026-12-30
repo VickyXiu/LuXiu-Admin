@@ -469,7 +469,7 @@ public partial class ApiTests : IClassFixture<Host>
     {
         await Login();
         var all = await Call("dicts/all");
-        Assert.Equal(82, all.AsObject().Sum(x => x.Value!.AsArray().Count));
+        Assert.Equal(new Dictionaries().HasData().Sum(group => group.Options.Length), all.AsObject().Sum(x => x.Value!.AsArray().Count));
         var readOnly = Id(all["gender"]![0]!);
         await Call("dict-items/" + readOnly, status: 409, method: "DELETE");
         api.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en-US");
@@ -576,7 +576,7 @@ public partial class ApiTests : IClassFixture<Host>
                 .Select(t => t.Code).ToList().Order());
         Assert.Equal(privateTypes, db.For(db.Main.Get<Tenant>(long.Parse(Id(t)))).Rows<DictType>().Where(d => d.TenantId != Store.Platform).ToList()
             .Select(t => (t.Id, t.TenantId, t.Code)).Order().ToArray());
-        Assert.Equal(82, db.Main.Rows<DictItem>().Count());
+        Assert.Equal(new Dictionaries().HasData().Sum(group => group.Options.Length), db.Main.Rows<DictItem>().Count());
     }
 
     [Fact]

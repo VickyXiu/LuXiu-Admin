@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import CodeSegments from '../../components/CodeSegments.vue'
+import { Alert as TAlert, Button as TButton, Option as TOption } from 'tdesign-vue-next'
+import { confirmAction } from '../../components/confirmAction'
 import TableEmpty from '../../components/TableEmpty.vue'
 import RowStatusSwitch from '../../components/RowStatusSwitch.vue'
 import RowDefaultRadio from '../../components/RowDefaultRadio.vue'
@@ -14,13 +17,10 @@ import BundlePanel from './BundlePanel.vue'
 import FilterToolbar from '../../components/FilterToolbar.vue'
 import BundleEditor from './BundleEditor.vue'
 import { PageDialog } from '../../components/PageOverlays'
+import type { TransferOptions } from '../../types/v1.generated'
 import { computed, inject, reactive, ref, shallowRef } from 'vue'
 import { routeLocationKey } from 'vue-router'
-import { ElAlert, ElButton, ElLoadingDirective as vLoading, ElMessageBox, ElOption, ElTableColumn } from 'element-plus'
-import {
-  Check, Close, Collection, Delete, Plus, Refresh, RefreshRight, Search, Setting,
-  Tickets, Upload,
-} from '@element-plus/icons-vue'
+import { CheckIcon as Check, CloseIcon as Close, BookIcon as Collection, DeleteIcon as Delete, AddIcon as Plus, RefreshIcon as Refresh, RefreshIcon as RefreshRight, SearchIcon as Search, SettingIcon as Setting, TicketIcon as Tickets, UploadIcon as Upload } from 'tdesign-icons-vue-next'
 import { useSessionStore } from '../identity/stores/sessionStore'
 import { isChineseLocale, t } from '../localization/messages'
 import { activeLanguages, refreshLanguageOptions, type Language } from '../localization/activeLanguages'
@@ -33,14 +33,14 @@ import { onPageVisit } from '../collaboration/activity'
 import RecordExport from '../../components/RecordExport.vue'
 import TableRightToolbar from '../../components/TableRightToolbar.vue'
 import RowActions from '../../components/RowActions'
-import AdaptiveTable from '../../components/AdaptiveTable'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import type { StorageProbe } from '../../types/v1.generated'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
 import ClearableInput from '../../components/ClearableInput.vue'
 import ListPagination from '../../components/ListPagination.vue'
 import ListQueryError from '../../components/ListQueryError.vue'
 import DynamicFormDialog from '../../components/DynamicFormDialog.vue'
-import { resources, labelKey, initialForm, options, formFields, inputBody, parameterValueLabel, type Resource } from './settings'
+import { resources, labelKey, initialForm, options, formFields, inputBody, parameterGroupLabel, parameterValueLabel, type Resource } from './settings'
 import { useRequestError } from '../../hooks/useRequestError'
 
 const showRequestError = useRequestError()
@@ -61,17 +61,19 @@ const fileAction = (code:string) => session.directlyAllowed('file.manage','file.
 const canWrite = computed(() => files ? fileAction('upload') : session.allowed(languages || texts ? 'languages.manage' : 'settings.manage'))
 const cols = config.columns.split(' ')
 const columnKey = (key:string) => {
+  if (resource === 'parameters' && key === 'groupCode') return 'menus.group'
   if (texts && key === 'entityName') return 'translation.type'
   if (texts && key === 'langCode') return 'translation.language'
   if (key === 'isDefault') return languages ? 'localization.default' : 'dictionary.default'
   return labelKey(key)
 }
-const tools = useTableTools(null, path, Object.fromEntries(cols.slice(1).map(key => [key, columnKey(key)])))
+const tools = useTableTools(path, Object.fromEntries(cols.slice(1).map(key => [key, columnKey(key)])),
+  undefined, files ? ['sha256', 'contentType'] : [])
 const columns = computed(() => [cols[0], ...tools.visibleIds])
 const filters = reactive<Row>({})
 if (resource === 'parameters' && inject(routeLocationKey, null)?.query.groupCode === 'region') filters.groupCode = 'region'
 const { rows, page, size, total, loading, load, changeSize, error, retryable, retry, emptyText } =
-  usePaginatedQuery(null, () => path, () => filters)
+  usePaginatedQuery(() => path, () => filters)
 const catalog = shallowRef<(Language & { active?: boolean })[]>([])
 const enabled = computed(() => catalog.value.filter(item => item.active !== false))
 const bundleTab = ref(texts)
@@ -79,14 +81,32 @@ const panel = ref<InstanceType<typeof BundlePanel>>()
 const loadingCatalog = ref(false)
 const catalogError = ref('')
 const choices = computed(() => catalog.value.length ? catalog.value : activeLanguages.value)
-const filterOptions = (key: string) => options(key, choices.value, session.dicts)
-const storageLabel = (code: string) => session.dicts.storage_provider?.find(item => item.value === code)?.label ?? code
+const fileTargets = shallowRef<TransferOptions>()
+const owners = computed(() => (fileTargets.value?.users ?? []).map(item => ({
+  value: item.id!, label: [item.name, item.username].filter(Boolean).join(' · ') || '—',
+})))
+const organizations = computed(() => (fileTargets.value?.orgs ?? []).map(item => ({ value: item.id!, label: item.name?.trim() || '—' })))
+function filterOptions(key: string) {
+  if (key === 'ownerUserId') return owners.value
+  if (key === 'orgId') return organizations.value
+  return options(key, choices.value, session.dicts)
+}
+async function loadFileTargets() {
+  if (!files || !fileAction('transfer') || fileTargets.value) return
+  const epoch = session.epoch
+  try {
+    const result = await request<TransferOptions>('/files/transfer-options')
+    if (session.epoch === epoch) fileTargets.value = result
+  } catch (error) { if (session.epoch === epoch) showRequestError(error) }
+}
+const storageLabel = (code: string) => session.dicts.storage_provider?.find(item => item.value === code)?.label ?? '—'
 const bundle = ref<Pick<Language, 'code' | 'name'>>()
 const { busy: pending, confirmUpdate, toggleStatus } = useRecordAction()
 const saving = ref(false)
 const edit = ref<{ row?: Row }>()
 const form = ref<Row>({})
 const file = shallowRef<File>()
+const filePicker = shallowRef<HTMLInputElement>()
 const failure = shallowRef<Error>()
 const probe = shallowRef<StorageProbe & { provider: string }>()
 const translations = texts ? useTranslationTargets(form) : undefined
@@ -127,38 +147,47 @@ async function loadCatalog() {
 }
 function refresh() {
   if (!bundleTab.value) void load()
+  if (files) void loadFileTargets()
   if (texts || bundle.value) void loadCatalog()
 }
 onPageVisit(refresh)
 
 const fixedWidths: Record<string, number> = {
+  ...(resource === 'parameters' && { name:224, code:256 }),
   valueType: 70, isTenantOverridable: 98, isSecret: 74, builtIn: 56, source: 85, isOverridden: 84,
   hasCredentials: 90, isDefault: languages ? (isChineseLocale() ? 96 : 152) : 82,
   status: 94, active: 118, direction: 86, publishedVersion: 88, createdAt: 158,
 }
 const flexibleWidths: Record<string, number> = {
-  entityName: 128, entityId: 166, fieldName: 126, langCode: 136,
-  name: 130, code: 188, groupCode: 90, description: 174, defaultValue: 252, effectiveValue: 252, builtInValue: 224,
-  endpoint: 161, bucket: 120, content: 188, originalName: 210, orgId: 166, ownerUserId: 166, bizId: 166, contentType: 140,
+  entityName: 128, fieldName: 126, langCode: 136,
+  name: fixedWidths.name ?? 130, code: fixedWidths.code ?? 188,
+  groupCode: 108, description: 152, defaultValue: 132, effectiveValue: 252, builtInValue: 136,
+  endpoint: 161, bucket: 120, content: 188, originalName: 210, orgId: 166, ownerUserId: 166, contentType: 140,
 }
 function display(key: string, row: Row) {
   const value = row[key]
-  if (key === 'groupCode' && value === 'watermark') return t('space.watermark')
-  if (key === 'groupCode' && value === 'region') return t('regions.group')
-  if (key === 'groupCode' && value === 'oa') return t('menu.oa')
-  if (key === 'visibility') return value ? t('wave.' + value,{},value) : '—'
-  if (key === 'source') return value ? t('wave.source' + value, {}, value) : '—'
+  if (key === 'ownerUserId' || key === 'orgId') {
+    const match = filterOptions(key)?.find(item => item.value === value)
+    if (match) return match.label
+    const me = session.current
+    if (value && key === 'ownerUserId' && value === me?.userId) return me?.realName?.trim() || me?.account || '—'
+    if (value && key === 'orgId' && value === me?.orgId) return me?.orgName?.trim() || '—'
+    return '—'
+  }
+  if (key === 'groupCode') return parameterGroupLabel(value)
+  if (key === 'visibility') return session.dicts.file_visibility?.find(option => option.value === value)?.label?.trim() || '—'
+  if (key === 'source') return value ? t('wave.source' + value, {}, '—') : '—'
   if (key === 'builtInValue' && row.isSecret) return value ? t('parameters.configured') : '—'
   if (key === 'publishedVersion') return String(value ?? '—')
   if (key === 'sizeBytes') return fileSize(value)
   if (key === 'createdAt') return dateTime(value)
   if (key === 'provider') return storageLabel(value)
-  if (key === 'direction') return t(value === 'RTL' ? 'localization.rtl' : 'localization.ltr')
+  if (key === 'direction' || key === 'valueType') return filterOptions(key)?.find(item => item.value === value)?.label ?? '—'
   if (key === 'active') return filterOptions(key)?.find(item => item.value === value)?.label ?? t(value ? 'status.ENABLED' : 'status.DISABLED')
   if (key === 'hasCredentials') return t(value ? 'parameters.configured' : 'parameters.unconfigured')
-  if (key === 'valueType') return t('settings.' + value)
   if (key === 'entityName') return translationLabel(value)
-  if (key === 'langCode') return filterOptions(key)?.find(item => item.value === value)?.label ?? value
+  if (key === 'fieldName' && row.entityName === 'SysErrorCode') return t('error.' + value, {}, '—')
+  if (key === 'langCode') return filterOptions(key)?.find(item => item.value === value)?.label ?? '—'
   if (row.isSecret && ['defaultValue','effectiveValue'].includes(key))
     return t((row.hasSecretValue ?? !!value) ? 'parameters.configured' : 'parameters.unconfigured')
   if (resource === 'parameters' && ['defaultValue','builtInValue','effectiveValue'].includes(key))
@@ -273,7 +302,7 @@ async function action(row: Row, kind: 'probe' | 'delete') {
   pending.value = true
   try {
     if (files) {
-      await ElMessageBox.confirm(t('files.confirmTrash',{name:row.originalName}) + ' ' + t('wave.trashHint'), t('files.trash'),{type:'warning'})
+      await confirmAction(t('files.confirmTrash',{name:row.originalName}) + ' ' + t('wave.trashHint'), t('files.trash'),t('files.trash'))
       await request(url,{method:'DELETE'})
       await changed()
     } else if (kind === 'probe') {
@@ -281,9 +310,9 @@ async function action(row: Row, kind: 'probe' | 'delete') {
       probe.value = { ...result, provider: result.provider ?? row.provider }
     } else {
       if (kind === 'delete' && protectedRow(row)) return
-      const name = row.name || row.originalName || [translationLabel(row.entityName), row.entityId, row.fieldName, row.langCode].join(' · ')
-      await ElMessageBox.confirm(t('common.confirmDelete', { name }),
-        t('form.confirm'), { type: 'warning', confirmButtonText: t('form.confirm'), cancelButtonText: t('common.cancel') })
+      const name = row.name || row.originalName || [translationLabel(row.entityName), row.content, row.langCode].filter(Boolean).join(' · ')
+      await confirmAction(t('common.confirmDelete', { name }),
+        t('form.confirm'), t('common.delete'))
       await request(url, { method:'DELETE' })
       await changed(row.code)
     }
@@ -299,18 +328,18 @@ async function action(row: Row, kind: 'probe' | 'delete') {
   <header class="page-heading">
     <h1>{{ t(config.title) }}</h1>
     <div v-if="texts" class="page-section-tabs section-switcher" role="tablist" :aria-label="t(config.title)">
-      <el-button text :icon="first ? Collection : Tickets" v-for="first in [true,false]" :key="String(first)" role="tab"
-        :aria-selected="bundleTab === first" @click="selectTab(first)">{{ t(first ? 'wave.bundle' : 'bundle.business') }}</el-button>
+      <t-button theme="default" variant="text" v-for="first in [true,false]" :key="String(first)" role="tab"
+        :aria-selected="bundleTab === first" @click="selectTab(first)"><template #icon><component :is="first ? Collection : Tickets" /></template>{{ t(first ? 'wave.bundle' : 'bundle.business') }}</t-button>
     </div>
     <div v-if="bundleTab" class="heading-actions">
-      <el-button :icon="Refresh" :loading="loadingCatalog || panel?.loading" :disabled="panel?.editing()" @click="refresh">{{ t('common.refresh') }}</el-button>
+      <t-button theme="default" variant="outline" :loading="loadingCatalog || panel?.loading" :disabled="panel?.editing()" @click="refresh"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>
     </div>
     <div v-else class="heading-actions">
-      <el-button v-if="canWrite && !texts" type="primary" :icon="files ? Upload : Plus" :disabled="pending || saving" @click="start()">
+      <t-button theme="primary" v-if="canWrite && !texts" :disabled="pending || saving" @click="start()"><template #icon><component :is="files ? Upload : Plus" /></template>
         {{ t(files ? 'files.add' : 'common.add') }}
-      </el-button>
-      <el-button :icon="Delete" v-if="files && (session.allowed('file.view') || fileAction('purge') || fileAction('restore'))" @click="trash=true; policy.load()">{{ t('wave.trash') }}</el-button>
-      <el-button :icon="Setting" v-if="resource === 'parameters' && session.allowed('settings.manage')" @click="$router.push('/open-api/settings')">{{ t('openapi.settings.title') }}</el-button>
+      </t-button>
+      <t-button theme="default" variant="outline" v-if="files && (session.allowed('file.view') || fileAction('purge') || fileAction('restore'))" @click="trash=true; policy.load()"><template #icon><Delete /></template>{{ t('wave.trash') }}</t-button>
+      <t-button theme="default" variant="outline" v-if="resource === 'parameters' && session.allowed('settings.manage')" @click="$router.push('/open-api/settings')"><template #icon><Setting /></template>{{ t('openapi.settings.title') }}</t-button>
       <SettingsOptions v-if="resource === 'parameters'" :enterprise="!session.tenant?.isPlatform" :editable="canWrite" @saved="load()" />
       <RecordExport v-if="resource === 'parameters'"
         :path="'/exports/' + resource" :name="resource" :filters="filters" :disabled="loading" />
@@ -327,41 +356,42 @@ async function action(row: Row, kind: 'probe' | 'delete') {
     <template v-for="key in config.filters.split(' ')" :key="key">
       <AdaptiveSelect v-if="key === 'entityName'" v-model="filters.entityName" clearable filterable allow-create
         :placeholder="t('translation.type')" :title="t('translation.filter')" :aria-label="t('translation.type')">
-        <el-option v-for="item in translationOptions()" :key="item.value" v-bind="item" />
+        <t-option v-for="item in translationOptions()" :key="item.value" v-bind="item" />
       </AdaptiveSelect>
-      <AdaptiveSelect v-else-if="filterOptions(key)" v-model="filters[key]" clearable :placeholder="t(columnKey(key))" :aria-label="t(columnKey(key))">
-        <el-option v-for="item in filterOptions(key)" :key="String(item.value)" v-bind="item" />
+      <AdaptiveSelect v-else-if="filterOptions(key)" v-model="filters[key]" clearable :filterable="files" :disabled="files && !filterOptions(key)?.length" :placeholder="t(columnKey(key))" :aria-label="t(columnKey(key))">
+        <t-option v-for="item in filterOptions(key)" :key="String(item.value)" v-bind="item" />
       </AdaptiveSelect>
       <ClearableInput v-else v-model="filters[key]" :placeholder="t(labelKey(key))" :aria-label="t(labelKey(key))" />
     </template>
     <div class="inline-actions filter-actions">
-      <el-button :icon="Search" type="primary" native-type="submit">{{ t('common.search') }}</el-button>
-      <el-button :icon="RefreshRight" @click="reset">{{ t('common.reset') }}</el-button>
+      <t-button theme="primary" type="submit"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
+      <t-button theme="default" variant="outline" @click="reset"><template #icon><RefreshRight /></template>{{ t('common.reset') }}</t-button>
     </div>
     <template v-if="texts && canWrite" #actions>
-      <el-button type="primary" :icon="Plus" :disabled="pending || saving" @click="start()">{{ t('common.add') }}</el-button>
+      <t-button theme="primary" :disabled="pending || saving" @click="start()"><template #icon><Plus /></template>{{ t('common.add') }}</t-button>
     </template>
   </FilterToolbar>
   <ListQueryError :error="error" :retryable="retryable" @retry="retry" />
   <section class="panel">
-    <AdaptiveTable v-loading="loading" :data="rows" row-key="id" :empty-text="emptyText" data-card-below="780">
-      <el-table-column v-for="key in columns" :key="key" :prop="key" :label="t(columnKey(key))"
-        :show-overflow-tooltip="!['active','status','isDefault'].includes(key)" :align="key === 'isDefault' ? 'center' : undefined"
+    <AdaptiveTable :loading="loading" :data="rows" row-key="id" :empty-text="emptyText" data-card-below="780">
+      <RecordColumn v-for="key in columns" :key="key" :col-key="key" :title="t(columnKey(key))"
+        :ellipsis="!['active','status','isDefault'].includes(key) && !(resource === 'parameters' && ['name','code'].includes(key))" :align="key === 'isDefault' ? 'center' : undefined"
         :width="fixedWidths[key]" :min-width="flexibleWidths[key] ?? 86"
-        :class-name="['code','endpoint','basePath','sha256','bizId','entityId'].includes(key) ? 'mono' : ''">
+        :class-name="['code','endpoint','basePath','sha256'].includes(key) ? 'mono' : ''">
         <template #default="{ row }">
           <RowStatusSwitch v-if="(languages && key === 'active') || (storage && key === 'status')"
             :value="row[key]" :name="row.name" :writable="canWrite" :text="languages ? display(key,row) : undefined"
             :disabled="!row.id || row.isDefault || pending || saving || loading" :toggle="next => toggle(row, next)" />
           <RowDefaultRadio v-else-if="key === 'isDefault'" :name="row.name" :selected="row.isDefault === true"
             :disabled="!canSetDefault(row)" @select="setDefault(row)" />
-          <span v-else-if="key === 'entityName'" class="table-badge" :title="row.entityName" :data-tone="row.entityName">{{ translationLabel(row.entityName) }}</span>
+          <span v-else-if="key === 'entityName'" class="table-badge"  :data-tone="row.entityName">{{ translationLabel(row.entityName) }}</span>
           <span v-else-if="typeof row[key] === 'boolean' || key === 'valueType'" class="table-badge"
             :data-tone="row[key] === true ? 'yes' : undefined">{{ display(key, row) }}</span>
-          <span v-else class="setting-value">{{ display(key, row) }}</span>
+          <CodeSegments v-else-if="resource === 'parameters' && key === 'code'" class="setting-value" :value="row.code" />
+          <span v-else class="setting-value" :class="{ 'whitespace-normal wrap-anywhere': resource === 'parameters' && key === 'name' }">{{ display(key, row) }}</span>
         </template>
-      </el-table-column>
-      <el-table-column v-if="files || canWrite" fixed="right" class-name="operation-column" :label="t('common.actions')" :show-overflow-tooltip="false"
+      </RecordColumn>
+      <RecordColumn v-if="files || canWrite" fixed="right" class-name="operation-column" :title="t('common.actions')" :ellipsis="false"
         :width="files || storage || languages || resource === 'parameters' ? 120 : 90">
         <template #default="{ row }">
           <FileAccess v-if="files && row.id" v-slot="access" :path="itemPath(row)" :name="row.originalName" :can-preview="row.canPreview">
@@ -382,40 +412,45 @@ async function action(row: Row, kind: 'probe' | 'delete') {
             <TableActionIcon action="delete" :label="t('common.delete')" v-if="canWrite" :disabled="pending || protectedRow(row)" @click="action(row,'delete')" />
           </RowActions>
         </template>
-      </el-table-column>
+      </RecordColumn>
     </AdaptiveTable>
   </section>
   <ListPagination :total="total" :page="page" :size="size" @change="load" @size="changeSize" />
   <PageDialog v-if="probe" :model-value="true" :title="t('storage.test')" width="min(480px,94vw)" @close="probe = undefined">
-    <el-alert :closable="false" :type="probe.reachable ? 'success' : 'warning'"
-      :title="storageLabel(probe.provider) + ' · ' + t(probe.reachable ? 'status.SUCCESS' : 'status.FAILURE')"
-      :description="probe.detail || t(probe.reachable ? 'storage.reachable' : 'error.STORAGE_UNAVAILABLE')" />
-    <p>{{ dateTime(probe.checkedAt) }} · {{ t('wave.latency',{ms:probe.latencyMs ?? '—'}) }}</p>
-    <p style="overflow-wrap:anywhere">{{ [probe.endpoint,probe.region,probe.bucket,probe.basePath].filter(Boolean).join(' · ') || t('storage.root') }}</p>
-    <p v-if="probe.provider !== 'LOCAL'">{{ t('storage.pathStyle') }} · {{ t(probe.pathStyle ? 'common.enable' : 'common.disable') }} · {{ t('wave.remoteProbe') }}</p>
-    <template #footer><el-button :icon="Close" @click="probe = undefined">{{ t('common.close') }}</el-button></template>
+    <div class="grid grid-cols-1 gap-3">
+      <t-alert :theme="probe.reachable ? 'success' : 'warning'"
+        :title="storageLabel(probe.provider) + ' · ' + t(probe.reachable ? 'status.SUCCESS' : 'status.FAILURE')"
+        :message="probe.detail || t(probe.reachable ? 'storage.reachable' : 'error.STORAGE_UNAVAILABLE')" />
+      <p>{{ dateTime(probe.checkedAt) }} · {{ t('wave.latency',{ms:probe.latencyMs ?? '—'}) }}</p>
+      <p style="overflow-wrap:anywhere">{{ [probe.endpoint,probe.region,probe.bucket,probe.basePath].filter(Boolean).join(' · ') || t('storage.root') }}</p>
+      <p v-if="probe.provider !== 'LOCAL'">{{ t('storage.pathStyle') }} · {{ t(probe.pathStyle ? 'common.enable' : 'common.disable') }} · {{ t('wave.remoteProbe') }}</p>
+    </div>
+    <template #footer><t-button theme="default" variant="outline" @click="probe = undefined"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
   </PageDialog>
   <FileTrash v-if="trash" :days="policy.limits.value?.recycleDays" @changed="load()" @close="trash=false" />
   <FileDetails v-if="details" v-bind="details" @changed="load()" @close="details=undefined" />
   <BundleEditor v-if="bundle" :languages="catalog" :code="bundle.code" :language-name="bundle.name" @close="bundle=undefined" @changed="load()" />
   <DynamicFormDialog v-if="edit" v-model="form" open :title="title" :fields="fields" :columns="files || texts ? 1 : 2"
-    :pending="saving" :error="failure" :confirm-icon="files ? Upload : Check" :confirm-label="t(files ? 'common.upload' : 'common.save')" @close="close" @submit="save">
+    :pending="saving" :error="failure" :confirm-disabled="files && !file" :confirm-icon="files ? Upload : Check" :confirm-label="t(files ? 'common.upload' : 'common.save')" @close="close" @submit="save">
     <template #before-fields>
       <UploadPolicy v-if="files" :policy="policy" />
-      <label v-if="files" class="field-label">{{ t('files.local') }}
-        <input type="file" :disabled="saving || !policy.limits.value" @change="selectFile" />
-      </label>
+      <div v-if="files" class="flex min-w-0 flex-wrap items-center gap-2">
+        <input ref="filePicker" type="file" hidden :aria-label="t('files.local')" :disabled="saving || !policy.limits.value" @change="selectFile" />
+        <t-button theme="default" variant="outline" :disabled="saving || !policy.limits.value" @click="filePicker?.click()">
+          <template #icon><Upload /></template>{{ t('files.local') }}
+        </t-button>
+        <span v-if="file" class="min-w-0 truncate" :title="file.name">{{ file.name }}</span>
+      </div>
     </template>
     <template v-if="translations" #after-fields>
       <ListQueryError v-if="translations.failure.value" :error="translations.failure.value" retryable @retry="translations.reload" />
-      <el-alert v-else-if="translations.notice.value" :title="translations.notice.value" type="info" :closable="false" />
+      <t-alert v-else-if="translations.notice.value" :message="translations.notice.value" theme="info" />
     </template>
   </DynamicFormDialog>
   </template>
 </template>
 
 <style scoped>
-input[type=file] { max-inline-size: 100%; }
 .table-badge[data-tone="SysMenu"] { background: var(--tint); color: var(--accent); }
 .table-badge[data-tone="SysErrorCode"] { background: color-mix(in srgb, var(--warning) 10%, var(--panel)); color: var(--ink); }
 .table-badge[data-tone="SysDictData"] { background: color-mix(in srgb, var(--good) 10%, var(--panel)); color: var(--ink); }

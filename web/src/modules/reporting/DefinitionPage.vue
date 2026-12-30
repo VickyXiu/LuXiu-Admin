@@ -1,24 +1,25 @@
 <script setup lang="ts">
+import { Alert as TAlert, Button as TButton, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
 import RowStatusSwitch from '../../components/RowStatusSwitch.vue'
 import TableActionIcon from '../../components/TableActionIcon.vue'
-import { computed, inject, ref, shallowRef } from 'vue'
+import { computed, inject, ref, shallowRef, watch } from 'vue'
 import { routeLocationKey } from 'vue-router'
-import { ElAlert, ElButton, ElMessage, ElTag } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
+import { AddIcon as Plus } from 'tdesign-icons-vue-next'
 import SysDict from '../../components/SysDict.vue'
 import PagedRecords from '../../components/PagedRecords.vue'
 import DynamicFormDialog, { type FormField } from '../../components/DynamicFormDialog.vue'
 import { request, type Row } from '../../utils/apiClient'
+import { relationName } from '../../utils/displayFormatters'
 import { readStatusDetail, useRecordAction } from '../../hooks/useRecordAction'
 import { initialStatus, useSessionStore } from '../identity/stores/sessionStore'
 import { t } from '../localization/messages'
-import type { DatasetTenant, ReportOptions, GrantInput, ReportInput, DatasetInput, PrintInput } from '../../types/v1.generated'
+import type { DatasetTenant, ReportSourceOption, ReportOptions, ReportQuery, GrantInput, ReportInput, DatasetInput, PrintInput } from '../../types/v1.generated'
 import { onPageVisit, useSnapshot } from '../collaboration/activity'
 import ReportResults from './ReportResults.vue'
 import TemplateDesigner from './TemplateDesigner.vue'
 import BusinessPrint from './BusinessPrint.vue'
 import ReportDesigner from './ReportDesigner.vue'
-import { planOf, sources, validPlan } from './reportPlan'
+import { keys, label, planForDataset, planOf, reportChoices, validPlan } from './reportPlan'
 import ListQueryError from '../../components/ListQueryError.vue'
 import type { DatasetOption, ReportLimits, ReportOrg, PrintLimits, PrintSource, PrintTemplateVersion } from '../../types/v1.generated'
 import PrintSnapshot from './PrintSnapshot.vue'
@@ -48,6 +49,15 @@ const business = shallowRef<{row:Row; version?:PrintTemplateVersion}>()
 const retired = (row:Row) => print && row.lifecycle==='RETIRED'
 const isPublic = (row:Row) => row.grantConfigured === false
 const options = useSnapshot<ReportOptions>('/reports/options')
+const sources = useSnapshot<ReportSourceOption[]>('/report-datasets/source-options')
+if (datasets) onPageVisit(()=>sources.load())
+const sourceOptions = computed(() => {
+  const choices = reportChoices(sources.data.value)
+  const selected = edit.value?.row?.sourceType
+  return selected && !choices.some(item => item.value === selected)
+    ? [...choices,{ value:selected, label:'—', disabled:true }] : choices
+})
+const sourceName = (value:string) => sourceOptions.value.find(item=>item.value === value)?.label?.trim() || '—'
 if (print) onPageVisit(()=>printLimits.load())
 if (reports) {
   let reportId = inject(routeLocationKey, null)?.query.reportId
@@ -66,9 +76,22 @@ if (reports) {
 const tenants = shallowRef<DatasetTenant[]>([])
 const choices = computed(() => datasets ? tenants.value : options.data.value?.datasets ?? [])
 const dataset = computed(()=>options.data.value?.datasets?.find(d=>d.id===form.value.datasetId))
+const source = computed(() => sources.data.value?.find(item => item.value === form.value.sourceType))
+const columnOptions = computed(() => keys(source.value).map(value => ({ value, label:label(value,source.value?.fields) })))
+function selectedColumns(value:unknown) {
+  const columns = Array.isArray(value) ? value.filter(key => columnOptions.value.some(item => item.value === key)) : []
+  return columns.length ? columns : undefined
+}
+watch(() => form.value.datasetId, () => {
+  if (reports) form.value.plan = planForDataset(form.value.plan, dataset.value)
+}, {flush:'sync'})
+watch(() => form.value.sourceType, () => {
+  if (datasets) form.value.columns = selectedColumns(form.value.columns)
+}, {flush:'sync'})
 const results = shallowRef<{ report: Row; orgs: ReportOrg[]; dataset:DatasetOption; limits?:ReportLimits }>()
 const snapshot = shallowRef<{ row: Row; history: boolean }>()
-const selectOptions = computed(() => choices.value.map(item => ({ value:item.id, label:item.name + ' · ' + item.code })))
+const selectOptions = computed(() => choices.value.map(item => ({ value:item.id, label:relationName(item.id, item.name) || '—' })))
+const datasetName = (id:string) => relationName(id, options.data.value?.datasets?.find(dataset => dataset.id === id)?.name) || '—'
 const fields = computed<FormField[]>(() => {
   if (edit.value?.grants) return [{ key:'tenantIds', label:t('reports.tenantGrant'), help:(isPublic(edit.value.row!) ? t('insights.publicHint')+' ' : '')+t('wave.grantHint'), kind:'select', multiple:true, options:selectOptions.value }]
   const items: FormField[] = [
@@ -77,40 +100,55 @@ const fields = computed<FormField[]>(() => {
     { key:'status', label:t('common.status'), kind:'select', required:true, options:session.dicts.common_status?.map(o => ({ label:o.label, value:Number(o.value) })) },
   ]
   if (datasets) items.push(
-    { key:'sourceType', label:t('insights.source'), required:true, kind:edit.value?.row?.builtIn?'text':'select',
-      options:sources.map(value=>({value,label:t('wave.'+value)+' · '+value})), disabled:!!edit.value?.row?.builtIn },
+    { key:'sourceType', label:t('insights.source'), required:true, kind:'select',
+      options:sourceOptions.value, disabled:!!edit.value?.row?.builtIn },
     { key:'description', label:t('common.description'), max:500 },
   )
   else items.push({ key:'datasetId', label:t('reports.dataset'), kind:'select', required:true,
     options:selectOptions.value, help:choices.value.length ? undefined : t('wave.noAccess') })
-  const key = datasets ? 'columnsJson' : 'configJson'
-  items.push({ key, label:t('insights.' + key), kind:'textarea', required:true, validate: input => {
-    if (reports) {
-      const plan = planOf(String(input))
-      if (!dataset.value) return t('wave.noAccess')
-      return plan && validPlan(plan,dataset.value,reportLimits.data.value) ? '' : t('error.REPORT_DEFINITION_INVALID')
-    }
-    try {
-      JSON.parse(String(input))
-      return ''
-    } catch { return t('insights.json') }
-  } })
-  return items
+  if (reports) for (const item of items) item.span = 12
+  if (datasets) items.push({
+    key:'columns', label:t('table.columns'), kind:'select', multiple:true, required:true,
+    options:columnOptions.value, disabled:!form.value.sourceType,
+    validate: value => Array.isArray(value) && selectedColumns(value)?.length === value.length
+      ? '' : t('error.REPORT_DEFINITION_INVALID'),
+  })
+  else if (dataset.value) {
+    items.push({ key:'plan', label:t('audit.reportEntity'), required:true, span:24,
+      validate: value => dataset.value && validPlan(value as ReportQuery,dataset.value,reportLimits.data.value)
+        ? '' : t('error.REPORT_DEFINITION_INVALID') })
+  }
+  return datasets && edit.value?.row?.builtIn ? items.filter(item=>item.key !== 'code') : items
 })
 function open(row?: Row, grants = false) {
   if (!manage.value || (row && retired(row))) return
   void perform(async () => {
     const detail = row ? await request(path + '/' + row.id) : undefined
     if (detail && retired(detail)) throw new Error(t('error.PRINT_RETIRED'))
+    if (datasets && !grants && !await sources.load()) return
     if (print) bindings.value = await request<PrintSource[]>(path+'/bindings')
     if (grants) tenants.value = await request<DatasetTenant[]>(path + '/tenant-options')
     else if (!print && !datasets && !await options.load()) return
+    if (reports && detail && !options.data.value?.datasets?.some(item => item.id === detail.datasetId)) {
+      MessagePlugin.warning(t('wave.noAccess'))
+      return
+    }
     failure.value = undefined
     edit.value = { row:detail, grants }
     if (print) return
-    const defaults: Row = { status:initialStatus(session.dicts.common_status), columnsJson:'[]', configJson:'{}' }
-    form.value = grants ? { tenantIds:[...detail!.grantedTenantIds] } :
-      Object.fromEntries(fields.value.map(({ key }) => [key, detail ? detail[key] : defaults[key]]))
+    if (grants) {
+      form.value = { tenantIds:[...detail!.grantedTenantIds] }
+      return
+    }
+    form.value = detail ? {
+      name:detail.name, code:detail.code, status:detail.status,
+      ...(datasets ? {sourceType:detail.sourceType, description:detail.description} : {datasetId:detail.datasetId}),
+    } : { status:initialStatus(session.dicts.common_status) }
+    if (detail && datasets) {
+      try { form.value.columns = selectedColumns(JSON.parse(detail.columnsJson)) }
+      catch { form.value.columns = undefined }
+    }
+    if (detail && reports) form.value.plan = planForDataset(planOf(detail.configJson), dataset.value)
   })
 }
 function save() {
@@ -120,10 +158,11 @@ function save() {
     failure.value = undefined
     try {
       const url = path + (row ? '/' + row.id : '') + (grants ? '/grants' : '')
-      const input = { ...form.value, status:form.value.status, version:row?.version }
+      const { columns, plan, ...values } = form.value
+      const input = { ...values, status:form.value.status, version:row?.version }
       const body = grants ? { tenantIds:form.value.tenantIds } satisfies GrantInput
-        : datasets ? { ...input, sourceType:form.value.sourceType, columnsJson:form.value.columnsJson } satisfies DatasetInput
-        : { ...input, configJson:form.value.configJson } satisfies ReportInput
+        : datasets ? { ...input, sourceType:form.value.sourceType, columnsJson:JSON.stringify(columns) } satisfies DatasetInput
+        : { ...input, configJson:JSON.stringify(plan) } satisfies ReportInput
       await request(url, { method:row ? 'PUT' : 'POST', body })
       edit.value = undefined
       await list.value?.load(row ? undefined : 1)
@@ -147,7 +186,7 @@ async function toggle(row: Row, enabled: boolean) {
 }
 function showReport(report:Row) {
   const available = options.data.value?.datasets?.find(d=>d.id===report.datasetId)
-  if (!available) return ElMessage.warning(t('wave.noAccess'))
+  if (!available) return MessagePlugin.warning(t('wave.noAccess'))
   results.value = { report, dataset:available, limits:reportLimits.data.value, orgs:options.data.value?.orgs ?? [] }
 }
 function run(report: Row) {
@@ -157,7 +196,7 @@ function retire(row:Row) {
   if (!print || retired(row) || !manage.value) return
   void perform(async()=>{
     await request(path+'/'+row.id+'/retire',{method:'POST'})
-    ElMessage.success(t('common.done'))
+    MessagePlugin.success(t('common.done'))
     await list.value?.load()
   },t('wave.retireConfirm',{name:row.name}))
 }
@@ -167,38 +206,43 @@ function change(row: Row, publish = false) {
     const url = path + '/' + row.id
     if (publish) {
       const updated = await request(url + '/publish', { method:'POST' })
-      ElMessage.success(t('printing.publishedVersion', { version:updated.publishedVersion }))
+      MessagePlugin.success(t('printing.publishedVersion', { version:updated.publishedVersion }))
     } else await request(url, { method:'DELETE' })
     await list.value?.load()
   }, t(publish ? 'printing.publishQuestion' : 'common.confirmDelete', { name:row.name }))
 }
+const intro = computed(() => {
+  if (reports && reportLimits.data.value) return t('wave.reportLimits', { ...reportLimits.data.value })
+  if (print && printLimits.data.value) return t('wave.printLimits', { ...printLimits.data.value })
+})
 </script>
 <template>
-  <template v-if="reports">
-    <ListQueryError :error="options.error.value" retryable @retry="options.load()" />
-    <ListQueryError :error="reportLimits.error.value" retryable @retry="reportLimits.load()" />
-    <Transition name="form-feedback">
-      <el-alert v-if="options.data.value && !options.data.value.datasets?.length" type="warning" :closable="false" :title="t('wave.noAccess')" />
-    </Transition>
-    <small v-if="reportLimits.data.value">{{ t('wave.reportLimits',{...reportLimits.data.value}) }}</small>
-  </template>
-  <template v-if="print">
-    <ListQueryError :error="printLimits.error.value" retryable @retry="printLimits.load()" />
-    <small v-if="printLimits.data.value">{{ t('wave.printLimits',{...printLimits.data.value}) }}</small>
-  </template>
-  <PagedRecords ref="list" :path="path" :title="title" :labels="labels" :actions-width="print || manage ? 120 : 78">
-    <template #header><el-button v-if="manage" type="primary" :icon="Plus" :disabled="busy" @click="open()">{{ t('common.add') }}</el-button></template>
+  <PagedRecords ref="list" :path="path" :title="title" :intro="intro" :labels="labels" :actions-width="print || manage ? 120 : 78">
+    <template #feedback>
+      <template v-if="reports">
+        <ListQueryError :error="options.error.value" retryable @retry="options.load()" />
+        <ListQueryError :error="reportLimits.error.value" retryable @retry="reportLimits.load()" />
+        <Transition name="form-feedback">
+          <t-alert v-if="options.data.value && !options.data.value.datasets?.length" class="mb-3" theme="warning" :message="t('wave.noAccess')" />
+        </Transition>
+      </template>
+      <ListQueryError v-if="print" :error="printLimits.error.value" retryable @retry="printLimits.load()" />
+      <ListQueryError v-if="datasets" :error="sources.error.value" retryable @retry="sources.load()" />
+    </template>
+    <template #header><t-button theme="primary" v-if="manage" :disabled="busy" @click="open()"><template #icon><Plus /></template>{{ t('common.add') }}</t-button></template>
     <template #status="{row,loading}">
       <RowStatusSwitch :value="row.status" :name="row.name" :writable="manage"
         :disabled="busy || loading || !row.id || retired(row)" :toggle="next => toggle(row,next)" />
     </template>
-    <template #sourceType="{row}">{{ row.sourceType ? t('wave.'+row.sourceType,{},row.sourceType) : '—' }}</template>
+    <template #code="{row}">{{ datasets && row.builtIn ? '—' : row.code }}</template>
+    <template #sourceType="{row}">{{ sourceName(row.sourceType) }}</template>
     <template #grantedTenantIds="{ row }">{{ isPublic(row) ? t('insights.public') : row.grantedTenantIds?.length || t('reports.notGranted') }}</template>
-    <template #datasetId="{ row }">{{ options.data.value?.datasets?.find(d => d.id === row.datasetId)?.name || row.datasetId }}</template>
+    <template #datasetId="{ row }">{{ datasetName(row.datasetId) }}</template>
     <template #lifecycle="{row}">
-      <el-tag :type="retired(row) ? 'info' : row.lifecycle==='PUBLISHED' ? 'success' : 'warning'">{{ t(retired(row)?'wave.RETIRED':'status.'+row.lifecycle) }}</el-tag>
+      <t-tag :theme="retired(row) ? 'default' : row.lifecycle==='PUBLISHED' ? 'success' : 'warning'">{{ t(retired(row)?'wave.RETIRED':'status.'+row.lifecycle,{},'—') }}</t-tag>
     </template>
-    <template #orientation="{ row }">{{ t('insights.' + row.orientation, {}, row.orientation) }}</template>
+    <template #paperSize="{row}"><SysDict code="print_paper_size" :model-value="row.paperSize" /></template>
+    <template #orientation="{row}"><SysDict code="print_orientation" :model-value="row.orientation" /></template>
     <template #publishedVersion="{ row }">{{ row.publishedVersion || t('printing.unpublished') }}</template>
     <template #filters="{ filters }">
       <SysDict v-model="filters.status" mode="select" code="common_status" numeric clearable :placeholder="t('common.status')" :aria-label="t('common.status')" />
@@ -225,8 +269,11 @@ function change(row: Row, publish = false) {
     t(edit.row ? 'common.edit' : 'common.add') + ' · ' + t(title)" :fields="fields" :pending="busy" :error="failure"
     :confirm-label="t('common.save')" @close="edit = undefined" @submit="save"
     :columns="datasets ? 1 : 2" :width="!datasets ? 'min(1060px,96vw)' : undefined">
-    <template #after-fields>
-      <ReportDesigner v-if="reports && dataset" v-model="form.configJson" :dataset="dataset" :limits="reportLimits.data.value"
+    <template v-if="datasets && !edit.grants && edit.row?.builtIn" #field-sourceType>
+      <span>{{ sourceName(form.sourceType) }}</span>
+    </template>
+    <template #field-plan>
+      <ReportDesigner v-if="reports && dataset" v-model="form.plan" :key="dataset.id!" :dataset="dataset" :limits="reportLimits.data.value"
         :orgs="options.data.value?.orgs ?? []" :pending="busy" />
     </template>
   </DynamicFormDialog>

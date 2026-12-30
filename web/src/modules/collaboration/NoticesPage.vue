@@ -1,12 +1,11 @@
 <script setup lang="ts">
+import { Button as TButton } from 'tdesign-vue-next'
 import TableActionIcon from '../../components/TableActionIcon.vue'
 import { inject, reactive, ref, watch } from 'vue'
 import { routeLocationKey, routerKey } from 'vue-router'
 import { pageStateKey } from '../../hooks/workspaceState'
-import { ElButton, ElLoadingDirective as vLoading, ElOption, ElTableColumn } from 'element-plus'
-import { Plus, Refresh, Search, View } from '@element-plus/icons-vue'
-import AdaptiveTable from '../../components/AdaptiveTable'
-import AdaptiveSelect from '../../components/AdaptiveSelect'
+import { AddIcon as Plus, RefreshIcon as Refresh, SearchIcon as Search, BrowseIcon as View } from 'tdesign-icons-vue-next'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import ClearableInput from '../../components/ClearableInput.vue'
 import SysDict from '../../components/SysDict.vue'
 import ListQueryError from '../../components/ListQueryError.vue'
@@ -15,7 +14,7 @@ import { usePaginatedQuery } from '../../hooks/usePaginatedQuery'
 import { dateTime } from '../../utils/displayFormatters'
 import { t } from '../localization/messages'
 import { useSessionStore } from '../identity/stores/sessionStore'
-import { noticeId, statuses, type Notice } from './model'
+import { noticeId, type Notice } from './model'
 import { onPageVisit } from './activity'
 import NoticeDetail from './NoticeDetail.vue'
 import NoticeDraft from './NoticeDraft.vue'
@@ -42,7 +41,7 @@ const create = ref(!detailId.value && route?.query.action === 'new' && session.a
 const receipts = ref('')
 const filters = reactive({ keyword: '', status: '', noticeType: '', priority: '' })
 const { rows, total, page, size, load, changeSize, error, retry, retryable, loading, emptyText } =
-  usePaginatedQuery<Notice>(null, () => '/notices', () => filters)
+  usePaginatedQuery<Notice>(() => '/notices', () => filters)
 function refresh() {
   void load()
 }
@@ -52,48 +51,46 @@ onPageVisit(refresh)
   <header class="page-heading">
     <h1>{{ t('notice.manage.title') }}</h1>
     <div class="heading-actions">
-      <el-button :icon="Refresh" :loading="loading" @click="refresh">{{ t('common.refresh') }}</el-button>
-      <el-button v-if="session.allowed('notice.create')" :icon="Plus" type="primary" @click="create = true">{{ t('notice.create.title') }}</el-button>
+      <t-button theme="default" variant="outline" :loading="loading" @click="refresh"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>
+      <t-button theme="primary" v-if="session.allowed('notice.create')" @click="create = true"><template #icon><Plus /></template>{{ t('notice.create.title') }}</t-button>
     </div>
   </header>
   <form class="toolbar" @submit.prevent="load(1)">
     <ClearableInput v-model="filters.keyword" :prefix-icon="Search" :aria-label="t('notice.find')" :placeholder="t('notice.find')" />
-    <AdaptiveSelect v-model="filters.status" clearable :aria-label="t('notice.state')" :placeholder="t('records.allStatus')">
-      <el-option v-for="status in statuses" :key="status" :label="t('status.' + status)" :value="status" />
-    </AdaptiveSelect>
+    <SysDict v-model="filters.status" mode="select" code="notice_status" clearable :aria-label="t('notice.state')" :placeholder="t('records.allStatus')" />
     <SysDict v-model="filters.noticeType" mode="select" code="notice_type" clearable :aria-label="t('notice.type')" :placeholder="t('notice.type')" />
     <SysDict v-model="filters.priority" mode="select" code="notice_priority" clearable :aria-label="t('notice.priority')" :placeholder="t('notice.priority')" />
-    <el-button :icon="Search" type="primary" native-type="submit">{{ t('common.search') }}</el-button>
+    <t-button theme="primary" type="submit"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
   </form>
   <ListQueryError :error="error" :retryable="retryable" @retry="retry" />
   <section class="panel">
-    <AdaptiveTable v-loading="loading" row-key="id" :data="rows" :empty-text="emptyText" data-card-below="860">
-      <el-table-column :label="t('notice.titleLabel')" min-width="185">
+    <AdaptiveTable :loading="loading" row-key="id" :data="rows" :empty-text="emptyText" data-card-below="860">
+      <RecordColumn :title="t('notice.titleLabel')" min-width="184" :ellipsis="false">
         <template #default="{row}">
-          <el-button link :icon="View" class="subject" :title="row.title" @click="detailId = row.id">{{ row.title }}</el-button>
-          <small v-if="row.scheduledAt && row.status === 'SCHEDULED'">{{ t('notice.scheduled', { time: dateTime(row.scheduledAt) }) }}</small>
+          <t-button theme="default" variant="text" class="subject" :title="row.title" @click="detailId = row.id"><template #icon><View /></template>{{ row.title }}</t-button>
+          <small class="truncate" v-if="row.scheduledAt && row.status === 'SCHEDULED'">{{ t('notice.scheduled', { time: dateTime(row.scheduledAt) }) }}</small>
         </template>
-      </el-table-column>
-      <el-table-column :label="t('notice.type')" min-width="118"><template #default="{row}"><SysDict code="notice_type" :model-value="row.noticeType" /></template></el-table-column>
-      <el-table-column :label="t('notice.priority')" min-width="98"><template #default="{row}"><SysDict code="notice_priority" :model-value="row.priority" /></template></el-table-column>
-      <el-table-column :label="t('notice.state')" min-width="100">
-        <template #default="{row}"><span class="status" :data-state="row.status">{{ t('status.' + row.status) }}</span></template>
-      </el-table-column>
-      <el-table-column :label="t('notice.receiptMode')" min-width="174">
+      </RecordColumn>
+      <RecordColumn :title="t('notice.type')" min-width="118"><template #default="{row}"><SysDict code="notice_type" :model-value="row.noticeType" /></template></RecordColumn>
+      <RecordColumn :title="t('notice.priority')" min-width="98"><template #default="{row}"><SysDict code="notice_priority" :model-value="row.priority" /></template></RecordColumn>
+      <RecordColumn :title="t('notice.state')" min-width="100">
+        <template #default="{row}"><span class="status" :data-state="row.status">{{ t('status.' + row.status, {}, '—') }}</span></template>
+      </RecordColumn>
+      <RecordColumn :title="t('notice.receiptMode')" min-width="174">
         <template #default="{row}">
           <SysDict code="receipt_mode" :model-value="row.receiptMode" />
-          <small v-if="row.availableActions?.includes('viewReceipts')"><ReceiptSummary :counts="row as Notice" /></small>
+          <small class="truncate" v-if="row.availableActions?.includes('viewReceipts')"><ReceiptSummary :counts="row as Notice" /></small>
         </template>
-      </el-table-column>
-      <el-table-column :label="t('audit.updatedAt')" width="162">
+      </RecordColumn>
+      <RecordColumn :title="t('audit.updatedAt')" width="162">
         <template #default="{row}">{{ dateTime(row.updatedAt) }}</template>
-      </el-table-column>
-      <el-table-column fixed="right" class-name="operation-column" :show-overflow-tooltip="false" :label="t('common.actions')" :width="90">
+      </RecordColumn>
+      <RecordColumn fixed="right" class-name="operation-column" :ellipsis="false" :title="t('common.actions')" :width="90">
         <template #default="{row}">
           <TableActionIcon action="detail" :label="t('notice.handle')" @click="detailId = row.id" />
           <TableActionIcon action="receipts" :label="t('notice.viewReceipts')" v-if="row.availableActions?.includes('viewReceipts')" @click="receipts = row.id" />
         </template>
-      </el-table-column>
+      </RecordColumn>
     </AdaptiveTable>
   </section>
   <ListPagination :total="total" :page="page" :size="size" @change="load" @size="changeSize" />
@@ -104,5 +101,9 @@ onPageVisit(refresh)
 </template>
 <style scoped>
 small { display:block; color:var(--muted) }
-.subject { text-align:start; vertical-align:middle }
+.subject.t-button {
+  height:auto; min-height:var(--td-comp-size-m); max-width:100%; padding-inline:4px;
+  text-align:start; vertical-align:middle; white-space:normal; overflow-wrap:anywhere;
+}
+.subject :deep(.t-button__text) { white-space:normal; overflow-wrap:anywhere }
 </style>

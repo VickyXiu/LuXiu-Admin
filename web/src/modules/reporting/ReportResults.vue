@@ -1,19 +1,20 @@
 <script setup lang="ts">
-import { Close, Search } from '@element-plus/icons-vue'
+import { relationName } from '../../utils/displayFormatters'
+import { Alert as TAlert, Button as TButton } from 'tdesign-vue-next'
+import { CloseIcon as Close, SearchIcon as Search } from 'tdesign-icons-vue-next'
 import ExportDropdown from '../../components/ExportDropdown.vue'
 import { computed, ref, shallowRef } from 'vue'
-import { ElAlert, ElButton, ElTableColumn } from 'element-plus'
 import { PageDialog } from '../../components/PageOverlays'
 import ReportCriteria from './ReportCriteria.vue'
 import { mergePagination } from '../../config/runtimeLimits'
-import { criteria, filterValues, label, planOf } from './reportPlan'
-import AdaptiveTable from '../../components/AdaptiveTable'
+import { criteria, filterValues, label, planOf, readableKey } from './reportPlan'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import ListPagination from '../../components/ListPagination.vue'
 import MonitorStats from '../operations/components/MonitorStats.vue'
 import { useSessionStore } from '../identity/stores/sessionStore'
-import { binaryOptions, dictionaryLabel, localizedLabels, t } from '../localization/messages'
+import { binaryOptions, localizedLabels, t } from '../localization/messages'
 import { displayError, request, readPaginationConfiguration, saveBlob, type Row } from '../../utils/apiClient'
-import type { ReportQuery, StaffReport, DatasetOption, ReportLimits, ReportOrg } from '../../types/v1.generated'
+import type { DatasetOption, ReportQuery, StaffReport, ReportLimits, ReportOrg } from '../../types/v1.generated'
 import { dateTime } from '../../utils/displayFormatters'
 import { usePageGuard } from '../../hooks/workspaceState'
 import { useRequestError } from '../../hooks/useRequestError'
@@ -27,18 +28,25 @@ const employment = localizedLabels({
 const states = localizedLabels({
   ENABLED: 'reports.enabled', DISABLED: 'reports.disabled', READY: 'status.READY', TRASHED: 'status.TRASHED',
 })
+const enumDictionaries = computed<Record<string,string>>(() => ({
+  status:props.dataset?.sourceType === 'notices' ? 'notice_status' : 'common_status',
+  state:'file_state', employeeStatus:'employee_status', noticeType:'notice_type', priority:'notice_priority',
+}))
 function cellText(key: string, value: unknown) {
   if (value == null || (typeof value === 'string' && !value.trim())) return '—'
   const code = String(value)
-  if (/^employee_?status$/i.test(key)) {
-    const item = session.dicts.employee_status?.find(option => String(option.value) === code)
-    if (item) return dictionaryLabel('employee_status', item)
-    return employment[code] ?? value
-  }
-  if (/status|state/i.test(key) && states[code]) {
-    return accountStates.value.find(item => item.value === code)?.label ?? states[code]
-  }
-  return value
+  if (key === 'orgId') return relationName(code, props.orgs.find(org => org.id === code)?.name) || '—'
+  if (key === 'id' || /Id$/.test(key) || /^\d{15,19}$/.test(code)) return '—'
+  const options = props.dataset?.filters?.find(field => field.key === key)?.options
+  if (options != null) return relationName(code, options.find(item => item.value === code)?.label) || '—'
+  const dictionary = enumDictionaries.value[key]
+  if (!dictionary) return value
+  const item = session.dicts[dictionary]?.find(option => String(option.value) === code)
+  if (item) return item.label?.trim() || '—'
+  if (dictionary === 'employee_status') return employment[code] ?? '—'
+  if (dictionary === 'common_status') return accountStates.value.find(option => option.value === code)?.label ?? states[code] ?? '—'
+  if (dictionary === 'file_state') return states[code] ?? '—'
+  return '—'
 }
 
 const props = defineProps<{ report: Row; orgs: ReportOrg[]; dataset?:DatasetOption; limits?:ReportLimits }>()
@@ -59,9 +67,9 @@ const error = ref('')
 const pending = ref(false)
 const exporting = ref(false)
 usePageGuard(() => false, () => exporting.value)
-const columns = computed(()=>result.value?.columns?.filter(col=>!!col.key) ?? [])
-const summary = computed(() => Object.entries(result.value?.summary ?? {}).map(([key,value]) => ({
-  label:label(key,[...columns.value,...(props.dataset?.fields ?? [])]), value:String(value ?? '—'),
+const columns = computed(()=>result.value?.columns?.filter(col=>readableKey(col.key)) ?? [])
+const summary = computed(() => Object.entries(result.value?.summary ?? {}).filter(([key])=>readableKey(key)).map(([key,value]) => ({
+  label:label(key,[...columns.value,...(props.dataset?.fields ?? [])]), value:String(cellText(key,value)),
 })))
 async function query(page = 1, pageSize = selectedSize.value) {
   if (pending.value || exporting.value) return
@@ -94,29 +102,27 @@ void query()
     <p v-if="limits" class="scope">{{ t('wave.reportLimits',{...limits}) }}</p>
     <form class="toolbar" @submit.prevent="query()">
       <ReportCriteria v-model="values" :orgs="orgs" :dataset="dataset" :disabled="exporting" />
-      <el-button :icon="Search" native-type="submit" type="primary" :loading="pending" :disabled="exporting">{{ t('common.search') }}</el-button>
+      <t-button theme="primary" type="submit" :loading="pending" :disabled="exporting"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
       <ExportDropdown :loading="exporting" :disabled="pending || stale || !result" @select="download" />
     </form>
     <Transition name="form-feedback">
-      <el-alert v-if="error || stale" :type="error ? 'error' : 'warning'" :closable="false" :title="error || t('insights.changed')" />
+      <t-alert v-if="error || stale" :theme="error ? 'error' : 'warning'" :message="error || t('insights.changed')" />
     </Transition>
     <template v-if="result">
-      <p class="scope"><template v-if="result.scopeLabel !== t('insights.scope')">{{ t('insights.scope') }} · </template>{{ result.scopeLabel }}　{{ t('insights.time') }} · {{ dateTime(result.asOfTime) }}</p>
+      <p class="scope"><template v-if="result.scopeLabel !== t('insights.scope')">{{ t('insights.scope') }} · </template>{{ result.scopeLabel }} · {{ t('insights.time') }} · {{ dateTime(result.asOfTime) }}</p>
       <MonitorStats v-if="summary.length" :items="summary" />
-      <AdaptiveTable style="margin-bottom:10px" :data="result.rows ?? []" :empty-text="t('common.noRecords')" data-card-below="780">
-        <el-table-column v-for="column in columns" :key="column.key!" :prop="column.key!"
-          :label="column.label || column.key!" :min-width="column.numeric ? 115 : 156" :align="column.numeric ? 'right' : 'left'">
+      <AdaptiveTable :data="result.rows ?? []" :empty-text="t('common.noRecords')" data-card-below="780">
+        <RecordColumn v-for="column in columns" :key="column.key!" :col-key="column.key!"
+          :title="label(column.key!,[column,...(dataset?.fields ?? [])])" :min-width="column.numeric ? 115 : 156" :align="column.numeric ? 'right' : 'left'">
           <template #default="{row}">{{ cellText(column.key!, row[column.key!]) }}</template>
-        </el-table-column>
+        </RecordColumn>
       </AdaptiveTable>
       <ListPagination :disabled="stale || pending || exporting" :pagination="pagination" :page="result.page" :size="result.pageSize" :total="result.total"
         @change="query($event)" @size="query(1,$event)" />
     </template>
-    <template #footer><el-button :icon="Close" :disabled="exporting" @click="$emit('close')">{{ t('common.close') }}</el-button></template>
+    <template #footer><t-button theme="default" variant="outline" :disabled="exporting" @click="$emit('close')"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
   </PageDialog>
 </template>
 <style scoped>
-:deep(.el-table__body-wrapper .el-scrollbar__view) { padding-bottom:8px }
 .scope { color:var(--muted); overflow-wrap:anywhere }
-.monitor-stats { margin-bottom:12px }
 </style>

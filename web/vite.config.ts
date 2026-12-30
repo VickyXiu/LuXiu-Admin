@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import { defineConfig } from 'vite'
+import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { shellIcons } from './scripts/shellIcons.ts'
 import { apiConfigFiles, resolveApiConfigFile, buildDefines } from './src/config/apiConfigFiles.ts'
@@ -24,7 +25,7 @@ function readServerOptions(settings: Record<string, string | undefined>, prefix:
 }
 
 export default defineConfig(({ command, mode }) => {
-  const plugins = [vue(), shellIcons()]
+  const plugins = [vue(), tailwindcss(), shellIcons()]
   const environmentFile = resolveApiConfigFile(mode)
   const commonConfig = new URL(`./public/config/${apiConfigFiles.common}`, import.meta.url)
   const proxyConfig = new URL(`./public/config/${environmentFile}`, import.meta.url)
@@ -42,6 +43,8 @@ export default defineConfig(({ command, mode }) => {
   return {
     plugins,
     define,
+    // 条码浏览器入口已是原生 ESM，按需直接加载，避免预构建缓存失效后首次预览返回 504。
+    optimizeDeps: { exclude:['bwip-js'] },
     // 启动服务时校验开发和预览两组设置。严格端口为 true 时，端口占用直接报错。
     server: {
       ...readServerOptions(settings, 'DEV_SERVER'),

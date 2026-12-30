@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Collection } from '@element-plus/icons-vue'
+import { Button as TButton } from 'tdesign-vue-next'
+import { BookIcon as Collection } from 'tdesign-icons-vue-next'
 import { computed, ref } from 'vue'
-import { ElButton } from 'element-plus'
 import { request } from '../../utils/apiClient'
 import { useRequestError } from '../../hooks/useRequestError'
 import DynamicFormDialog from '../../components/DynamicFormDialog.vue'
@@ -58,7 +58,7 @@ async function save() {
 }
 </script>
 <template>
-  <el-button :icon="Collection" :disabled="disabled" :loading="busy" @click="open">{{ t('localization.content') }}</el-button>
+  <t-button theme="default" variant="outline" :disabled="disabled" :loading="busy" @click="open"><template #icon><Collection /></template>{{ t('localization.content') }}</t-button>
   <DynamicFormDialog v-if="source" v-model="form" open :fields="fields" :pending="busy" :error="error"
     :title="t('localization.content') + ' · ' + source.title" @close="source=undefined" @submit="save">
     <template #before-fields><small>{{ t('settings.clearTranslation') }} {{ t('wave.noticeRevise') }}</small></template>

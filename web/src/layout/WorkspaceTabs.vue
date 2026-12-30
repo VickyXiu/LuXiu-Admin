@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ElButton } from 'element-plus'
+import { Button as TButton } from 'tdesign-vue-next'
 import { useMotionDisabled } from '../appearance/motion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { ArrowDown, ArrowLeft, ArrowRight, Back, FullScreen, ScaleToOriginal, Star, StarFilled, Close, CopyDocument, Document, RefreshRight, Right, SwitchButton } from '@element-plus/icons-vue'
+import { ChevronDownIcon as ArrowDown, ChevronLeftIcon as ArrowLeft, ChevronRightIcon as ArrowRight, ArrowLeftIcon as Back, FullscreenIcon as FullScreen, FullscreenExitIcon as ScaleToOriginal, StarIcon as Star, StarFilledIcon as StarFilled, CloseIcon as Close, FileCopyIcon as CopyDocument, AppIcon, RefreshIcon as RefreshRight, ArrowRightIcon as Right, LogoutIcon as SwitchButton } from 'tdesign-icons-vue-next'
 import { t, localeState } from '../modules/localization/locale'
 import { isPinned, tabDirty, tabLabel, targetTabs, type TabAction, type WorkspaceTab } from './useWorkspaceTabs'
 import { focusRow, positionContextMenu } from './floating'
@@ -18,7 +18,7 @@ const canScrollPrev = ref(false)
 const canScrollNext = ref(false)
 const clippedIndex = ref(-1)
 const overview = ref<HTMLElement>()
-const overviewButton = ref<InstanceType<typeof ElButton>>()
+const overviewButton = ref<InstanceType<typeof TButton>>()
 const listing = ref(false)
 let observer: ResizeObserver | undefined
 const popup = ref<HTMLElement>()
@@ -103,7 +103,7 @@ function toggleOverview() {
 }
 function closeOverview() {
   listing.value = false
-  overviewButton.value?.ref?.focus({ preventScroll:true })
+  overviewButton.value?.$el?.focus({ preventScroll:true })
 }
 function pick(tab: WorkspaceTab, action?: TabAction) {
   closeOverview()
@@ -190,7 +190,7 @@ function menuKeys(e: KeyboardEvent) {
 }
 function outside(e: Event) {
   const element = e.target as HTMLElement
-  if (listing.value && !overview.value?.contains(element) && !overviewButton.value?.ref?.contains(element)) listing.value = false
+  if (listing.value && !overview.value?.contains(element) && !overviewButton.value?.$el?.contains(element)) listing.value = false
   if (target.value && !popup.value?.contains(element)) dismiss()
 }
 function resize() { dismiss(); measure() }
@@ -227,8 +227,8 @@ onBeforeUnmount(() => {
 <template>
   <nav class="page-tabs" :aria-label="t('workspace.tabs')">
     <div ref="bar" class="tab-window">
-      <el-button text :icon="rtl ? ArrowRight : ArrowLeft" v-if="overflowing" class="tab-control tab-prev" :disabled="!canScrollPrev"
-        :aria-label="t('workspace.scrollPrevious')" :title="t('workspace.scrollPrevious')" @click="slide(-1)" />
+      <t-button variant="text" v-if="overflowing" class="tab-control tab-prev" :disabled="!canScrollPrev"
+        :aria-label="t('workspace.scrollPrevious')" :title="t('workspace.scrollPrevious')" @click="slide(-1)"><template #icon><component :is="rtl ? ArrowRight : ArrowLeft" /></template></t-button>
       <div ref="strip" class="sheet-strip" :class="{ 'fade-start': canScrollPrev, 'fade-end': canScrollNext }" @wheel="wheel" @scroll="updateEdges">
         <div ref="track" class="sheet-track">
           <TransitionGroup name="workspace-tab" :css="!motionDisabled"
@@ -239,7 +239,7 @@ onBeforeUnmount(() => {
                 aria-keyshortcuts="Shift+F10 ContextMenu" aria-haspopup="menu" @touchstart.passive="startHold(tab,$event)"
                 @touchmove.passive="cancelHold" @touchcancel="cancelHold" @touchend="endHold(tab,$event)"
                 :aria-current="tab === active ? 'page' : undefined" @click="emit('select',tab.route.path)">
-                <component :is="tab.menu?.icon || tab.route.meta.navigationIcon || Document" aria-hidden="true" />
+                <component :is="tab.menu?.icon || tab.route.meta.navigationIcon || AppIcon" aria-hidden="true" />
                 <span>{{ tabLabel(tab.route, tab.menu) }}</span>
                 <i v-if="tabDirty(tab)" class="edit-flag" :title="t('workspace.editing')" :aria-label="t('workspace.editing')" />
               </button>
@@ -254,16 +254,16 @@ onBeforeUnmount(() => {
           </TransitionGroup>
         </div>
       </div>
-      <el-button text :icon="rtl ? ArrowLeft : ArrowRight" v-if="overflowing" class="tab-control tab-next" :disabled="!canScrollNext"
-        :aria-label="t('workspace.scrollNext')" :title="t('workspace.scrollNext')" @click="slide(1)" />
+      <t-button variant="text" v-if="overflowing" class="tab-control tab-next" :disabled="!canScrollNext"
+        :aria-label="t('workspace.scrollNext')" :title="t('workspace.scrollNext')" @click="slide(1)"><template #icon><component :is="rtl ? ArrowLeft : ArrowRight" /></template></t-button>
     </div>
-    <el-button v-if="maximized && active" text :icon="ScaleToOriginal" class="tab-control"
-      :title="t('workspace.restore')" :aria-label="t('workspace.restore')" @click="emit('act','maximize', active)" />
+    <t-button v-if="maximized && active" variant="text" class="tab-control"
+      :title="t('workspace.restore')" :aria-label="t('workspace.restore')" @click="emit('act','maximize', active)"><template #icon><component :is="ScaleToOriginal" /></template></t-button>
     <template v-if="tabs.length > 1">
-      <el-button text :icon="ArrowDown" ref="overviewButton" class="tab-control tab-more" :aria-expanded="listing"
+      <t-button variant="text" ref="overviewButton" class="tab-control tab-more" :aria-expanded="listing"
         :aria-label="t('workspace.openTabs',{count:tabs.length})" :title="t('workspace.openTabs',{count:tabs.length})"
-        @click="toggleOverview" @keydown.esc="closeOverview" />
-      <Transition name="el-zoom-in-top">
+        @click="toggleOverview" @keydown.esc="closeOverview"><template #icon><component :is="ArrowDown" /></template></t-button>
+      <Transition name="workspace-popup">
         <div v-if="listing" ref="overview" class="tabs-overview" @keydown.esc.stop.prevent="closeOverview"
           @keydown="focusRow($event, overview!, 'button:enabled')">
           <strong>{{ t('workspace.openTabs',{count:tabs.length}) }}</strong>
@@ -271,28 +271,28 @@ onBeforeUnmount(() => {
             <div v-for="tab in tabs" :key="tab.serial" class="tab-entry" :class="{chosen: tab === active}">
               <button class="tab-pick" type="button" :aria-current="tab === active ? 'page' : undefined"
                 :title="tabLabel(tab.route,tab.menu)" @click="pick(tab)">
-                <component :is="tab.menu?.icon || tab.route.meta.navigationIcon || Document" aria-hidden="true" />
+                <component :is="tab.menu?.icon || tab.route.meta.navigationIcon || AppIcon" aria-hidden="true" />
                 <span>{{ tabLabel(tab.route,tab.menu) }}</span>
                 <i v-if="tabDirty(tab)" class="edit-flag" :aria-label="t('workspace.editing')" :title="t('workspace.editing')" />
               </button>
-              <el-button v-if="!isPinned(tab)" text :icon="Close" class="tab-control" :aria-label="t('workspace.closeTab',{title:tabLabel(tab.route,tab.menu)})"
-                @click="pick(tab,'single')" />
+              <t-button v-if="!isPinned(tab)" variant="text" class="tab-control" :aria-label="t('workspace.closeTab',{title:tabLabel(tab.route,tab.menu)})"
+                @click="pick(tab,'single')"><template #icon><component :is="Close" /></template></t-button>
             </div>
           </div>
           <div v-if="active" class="tab-batch">
-            <el-button text :icon="item.icon" v-for="item in batchActions" :key="item.id"
-              :data-action="item.id" :disabled="'disabled' in item && item.disabled" @click="pick(active,item.id)">{{ item.title }}</el-button>
+            <t-button variant="text" v-for="item in batchActions" :key="item.id"
+              :data-action="item.id" :disabled="'disabled' in item && item.disabled" @click="pick(active,item.id)"><template #icon><component :is="item.icon" /></template>{{ item.title }}</t-button>
           </div>
         </div>
       </Transition>
     </template>
   </nav>
   <Teleport to="body">
-    <Transition name="el-zoom-in-top">
+    <Transition name="workspace-popup">
       <div v-if="target" ref="popup" role="menu" class="workspace-context-menu tab-context-menu" :aria-label="t('workspace.options')" @keydown="menuKeys">
         <div class="context-items">
-          <el-button text :icon="item.icon" v-for="item in actions" :key="item.id" role="menuitem"
-            :data-action="item.id" :disabled="'disabled' in item && item.disabled" @click="perform(item.id)">{{ item.title }}</el-button>
+          <t-button variant="text" v-for="item in actions" :key="item.id" role="menuitem"
+            :data-action="item.id" :disabled="'disabled' in item && item.disabled" @click="perform(item.id)"><template #icon><component :is="item.icon" /></template>{{ item.title }}</t-button>
         </div>
       </div>
     </Transition>

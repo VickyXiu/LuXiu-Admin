@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { ArrowDown, Document, Download } from '@element-plus/icons-vue'
-import { ElButton, ElDropdown, ElDropdownItem, ElDropdownMenu, ElIcon } from 'element-plus'
+import { computed, h } from 'vue'
+import { ChevronDownIcon, FileCsvIcon, FileExcelIcon, DownloadIcon } from 'tdesign-icons-vue-next'
+import { Button as TButton, Dropdown as TDropdown } from 'tdesign-vue-next'
 import { t } from '../modules/localization/messages'
 
 const props = defineProps<{
@@ -16,23 +16,17 @@ const blocked = computed(() => props.disabled || props.loading)
 function select(format: 'xlsx' | 'csv') {
   if (!blocked.value) emit('select', format)
 }
+const options = computed(() => [
+  { value: 'xlsx', content: props.excelLabel ?? t('sheets.excel'), prefixIcon: () => h(FileExcelIcon), onClick: () => select('xlsx') },
+  { value: 'csv', content: props.csvLabel ?? t('reports.export'), prefixIcon: () => h(FileCsvIcon), onClick: () => select('csv') },
+])
 </script>
 
 <template>
-  <el-dropdown trigger="click" popper-class="export-menu" :disabled="blocked" @command="select">
-    <el-button :icon="Download" :loading="loading" :disabled="blocked">
-      {{ label ?? t('common.export') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
-    </el-button>
-    <template #dropdown>
-      <el-dropdown-menu>
-        <el-dropdown-item command="xlsx" :icon="Download" :disabled="blocked">{{ excelLabel ?? t('sheets.excel') }}</el-dropdown-item>
-        <el-dropdown-item command="csv" :icon="Document" :disabled="blocked">{{ csvLabel ?? t('reports.export') }}</el-dropdown-item>
-      </el-dropdown-menu>
-    </template>
-  </el-dropdown>
+  <t-dropdown max-column-width="var(--lx-dropdown-width)" trigger="click" :disabled="blocked" :options="options" :popup-props="{ overlayClassName: 'export-menu' }">
+    <t-button theme="default" variant="outline" :loading="loading" :disabled="blocked">
+      <template #icon><DownloadIcon /></template>
+      {{ label ?? t('common.export') }}<ChevronDownIcon />
+    </t-button>
+  </t-dropdown>
 </template>
-
-<style scoped>
-.el-icon--right { margin-inline: 4px 0; }
-:global(.el-dropdown__popper.export-menu .el-dropdown-menu__item) { gap: 4px; }
-</style>

@@ -26,8 +26,7 @@ public record ReportAggregate(string Function, string? Field = null, string? Ali
 /// <param name="Columns">按展示顺序选择结果列。</param>
 /// <param name="Aggregates">聚合表达式清单。</param>
 /// <param name="Sort">排序方式。</param>
-/// <param name="Dimensions">兼容原维度字段。</param>
 /// <param name="Metrics">内置指标。</param>
 public record ReportQuery(Dictionary<string, JsonElement>? Filters = null, int Page = 1, int? PageSize = null, string? Format = null,
     string[]? GroupBy = null, string[]? Columns = null, ReportAggregate[]? Aggregates = null,
-    ReportSort? Sort = null, string[]? Dimensions = null, string[]? Metrics = null);
+    ReportSort? Sort = null, string[]? Metrics = null);

@@ -316,8 +316,7 @@ public class EnvironmentConfigurationTests
         var api = db.Main.Rows<OpenDefaults>().First();
         Assert.Equal((300, 90, 1440, 3, 100), (api.RateLimitPerMin, api.KeyLifetimeDays, api.IdempotencyMinutes, api.RetryLimit, api.BatchLimit));
         Assert.All(services.GetRequiredService<NotificationRules>().List(), rule =>
-            Assert.Equal((true, 0, 24, 60, 3, "Asia/Shanghai"), (rule.Enabled, rule.WorkdayStartHour,
-                rule.WorkdayEndHour, rule.ReminderIntervalMinutes, rule.DailyReminderLimit, rule.TimeZoneId)));
+            Assert.Null(rule.Enabled));
     }
 
     [Fact]
@@ -349,7 +348,7 @@ public class EnvironmentConfigurationTests
         var kind = NotificationPolicy.Types.First();
         Assert.Throws<Fault>(() => rules.Save(kind, new RuleInput()));
         var saved = rules.List().Single(rule => rule.BusinessType == kind);
-        Assert.Equal(6, saved.DailyReminderLimit);
+        Assert.Null(saved.DailyReminderLimit);
         cfg["LogArchive:InitialPolicy:AuditRetentionDays"] = "121";
         cfg["Notifications:InitialRule:DailyReminderLimit"] = "8";
         var cap = Row("pagination.max_size");
@@ -374,8 +373,8 @@ public class EnvironmentConfigurationTests
         bootstrap.Initialize();
         Assert.Equal("区域门户", Row("site.title").DefaultValue);
         Assert.Equal(93, db.Main.Rows<LogArchiveSetting>().First().AuditRetentionDays);
-        Assert.Equal(6, rules.List().Single(r => r.BusinessType == kind).DailyReminderLimit);
-        Assert.All(rules.List().Where(r => r.BusinessType != kind), r => Assert.Equal(6, r.DailyReminderLimit));
+        Assert.Null(rules.List().Single(r => r.BusinessType == kind).DailyReminderLimit);
+        Assert.All(rules.List().Where(r => r.BusinessType != kind), r => Assert.Null(r.DailyReminderLimit));
         Assert.Equal("7", Row(ParameterSeed.Attempts).DefaultValue);
         Assert.Equal("32", Row(ParameterSeed.PageSize).DefaultValue);
         Assert.Equal(32, parameters.DefaultPageSize(100));

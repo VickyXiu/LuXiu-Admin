@@ -8,14 +8,13 @@ import { policyError, userSource } from './policies'
 export type Step = OaNodeInput
 export type Dictionaries = Record<string, DictOption[]>
 export type Location = { step: Step; siblings: Step[]; index:number; parent?: Step; lane?: OaBranch; depth:number }
-export type FlowError = { key:string; message:string }
+export type FlowError = { key:string; message:string; lane?:number }
 export const insertTypes = ['APPROVAL','CC','CONDITION','PARALLEL','INCLUSIVE','SUB_PROCESS'] as const
-export const selectorTypes = ['USER','MANAGER','MANAGER_CHAIN','FORM_USER','ROLE','POSITION','ORG_LEADER','SELF_SELECT'] as const
-export const modes = ['OR','AND','RATIO','SEQ'] as const
-export const policies = ['MANAGER','ADMIN','AUTO_PASS'] as const
-export const accessTypes = ['EDIT','READONLY','HIDDEN'] as const
-export const ruleSources = ['FIELD','DICT','ORG','POSITION'] as const
-export const operators = (source:string) => source === 'FIELD' ? ['EQ','NE','GT','GE','LT','LE'] : ['EQ','NE']
+const modes = ['OR','AND','RATIO','SEQ'] as const
+const policies = ['MANAGER','ADMIN','AUTO_PASS'] as const
+const accessTypes = ['EDIT','READONLY','HIDDEN'] as const
+export const supportsOperator = (source:string, operator:string) => operator === 'EQ' || operator === 'NE' ||
+  (source === 'FIELD' && ['GT','GE','LT','LE'].includes(operator))
 export const isGateway = (step:Step) => ['CONDITION','INCLUSIVE','PARALLEL'].includes(step.type)
 export const usesFields = (step:Step) => ['START','APPROVAL','CC'].includes(step.type)
 export const validCode = (value:string) => /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(value)
@@ -48,6 +47,10 @@ export function skeleton():Step[] {
   ]
 }
 
+export function dictionaryField(field:BuilderField) {
+  return field.kind === 'select' && field.options?.some(option => !option.disabled)
+}
+
 export function conditionOptions(rule:OaCondition, fields:BuilderField[], dicts:Dictionaries) {
   const options = fields.find(field => field.kind === 'select' && field.key === rule.field)?.options ?? []
   const code = rule.dictCode
@@ -57,7 +60,7 @@ export function conditionOptions(rule:OaCondition, fields:BuilderField[], dicts:
 }
 
 export function validateRule(rule:OaCondition, fields:BuilderField[], dicts:Dictionaries) {
-  if (!operators(rule.source).includes(rule.operator) || !rule.value?.trim() || rule.value.length > 256) return false
+  if (!supportsOperator(rule.source,rule.operator) || !rule.value?.trim() || rule.value.length > 256) return false
   switch (rule.source) {
     case 'FIELD': return !rule.dictCode && fields.some(field => field.key === rule.field && field.kind === 'integer') &&
       /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(rule.value)
@@ -89,17 +92,32 @@ export function isFallback(step:Step, branch:OaBranch) {
   return (step.type==='CONDITION' || step.type==='INCLUSIVE') && branch.priority != null && !!step.branches?.every(other=>
     other === branch || other.priority != null && other.priority < branch.priority!)
 }
-function validBranches(step: Step, fields:BuilderField[], dicts:Dictionaries) {
+function branchProblem(step:Step, fields:BuilderField[], dicts:Dictionaries): FlowError | undefined {
   const lanes = step.branches ?? []
-  if (lanes.length < 2 || lanes.length > 20) return false
-  if (step.type==='PARALLEL') return lanes.every(lane=>lane.priority == null && !lane.conditions?.length)
-  if (new Set(lanes.map(lane=>lane.priority)).size !== lanes.length) return false
-  return lanes.every(lane => {
-    if (!integer(lane.priority,0,2147483647)) return false
-    const conditions = lane.conditions ?? []
-    return isFallback(step,lane) ? !conditions.length : conditions.length > 0 && conditions.length <= 20 &&
-      conditions.every(rule => validateRule(rule,fields,dicts))
+  const problem = (lane?:number, message='error.OA_CONDITION_INVALID') => ({
+    key:step.key, lane,
+    message:[step.name, lane == null ? '' : t('oa.lane',{n:lane+1}), t(message)].filter(Boolean).join(' · '),
   })
+  if (lanes.length < 2 || lanes.length > 20) return problem()
+  if (!fields.some(dictionaryField)) {
+    const missing = lanes.findIndex(lane => lane.conditions?.some(rule => rule.source === 'DICT'))
+    if (missing >= 0) return problem(missing,'oa.noDictionaryField')
+  }
+  const priorities = new Set<number>()
+  for (const [index,lane] of lanes.entries()) {
+    if (!lane.nodes.length) return problem(index,'oa.noBranch')
+    const conditions = lane.conditions ?? []
+    if (step.type === 'PARALLEL') {
+      if (lane.priority != null || conditions.length) return problem(index)
+      continue
+    }
+    if (!integer(lane.priority,0,2147483647) || priorities.has(lane.priority!)) return problem(index)
+    priorities.add(lane.priority!)
+    if (isFallback(step,lane) ? conditions.length > 0 :
+        !conditions.length || conditions.length > 20 || !conditions.every(rule => validateRule(rule,fields,dicts))) {
+      return problem(index)
+    }
+  }
 }
 
 // 草稿可分次编排。检查与发布均以现有表单结构校验，不推测字段授权或选人配置。
@@ -142,8 +160,8 @@ export function flowProblem(tree:Step[], fields:BuilderField[], dicts:Dictionari
           !canEdit(step,field) && map[field.key]==='EDIT')) return problem(step,'error.OA_FIELD_INVALID')
     } else if (Object.keys(map).length) return problem(step)
     if (isGateway(step)) {
-      if (step.branches?.some(lane => !lane.nodes.length)) return problem(step,'oa.noBranch')
-      if (!validBranches(step,fields,dicts)) return problem(step,'error.OA_CONDITION_INVALID')
+      const issue = branchProblem(step,fields,dicts)
+      if (issue) return issue
     } else if (step.branches?.length) return problem(step)
   }
   if (!hasApproval) return problem(tree[0],'oa.noApproval')

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { RefreshRight } from '@element-plus/icons-vue'
+import { Alert as TAlert, Button as TButton, MessagePlugin } from 'tdesign-vue-next'
+import { RefreshIcon as RefreshRight } from 'tdesign-icons-vue-next'
 import { computed, ref, shallowRef, toRaw, watch } from 'vue'
-import { ElAlert, ElButton, ElMessage } from 'element-plus'
 import DynamicFormDialog, { type FormField } from '../../../components/DynamicFormDialog.vue'
 import { collectPaginatedItems, request, displayError, type PageResponse } from '../../../utils/apiClient'
 import type { CodegenInput, GeneratorDetail, GeneratorTable } from '../../../types/v1.generated'
@@ -9,11 +9,12 @@ import { t } from '../../localization/messages'
 import { useSessionStore } from '../../identity/stores/sessionStore'
 import { useRecordAction } from '../../../hooks/useRecordAction'
 import GeneratorColumns from './GeneratorColumns.vue'
-import { foreignKeys, reservedColumn, templateInput, validConfig, type Column } from '../preview'
+import { useTemplateCategories, foreignKeys, reservedColumn, templateInput, validConfig, type Column } from '../preview'
 
 const props = defineProps<{ detail:GeneratorDetail }>()
 const emit = defineEmits<{ close:[]; saved:[] }>()
 const { busy, perform } = useRecordAction()
+const { categories } = useTemplateCategories()
 const session = useSessionStore()
 const path = '/devtools/codegen/tables'
 const table = props.detail.table!
@@ -60,7 +61,7 @@ watch([() => draft.value.templateCategory, () => draft.value.subTableName],loadC
 function select(key:string, values:string[]):FormField {
   const label = t('devtools.codegen.' + key)
   return { key, label, kind:'select', required:true, loading:loading.value,
-    options:values.map(value => ({ value, label:key === 'templateCategory' ? t('devtools.codegen.' + value) : value })),
+    options:values.map(value => ({ value, label:value })),
     validate:value => {
       if (!values.includes(String(value))) return t('devtools.codegen.invalidSelection',{label})
       return key === 'treeParentCodeColumn' && value === draft.value.treeCodeColumn ? t('devtools.codegen.distinctParent') : ''
@@ -70,7 +71,8 @@ const fields = computed<FormField[]>(() => {
   const result:FormField[] = [
     { key:'entityName',label:t('schemas.entity'),required:true,max:100 },
     { key:'moduleName',label:t('schemas.module'),required:true,max:64 },
-    select('templateCategory',['CRUD','TREE','SUB']),
+    { key:'templateCategory', label:t('devtools.codegen.templateCategory'), kind:'select', required:true, options:categories.value,
+      validate:value => categories.value.some(item => item.value === value) ? '' : t('parameters.selectValid') },
   ]
   if (draft.value.templateCategory === 'TREE') {
     result.push(select('treeCodeColumn',names.value),select('treeParentCodeColumn',names.value.filter(name => !reservedColumn(name))),
@@ -84,7 +86,7 @@ function save() {
   if (loading.value || error.value || drift.value || !valid.value) return
   void perform(async () => {
     await request(path + '/' + table.id,{ method:'PUT',body:templateInput(draft.value) })
-    ElMessage.success(t('devtools.codegen.saved'))
+    MessagePlugin.success(t('devtools.codegen.saved'))
     emit('saved')
   })
 }
@@ -93,15 +95,15 @@ function save() {
   <DynamicFormDialog v-model="draft" open :fields="fields" :columns="2" width="1080px" :pending="busy"
     :title="t('devtools.codegen.edit') + ' · ' + table.tableName" :confirm-label="t('common.save')" @submit="save" @close="emit('close')">
     <template #after-fields>
-      <div class="full-line">
+      <div class="full-line grid min-w-0 grid-cols-1 gap-3">
         <p v-if="draft.templateCategory === 'SUB'">{{ t('wave.childHint') }}
           <strong v-if="childTables && !childTables.length">{{ t('devtools.codegen.importSubTable') }}</strong>
         </p>
         <Transition name="form-feedback">
-          <p v-if="error" role="alert">{{ error }} <el-button :icon="RefreshRight" @click="loadChildren">{{ t('common.retry') }}</el-button></p>
+          <p v-if="error" role="alert">{{ error }} <t-button theme="default" variant="outline" @click="loadChildren"><template #icon><RefreshRight /></template>{{ t('common.retry') }}</t-button></p>
         </Transition>
         <Transition name="form-feedback">
-          <el-alert v-if="drift || !valid" type="warning" :closable="false" :title="t(drift ? 'wave.syncFirst' : 'schemas.invalid')" />
+          <t-alert v-if="drift || !valid" theme="warning" :message="t(drift ? 'wave.syncFirst' : 'schemas.invalid')" />
         </Transition>
         <p>{{ t('wave.reserved') }}</p>
         <GeneratorColumns :metadata="physical" :columns="columns" :busy="busy" manage saved />

@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { Button as TButton } from 'tdesign-vue-next'
 import ClientDetails from './ClientDetails.vue'
-import { View } from '@element-plus/icons-vue'
+import { BrowseIcon as View } from 'tdesign-icons-vue-next'
 import { PageDialog } from '../../components/PageOverlays'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
+import { useLocalPagination } from '../../hooks/useLocalPagination'
+import ListPagination from '../../components/ListPagination.vue'
 import { computed, ref } from 'vue'
-import { ElButton } from 'element-plus'
 import { request } from '../../utils/apiClient'
 import { dateTime } from '../../utils/displayFormatters'
 import { useRecordAction } from '../../hooks/useRecordAction'
@@ -13,7 +16,8 @@ import { actionLabel, changes, logLabel, logParts, requestTarget, resourceLabel,
 
 const props = defineProps<{ log: AuditLog; base: string; allowIp: boolean }>()
 defineEmits<{ close:[] }>()
-const fields = computed(() => changes(props.log.changesJson))
+const fields = computed(() => changes(props.log.changesJson).map((item, index) => ({...item, index})))
+const { visible, pagination } = useLocalPagination(() => fields.value, [fields])
 const address = ref<string>()
 const { busy, perform } = useRecordAction()
 function reveal() {
@@ -25,9 +29,11 @@ function reveal() {
 }
 </script>
 <template>
-  <PageDialog :model-value="true" append-to-body :title="t(log.logType === 'RUNTIME' ? 'audit.runtimeDetail' : 'common.detail')" align-center width="min(780px,94vw)" @close="$emit('close')">
-    <div class="detail">
-      <strong>{{ dateTime(log.createdAt) }} · {{ sourceLabel(log.source) }} · <span class="log-level">{{ logLabel(log.level || log.logType) }}</span></strong>
+  <PageDialog :model-value="true" :title="t(log.logType === 'RUNTIME' ? 'audit.runtimeDetail' : 'common.detail')" align-center width="min(960px,94vw)" @close="$emit('close')">
+    <div class="detail grid min-w-0 gap-1 wrap-anywhere md:grid-cols-2 md:gap-x-4"
+      :class="{ 'audit-summary':fields.length }" :tabindex="fields.length ? 0 : undefined"
+      role="region" :aria-label="t('common.detail')">
+      <strong class="md:col-span-2">{{ dateTime(log.createdAt) }} · {{ sourceLabel(log.source) }} · <span class="log-level">{{ logLabel(log.level || log.logType) }}</span></strong>
       <p>{{ logParts(requestTarget(log.httpMethod, log.requestPath), log.statusCode, log.durationMs == null ? '' : log.durationMs + ' ms') }}</p>
       <p>{{ t('audit.traceId') }} · <code>{{ log.traceId?.trim() || '—' }}</code></p>
       <p v-for="(value,key) in {
@@ -37,25 +43,27 @@ function reveal() {
       <p>{{ t('wave.resource') }} · <span class="log-resource">{{ resourceLabel(log.resource) }}</span></p>
       <p>{{ t('audit.actionType') }} · <span class="log-action">{{ actionLabel(log.action, log.resource) }}</span></p>
       <p>{{ t('common.message') }} · <span class="log-message">{{ logLabel(log.detail) }}</span></p>
-      <ClientDetails :client="log" />
+      <ClientDetails class="md:col-span-2" :client="log" />
       <p>{{ t('audit.ip') }} · {{ address || log.ip || '—' }}
-        <el-button :icon="View" v-if="allowIp && !address" link type="primary" :loading="busy" @click="reveal">{{ t('audit.revealIp') }}</el-button>
+        <t-button theme="primary" variant="text" v-if="allowIp && !address" :loading="busy" @click="reveal"><template #icon><View /></template>{{ t('audit.revealIp') }}</t-button>
       </p>
-      <h3>{{ t('audit.changeDetails') }}</h3>
-      <p v-if="!fields.length">—</p>
-      <article v-for="(item,i) in fields" :key="i">
-        <b>
-          <span>{{ [changeLabel(item.entity, true), item.entityLabel].filter(Boolean).join(' ') }}</span>
-          <span> · {{ changeLabel(item.field, false, item.entity) }}</span>
-        </b>
-        <p>{{ t('wave.before') }} · {{ changeValue(item.field, item.before, item.beforeLabel) }}</p>
-        <p>{{ t('wave.after') }} · {{ changeValue(item.field, item.after, item.afterLabel) }}</p>
-      </article>
     </div>
+    <h3>{{ t('audit.changeDetails') }}</h3>
+    <p v-if="!fields.length" class="muted">{{ t('common.noRecords') }}</p>
+    <AdaptiveTable v-else class="audit-changes" :data="visible" row-key="index" size="small">
+      <RecordColumn :title="t('wave.entity')" min-width="172">
+        <template #default="{ row }">{{ [changeLabel(row.entity, true), row.entityLabel].filter(Boolean).join(' ') }}</template>
+      </RecordColumn>
+      <RecordColumn :title="t('wave.field')" min-width="144">
+        <template #default="{ row }">{{ changeLabel(row.field, false, row.entity) }}</template>
+      </RecordColumn>
+      <RecordColumn :title="t('wave.before')" min-width="184" :ellipsis="false">
+        <template #default="{ row }">{{ changeValue(row.field, row.before, row.beforeLabel) }}</template>
+      </RecordColumn>
+      <RecordColumn :title="t('wave.after')" min-width="184" :ellipsis="false">
+        <template #default="{ row }">{{ changeValue(row.field, row.after, row.afterLabel) }}</template>
+      </RecordColumn>
+    </AdaptiveTable>
+    <ListPagination v-if="fields.length" v-bind="pagination" />
   </PageDialog>
 </template>
-<style scoped>
-.detail { overflow-wrap:anywhere; white-space:pre-wrap }
-.detail h3 { margin-block-start:16px }
-article { padding:12px; border-top:1px solid var(--border) }
-</style>

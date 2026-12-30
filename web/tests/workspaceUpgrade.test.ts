@@ -8,11 +8,20 @@ import { ApiError, request } from '../src/utils/apiClient'
 import { t } from '../src/modules/localization/messages'
 import { provideActivity } from '../src/modules/collaboration/activity'
 import AdminLayout from '../src/layout/AdminLayout.vue'
+import { tabLabel, type WorkspaceTab } from '../src/layout/useWorkspaceTabs'
 import WorkspaceTabs from '../src/layout/WorkspaceTabs.vue'
+import { compileStyle } from 'vue/compiler-sfc'
+import workspaceCss from '../src/layout/workspace.css?raw'
+import AdaptiveSelect from '../src/components/AdaptiveSelect'
+import { selectOptions } from './controlQueries'
+import PageFinder from '../src/layout/PageFinder.vue'
+import TenantSwitcher from '../src/layout/TenantSwitcher.vue'
+import ShortcutCard from '../src/modules/collaboration/ShortcutCard.vue'
 import WorkspacePreferences from '../src/layout/WorkspacePreferences.vue'
-import { ElButton, ElSegmented, ElSwitch } from 'element-plus'
+import { Button as TButton, RadioGroup as TRadioGroup, Switch as TSwitch } from 'tdesign-vue-next'
 import { Palette } from '../src/modules/menu/offlineIcons'
 import { readLoginAppearance } from '../src/appearance/preferences'
+import WorkspaceSidebar from '../src/layout/WorkspaceSidebar.vue'
 import ScreenLock from '../src/layout/ScreenLock.vue'
 import MenuBadge from '../src/layout/MenuBadge.vue'
 import { contextMenu } from '../src/layout/contextMenu'
@@ -21,6 +30,37 @@ vi.mock('../src/utils/apiClient', async original => ({
   ...await original<typeof import('../src/utils/apiClient')>(), request: vi.fn(),
 }))
 afterEach(() => vi.restoreAllMocks())
+it('remeasures the tab strip after the leaving tab is removed without Vue listener warnings', async () => {
+  const warnings:string[] = []
+  const router = createRouter({history:createMemoryHistory(), routes:[{path:'/:page',component:{}}]})
+  const tabs:WorkspaceTab[] = []
+  for (const path of ['/home','/roles']) {
+    await router.push(path)
+    tabs.push({
+      route:router.currentRoute.value, serial:tabs.length+1, scroll:0, stale:false, mounting:false,
+      state:{guards:new Set(), searches:{}, invalidate:vi.fn(), finish:async()=>{}},
+    })
+  }
+  const view = mount(WorkspaceTabs, {
+    attachTo:document.body, props:{tabs, active:tabs[0]},
+    global:{stubs:{transition:false, 'transition-group':false}, config:{warnHandler:message=>warnings.push(message)}},
+  })
+  try {
+    const track = view.get('.sheet-track').element
+    Object.defineProperty(track, 'offsetWidth', {get:()=>track.children.length*160})
+    Object.defineProperty(view.get('.tab-window').element, 'clientWidth', {value:220})
+    window.dispatchEvent(new Event('resize'))
+    await nextTick()
+    expect(view.find('.tab-next').exists()).toBe(true)
+    await view.setProps({tabs:tabs.slice(0,1)})
+    await vi.waitFor(() => {
+      expect(track.children).toHaveLength(1)
+      expect(view.find('.tab-next').exists()).toBe(false)
+    })
+    expect(warnings).toEqual([])
+  } finally { view.unmount() }
+})
+
 it('keeps the session locked on password errors and unlocks only after successful verification', async () => {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -73,6 +113,61 @@ it('propagates menu flags and hides empty live message and pending badges', asyn
   host.unmount()
 })
 
+it('only locks desktop scrolling and blocks Ctrl+K while a modal is actually visible', async () => {
+  const pinia = createPinia()
+  const session = useSessionStore(pinia)
+  session.current = { canSwitchTenant:true, tenant:{ id:'9', name:'Alpha' } } as Identity
+  const changeTenant = vi.spyOn(session, 'changeTenant').mockResolvedValue(undefined)
+  const confirm = vi.fn().mockResolvedValue(true)
+  vi.mocked(request).mockResolvedValueOnce([
+    {id:'9',name:'Alpha',code:'alpha'}, {id:'10',name:'Beta',code:'beta'}, {id:'11',name:'Inactive',code:'offline',status:2},
+  ])
+  const router = createRouter({ history:createMemoryHistory(), routes:[{ path:'/', component:{} }] })
+  await router.push('/')
+  const style = document.createElement('style')
+  const css = compileStyle({ filename:'workspace.css', source:workspaceCss, id:'desktop' }).rawResult!.root
+  css.walkAtRules('media', rule => {
+    if (rule.params === 'screen and (width > 900px)' && rule.nodes) rule.replaceWith(...rule.nodes)
+    else rule.remove()
+  })
+  style.textContent = css.toString()
+  document.head.append(style)
+  const view = mount(defineComponent(() => () => h('main', {class:'workspace-main'}, [
+    h(PageFinder, { menu:[] }), h(TenantSwitcher, { confirm }), h(ShortcutCard, { shortcuts:[] }),
+  ])), { attachTo:document.body, global:{ plugins:[pinia,router] } })
+  const overflow = () => getComputedStyle(view.element).overflow
+  const openFinder = () => document.querySelector('.jump-dialog:not([style*="display: none"])')
+  const toggleFinder = async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key:'k', ctrlKey:true, cancelable:true }))
+    await flushPromises()
+  }
+  try {
+    await flushPromises()
+    expect(overflow()).toBe('auto')
+    await view.get('.tenant-chip').trigger('click')
+    await flushPromises()
+    expect(overflow()).toBe('hidden')
+    await toggleFinder()
+    expect(openFinder()).toBeNull()
+    const picker = view.getComponent(TenantSwitcher).getComponent(AdaptiveSelect)
+    expect(picker.props()).toMatchObject({ modelValue:'9', filterable:true })
+    expect(selectOptions(picker)[2]).toMatchObject({ label:'Inactive · offline', disabled:true })
+    picker.vm.$emit('update:modelValue','10')
+    await nextTick()
+    document.querySelector<HTMLButtonElement>('.t-dialog__footer .t-button--theme-primary')!.click()
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(changeTenant).toHaveBeenCalledWith('10', expect.any(Function))
+    expect(document.querySelector('.t-dialog__ctx[style*="display: none"] > .t-dialog__mask')).not.toBeNull()
+    expect(overflow()).toBe('auto')
+    await toggleFinder()
+    expect(openFinder()).not.toBeNull()
+    expect(overflow()).toBe('hidden')
+    await toggleFinder()
+    expect(overflow()).toBe('auto')
+  } finally { view.unmount(); style.remove() }
+})
+
 it('edits each workspace choice from the drawer and restores defaults',async()=>{
   const view = mount(WorkspacePreferences,{props:{modelValue:true,preferences:{
     layoutMode:'SIDE',tabStyle:'CARD',darkSidebar:false,contentWidth:'FLUID',tableDensity:'DEFAULT',sidebarCollapsed:false,tableStripe:false,
@@ -81,14 +176,29 @@ it('edits each workspace choice from the drawer and restores defaults',async()=>
   await flushPromises()
   try {
     const values=['MIX','CHROME','FIXED','RELAXED']
-    const groups=view.findAllComponents(ElSegmented)
+    const groups=view.findAllComponents(TRadioGroup)
     expect(groups).toHaveLength(4)
+    for (const group of groups) {
+      expect(group.props()).toMatchObject({ theme:'button', variant:'default-filled' })
+      expect(group.findAll('.t-radio-button').length).toBeGreaterThan(1)
+      expect(group.findAll('.t-radio-group__bg-block')).toHaveLength(1)
+      expect(group.findAll('input:checked')).toHaveLength(1)
+    }
     groups.forEach((group,index)=>group.vm.$emit('change',values[index]))
-    const switches = view.findAllComponents(ElSwitch)
+    const switches = view.findAllComponents(TSwitch)
     expect(switches).toHaveLength(3)
-    switches.forEach(control => control.vm.$emit('change',!control.props('modelValue')))
+    switches.forEach(control => control.vm.$emit('change',!control.props('value')))
     expect(view.emitted('change')).toEqual([[{layoutMode:'MIX'}],[{tabStyle:'CHROME'}],[{contentWidth:'FIXED'}],[{tableDensity:'RELAXED'}],[{darkSidebar:true}],[{tableStripe:true}],[{motionEnabled:false}]])
-    document.querySelector<HTMLButtonElement>('.el-drawer__footer button')!.click()
+    const motion = view.findAllComponents(AdaptiveSelect)
+    expect(motion.map(control => control.props('modelValue'))).toEqual(['fade-slide','native','circle'])
+    expect(selectOptions(motion[0]).map(item => item.value)).toContain('fade-up')
+    motion[0].vm.$emit('change','fade-up')
+    expect(view.emitted('change')?.at(-1)).toEqual([{ pageTransition:'fade-up' }])
+    expect(motion[0].props('modelValue')).toBe('fade-slide')
+    await view.setProps({ preferences:{ ...view.props('preferences'), motionEnabled:false, pageTransition:'fade-up' } })
+    expect(motion[0].props('modelValue')).toBe('fade-up')
+    expect(motion.every(control => control.props('disabled'))).toBe(true)
+    document.querySelector<HTMLButtonElement>('.t-drawer__footer button')!.click()
     await nextTick()
     expect(view.emitted('reset')).toHaveLength(1)
   } finally {view.unmount()}
@@ -104,12 +214,12 @@ it('opens preferences from the offline palette and syncs the header and drawer m
   await router.push('/home')
   const host = mount(RouterView, {attachTo: document.body, global:{plugins:[pinia, router], stubs:{
     WorkspaceSidebar:true, PendingBar:true, InboxLink:true, PageFinder:true,
-    TenantSwitcher:true, BrandWatermark:true, ElDropdown:true,
+    TenantSwitcher:true, BrandWatermark:true, TDropdown:true,
   }}})
   try {
     await flushPromises()
-    const trigger = host.findAllComponents(ElButton).find(button => button.classes('preference-trigger'))!
-    expect(trigger.props('icon')).toBe(Palette)
+    const trigger = host.findAllComponents(TButton).find(button => button.classes('preference-trigger'))!
+    expect(trigger.findComponent(Palette).exists()).toBe(true)
     const toggle = host.get('.workspace-tools .mode-trigger')
     expect(toggle.attributes('aria-label')).toBe(t('appearance.dark'))
     await toggle.trigger('click')
@@ -118,7 +228,7 @@ it('opens preferences from the offline palette and syncs the header and drawer m
     expect(readLoginAppearance().mode).toBe('dark')
     await trigger.trigger('click')
     await flushPromises()
-    const modes = document.querySelectorAll<HTMLButtonElement>('.el-drawer .theme-inline .mode-options button')
+    const modes = document.querySelectorAll<HTMLButtonElement>('.t-drawer .theme-inline .mode-options button')
     expect(modes[1].getAttribute('aria-pressed')).toBe('true')
     modes[0].click()
     await nextTick()
@@ -148,7 +258,7 @@ it('loads pinned links on demand, caches only enabled menus and switches navigat
   const host=mount(RouterView,{attachTo:document.body,global:{plugins:[pinia,router],stubs:{
     transition:false, 'transition-group':false,
     WorkspaceSidebar:true,WorkspacePreferences:true,PendingBar:true,InboxLink:true,PageFinder:true,
-    TenantSwitcher:true,BrandWatermark:true,ElDropdown:true,
+    TenantSwitcher:true,BrandWatermark:true,TDropdown:true,
   }}})
   try {
     const tabs=host.getComponent(WorkspaceTabs)
@@ -194,11 +304,56 @@ it('loads pinned links on demand, caches only enabled menus and switches navigat
     expect(host.find('workspace-sidebar-stub').exists()).toBe(false)
     drawer.vm.$emit('change',{layoutMode:'MIX'})
     await flushPromises()
-    await host.findAll('.top-navigation .el-menu-item')[1].trigger('click')
+    await host.findAll('.top-navigation .t-menu__item')[1].trigger('click')
     await flushPromises()
     expect(host.getComponent({name:'WorkspaceSidebar'}).props('nodes')[0].path).toBe('/roles')
   } finally {
     host.unmount()
     localStorage.removeItem('luxiu:workspace:' + JSON.stringify(['7','9']))
+  }
+})
+
+it('keeps numeric route keys out of tab labels without dropping menu titles or business codes', async () => {
+  const router = createRouter({ history:createMemoryHistory(), routes:[
+    { path:'/dicts/:id/items', component:{}, meta:{ title:'Dictionary items' } },
+    { path:'/groups/:code', component:{}, meta:{ title:'Group' } },
+  ] })
+  await router.push('/dicts/885239092219973/items')
+  const route = router.currentRoute.value
+  expect(tabLabel(route)).toBe('Dictionary items')
+  expect(tabLabel(route, { key:'pay', label:'Payment methods', icon:Palette })).toBe('Payment methods')
+  await router.push('/groups/Catalog')
+  expect(tabLabel(router.currentRoute.value)).toBe('Group · Catalog')
+})
+
+it.each([false,true])('keeps the dark sidebar surface inside the visible panel in light mode (drawer=%s)', async mobile => {
+  const root = document.documentElement
+  const initial = root.getAttribute('data-mode')
+  root.setAttribute('data-mode', 'light')
+  const style = document.createElement('style')
+  const css = compileStyle({ filename:'workspace.css', source:workspaceCss, id:'dark-sidebar' }).rawResult!.root
+  css.walkRules(rule => { if (rule.selector.includes('.dark-sidebar')) style.textContent += rule.toString() })
+  document.head.append(style)
+  const view = mount(WorkspaceSidebar, {
+    attachTo:document.body, global:{ plugins:[createPinia()], stubs:{BrandLogo:true} },
+    props:{showing:true, path:'/home', nodes:[], hideAccount:true, rail:false, mobile, dark:true},
+  })
+  try {
+    await flushPromises()
+    const outer = document.querySelector<HTMLElement>('.workspace-sidebar.dark-sidebar')!
+    const panel = mobile ? outer.querySelector<HTMLElement>('.t-drawer__content-wrapper')! : outer
+    const theme = getComputedStyle(outer)
+    expect(theme.getPropertyValue('--sub').trim()).toBe('#1e2c42')
+    expect(theme.getPropertyValue('--hover').trim()).toBe('#24344d')
+    expect(theme.getPropertyValue('--td-bg-color-container').trim()).toBe('#152033')
+    expect(style.textContent).toContain('var(--lx-accent) 26%')
+    expect(theme.getPropertyValue('--tint')).toContain('26%, #152033')
+    expect(getComputedStyle(panel).backgroundColor).toBe('rgb(21, 32, 51)')
+    if (mobile) expect(theme.backgroundColor).not.toBe('rgb(21, 32, 51)')
+  } finally {
+    view.unmount()
+    style.remove()
+    if (initial == null) root.removeAttribute('data-mode')
+    else root.setAttribute('data-mode', initial)
   }
 })

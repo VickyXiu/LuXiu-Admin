@@ -1,21 +1,12 @@
 /* 共用颜色源覆盖业务区、登录页以及挂载在 body 的浮层。 */
 @import './controls.css';
-@import './pickers.css';
 @import './records.css';
 @import './pages.css';
-@import './dashboard.css';
 
 :root {
-  --panel: var(--lx-surface);
-  --sub: var(--lx-surface-subtle);
-  --page: #f8f9fb;
-  --shell: color-mix(in srgb, var(--action) 5%, #eef1f5);
   --hover: color-mix(in srgb, var(--action) 6%, var(--panel));
   --border: var(--lx-border);
-  --hair: #f0f2f6;
-  --muted: var(--lx-ink-secondary);
   --quiet: var(--lx-ink-muted);
-  --ink: var(--lx-ink);
   --text: color-mix(in srgb, var(--ink) 81%, var(--muted));
   --accent: var(--lx-accent-text);
   --tint: var(--lx-accent-tint);
@@ -24,16 +15,11 @@
   --danger: var(--lx-danger-bg);
   --good: #096e57;
   --warning: #89530c;
-  --shade: rgb(11 13 18 / 36%);
   --thumb: color-mix(in srgb, var(--accent) 34%, transparent);
   --float: 0 16px 48px rgb(11 13 18 / 10%), 0 3px 10px rgb(11 13 18 / 5%);
-  --bar: 60px;
-  --radius: 14px;
-  --density-step: 0px;
-  --gutter: calc(clamp(14px, 1.25vw, 18px) + var(--density-step));
-  --gap: calc(12px + var(--density-step));
-  --panel-inset: calc(16px + var(--density-step));
-  font: 14px/1.58 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', system-ui, sans-serif;
+  --bar: 0px;
+  --radius: 8px;
+  font: 14px/1.58 var(--td-font-family);
   color: var(--ink);
   background: var(--page);
   font-variant-numeric: tabular-nums;
@@ -41,17 +27,14 @@
   -webkit-text-size-adjust: 100%;
 }
 :root[data-mode='dark'] {
-  --page: #11141b;
-  --shell: color-mix(in srgb, var(--action) 7%, #0b0d12);
   --hover: color-mix(in srgb, var(--action) 10%, var(--panel));
-  --hair: #212631;
   --good: #72daba;
   --warning: #ffc571;
   --float: 0 18px 52px #0005, 0 2px 10px #0003;
 }
 *, *::before, *::after { box-sizing: border-box; }
 * { scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
-::-webkit-scrollbar { height: 7px; width: 7px; }
+::-webkit-scrollbar { height: 8px; width: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--thumb); border-radius: 20px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -68,11 +51,11 @@ a { color: var(--accent); text-decoration: none; }
 a:hover { color: var(--lx-accent-text-hover); text-decoration: underline; text-underline-offset: 3px; }
 :focus-visible { outline: 2px solid var(--lx-accent-focus); outline-offset: 2px; }
 h1, h2, h3 { line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
-h1 { font-size: clamp(20px,1.5vw,22px); letter-spacing: -.04em; font-weight: 740; }
-h2 { font-size: 16px; letter-spacing: -.025em; font-weight: 670; }
+h1 { font-size: clamp(20px,1.5vw,22px); font-weight: 600; }
+h2 { font-size: 16px; font-weight: 600; }
 h3 { font-size: 15px; }
 p, small, dd, dt { overflow-wrap: anywhere; }
-main, section, aside, form, article, header, footer, label, .min-width { min-inline-size: 0; }
+main, section, aside, form, article, header, footer, label { min-inline-size: 0; }
 .muted { color: var(--muted); }
 .mono, code { font: .94em/1.6 'Cascadia Code', 'SFMono-Regular', Consolas, monospace; overflow-wrap: anywhere; }
 .visually-hidden {
@@ -84,36 +67,18 @@ main, section, aside, form, article, header, footer, label, .min-width { min-inl
   overflow: hidden;
   white-space: nowrap;
 }
-.icon-button {
+.icon-button.t-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  block-size: 37px;
-  inline-size: 37px;
-  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
   color: var(--text);
   transition: color var(--motion-field), background-color var(--motion-field);
 }
 .icon-button svg { inline-size: 20px; block-size: 20px; }
 .icon-button:hover:enabled, .icon-button[aria-expanded=true] { background: var(--hover); color: var(--accent); }
 .icon-button:disabled { opacity: .48; }
-:root[data-density="COMPACT"] {
-  --density-step: -2px;
-  --el-component-size-small: 30px;
-}
-:root[data-density="RELAXED"] {
-  --density-step: 2px;
-  --el-component-size-large: 44px;
-}
-@media (max-width: 900px) {
-  :root { --panel-inset: calc(13px + var(--density-step)); }
-}
-@media (max-width: 600px) {
-  :root {
-    --bar: 56px;
-    --gutter: calc(12px + var(--density-step));
-    --gap: calc(10px + var(--density-step));
-    --panel-inset: var(--gutter);
-  }
-}

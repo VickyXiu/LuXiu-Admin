@@ -1,19 +1,21 @@
 <script setup lang="ts">
+import { Button as TButton, MessagePlugin } from 'tdesign-vue-next'
+import LogTimeFilter from './LogTimeFilter.vue'
+import SysDict from '../../components/SysDict.vue'
 import TaskMessage from './TaskMessage.vue'
 import TaskResult from './TaskResult.vue'
 import { PageDialog } from '../../components/PageOverlays'
-import TableEmpty from '../../components/TableEmpty.vue'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
+import { useLocalPagination } from '../../hooks/useLocalPagination'
 import TableActionIcon from '../../components/TableActionIcon.vue'
 import { onMounted, ref } from 'vue'
 import { useRecordAction } from '../../hooks/useRecordAction'
 import { request, type Row } from '../../utils/apiClient'
-import { logLabel, readable, sources, sourceLabel, taskLabel } from './logPresentation'
+import { logLabel, readable, sourceLabel, taskLabel } from './logPresentation'
 import { retryCandidate } from './taskSchedule'
 import ClearableInput from '../../components/ClearableInput.vue'
-import AdaptiveSelect from '../../components/AdaptiveSelect'
 import type { AuditLog, ScheduledTaskLog } from '../../types/v1.generated'
-import { ElOption, ElMessage, ElDatePicker, ElButton, ElTag } from 'element-plus'
-import { Refresh, Search } from '@element-plus/icons-vue'
+import { RefreshIcon as Refresh, SearchIcon as Search } from 'tdesign-icons-vue-next'
 import { usePaginatedQuery } from '../../hooks/usePaginatedQuery'
 import { useSessionStore } from '../identity/stores/sessionStore'
 import { dateTime } from '../../utils/displayFormatters'
@@ -30,6 +32,7 @@ const root = '/ops/tasks/' + encodeURIComponent(props.id) + '/logs'
 const { busy, perform } = useRecordAction()
 const detail = ref<ScheduledTaskLog>()
 const replay = ref<AuditLog[]>([])
+const { visible: events, pagination } = useLocalPagination(() => replay.value, [detail])
 function search() {
   applied.value = { ...filters.value }
   void load(1)
@@ -46,7 +49,7 @@ function retryOnce(entry:ScheduledTaskLog) {
   if (props.disabled || !session.allowed('ops.manage') || !retryCandidate(entry)) return
   void perform(async () => {
     const result = await request(root + '/' + entry.id + '/retry', { method:'POST' })
-    ElMessage.info(logLabel(result.lastMessage || result.lastStatus))
+    MessagePlugin.info(logLabel(result.lastMessage || result.lastStatus))
     detail.value = undefined
     emit('changed')
     await load()
@@ -55,79 +58,121 @@ function retryOnce(entry:ScheduledTaskLog) {
 const session = useSessionStore()
 const audit = ref<InstanceType<typeof AuditTrace>>()
 const { rows, page, size, total, loading, error, retryable, emptyText, load, changeSize, retry } =
-  usePaginatedQuery<ScheduledTaskLog>(null, () => root, () => applied.value)
-const statuses: Record<string,string> = { SUCCESS:'status.SUCCESS', FAILED:'status.FAILURE', SKIPPED_LOCKED:'monitor.skipped' }
-const triggers: Record<string,string> = { SCHEDULED:'operations.triggerScheduled', MANUAL:'monitor.manual', MANUAL_RETRY:'wave.retry' }
+  usePaginatedQuery<ScheduledTaskLog>(() => root, () => applied.value)
+const filterCodes = { source:'log_source', triggerType:'task_trigger_type', result:'task_result' }
 const filterLabels = { source:'audit.source', triggerType:'wave.trigger', result:'wave.outcome' }
 function triggerLabel(value?: string | null) {
-  return value && Object.hasOwn(triggers, value) ? t(triggers[value]) : readable(value)
+  const label = session.dicts.task_trigger_type?.find(item => item.value === value)?.label?.trim()
+  if (label) return label
+  if (value === 'SCHEDULED') return t('operations.triggerScheduled')
+  return value === 'MANUAL' || value === 'MANUAL_RETRY' ? logLabel(value) : '—'
 }
 onMounted(() => load())
 </script>
 
 <template>
-  <PageDialog :model-value="true" :title="[t('operations.history.title'),name && readable(name)].filter(Boolean).join(' · ')" append-to-body
-    align-center width="min(920px,96vw)" @close="$emit('close')">
+  <PageDialog :model-value="true" :title="[t('operations.history.title'),name && readable(name)].filter(Boolean).join(' · ')"
+    align-center width="min(1320px,96vw)" @close="$emit('close')">
     <form class="toolbar" @submit.prevent="search">
-      <ClearableInput v-model="filters.keyword" :placeholder="t('space.search')" :aria-label="t('space.search')" />
-      <ClearableInput v-model="filters.nodeId" :placeholder="t('audit.instanceId')" :aria-label="t('audit.instanceId')" />
-      <AdaptiveSelect v-for="(choices,key) in {source:sources, triggerType:triggers, result:statuses}" :key="key" v-model="filters[key]" clearable
-        :placeholder="t(filterLabels[key])" :aria-label="t(filterLabels[key])">
-        <el-option v-for="(label,value) in choices" :key="value" :label="t(label)" :value="value" />
-      </AdaptiveSelect>
-      <el-date-picker v-for="key in ['from','to']" :key="key" v-model="filters[key]" type="datetime" :aria-label="t('monitor.' + key)"
-        :placeholder="t('monitor.' + key)" value-format="YYYY-MM-DDTHH:mm:ssZ" />
-      <el-button :icon="Search" type="primary" native-type="submit">{{ t('common.search') }}</el-button>
-      <el-button :icon="Refresh" :loading="loading" @click="load()">{{ t('common.refresh') }}</el-button>
+      <div class="grid w-full min-w-0 grid-cols-2 gap-2 md:grid-cols-5">
+        <ClearableInput v-model="filters.keyword" :placeholder="t('space.search')" :aria-label="t('space.search')" />
+        <ClearableInput v-model="filters.nodeId" :placeholder="t('audit.instanceId')" :aria-label="t('audit.instanceId')" />
+        <SysDict v-for="(code,key) in filterCodes" :key="key" mode="select" :code="code" v-model="filters[key]" clearable
+          :placeholder="t(filterLabels[key])" :aria-label="t(filterLabels[key])" />
+      </div>
+      <div class="history-range grid w-full min-w-0 grid-cols-1 gap-2 md:grid-cols-[1fr_1fr_auto]">
+        <LogTimeFilter v-for="key in ['from','to']" :key="key" v-model="filters[key]" :label="'monitor.' + key" />
+        <div class="inline-flex min-w-0 flex-wrap justify-end gap-1">
+          <t-button theme="primary" type="submit"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
+          <t-button theme="default" variant="outline" :loading="loading" @click="load()"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>
+        </div>
+      </div>
     </form>
     <ListQueryError :error="error" :retryable="retryable" @retry="retry" />
-    <TableEmpty v-if="!rows.length && !error" :text="emptyText" />
-    <article v-for="log in rows" :key="log.id">
-      <header>
-        <TaskResult :status="log.status" />
-        <b>{{ triggerLabel(log.triggerType) }}</b>
-        <span>{{ sourceLabel(log.source) }}</span>
-        <TableActionIcon action="detail" :label="t('common.detail')" :disabled="busy" @click="inspect(log.id!)" />
-        <time>{{ dateTime(log.startedAt) }}</time>
-        <span>{{ log.durationMs ?? '—' }} ms</span>
-      </header>
-      <p>{{ t('operations.executionInstance') }} · {{ readable(log.nodeId) }}</p>
-      <p v-if="log.message" class="log-message"><TaskMessage :message="log.message" /></p>
-      <div v-if="log.traceId">
-        {{ t('audit.traceId') }} ·
-        <code>{{ log.traceId }}</code>
-        <TableActionIcon v-if="session.allowed('audit.view')" action="trace" :label="t('logs.correlate')"
-          :disabled="audit?.busy" @click="audit?.trace(log.traceId)" />
-      </div>
-    </article>
+    <AdaptiveTable class="task-runs" data-card-below="1184" :data="rows" :loading="loading" :empty-text="emptyText" size="small">
+      <RecordColumn :title="t('common.result')" width="88">
+        <template #default="{ row }">
+          <TaskResult :status="row.status" />
+        </template>
+      </RecordColumn>
+      <RecordColumn :title="t('wave.trigger')" width="100">
+        <template #default="{ row }">{{ triggerLabel(row.triggerType) }}</template>
+      </RecordColumn>
+      <RecordColumn :title="t('audit.source')" width="88">
+        <template #default="{ row }">{{ sourceLabel(row.source) }}</template>
+      </RecordColumn>
+      <RecordColumn :title="t('operations.executionInstance')" width="220" :ellipsis="false">
+        <template #default="{ row }"><span class="wrap-anywhere">{{ readable(row.nodeId) }}</span></template>
+      </RecordColumn>
+      <RecordColumn :title="t('operations.summary')" min-width="160">
+        <template #default="{ row }">
+          <TaskMessage :message="row.message" />
+        </template>
+      </RecordColumn>
+      <RecordColumn :title="t('audit.traceId')" width="192" :ellipsis="false">
+        <template #default="{ row }">
+          <code class="whitespace-normal wrap-anywhere">{{ row.traceId?.trim() || '—' }}</code>
+        </template>
+      </RecordColumn>
+      <RecordColumn :title="t('operations.startedAt')" width="180" :ellipsis="false">
+        <template #default="{ row }">{{ dateTime(row.startedAt) }}</template>
+      </RecordColumn>
+      <RecordColumn :title="t('operations.duration')" width="92">
+        <template #default="{ row }">{{ row.durationMs == null ? '—' : row.durationMs + ' ms' }}</template>
+      </RecordColumn>
+      <RecordColumn :title="t('common.actions')" width="108" fixed="right" class-name="operation-column">
+        <template #default="{ row }">
+          <TableActionIcon action="detail" :label="t('common.detail')" :disabled="busy || !row.id" @click="inspect(row.id)" />
+          <TableActionIcon v-if="session.allowed('audit.view')" action="trace" :label="t('logs.correlate')"
+            :disabled="!row.traceId || audit?.busy" @click="audit?.trace(row.traceId)" />
+        </template>
+      </RecordColumn>
+    </AdaptiveTable>
     <ListPagination :total="total" :page="page" :size="size" @change="load" @size="changeSize" />
-    <PageDialog v-if="detail" :model-value="true" append-to-body :title="t('common.detail')" align-center width="min(680px,94vw)" @close="detail = undefined">
-      <article>
+    <PageDialog v-if="detail" :model-value="true" :title="t('common.detail')" align-center width="min(1040px,96vw)" @close="detail = undefined">
+      <section class="run-detail grid min-w-0 gap-1 wrap-anywhere">
         <b>{{ taskLabel(detail.taskCode, name) }} · <TaskResult :status="detail.status" /> · {{ triggerLabel(detail.triggerType) }} · {{ readable(detail.nodeId) }}</b>
         <p>{{ t('common.source') }} · {{ sourceLabel(detail.source) }}</p>
         <p>{{ t('space.tenant') }} · {{ readable(detail.tenantName) }}</p>
-        <p>{{ dateTime(detail.startedAt) }} → {{ dateTime(detail.finishedAt) }} · {{ detail.durationMs }} ms</p>
+        <p>{{ dateTime(detail.startedAt) }} → {{ dateTime(detail.finishedAt) }} · {{ detail.durationMs == null ? '—' : detail.durationMs + ' ms' }}</p>
         <p v-if="detail.traceId">{{ t('audit.traceId') }} · <code>{{ detail.traceId }}</code></p>
-        <TaskMessage :message="detail.message" detailed />
+        <TaskMessage :message="detail.message" :status="detail.status" detailed />
         <p v-if="detail.retriedById">{{ t('error.TASK_ALREADY_RETRIED') }}</p>
-        <TableActionIcon action="retry" :label="t('wave.retry')" v-if="session.allowed('ops.manage') && retryCandidate(detail)" :disabled="disabled || busy" @click="retryOnce(detail)" />
-      </article>
+        <t-button v-if="session.allowed('ops.manage') && retryCandidate(detail)" class="justify-self-start" theme="primary"
+          variant="outline" :disabled="disabled || busy" @click="retryOnce(detail)">
+          <template #icon><Refresh /></template>{{ t('wave.retry') }}
+        </t-button>
+      </section>
       <h3>{{ t('wave.replay') }}</h3>
-      <TableEmpty v-if="!replay.length" />
-      <article v-for="item in replay" :key="item.id">
-        <b>{{ dateTime(item.createdAt) }} · {{ logLabel(item.level) }} · {{ readable(item.instanceId) }}</b>
-        <p>{{ triggerLabel(item.action) }} · {{ taskLabel(item.resource, item.resource === detail.taskCode ? name : undefined) }} · <TaskResult :status="item.detail" /></p>
-      </article>
+      <AdaptiveTable class="replay-events" :data="events" size="small">
+        <RecordColumn :title="t('common.time')" min-width="176">
+          <template #default="{ row }">{{ dateTime(row.createdAt) }}</template>
+        </RecordColumn>
+        <RecordColumn :title="t('monitor.level')" min-width="100">
+          <template #default="{ row }">{{ logLabel(row.level) }}</template>
+        </RecordColumn>
+        <RecordColumn :title="t('audit.instanceId')" width="216" :ellipsis="false">
+          <template #default="{ row }"><span class="whitespace-normal wrap-anywhere">{{ readable(row.instanceId) }}</span></template>
+        </RecordColumn>
+        <RecordColumn :title="t('wave.trigger')" min-width="120">
+          <template #default="{ row }">{{ triggerLabel(row.action) }}</template>
+        </RecordColumn>
+        <RecordColumn :title="t('operations.task')" min-width="180">
+          <template #default="{ row }">{{ taskLabel(row.resource, row.resource === detail?.taskCode ? name : undefined) }}</template>
+        </RecordColumn>
+        <RecordColumn :title="t('common.result')" min-width="128">
+          <template #default="{ row }">
+            <TaskResult :status="row.detail" />
+          </template>
+        </RecordColumn>
+      </AdaptiveTable>
+      <ListPagination v-bind="pagination" />
     </PageDialog>
     <AuditTrace ref="audit" />
   </PageDialog>
 </template>
 
 <style scoped>
-.log-message { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-article { overflow-wrap:anywhere; padding:14px 0; border-bottom:1px solid var(--border) }
-header { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
-time { margin-inline-start:auto }
-article p { margin:5px 0; white-space:pre-wrap }
-article div, time, article p:first-of-type { color:var(--muted); font-size:13px }
+.run-detail :deep(.t-tag) { justify-self:start }
+.history-range :deep(.t-date-picker) { inline-size:100%; min-inline-size:0 }
 </style>

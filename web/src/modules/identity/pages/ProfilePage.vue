@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Check, Delete, Message } from '@element-plus/icons-vue'
+import { vNativeField } from '../../../components/nativeField'
+import { Button as TButton, Input as TInput, Alert as TAlert, MessagePlugin } from 'tdesign-vue-next'
+import { CheckIcon as Check, DeleteIcon as Delete, MailIcon as Message } from 'tdesign-icons-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElButton, ElMessage, ElInput, ElAlert } from 'element-plus'
 import { displayError, request, type Row } from '../../../utils/apiClient'
 import { useSessionStore } from '../stores/sessionStore'
 import { t } from '../../localization/messages'
@@ -21,7 +22,7 @@ const identity = computed(() => {
   const current = session.current
   const parts = [session.tenant?.name, current?.orgName, current?.account,
     profile.value.realName || current?.realName, current?.nickName]
-  return [...new Set(parts.map(value => value?.trim()).filter(Boolean))].join(' · ')
+  return [...new Set(parts.map(value => value?.trim()).filter(Boolean))]
 })
 const oldPassword = ref('')
 const newPassword = ref('')
@@ -43,7 +44,7 @@ async function clearPreference() {
   saving.value = true
   try {
     await request('/account/language',{method:'PUT',body:{code:null}})
-    ElMessage.success(t('common.saved'))
+    MessagePlugin.success(t('common.saved'))
   } catch (e) { showRequestError(e) }
   finally { saving.value = false }
 }
@@ -52,7 +53,7 @@ async function verify() {
   saving.value = true
   try {
     await request('/account/email',{method:'PUT',body:{email:profile.value.email}})
-    ElMessage.success(t('profile.mailSent'))
+    MessagePlugin.success(t('profile.mailSent'))
   } catch (e) { showRequestError(e) }
   finally { saving.value = false }
 }
@@ -61,13 +62,13 @@ function setAvatar(avatar:string) {
 }
 async function update() {
   if (saving.value || !session.current || !changed()) return
-  if (profile.value.phone && !/^[0-9+() -]{5,32}$/.test(profile.value.phone)) return ElMessage.error(t('profile.invalidPhone'))
+  if (profile.value.phone && !/^[0-9+() -]{5,32}$/.test(profile.value.phone)) return MessagePlugin.error(t('profile.invalidPhone'))
   saving.value = true
   try {
     const result = await request<Identity>('/account/profile', { method:'PUT', body:profile.value })
     fill(result)
     session.current = { ...session.current, realName:result.realName, nickName:result.nickName, email:result.email, gender:result.gender, emailVerified:result.emailVerified }
-    ElMessage.success(t('profile.saved'))
+    MessagePlugin.success(t('profile.saved'))
   } catch (e) { showRequestError(e) }
   finally { saving.value = false }
 }
@@ -82,7 +83,7 @@ async function submit() {
   saving.value = true
   try {
     await session.changePassword({ oldPassword: oldPassword.value || undefined, newPassword: newPassword.value })
-    ElMessage.success(t('entry.updated'))
+    MessagePlugin.success(t('entry.updated'))
     await router.replace('/home')
   } catch (e) { error.value = displayError(e as Error); if (!session.current) await router.replace('/login') }
   finally { saving.value = false }
@@ -91,40 +92,46 @@ async function submit() {
 <template>
   <section class="panel form-card profile">
     <h1>{{ t('common.account') }}</h1>
-    <p class="account-identity-line">{{ identity }}</p>
+    <p class="account-identity-line flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
+      <span v-for="(part, index) in identity" :key="part" class="inline-block max-w-full wrap-anywhere">{{ index ? ' · ' : '' }}{{ part }}</span>
+    </p>
     <template v-if="session.current && !session.current.mustChangePassword && original">
-      <el-button :icon="Delete" v-if="session.current.originTenantId === session.tenant?.id" :disabled="saving" @click="clearPreference">{{ t('wave.preferenceClear') }}</el-button>
+      <t-button v-if="session.current.originTenantId === session.tenant?.id" :disabled="saving" @click="clearPreference" variant="outline" theme="default"><template #icon><component :is="Delete" /></template>{{ t('wave.preferenceClear') }}</t-button>
       <ProfileAvatar :url="session.current.avatar" :name="session.current.realName || profile.realName || session.current.account || ''" :disabled="saving" @saved="setAvatar" />
       <form class="form-grid" @submit.prevent="update">
         <h2 class="full-line">{{ t('profile.details') }}</h2>
         <label v-for="(label,key) in fields" :key="key">{{ t(label) }}
-          <el-input v-model="profile[key]" :disabled="saving" :maxlength="key === 'phone' ? 32 : key === 'email' ? 128 : 64" :type="key === 'email' ? 'email' : 'text'" :required="key === 'realName'" />
+          <t-input v-native-field v-model="profile[key]" :disabled="saving" :maxlength="key === 'phone' ? 32 : key === 'email' ? 128 : 64" :inputmode="key === 'email' ? 'email' : 'text'" :required="key === 'realName'" />
         </label>
         <div class="field-label">{{ t('profile.gender') }}
           <SysDict v-model="profile.gender" mode="select" code="gender" numeric :disabled="saving" :aria-label="t('profile.gender')" />
         </div>
         <div class="inline-actions">
           <span v-if="profile.email">{{ t(verified && profile.email === session.current.email ? 'profile.mail' : 'wave.unverified') }}</span>
-          <el-button :icon="Message" :disabled="saving || !profile.email" @click="verify">{{ t('profile.verify') }}</el-button>
+          <t-button :disabled="saving || !profile.email" @click="verify" variant="outline" theme="default"><template #icon><component :is="Message" /></template>{{ t('profile.verify') }}</t-button>
         </div>
-        <el-button :icon="Check" type="primary" native-type="submit" :disabled="!changed()" :loading="saving">{{ t('common.save') }}</el-button>
+        <div class="inline-actions">
+          <t-button theme="primary" type="submit" :disabled="!changed()" :loading="saving"><template #icon><component :is="Check" /></template>{{ t('common.save') }}</t-button>
+        </div>
       </form>
     </template>
     <form class="form-grid" @submit.prevent="submit">
       <h2 class="full-line">{{ t(session.current?.mustChangePassword ? 'profile.first' : 'profile.password') }}</h2>
-      <label class="full-line">{{ t('profile.current') }}<el-input v-model="oldPassword" type="password" show-password autocomplete="current-password" :required="!session.current?.mustChangePassword" /></label>
-      <label>{{ t('entry.newPassword') }}<el-input v-model="newPassword" type="password" show-password autocomplete="new-password" required /></label>
-      <label>{{ t('entry.confirmPassword') }}<el-input v-model="repeat" type="password" show-password autocomplete="new-password" required /></label>
-      <Transition name="form-feedback"><el-alert v-if="error" type="error" :title="error" :closable="false" /></Transition>
-      <el-button :icon="Check" type="primary" native-type="submit" :loading="saving">{{ t('entry.save') }}</el-button>
+      <label class="full-line">{{ t('profile.current') }}<t-input v-native-field v-model="oldPassword" type="password" autocomplete="current-password" :required="!session.current?.mustChangePassword" /></label>
+      <label>{{ t('entry.newPassword') }}<t-input v-native-field v-model="newPassword" type="password" autocomplete="new-password" required /></label>
+      <label>{{ t('entry.confirmPassword') }}<t-input v-native-field v-model="repeat" type="password" autocomplete="new-password" required /></label>
+      <Transition name="form-feedback"><t-alert v-if="error" theme="error" :title="error" /></Transition>
+      <div class="inline-actions">
+        <t-button theme="primary" type="submit" :loading="saving"><template #icon><component :is="Check" /></template>{{ t('entry.save') }}</t-button>
+      </div>
     </form>
     <AccountBindings v-if="session.current && !session.current.mustChangePassword && session.tenant && session.current.originTenantId===session.tenant.id"
       :tenant-code="session.tenant.code" :disabled="saving || changed() || !!(oldPassword || newPassword || repeat)" />
   </section>
 </template>
 <style scoped>
-.profile { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; max-width:760px; margin:auto }
+.profile { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; max-width:760px; margin:auto }
 .account-identity-line { color:var(--text); line-height:1.6 }
-.profile > .el-button { justify-self:start }
+.profile > .t-button { justify-self:start }
 .profile h2 { margin-block-end:0 }
 </style>

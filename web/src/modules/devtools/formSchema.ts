@@ -16,37 +16,27 @@ export function nextKey(fields: BuilderField[], prefix: string) {
   return prefix + n
 }
 
-export function newOption(options: Option[]) {
-  const used = new Set(options.map(item => String(item.value)))
-  let n = 1
-  while (used.has(String(n))) n++
-  return { label: t('devtools.formBuilder.option', { n }), value: String(n) }
-}
-
 export function changeKind(field: BuilderField, kind: FieldKind) {
   if (field.kind === kind) return
   for (const key of ['options', 'multiple', 'clearable', 'min', 'max', 'precision'] as const) delete field[key]
   field.kind = kind
-  if (kind === 'select') {
-    const first = newOption([])
-    field.options = [first, newOption([first])]
-  }
+  if (kind === 'select') field.options = []
   if (kind === 'integer') field.precision = 0
 }
 
-export function newField(fields: BuilderField[], kind: FieldKind): BuilderField {
-  const field: BuilderField = { key: nextKey(fields, kind), kind: 'text', label: t(fieldKinds[kind]) }
+export function newField(fields: BuilderField[], kind: FieldKind, label = t(fieldKinds[kind])): BuilderField {
+  const field: BuilderField = { key: nextKey(fields, kind), kind: 'text', label }
   changeKind(field, kind)
   return field
 }
 
-export function exampleFields(): BuilderField[] {
-  return [
-    { key: 'name', kind: 'text', label: t('common.name'), required: true },
-    { ...newField([], 'select'), key: 'category', label: t('common.category'), required: true },
-    { key: 'start', kind: 'date', label: t('common.start') },
-    { key: 'description', kind: 'textarea', label: t('common.description') },
-  ]
+// 示例按当前租户可用控件生成，示例的选项也使用同一份字典。
+export function exampleFields(kinds: { value:FieldKind; label:string }[]): BuilderField[] {
+  return kinds.map(({ value, label }) => {
+    const field = newField([], value, label)
+    if (value === 'select') field.options = kinds.map(item => ({ ...item }))
+    return field
+  })
 }
 
 const common = ['key', 'label', 'kind', 'required', 'placeholder', 'help', 'disabled', 'span']
@@ -109,7 +99,7 @@ export function parseFields(source: string): BuilderField[] {
 }
 
 export function initialValues(fields: BuilderField[]) {
-  return Object.fromEntries(fields.filter(f => f.multiple || f.kind === 'switch').map(f => [f.key, f.multiple ? [] : false]))
+  return Object.fromEntries(fields.filter(f => f.multiple).map(f => [f.key, []]))
 }
 
 // 代码面向 src/modules/<module>/pages。静态字符串不能让用户输入的结束标签提前关闭脚本块。
@@ -118,8 +108,8 @@ export function vueSnippet(fields: BuilderField[]) {
   return [
     '<script setup lang="ts">',
     "import { ref } from 'vue'",
-    "import { ElButton } from 'element-plus'",
-    "import { View } from '@element-plus/icons-vue'",
+    "import { Button as TButton } from 'tdesign-vue-next'",
+    "import { BrowseIcon } from 'tdesign-icons-vue-next'",
     "import DynamicFormDialog, { type FormField } from '../../../components/DynamicFormDialog.vue'",
     "import { t } from '../../localization/locale'",
     '',
@@ -132,7 +122,7 @@ export function vueSnippet(fields: BuilderField[]) {
     '</script>',
     '',
     '<template>',
-    '  <el-button :icon="View" @click="open = true">{{ t(\'common.open\') }}</el-button>',
+    '  <t-button theme="primary" @click="open = true"><template #icon><BrowseIcon /></template>{{ t(\'common.open\') }}</t-button>',
     '  <DynamicFormDialog v-model="model" :open="open" :title="t(\'devtools.formBuilder.preview\')"',
     '    :fields="fields" @close="open = false" @submit="submit" />',
     '</template>',

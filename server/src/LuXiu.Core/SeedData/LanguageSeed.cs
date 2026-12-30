@@ -10,8 +10,8 @@ public static class LanguageSeed
     internal static string DefaultCode(IConfiguration? cfg) =>
         cfg?["Localization:DefaultLanguageCode"]?.Trim() ?? Chinese;
 
-    /// <summary>补齐缺失的内置语种。</summary>
-    public static void Apply(Store db, IConfiguration cfg)
+    /// <summary>补齐内置语种及词条，提交后统一刷新当前租户的可用语种和发布版本。</summary>
+    public static void Apply(Store db, IConfiguration cfg, IDictionaryRevision revision) => db.Atomic(() =>
     {
         var language = DefaultCode(cfg);
         var direction = cfg["Localization:DefaultLanguageDirection"]?.Trim() ?? LeftToRight;
@@ -19,30 +19,30 @@ public static class LanguageSeed
         if (language.Length < 2) throw new InvalidOperationException("Invalid Localization:DefaultLanguageCode.");
         if (direction is not ("LTR" or "RTL")) throw new InvalidOperationException("Invalid Localization:DefaultLanguageDirection.");
         var hasDefault = db.Rows<Language>().Any(l => l.IsDefault);
+        var changed = false;
         foreach (var (code, name, format) in new[] {
             (language, defaultName, "yyyy-MM-dd"),
-            (Chinese, ChineseName, "yyyy-MM-dd"), ("en-US", "English", "MM/dd/yyyy") })
+            (Chinese, ChineseName, "yyyy-MM-dd"), ("en-US", "English", "MM/dd/yyyy") }.DistinctBy(x => x.Item1))
         {
             var row = db.Rows<Language>().First(l => l.Code == code);
             if (row == null)
+            {
                 row = db.Add(new Language { Code = code, Name = name, IsoCode = code[..2], UrlCode = code,
                     Direction = code == language ? direction : LeftToRight, DateFormat = format, TimeFormat = "HH:mm:ss", WeekStart = 1,
                     Grouping = "3", DecimalPoint = ".", ThousandsSep = ",", Active = true, BuiltIn = true });
+                changed = true;
+            }
 
             if (!hasDefault && code == language)
             {
                 row.IsDefault = true;
                 db.Save(row, row.Version);
                 hasDefault = true;
+                changed = true;
             }
-            if (db.Rows<InterfacePack>().Any(p => p.LanguageId == row.Id)) continue;
-            using var stream = typeof(LanguageSeed).Assembly.GetManifestResourceStream("InterfaceTexts.json")!;
-            using var data = JsonDocument.Parse(stream);
-            if (!data.RootElement.TryGetProperty(code, out var texts)) continue;
-            var json = texts.GetRawText();
-            db.Add(new InterfacePack { LanguageId = row.Id, Published = json, Draft = json });
-            row.PublishedVersion = 1;
-            db.Save(row, row.Version);
+            if (row.BuiltIn) changed |= InterfacePackSeed.Apply(db, row);
         }
-    }
+        if (changed) db.AfterCommit(() => revision.Invalidate(db.Owner));
+        return changed;
+    });
 }

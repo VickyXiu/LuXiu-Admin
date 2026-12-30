@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { cn } from '../utils/cn'
+import { Button as TButton, Drawer as TDrawer } from 'tdesign-vue-next'
 import MenuBadge from './MenuBadge.vue'
-import { ElButton } from 'element-plus'
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowReactive, ref, shallowRef, watch } from 'vue'
-import { PageDialog as ElDialog } from '../components/PageOverlays'
-import { ArrowRight, Close, Expand, Fold, Grid as GridIcon } from '@element-plus/icons-vue'
+import { ChevronRightIcon as ArrowRight, CloseIcon as Close, MenuUnfoldIcon as Expand, MenuFoldIcon as Fold, AppIcon as GridIcon } from 'tdesign-icons-vue-next'
 import BrandLogo from '../components/BrandLogo.vue'
 import { localeState, t } from '../modules/localization/locale'
 import { activeTrail, currentItem, menuTrail, personalItem, visitMenu, type MenuNode } from './navigation'
@@ -203,22 +203,23 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <component :is="props.mobile ? ElDialog : 'aside'" class="workspace-sidebar" :class="{ 'is-rail': narrow, 'dark-sidebar': dark }"
+  <component :is="props.mobile ? TDrawer : 'aside'" :class="cn('workspace-sidebar min-w-0', narrow && 'is-rail', dark && 'dark-sidebar')"
     v-bind="props.mobile ? {
-      modelValue: showing, showClose: false, width: 'min(420px, 94vw)',
-      title: t('workspace.navigation'), appendToBody: true, destroyOnClose: true,
-      'onUpdate:modelValue': (open: boolean) => showing = open, onOpened: showCurrent,
+      visible: showing, closeBtn: false, footer: false, placement:'left', size: 'min(420px, 94vw)',
+      header: false, destroyOnClose: true,
+      'onUpdate:visible': (open: boolean) => showing = open, onOpened: showCurrent,
     } : {}">
     <div ref="side" class="sidebar-frame">
       <div class="sidebar-brand">
-        <button type="button" :aria-label="t('workspace.navigation')" class="home-logo"
+        <strong v-if="!mobile && !rail" class="text-xs text-muted font-medium">{{ t('workspace.navigation') }}</strong>
+        <button v-if="mobile" type="button" :aria-label="t('workspace.navigation')" class="home-logo"
           @click="choose({ key: 'home', path: home ?? '/home', label: t('workspace.navigation'), icon: GridIcon })">
           <BrandLogo v-bind="brand" :compact="narrow" />
         </button>
-        <el-button text :icon="mobile ? Close : rail ? Expand : Fold" class="icon-button sidebar-toggle"
+        <t-button variant="text" class="icon-button sidebar-toggle"
           :aria-label="t(mobile ? 'common.close' : rail ? 'workspace.expand' : 'workspace.collapse')"
           :title="t(mobile ? 'common.close' : rail ? 'workspace.expand' : 'workspace.collapse')"
-          @click="mobile ? showing = false : emit('toggle')" />
+          @click="mobile ? showing = false : emit('toggle')"><template #icon><component :is="mobile ? Close : rail ? Expand : Fold" /></template></t-button>
       </div>
       <nav class="sidebar-scroll" :aria-label="t('workspace.navigation')" @keydown="keyboard($event, 0)" @scroll="place">
         <MenuTree v-if="!narrow" :nodes="nodes" :path="path" :expanded="expanded" :depth="0" @choose="choose" />
@@ -244,7 +245,7 @@ onBeforeUnmount(() => {
     </div>
   </component>
   <Teleport to="body">
-    <TransitionGroup name="el-zoom-in-top">
+    <TransitionGroup name="workspace-popup">
       <section v-for="(level,index) in levels" :key="level.item.key" :ref="el => panelRef(el, index)"
         class="group-fly" :aria-label="level.item.label"
         :style="{ left: level.left + 'px', top: level.top + 'px', visibility: level.visible ? 'visible' : 'hidden' }"

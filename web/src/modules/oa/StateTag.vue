@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElTag } from 'element-plus'
+import { Tag as TTag } from 'tdesign-vue-next'
 import { t } from '../localization/messages'
 defineProps<{ state?: string | null; group?:'delivery'|'batch'|'claim' }>()
 function color(state:string) {
@@ -7,11 +7,11 @@ function color(state:string) {
   if (['REJECTED','TERMINATED','FAILED'].includes(state)) return 'danger'
   if (['RETURNED','BLOCKED','AFTER','SKIPPED','RETRY','OPEN'].includes(state)) return 'warning'
   if (['RUNNING','PENDING','CURRENT'].includes(state)) return 'primary'
-  return 'info'
+  return 'default'
 }
 </script>
 <template>
-  <el-tag v-if="state" :type="color(state)" class="oa-state">{{ t('oa.' + (group || 'state') + '.' + state, {}, '—') }}</el-tag>
+  <t-tag v-if="state" :theme="color(state)" class="oa-state">{{ t('oa.' + (group || 'state') + '.' + state, {}, '—') }}</t-tag>
   <span v-else>—</span>
 </template>
-<style scoped>.oa-state { height:auto; min-height:22px; white-space:normal; line-height:1.45; padding-block:2px; overflow-wrap:anywhere }</style>
+<style scoped>.oa-state { height:auto; min-height:22px; white-space:normal; line-height:1.45; padding-block:4px; overflow-wrap:anywhere }</style>

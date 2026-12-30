@@ -1,12 +1,15 @@
+import { MessagePlugin } from 'tdesign-vue-next'
+import * as dialogs from '../src/components/confirmAction'
+import AdaptiveSelect from '../src/components/AdaptiveSelect'
+import { tableColumn, selectOptions } from './controlQueries'
 import { chooseFormat, actionName, clickAction } from './rowActions'
 import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ListPagination from '../src/components/ListPagination.vue'
 import FileDetails from '../src/modules/file/components/FileDetails.vue'
 import FileTrash from '../src/modules/file/components/FileTrash.vue'
 import { validateUpload, useUploadPolicy } from '../src/modules/file/uploadPolicy'
-import { ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
 import { ApiError, displayError, request, saveBlob, type Row } from '../src/utils/apiClient'
 import { useSessionStore, type Identity, type Menu } from '../src/modules/identity/stores/sessionStore'
 import { contextMenu } from '../src/layout/contextMenu'
@@ -14,7 +17,7 @@ import { adminRoutes } from '../src/router/adminRouteRegistry'
 import { bundleTerms, matchesTerm } from '../src/modules/settings/bundleTerms'
 import BundleEditor from '../src/modules/settings/BundleEditor.vue'
 import SettingsOptions from '../src/modules/settings/SettingsOptions.vue'
-import { reminderDays, formFields, initialForm, inputBody, labelKey, options, parameterValueLabel, resources, type Resource } from '../src/modules/settings/settings'
+import { reminderDays, formFields, initialForm, inputBody, labelKey, options, parameterGroupLabel, parameterValueLabel, resources, type Resource } from '../src/modules/settings/settings'
 import SettingsPage from '../src/modules/settings/SettingsPage.vue'
 import ImportCsvDialog from '../src/modules/directory/ImportCsvDialog.vue'
 import { useContentTranslations } from '../src/modules/localization/contentTranslations'
@@ -56,6 +59,24 @@ it('never adds providers to a partial or empty dictionary and uses the dictionar
   expect(options('provider')).toEqual([])
   expect(initialForm('storage-configs').provider).toBeUndefined()
 })
+it('keeps language and parameter choices unset without an explicit active dictionary default', () => {
+  const dicts = {
+    language_direction: [
+      {value:'RTL',label:' Right to left '}, {value:'LTR',label:'Left to right',isDefault:true,status:2},
+    ],
+    parameter_value_type:[{value:'STRING',label:'Text'}],
+    common_status:[{value:'1',label:'Active'}],
+    yes_no:[{value:'2',label:'No'}],
+  }
+  expect(options('direction',[],dicts)).toEqual([{value:'RTL',label:'Right to left'}])
+  expect(options('valueType',[],dicts)).toEqual([{value:'STRING',label:'Text'}])
+  expect(options('valueType')).toEqual([])
+  expect(options('direction')).toEqual([])
+  expect(initialForm('languages',undefined,dicts)).toMatchObject({direction:undefined,active:undefined,isDefault:undefined})
+  expect(initialForm('parameters',undefined,dicts)).toMatchObject({valueType:undefined,isTenantOverridable:undefined,isSecret:undefined})
+  expect(initialForm('storage-configs',undefined,dicts)).toMatchObject({status:undefined,pathStyle:undefined,isDefault:undefined})
+})
+
 it('uses only the tenant storage dictionaries in filters and forms and saves the selected code', async () => {
   const dicts = {
     common_status:[{value:'2',label:'Paused'},{value:'1',label:'Available'}],
@@ -77,16 +98,26 @@ it('uses only the tenant storage dictionaries in filters and forms and saves the
   api.mockResolvedValue(page(row))
   const view = mount(SettingsPage,{global,props:{resource:'storage-configs'}})
   await flushPromises()
-  const filters = view.findAllComponents(ElSelect).filter(select=>select.element.closest('.toolbar'))
+  const filters = view.findAllComponents(AdaptiveSelect).filter(select=>select.element.closest('.toolbar'))
   for (const [i, key] of ['provider','status'].entries()) {
-    expect(filters[i].findAllComponents(ElOption).map(o=>({value:o.props('value'),label:o.props('label')}))).toEqual(choices(key))
+    expect(selectOptions(filters[i]).map(({value,label})=>({value,label}))).toEqual(choices(key))
   }
   expect(view.text()).toContain('Engine OSS')
   expect(view.get('.row-status-switch').attributes('title')).toBe('Paused')
   view.unmount()
 })
+enableAutoUnmount(afterEach)
 beforeEach(() => {
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   setActivePinia(createPinia())
+  useSessionStore().dicts = {
+    import_mode:[{value:'CREATE_ONLY',label:'Create'},{value:'UPSERT',label:'Update and create'}],
+    language_direction:[{value:'LTR',label:'Left to right'},{value:'RTL',label:'Right to left'}],
+    common_status:[{value:'1',label:'Enabled'},{value:'2',label:'Disabled'}],
+    parameter_value_type:[{value:'STRING',label:'Text'},{value:'NUMBER',label:'Number'},{value:'BOOLEAN',label:'Boolean'}],
+    yes_no:[{value:'1',label:'Yes'},{value:'2',label:'No'}],
+    translation_target:[{value:'SysMenu',label:'Menu'},{value:'SysDictType',label:'Dictionary'},{value:'SysDictData',label:'Dictionary item label'},{value:'SysErrorCode',label:'Error'},{value:'custom',label:'Custom'}],
+  }
   useSessionStore().current = { userId: '1', tenant: { id, isPlatform: true },
     directPermissions:['file.view','file.manage'], permissions: ['languages.manage','settings.manage','file.view','file.manage','settings.manage'] } as Identity
   localeState.code = 'en-US'
@@ -173,7 +204,7 @@ it('never repopulates secrets, omits unchanged values and drops remote fields fo
 const language = { id, code:'fr-FR', name:'Français', active:true, builtIn:true, isDefault:false,
   direction:'LTR', weekStart:1, decimalPoint:',', grouping:'3', version:7 }
 it('keeps storage credentials out of the versioned switch request', async () => {
-  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   const settings = { code:'archive',name:'Archive',provider:'OSS',bucket:'archive',endpoint:'https://example.org',
     pathStyle:false, isDefault:false, version:6 }
   api.mockResolvedValue(page({...settings, id, status:2, accessKey:'hidden', secretKey:'******'}))
@@ -186,13 +217,13 @@ it('keeps storage credentials out of the versioned switch request', async () => 
     expect(body).toMatchObject({...settings,status:1})
     expect(body).not.toHaveProperty('accessKey')
     expect(body).not.toHaveProperty('secretKey')
-  } finally { view.unmount(); ElMessage.closeAll() }
+  } finally { view.unmount(); MessagePlugin.closeAll() }
 })
 it('keeps the language switch controlled through confirmation, cancellation, failure and version refresh', async () => {
-  const confirm = vi.spyOn(ElMessageBox,'confirm').mockRejectedValueOnce('cancel')
-    .mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
-  const success = vi.spyOn(ElMessage,'success')
-  vi.spyOn(ElMessage,'error')
+  const confirm = vi.spyOn(dialogs, 'confirmAction').mockRejectedValueOnce('cancel')
+    .mockResolvedValue(undefined)
+  const success = vi.spyOn(MessagePlugin,'success')
+  vi.spyOn(MessagePlugin,'error')
   let finish!: () => void
   let row = language
   let attempts = 0
@@ -212,23 +243,23 @@ it('keeps the language switch controlled through confirmation, cancellation, fai
   const click = async () => { await control().trigger('click'); await flushPromises() }
   try {
     await flushPromises()
-    expect(control().classes()).toContain('is-checked')
+    expect(control().classes()).toContain('t-is-checked')
     await click()
     expect(attempts).toBe(0)
     await click()
     expect(attempts).toBe(1)
-    expect(control().classes()).toContain('is-checked')
+    expect(control().classes()).toContain('t-is-checked')
     expect(success).not.toHaveBeenCalled()
     await click()
-    expect(control().find('.is-loading').exists()).toBe(true)
-    expect(control().classes()).toContain('is-checked')
+    expect(control().classes().includes('t-is-loading')).toBe(true)
+    expect(control().classes()).toContain('t-is-checked')
     await click()
     expect(confirm).toHaveBeenCalledTimes(3)
     expect(attempts).toBe(2)
     finish()
     await flushPromises()
-    expect(control().classes()).not.toContain('is-checked')
-    expect(control().find('.is-loading').exists()).toBe(false)
+    expect(control().classes()).not.toContain('t-is-checked')
+    expect(control().classes().includes('t-is-loading')).toBe(false)
     expect(api).toHaveBeenCalledWith('/languages/'+id,{method:'PUT',body:expect.objectContaining({
       code:'fr-FR', active:false, version:7, isDefault:false, direction:'LTR', weekStart:1, decimalPoint:',',
     })})
@@ -238,25 +269,29 @@ it('keeps the language switch controlled through confirmation, cancellation, fai
     expect(api).toHaveBeenLastCalledWith('/languages/'+id,{ method:'PUT',body:expect.objectContaining({active:true, version:8}) })
     finish()
     await flushPromises()
-  } finally { view.unmount(); ElMessage.closeAll() }
+  } finally { view.unmount(); MessagePlugin.closeAll() }
 })
 it.each(['languages','storage-configs'] as const)('protects default %s and shows tags to viewers', async resource => {
-  const confirm = vi.spyOn(ElMessageBox,'confirm')
+  const confirm = vi.spyOn(dialogs, 'confirmAction')
   api.mockResolvedValue(page({ ...language, status:1, isDefault:true }))
   const view = mount(SettingsPage, {global, props:{resource}})
   try {
     await flushPromises()
-    expect(view.get('.row-status-switch').classes()).toContain('is-disabled')
+    expect(view.get('.row-status-switch').classes()).toContain('t-is-disabled')
     await view.get('.row-status-switch').trigger('click')
     expect(confirm).not.toHaveBeenCalled()
     useSessionStore().current = { userId:'1', tenant:{id,isPlatform:true}, permissions:['languages.view','settings.view'] } as Identity
     await flushPromises()
     expect(view.find('.row-status-switch').exists()).toBe(false)
-    expect(view.get('.el-table__body .el-tag').text()).toBe(t('status.ENABLED'))
+    expect(view.get('.t-table tbody .t-tag').text()).toBe(t('status.ENABLED'))
     expect(api.mock.calls.some(([,options]) => options?.method === 'PUT')).toBe(false)
   } finally { view.unmount() }
 })
 it('saves languages and refreshes the active language list, menu and dictionary', async () => {
+  const { language_direction, common_status, yes_no } = useSessionStore().dicts
+  language_direction[0].isDefault = true
+  common_status[0].isDefault = true
+  yes_no[1].isDefault = true
   api.mockResolvedValueOnce(page()).mockResolvedValueOnce({}).mockResolvedValueOnce(page())
     .mockResolvedValueOnce(original).mockResolvedValueOnce([]).mockResolvedValueOnce({})
   const view = mount(SettingsPage, { global, props: { resource:'languages' } })
@@ -264,7 +299,7 @@ it('saves languages and refreshes the active language list, menu and dictionary'
   await button(view,'common.add').trigger('click')
   await view.get('.form-grid input[aria-label="Code"]').setValue('fr-FR')
   await view.get('.form-grid input[aria-label="Name"]').setValue('Français')
-  view.getComponent({name:'ElInputNumber'}).vm.$emit('update:modelValue',1)
+  view.getComponent({name:'TInputNumber'}).vm.$emit('update:modelValue',1)
   await flushPromises()
   await view.get('.form-grid').trigger('submit')
   await flushPromises()
@@ -279,6 +314,7 @@ it('edits a translated error message without coercing zero or dropping the versi
   const row = { id, entityId:'0', entityName:'SysErrorCode', fieldName:'DUPLICATE', langCode:'en-US', content:'Old', version:4 }
   api.mockResolvedValueOnce(page(...original)).mockResolvedValueOnce({version:1,texts:{}}).mockResolvedValueOnce({version:1,texts:{}}).mockResolvedValueOnce(page(row))
     .mockResolvedValueOnce({}).mockResolvedValueOnce(page()).mockResolvedValueOnce([]).mockResolvedValueOnce({})
+    .mockResolvedValueOnce({})
   const view = mount(SettingsPage, { global, props: { resource:'lang-texts' } })
   await flushPromises()
   await button(view,'bundle.business').trigger('click')
@@ -343,13 +379,13 @@ it.each([
   expect(table.text()).not.toMatch(/NEXT_LOGIN|IMMEDIATE/)
   await button(view,'common.edit').trigger('click')
   await flushPromises()
-  const select = view.findAllComponents(ElSelect).find(c => c.props('modelValue') === 'NEXT_LOGIN')!
-  expect(select.text()).toContain(optionLabels.NEXT_LOGIN)
-  expect(select.findAllComponents(ElOption).map(o => [o.props('value'),o.props('label')]))
+  const select = view.findAllComponents(AdaptiveSelect).find(c => c.props('modelValue') === 'NEXT_LOGIN')!
+  expect(select.get<HTMLInputElement>('input').element.value).toBe(optionLabels.NEXT_LOGIN)
+  expect(selectOptions(select).map(o=>[o.value,o.label]))
     .toEqual(row.allowedValues.map(value => [value, optionLabels[value as keyof typeof optionLabels]]))
   select.vm.$emit('update:modelValue','IMMEDIATE')
   await flushPromises()
-  expect(select.text()).toContain(optionLabels.IMMEDIATE)
+  expect(select.get<HTMLInputElement>('input').element.value).toBe(optionLabels.IMMEDIATE)
   expect(view.get('.form-grid').text()).not.toMatch(/NEXT_LOGIN|IMMEDIATE/)
   await view.get('.form-grid').trigger('submit')
   await flushPromises()
@@ -455,20 +491,26 @@ it('tests storage connectivity and disables deletion of default configs', async 
   expect(api).toHaveBeenCalledTimes(2)
   view.unmount()
 })
-it('uploads multipart with a string business ID and downloads the original binary', async () => {
+it('uploads multipart without exposing an internal business ID and downloads the original binary', async () => {
   const blob = new Blob(['sample'])
-  api.mockResolvedValueOnce(page()).mockResolvedValueOnce({maxFileBytes:60}).mockResolvedValueOnce({}).mockResolvedValueOnce(page({ id, originalName:'sample.txt', sizeBytes:6 })).mockResolvedValueOnce(blob)
+  api.mockResolvedValueOnce(page()).mockResolvedValueOnce({users:[], orgs:[]}).mockResolvedValueOnce({maxFileBytes:60}).mockResolvedValueOnce({}).mockResolvedValueOnce(page({ id, originalName:'sample.txt', sizeBytes:6 })).mockResolvedValueOnce(blob)
   const view = mount(SettingsPage, { global, props: { resource:'files' } })
   await flushPromises()
   await button(view,'files.add').trigger('click')
   await flushPromises()
+  const confirm = () => view.get('button[type="submit"][form]')
+  expect(confirm().attributes('disabled')).toBeDefined()
+  await view.get('.form-grid').trigger('submit')
+  expect(api.mock.calls.some(([,options]) => options?.body instanceof FormData)).toBe(false)
   const file = await choose(view,'sample.txt')
-  await view.get('input[aria-label="Business ID"]').setValue(id)
+  expect(confirm().attributes('disabled')).toBeUndefined()
+  expect(view.find('input[aria-label="Business ID"]').exists()).toBe(false)
   await view.get('.form-grid').trigger('submit')
   await flushPromises()
-  const data = api.mock.calls[2][1]!.body as FormData
+  expect(api).toHaveBeenCalledWith('/files/transfer-options')
+  const data = api.mock.calls.find(([, options]) => options?.body instanceof FormData)![1]!.body as FormData
   expect(data.get('file')).toBe(file)
-  expect(data.get('bizId')).toBe(id)
+  expect(data.has('bizId')).toBe(false)
   await button(view,'common.download').trigger('click')
   await flushPromises()
   expect(api.mock.calls.at(-1)?.[0]).toBe('/files/'+id+'/download')
@@ -482,7 +524,7 @@ it.each(['users','orgs'] as const)('previews %s CSV, requires skip consent, cons
   const view = mount(ImportCsvDialog, { global, props: { kind } })
   await choose(view, 'items.csv')
   expect(button(view,'imports.preview').attributes('disabled')).toBeDefined()
-  await view.get('input[value="UPSERT"]').setValue(true)
+  await view.get('label.t-radio:has(input[value="UPSERT"])').trigger('click')
   await button(view,'imports.preview').trigger('click')
   await flushPromises()
   expect(api.mock.calls[0][0]).toBe('/org-imports/limits')
@@ -516,7 +558,7 @@ it('sends create-only in the upload and uses the same token for the error receip
     .mockResolvedValueOnce(file)
   const view=mount(ImportCsvDialog,{global,props:{kind:'users'}})
   await choose(view,'items.xlsx')
-  await view.get('input[value="CREATE_ONLY"]').setValue(true)
+  await view.get('label.t-radio:has(input[value="CREATE_ONLY"])').trigger('click')
   await button(view,'imports.preview').trigger('click')
   await flushPromises()
   expect(api.mock.calls[1][1]!.body.get('mode')).toBe('CREATE_ONLY')
@@ -554,10 +596,19 @@ it('keeps built-in parameter metadata without a restore action',async()=>{
   api.mockResolvedValueOnce(page({id,code:'item',builtIn:true,source:'PLATFORM',version:5,name:'Number',builtInValue:'9',defaultValue:'7'}))
   const view=mount(SettingsPage,{global,props:{resource:'parameters'}})
   await flushPromises()
+  expect(tableColumn(view, 'groupCode').title).toBe(t('menus.group'))
+  for (const key of ['name','code']) {
+    const col = tableColumn(view, key)
+    expect(Number(col.width)).toBe(key === 'code' ? 256 : 224)
+    expect(col.minWidth).toBe(col.width)
+    expect(Number(col.minWidth)).toBeGreaterThanOrEqual(220)
+    expect(col.ellipsis).toBe(false)
+  }
   for (const key of ['defaultValue','builtInValue']) {
-    const col = view.findAllComponents({name:'ElTableColumn'}).find(c => c.props('prop') === key)!
-    expect(Number(col.props('minWidth'))).toBeGreaterThanOrEqual(220)
-    expect(col.props('showOverflowTooltip')).toBeTruthy()
+    const col = tableColumn(view, key)
+    expect(Number(col.minWidth)).toBeGreaterThanOrEqual(128)
+    expect(Number(col.minWidth)).toBeLessThan(200)
+    expect(col.ellipsis).toBeTruthy()
   }
   expect(view.text()).toContain(t('wave.sourcePLATFORM'))
   expect(view.findAll('button').map(actionName)).not.toContain(t('common.restore'))
@@ -582,7 +633,7 @@ it('locks explicit reminder plans and saves an ordinary plan as one normalized r
   view.unmount()
 })
 it('edits only changed interface keys and publishes the saved draft version',async()=>{
-  const confirm = vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  const confirm = vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   const bundle = { version:3, publishedVersion:2, texts:{'common.save':'Original'} }
   api.mockResolvedValueOnce(bundle).mockResolvedValueOnce({...bundle,version:2}).mockResolvedValueOnce({...bundle,version:4,texts:{'common.save':'Save it'}})
     .mockResolvedValueOnce({...bundle,version:4,texts:{'common.save':'Save it'}})
@@ -638,7 +689,7 @@ it('allows clearing the enterprise language set without changing the current wor
   api.mockResolvedValueOnce({codes:['en-US']}).mockResolvedValueOnce({codes:[]}).mockResolvedValueOnce([original[0]])
   await button(view,'wave.tenantLanguages').trigger('click')
   await flushPromises()
-  view.getComponent({name:'ElSelect'}).vm.$emit('update:modelValue',[])
+  view.getComponent(AdaptiveSelect).vm.$emit('update:modelValue',[])
   await button(view,'common.save').trigger('click')
   await flushPromises()
   expect(api.mock.calls[1]).toEqual(['/languages/tenant',{method:'PUT',body:{codes:[]}}])
@@ -697,14 +748,14 @@ it('updates metadata with the read version, keeping ownership outside the edit r
   const view = mount(FileDetails,{global,props:{id,transfer:false}})
   await flushPromises()
   await view.get('textarea').setValue(' Update ')
-  view.findAllComponents(ElSelect)[0].vm.$emit('update:modelValue',['one','two','one'])
+  view.findAllComponents(AdaptiveSelect)[0].vm.$emit('update:modelValue',['one','two','one'])
   await button(view,'common.save').trigger('click')
   await flushPromises()
   expect(api).toHaveBeenLastCalledWith('/files/'+id,{method:'PUT',body:{version:12,description:'Update',tags:['one','two'],visibility:'PRIVATE'}})
   expect(view.emitted('changed')).toHaveLength(1)
   view.unmount()
 })
-it.each([true,false])('transfers with exact target IDs, transfer options available = %s',async available=>{
+it.each([true,false])('requires named transfer options before submitting, available = %s',async available=>{
   useSessionStore().current!.directPermissions=['file.transfer']
   api.mockResolvedValueOnce(fileRow)
   if (available) api.mockResolvedValueOnce({users:[{id:'11',name:'User'}],orgs:[{id:'21',name:'Sales'}]})
@@ -714,14 +765,16 @@ it.each([true,false])('transfers with exact target IDs, transfer options availab
   await flushPromises()
   expect(api.mock.calls[1][0]).toBe('/files/transfer-options')
   if (available) {
-    const selects = view.findAllComponents(ElSelect)
+    const selects = view.findAllComponents(AdaptiveSelect)
     selects[0].vm.$emit('update:modelValue','11')
     selects[1].vm.$emit('update:modelValue','21')
     await flushPromises()
   } else {
     expect(view.text()).toContain(t('wave.transferId'))
-    await view.findAll('input')[0].setValue('11')
-    await view.findAll('input')[1].setValue('21')
+    expect(view.findAll('input')).toHaveLength(0)
+    expect((await button(view,'files.transfer')).attributes('disabled')).toBeDefined()
+    view.unmount()
+    return
   }
   await button(view,'files.transfer').trigger('click')
   await flushPromises()
@@ -730,7 +783,7 @@ it.each([true,false])('transfers with exact target IDs, transfer options availab
 })
 it.each(['restore','purge'])('confirms single and selected recycle bin actions for %s only',async action=>{
   useSessionStore().current!.directPermissions=['file.'+action]
-  const confirm = vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  const confirm = vi.mocked(dialogs.confirmAction)
   api.mockImplementation(async path=>path==='/files/trash'?page(fileRow,{...fileRow,id:'12',originalName:'two.txt'}):1)
   const view = mount(FileTrash,{global,props:{days:12}})
   await flushPromises()
@@ -745,7 +798,8 @@ it.each(['restore','purge'])('confirms single and selected recycle bin actions f
   await view.get('form button:last-child').trigger('click')
   await flushPromises()
   expect(api.mock.calls[3]).toEqual(['/files/trash/'+action,{method,body:{ids:[id,'12']}}])
-  expect(confirm).toHaveBeenCalledTimes(purge?4:2)
+  expect(confirm).toHaveBeenCalledTimes(purge ? 4 : 2)
+  expect(confirm.mock.calls.filter(([body])=>body === t('wave.irreversible'))).toHaveLength(purge ? 2 : 0)
   expect(view.emitted('changed')).toHaveLength(2)
   view.unmount()
 })
@@ -753,11 +807,18 @@ it.each(['restore','purge'])('confirms single and selected recycle bin actions f
 it.each(['file.transfer','file.upload','file.download','file.view','file.manage'])('checks direct download rights for %s despite implied list access',async permission=>{
   useSessionStore().current!.permissions=['file.view',permission]
   useSessionStore().current!.directPermissions=[permission]
-  const row = {...fileRow,canPreview:true}
-  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce(row)
+  const row = {...fileRow,canPreview:true,ownerUserId:'9100000000000123456',orgId:'9100000000000123457',bizId:'9100000000000123458'}
+  api.mockImplementation(async url => url === '/files' ? page(row) : url === '/files/transfer-options' ? {
+    users:[{id:row.ownerUserId,name:'Hua'}], orgs:[{id:row.orgId,name:'Support'}],
+  } : row)
   const view = mount(SettingsPage,{global,props:{resource:'files'}})
   await flushPromises()
   const canDownload=['file.download','file.manage','file.view'].includes(permission)
+  const canTransfer = ['file.transfer','file.manage'].includes(permission)
+  expect(api.mock.calls.some(([url]) => url === '/files/transfer-options')).toBe(canTransfer)
+  expect(view.get('tbody').text()).not.toMatch(/\d{15,}/)
+  expect(view.get('tbody').text().includes('Hua')).toBe(canTransfer)
+  expect(view.get('tbody').text().includes('Support')).toBe(canTransfer)
   const visible=(key:string)=>view.findAll('button').some(b=>actionName(b)===t(key))
   expect(visible('common.download')).toBe(canDownload)
   expect(visible('common.preview')).toBe(canDownload)
@@ -777,6 +838,7 @@ async function translations(row?: Row, readTargets = true, isEnum = false) {
     if (options?.method) return {}
     if (path === '/languages') return page(...original)
     if (path === '/lang-texts') return row ? page(row) : page()
+    if (path === '/lang-texts/error-options') return Object.keys(translatableErrors).map(key=>({ value:key.slice('error.'.length), label:t(key) }))
     if (path === '/menus') return page({ id:groupId, title:'Tools',code:'tools' },
       { id:targetId, parentId:groupId, title:'Orders', code:'orders' })
     if (path === '/dict-types') return page({ id:groupId,name:'Order status',code:'status',isEnum })
@@ -791,11 +853,11 @@ async function translations(row?: Row, readTargets = true, isEnum = false) {
   await flushPromises()
   await button(view,row ? 'common.edit' : 'common.add').trigger('click')
   await flushPromises()
-  const select = (key:string) => view.findAllComponents(ElSelect).find(s=>s.element.closest('.form-grid') && s.props('ariaLabel')===t(key))!
+  const select = (key:string) => view.findAllComponents(AdaptiveSelect).find(s=>s.element.closest('.form-grid') && s.props('ariaLabel')===t(key))!
   async function chooseField(key:string, value:string) {
     const input = select(key)
     expect(input.props('filterable')).toBe(true)
-    expect(input.findAllComponents(ElOption).map(o=>o.props('value'))).toContain(value)
+    expect(selectOptions(input).map(o => o.value)).toContain(value)
     input.vm.$emit('update:modelValue',value)
     await flushPromises()
   }
@@ -820,17 +882,17 @@ it.each([
     expect(select(key).props('disabled')).toBe(true)
     await chooseField('facet.types',groupId)
     expect(api).toHaveBeenCalledWith('/dict-items',expect.objectContaining({query:expect.objectContaining({dictTypeId:groupId})}))
-    expect(select(key).findAllComponents(ElOption).map(option=>option.props('value'))).toEqual([targetId,id])
+    expect(selectOptions(select(key)).map(option => option.value)).toEqual([targetId,id])
   }
-  const labels=select(key).findAllComponents(ElOption).map(o=>o.props('label'))
-  if (type==='SysMenu') expect(labels).toEqual(['Tools · tools','　Orders · orders'])
+  const labels=selectOptions(select(key)).map(o => o.label)
+  if (type==='SysMenu') expect(labels).toEqual(['Tools','　Orders'])
   if (type==='SysErrorCode') {
     expect(labels).toHaveLength(244)
     expect(Object.keys(translatableErrors)).toHaveLength(244)
-    expect(labels).toContain('OA_SIGNATURE_REQUIRED · '+t('error.OA_SIGNATURE_REQUIRED'))
-    expect(labels).toContain('OA_FLOW_INVALID · '+t('error.OA_FLOW_INVALID'))
-    expect(labels).toContain('DUPLICATE · '+t('error.DUPLICATE'))
-    expect(labels).toContain('MENU_EXTERNAL_URL_INVALID · '+t('error.MENU_EXTERNAL_URL_INVALID'))
+    expect(labels).toContain(t('error.OA_SIGNATURE_REQUIRED'))
+    expect(labels).toContain(t('error.OA_FLOW_INVALID'))
+    expect(labels).toContain(t('error.DUPLICATE'))
+    expect(labels).toContain(t('error.MENU_EXTERNAL_URL_INVALID'))
     expect(select('settings.entityId')).toBeUndefined()
   }
   await chooseField(key,type==='SysErrorCode' ? fieldName : entityId)
@@ -842,16 +904,53 @@ it.each([
   view.unmount()
 })
 
+it('loads error options only on demand and refreshes their labels without exposing codes or unavailable choices', async () => {
+  const {view, select, chooseField} = await translations()
+  expect(api.mock.calls.some(([path]) => path === '/lang-texts/error-options')).toBe(false)
+  api.mockResolvedValueOnce([{ value:'NEW_SERVER_CODE',label:'Updated by server' },{value:'UNNAMED',label:'  '}])
+  await chooseField('translation.type','SysErrorCode')
+  expect(api).toHaveBeenCalledWith('/lang-texts/error-options', expect.objectContaining({signal:expect.any(AbortSignal)}))
+  expect(selectOptions(select('translation.errorCode')).map(({value,label}) => ({value,label})))
+    .toEqual([{value:'NEW_SERVER_CODE',label:'Updated by server'}])
+  api.mockResolvedValueOnce([])
+  localeState.code = 'zh-CN'
+  await flushPromises()
+  expect(selectOptions(select('translation.errorCode'))).toEqual([])
+  expect(view.text()).toContain(t('translation.empty'))
+})
+
+it('does not replace the current dictionary options when a previous error catalog request resolves late', async () => {
+  const {select, chooseField} = await translations()
+  let finish!: (data: unknown) => void
+  api.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  await chooseField('translation.type','SysErrorCode')
+  const signal = api.mock.calls.find(([url]) => url === '/lang-texts/error-options')![1]!.signal
+  await chooseField('translation.type','SysDictType')
+  expect(signal.aborted).toBe(true)
+  finish([{value:'DUPLICATE',label:'Already assigned'}])
+  await flushPromises()
+  expect(selectOptions(select('facet.types')).map(item => item.label)).toEqual(['Order status'])
+})
+
+it('retains a saved custom association without echoing its numeric identifier in an editable field', async () => {
+  const row={id,version:3,entityName:'OrderItem',entityId:targetId,fieldName:'name',langCode:'en-US',content:'Example'}
+  const {view,submit}=await translations(row)
+  expect(view.findAll('input').some(input => input.element.value === targetId)).toBe(false)
+  expect(view.text()).not.toContain(targetId)
+  await submit()
+  expect(api).toHaveBeenCalledWith('/lang-texts/'+id,expect.objectContaining({body:expect.objectContaining({entityId:targetId,version:3,content:'Updated'})}))
+})
+
 it('recovers the dictionary parent and label without dirtying the saved target and filters by type',async()=>{
   const row={id,version:9,entityName:'SysDictData',entityId:targetId,fieldName:'label',langCode:'en-US',content:'Open'}
   const {view,select,submit}=await translations(row)
   expect(view.get('.table-badge').text()).toBe(t('translation.itemLabel'))
   expect(select('facet.types').props('modelValue')).toBe(groupId)
-  expect(select('translation.item').getComponent(ElOption).props('label')).toBe('Open · 0')
+  expect(selectOptions(select('translation.item'))[0]).toMatchObject({ label:'Open', value:targetId })
   await submit()
   const {id:recordId,...data}=row
   expect(api).toHaveBeenCalledWith('/lang-texts/'+recordId,{method:'PUT',body:{...data,content:'Updated'}})
-  view.get('.toolbar').findAllComponents(ElSelect)[0].vm.$emit('update:modelValue','SysDictType')
+  view.get('.toolbar').findAllComponents(AdaptiveSelect)[0].vm.$emit('update:modelValue','SysDictType')
   await view.get('form.toolbar').trigger('submit')
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/lang-texts',expect.objectContaining({query:expect.objectContaining({entityName:'SysDictType'})}))
@@ -861,7 +960,7 @@ it('recovers the dictionary parent and label without dirtying the saved target a
 it('preserves missing and inaccessible IDs on edits and does not request restricted lists',async()=>{
   const row={id,version:6,entityName:'SysMenu',entityId:targetId,fieldName:'title',langCode:'en-US',content:'Order'}
   const {view,select,submit}=await translations(row,false)
-  expect(select('translation.menuTarget').getComponent(ElOption).props('value')).toBe(targetId)
+  expect(selectOptions(select('translation.menuTarget'))[0].value).toBe(targetId)
   expect(api.mock.calls.some(([path])=>path==='/menus')).toBe(false)
   expect(view.text()).toContain(t('translation.permission'))
   await submit()
@@ -875,6 +974,8 @@ it('keeps an existing custom target and clears preset state when switching away'
   expect(select('translation.type').props('modelValue')).toBe('custom')
   const field=(key:string)=>view.get<HTMLInputElement>('.form-grid input[aria-label="'+t(key)+'"]')
   expect(field('settings.entityName').element.value).toBe('OrderItem')
+  expect(view.findAll('input').some(input => input.element.value === targetId)).toBe(false)
+  expect(view.text()).not.toContain(targetId)
   await chooseField('translation.type','SysDictData')
   await chooseField('facet.types',groupId)
   await chooseField('translation.item',targetId)
@@ -900,7 +1001,7 @@ it('ignores late menu options after switching to a dictionary and keeps translat
   await chooseField('translation.type','SysDictType')
   resolveMenus(page({id:'3',code:'wrong',title:'Wrong'}))
   await flushPromises()
-  expect(select('facet.types').getComponent(ElOption).props('label')).toBe('Order status · status')
+  expect(selectOptions(select('facet.types'))[0].label).toBe('Order status')
   expect(view.get('textarea').element.value).toBe('Keep this draft')
   view.unmount()
 })
@@ -944,12 +1045,59 @@ it('counts built-ins, overrides and missing terms independently of the operator 
     expect(matchesTerm(edit,'all','编辑')).toBe(false)
   }
 })
+it('keeps the same term and edit action when the bundle dialog switches between desktop columns and phone cards', async () => {
+  draftService()
+  const observers = new Set<ResizeObserverCallback>()
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private callback: ResizeObserverCallback) {}
+    observe(target: Element) { if (target.matches('.term-list')) observers.add(this.callback) }
+    disconnect() { observers.delete(this.callback) }
+    unobserve(target: Element) { if (target.matches('.term-list')) observers.delete(this.callback) }
+  })
+  const view = mount(BundleEditor, {attachTo:document.body, global, props:{code:'en-US', languages:bundleLanguages}})
+  try {
+    await flushPromises()
+    await view.get('.bundle-tools input').setValue('common.save')
+    const table = view.get<HTMLElement>('.term-list').element
+    const resize = async (viewport: number, width: number) => {
+      vi.stubGlobal('innerWidth', viewport)
+      vi.stubGlobal('innerHeight', viewport === 390 ? 844 : 1080)
+      const rect = new DOMRect(0, 100, width, 360)
+      table.getBoundingClientRect = () => rect
+      table.getClientRects = () => [rect] as unknown as DOMRectList
+      const size = [{ inlineSize: width, blockSize: rect.height }]
+      const entry: ResizeObserverEntry = { target:table, contentRect:rect, borderBoxSize:size, contentBoxSize:size, devicePixelContentBoxSize:size }
+      for (const callback of observers) callback([entry], {} as ResizeObserver)
+      window.dispatchEvent(new Event('resize'))
+      await vi.waitFor(() => {
+        expect(table.classList.contains('record-list')).toBe(viewport === 390)
+        expect(view.find('.translation-grid').exists()).toBe(viewport === 390)
+      }, {interval:10})
+      const row = view.get('[data-key="common.save"]')
+      expect(row.get('[data-code="en-US"]').text()).toBe('Save')
+      expect(row.get('[data-code="zh-CN"]').text()).toBe('保存')
+      for (const locale of ['en-US', 'zh-CN']) {
+        const value = row.get('.translation-value[data-code="' + locale + '"]')
+        expect(value.element.closest('.truncate,.t-text-ellipsis')).toBeNull()
+        expect(tableColumn(view,viewport === 390 ? 'translations' : 'lang-' + locale).ellipsis).toBe(false)
+      }
+      expect(row.findAll('.term-actions button').map(actionName)).toEqual([t('common.edit')])
+      expect(row.get('.term-actions button').attributes('disabled')).toBeUndefined()
+    }
+    await resize(1920, 1000)
+    await resize(390, 320)
+    await resize(1920, 1000)
+    await view.get('[data-key="common.save"] .term-actions button').trigger('click')
+    expect(view.get('.term-editor .mono').text()).toBe('common.save')
+  } finally { view.unmount() }
+})
+
 it('filters paginated drafts and offers editing without bulk restore',async()=>{
   const {drafts,writes}=draftService()
   drafts['en-US'].texts={'common.save':'Submit changes','common.edit':'Modify'}
   drafts['zh-CN'].texts={'common.save':'立即保存'}
-  const confirm=vi.spyOn(ElMessageBox,'confirm').mockRejectedValueOnce('cancel')
-    .mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  const confirm=vi.spyOn(dialogs, 'confirmAction').mockRejectedValueOnce('cancel')
+    .mockResolvedValue(undefined)
   const view = mount(BundleEditor,{global,props:{code:'en-US',languages:bundleLanguages}})
   await flushPromises()
   expect(view.findAll('.term-row')).toHaveLength(20)
@@ -973,16 +1121,16 @@ it('filters paginated drafts and offers editing without bulk restore',async()=>{
   view.unmount()
 })
 it('guards unsaved multilingual edits on tab changes without additional requests on cancel',async()=>{
-  const confirm=vi.spyOn(ElMessageBox,'confirm').mockRejectedValueOnce('cancel')
-    .mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  const confirm=vi.spyOn(dialogs, 'confirmAction').mockRejectedValueOnce('cancel')
+    .mockResolvedValue(undefined)
   api.mockImplementation(async path => path === '/languages'
     ? page(...original,{code:'ja-JP',name:'Japanese',active:true},{code:'fr',name:'French',active:false})
     : path.endsWith('/draft') ? {version:3,texts:{'common.save':'Override'}} : page())
   const view = mount(SettingsPage,{global,props:{resource:'lang-texts'}})
   await flushPromises()
-  expect(view.find('.bundle-top .el-select').exists()).toBe(false)
+  expect(view.find('.bundle-top .t-select__wrap').exists()).toBe(false)
   expect(view.get('.page-heading > h1 + .page-section-tabs + .heading-actions').text()).toBe(t('common.refresh'))
-  expect(view.get('.bundle-tools .toolbar-actions .el-button--primary').text()).toContain(t('wave.addKey'))
+  expect(view.get('.bundle-tools .toolbar-actions .t-button--theme-primary').text()).toContain(t('wave.addKey'))
   expect(view.find('.bundle-tools .toolbar-actions .publish').exists()).toBe(true)
   expect(view.find('.page-heading .bundle-top').exists()).toBe(false)
   expect(view.find('.bundle-panel.panel > .toolbar + .term-list + list-pagination-stub').exists()).toBe(true)
@@ -1016,7 +1164,7 @@ it('refreshes the language drafts from the shared heading and keeps actions for 
   const plain=mount(SettingsPage,{global,props:{resource:'languages'}})
   await flushPromises()
   expect(plain.find('.page-section-tabs').exists()).toBe(false)
-  expect(plain.get('.heading-actions .el-button--primary').text()).toBe(t('common.add'))
+  expect(plain.get('.heading-actions .t-button--theme-primary').text()).toBe(t('common.add'))
   expect(plain.find('.toolbar-actions').exists()).toBe(false)
   plain.unmount()
 })
@@ -1119,7 +1267,8 @@ it('requires Chinese, saves with independent versions and groups all translation
   expect(view.findAll('.term-matrix thead th').map(cell=>cell.text())).toEqual([
     t('wave.term'),t('bundle.translations'),t('common.status'),t('common.actions'),
   ])
-  expect(row().findAll('td')).toHaveLength(3)
+  expect(row().findAll('td')).toHaveLength(4)
+  expect(row().get('[role=rowheader]').text()).toBe(customKey)
   expect(row().findAll('.translations .language-code').map(el=>el.text())).toEqual(['zh-CN','en-US','ja-JP'])
   expect(row().findAll('.language-code.custom')).toHaveLength(2)
   expect(row().findAll('.term-state [data-status]').map(item=>item.attributes('data-status'))).toEqual(['custom','missing'])
@@ -1155,8 +1304,8 @@ it('clears only the selected translation, then confirms deletion across drafts w
   drafts['en-US'].texts[customKey]='Orders'
   drafts['ja-JP'].texts[customKey]='注文'
   drafts.fr.texts[customKey]='Commandes'
-  const confirm=vi.spyOn(ElMessageBox,'confirm').mockRejectedValueOnce('cancel')
-    .mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  const confirm=vi.spyOn(dialogs, 'confirmAction').mockRejectedValueOnce('cancel')
+    .mockResolvedValue(undefined)
   const view=mount(SettingsPage,{global,props:{resource:'lang-texts'}})
   await flushPromises()
   const {input,click,row,search}=bundleControls(view)
@@ -1232,7 +1381,7 @@ it('retries an incomplete delete even if only a disabled language still contains
   drafts['zh-CN'].texts[customKey]='订单'
   drafts.fr.texts[customKey]='Commandes'
   reject.add('PUT fr')
-  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   const view=mount(SettingsPage,{global,props:{resource:'lang-texts'}})
   await flushPromises()
   const {click,search}=bundleControls(view)
@@ -1279,8 +1428,8 @@ it('fills the only missing English key, then restores a built-in override withou
 })
 
 it('publishes only changed languages including cleared drafts and retries just the failed language',async()=>{
-  const confirm=vi.spyOn(ElMessageBox,'confirm').mockRejectedValueOnce('cancel')
-    .mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  const confirm=vi.spyOn(dialogs, 'confirmAction').mockRejectedValueOnce('cancel')
+    .mockResolvedValue(undefined)
   const sent: [string,unknown][]=[]
   api.mockImplementation(async (path,options)=>{
     if (path === '/languages') return page(...bundleLanguages)
@@ -1348,8 +1497,8 @@ it('uses the shared empty state when no keys are missing and removes it after cl
   expect(view.find('.term-row').exists()).toBe(true)
   await button(view,'bundle.business').trigger('click')
   await flushPromises()
-  expect(view.get('.el-table__empty-block .table-empty').text()).toBe('No data')
-  expect(view.find('.el-table__empty-block .table-empty-icon').exists()).toBe(true)
+  expect(view.get('.t-table__empty .table-empty').text()).toBe('No data')
+  expect(view.find('.t-table__empty .table-empty-icon').exists()).toBe(true)
   view.unmount()
 })
 
@@ -1361,8 +1510,37 @@ it.each([2,3,7])('keeps four columns and matches the editor order for %i active 
   const codes=view.get('.term-row').findAll('.language-code').map(el=>el.text())
   expect(codes).toHaveLength(n)
   expect(view.findAll('.term-matrix thead th')).toHaveLength(4)
-  expect(view.get('.term-row').findAll('td')).toHaveLength(3)
+  expect(view.get('.term-row').findAll('td')).toHaveLength(4)
   await view.get('.term-row .term-actions button').trigger('click')
   expect(view.findAll('[data-language]').map(el=>el.attributes('data-language'))).toEqual(codes)
+  view.unmount()
+})
+
+it.each(['zh-CN','en-US'])('localizes built-in parameter groups and preserves custom names (%s)', code => {
+  localeState.code = code
+  for (const group of ['auth','security','captcha','branding','site','web','tenant','org','localization','dict',
+    'watermark','region','notice','notification','mail','oa','file','excel','pagination','print','report','codegen','log_archive']) {
+    const display = parameterGroupLabel(group)
+    expect(display, group).not.toBe(group)
+    expect(display, group).not.toMatch(/\.|^—$/)
+  }
+  expect(parameterGroupLabel('site')).not.toBe(parameterGroupLabel('branding'))
+  expect(parameterGroupLabel('tenant.custom')).toBe('tenant.custom')
+  expect(parameterGroupLabel('constructor')).toBe('constructor')
+  expect(parameterGroupLabel('   ')).toBe('—')
+})
+
+it('uses file visibility names and keeps technical columns hidden in the default file list',async () => {
+  const details = { id, originalName:'memo.txt', sizeBytes:20, visibility:'PRIVATE', contentType:'text/plain', sha256:'secret-digest' }
+  const session = useSessionStore()
+  session.dicts.file_visibility = [{ value:'PRIVATE', label:'Visible only to me' }]
+  api.mockImplementation(async path=> path === '/files' ? page(details) : { users:[], orgs:[], maxFileBytes:60 })
+  const view = mount(SettingsPage, { global, props:{resource:'files'} })
+  await flushPromises()
+  expect(view.get('.responsive-table').text()).toContain('Visible only to me')
+  expect(view.get('.responsive-table').text()).not.toMatch(/PRIVATE|text\/plain|secret-digest/)
+  session.dicts = { ...session.dicts, file_visibility:[] }
+  await flushPromises()
+  expect(view.get('.responsive-table').text()).not.toMatch(/Visible only to me|PRIVATE|wave\.PRIVATE/)
   view.unmount()
 })

@@ -1,9 +1,8 @@
 <script setup lang="ts">
+import { Dialog as TDialog, Button as TButton } from 'tdesign-vue-next'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useEventListener } from '@vueuse/core'
-import { ElButton } from 'element-plus'
-import { RefreshRight } from '@element-plus/icons-vue'
-import { PageDialog } from '../../../components/PageOverlays'
+import { RefreshIcon as RefreshRight } from 'tdesign-icons-vue-next'
 import type { CaptchaImage, CaptchaPass, CaptchaPoint } from '../../../types/v1.generated'
 import { ApiError, displayError, request } from '../../../utils/apiClient'
 import { t } from '../../localization/messages'
@@ -27,10 +26,10 @@ function dispose() {
   window.clearTimeout(timer)
 }
 onBeforeUnmount(dispose)
-function close(done: () => void) {
+function close() {
   dispose()
   pass = undefined
-  done()
+  open.value = false
 }
 function closed() {
   if (pass) emit('verified', pass)
@@ -104,30 +103,30 @@ async function verify(tracks: CaptchaPoint[]) {
 </script>
 
 <template>
-  <PageDialog v-model="open" class="slide-dialog" width="374px" align-center append-to-body
-    :title="t('identity.login.captcha')" :before-close="close" @closed="closed">
-    <template #header="{ titleId, titleClass }">
+  <t-dialog v-model:visible="open" dialog-class-name="slide-dialog" attach="body" width="min(384px, calc(100dvw - 32px))" placement="center"
+    @close="close" @closed="closed" :footer="false">
+    <template #header>
       <div class="verification-header">
-        <span :id="titleId" :class="titleClass">{{ t('identity.login.captcha') }}</span>
-        <el-button class="refresh-puzzle" text :icon="RefreshRight" :loading="state === 'loading'"
+        <span>{{ t('identity.login.captcha') }}</span>
+        <t-button class="refresh-puzzle" variant="text" :loading="state === 'loading'"
           :disabled="state !== 'ready' && state !== 'unavailable'" :aria-label="t('identity.login.refreshCaptcha')"
-          @click="load()">{{ t('common.refresh') }}</el-button>
+          @click="load()"><template #icon><component :is="RefreshRight" /></template>{{ t('common.refresh') }}</t-button>
       </div>
     </template>
     <SlideChallenge v-if="puzzle" :key="puzzle.captchaId" :puzzle="puzzle" :state="state"
       @failed="unavailable" @verify="verify" />
     <div v-else-if="state === 'loading'" class="loading-puzzle" role="status">{{ t('common.loading') }}</div>
     <Transition name="form-feedback"><p v-if="error" class="field-error" role="alert">{{ error }}</p></Transition>
-  </PageDialog>
+  </t-dialog>
 </template>
 
 <style scoped>
-:global(.slide-dialog.el-dialog) { max-block-size:none }
-:global(.slide-dialog > .el-dialog__body) { flex:none; overflow:visible }
-:global(.slide-dialog > .el-dialog__header) { display:flex; align-items:center; gap:8px; padding:8px 10px 8px 18px }
-:global(.slide-dialog .el-dialog__headerbtn) { position:static; margin:0 }
+:global(.slide-dialog.t-dialog) { max-block-size:none }
+:global(.slide-dialog > .t-dialog__body) { flex:none; overflow:visible }
+:global(.slide-dialog > .t-dialog__header) { display:flex; align-items:center; gap:8px; padding:8px 12px 8px 20px }
+:global(.slide-dialog .t-dialog__close) { position:static; margin:0 }
 .verification-header { display:flex; flex:1; align-items:center; justify-content:space-between; gap:8px }
 .refresh-puzzle { padding:4px 8px; color:var(--lx-accent-text); height:28px }
 .loading-puzzle { display:grid; place-items:center; min-height:180px; color:var(--muted) }
-.field-error { margin:10px 0 0 }
+.field-error { margin:12px 0 0 }
 </style>

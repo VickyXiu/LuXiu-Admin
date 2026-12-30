@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { readableOaName } from './options'
+import { Alert as TAlert, Button as TButton, DatePicker as TDatePicker, Empty as TEmpty, Form as TForm, FormItem as TFormItem, MessagePlugin } from 'tdesign-vue-next'
+import { vNativeField } from '../../components/nativeField'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { ElAlert, ElButton, ElDatePicker, ElEmpty, ElForm, ElFormItem, ElMessage } from 'element-plus'
-import { Close, Refresh } from '@element-plus/icons-vue'
+import { CloseIcon as Close, RefreshIcon as Refresh } from 'tdesign-icons-vue-next'
 import { PageDialog } from '../../components/PageOverlays'
 import EChart from '../../components/EChart.vue'
 import type { ChartOption, ChartPalette } from '../../components/chartEngine'
@@ -57,7 +59,7 @@ watch([data,size],()=>{page.value=1})
 const ranks=computed(()=>data.value?.timeouts?.slice((page.value-1)*size.value,page.value*size.value) ?? [])
 const timeouts=computed(()=>{
   const counts=ranks.value.map(item=>item.count ?? 0)
-  const names=ranks.value.map(item=>[item.nodeName,item.processName].filter(Boolean).join('\n'))
+  const names=ranks.value.map(item=>[readableOaName(undefined,item.nodeName),readableOaName(undefined,item.processName)].filter(Boolean).join('\n') || '—')
   return (palette:ChartPalette):ChartOption=>({
     grid:{top:10,bottom:24,left:120,right:44},
     tooltip:{trigger:'axis',confine:true,renderMode:'richText',axisPointer:{type:'shadow'}},
@@ -74,66 +76,68 @@ async function download(format:'xlsx'|'csv') {
   try {
     const file=await request<Blob>('/oa/instances/export',{blob:true,query:{...filters.value,format}})
     saveBlob(file,t('oa.ledger')+'.'+format)
-  } catch(e) { ElMessage.error(displayError(e as Error)) }
+  } catch(e) { MessagePlugin.error(displayError(e as Error)) }
   finally { exporting.value=false }
 }
 </script>
 <template>
-  <PageDialog :model-value="true" append-to-body :title="t('oa.statistics')" width="min(1000px,96vw)" @close="$emit('close')">
-    <el-form class="stats-filters" label-position="top" :disabled="exporting" @submit.prevent>
-      <el-form-item :label="t('oa.workflow')">
+  <PageDialog :model-value="true" :title="t('oa.statistics')" width="min(1000px,96vw)" @close="$emit('close')">
+    <t-form class="stats-filters" label-align="top" :disabled="exporting">
+      <t-form-item :label="t('oa.workflow')">
         <OaPicker kind="PROCESS" :label="t('oa.workflow')" :model-value="definitionId"
           @update:model-value="definitionId=typeof $event==='string' ? $event : undefined" />
-      </el-form-item>
-      <el-form-item :label="t('monitor.from')">
-        <el-date-picker v-model="start" type="datetime" :aria-label="t('monitor.from')" style="width:100%" />
-      </el-form-item>
-      <el-form-item :label="t('monitor.to')">
-        <el-date-picker v-model="end" type="datetime" :aria-label="t('monitor.to')" style="width:100%" />
-      </el-form-item>
-    </el-form>
-    <div class="stats-tools">
+      </t-form-item>
+      <t-form-item :label="t('monitor.from')">
+        <t-date-picker v-native-field :popup-props="{ overlayClassName: 'form-date-options' }" v-model="start" enable-time-picker value-type="Date" :aria-label="t('monitor.from')" class="w-full" />
+      </t-form-item>
+      <t-form-item :label="t('monitor.to')">
+        <t-date-picker v-native-field :popup-props="{ overlayClassName: 'form-date-options' }" v-model="end" enable-time-picker value-type="Date" :aria-label="t('monitor.to')" class="w-full" />
+      </t-form-item>
+    </t-form>
+    <div class="stats-tools my-4 flex min-w-0 flex-wrap items-center gap-2">
       <small>{{ t('oa.ledgerHint') }}</small>
-      <el-button :icon="Refresh" :disabled="!permitted" :loading="isFetching" @click="refetch()">{{ t('common.refresh') }}</el-button>
+      <t-button theme="default" variant="outline" :disabled="!permitted" :loading="isFetching" @click="refetch()"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>
       <ExportDropdown :loading="exporting" :label="t('oa.exportLedger')" :disabled="!permitted || !definitionId" @select="download" />
     </div>
-    <el-alert v-if="invalid" :title="t('oa.deadline')" type="warning" :closable="false" />
-    <ListQueryError v-else-if="error" :error="displayError(error)" retryable @retry="refetch()" />
-    <div v-else-if="data && permitted" class="overview">
-      <dl>
-        <div v-for="[label,value] in metrics" :key="label"><dt>{{ t(label) }}</dt><dd>{{ value }}</dd></div>
-      </dl>
-      <article>
-        <h3>{{ t('oa.outcomes') }}</h3>
-        <EChart v-if="outcomes" :option="outcomes" :aria-label="t('oa.outcomes')" style="height:220px" />
-        <el-empty v-else :image-size="64" :description="t('common.noRecords')" />
-      </article>
-      <article>
-        <h3>{{ t('oa.timeouts') }}</h3>
-        <template v-if="ranks.length">
-          <div class="bars"><EChart :option="timeouts" :aria-label="t('oa.timeouts')" :style="{height:Math.max(210,ranks.length*42+44)+'px'}" /></div>
-          <ListPagination :page="page" :size="size" :total="data.timeouts!.length" @change="page=$event" @size="size=$event" />
-        </template>
-        <el-empty v-else :image-size="64" :description="t('common.noRecords')" />
-      </article>
-    </div>
-    <p v-else-if="isFetching">{{ t('common.loading') }}</p>
-    <template #footer><el-button :icon="Close" :disabled="exporting" @click="$emit('close')">{{ t('common.close') }}</el-button></template>
+    <Transition name="form-feedback" mode="out-in">
+      <t-alert v-if="invalid" :message="t('oa.deadline')" theme="warning" />
+      <div v-else-if="error"><ListQueryError :error="displayError(error)" retryable @retry="refetch()" /></div>
+      <div v-else-if="data && permitted" class="overview">
+        <dl>
+          <TransitionGroup name="field-row" appear>
+            <div v-for="[label,value] in metrics" :key="label"><dt>{{ t(label) }}</dt><dd>{{ value }}</dd></div>
+          </TransitionGroup>
+        </dl>
+        <article>
+          <h3>{{ t('oa.outcomes') }}</h3>
+          <EChart v-if="outcomes" :option="outcomes" :aria-label="t('oa.outcomes')" style="height:220px" />
+          <t-empty v-else :description="t('common.noRecords')" />
+        </article>
+        <article>
+          <h3>{{ t('oa.timeouts') }}</h3>
+          <template v-if="ranks.length">
+            <EChart :option="timeouts" :aria-label="t('oa.timeouts')" :style="{height:Math.max(210,ranks.length*42+44)+'px'}" />
+            <ListPagination :page="page" :size="size" :total="data.timeouts!.length" @change="page=$event" @size="size=$event" />
+          </template>
+          <t-empty v-else :description="t('common.noRecords')" />
+        </article>
+      </div>
+      <p v-else-if="isFetching">{{ t('common.loading') }}</p>
+    </Transition>
+    <template #footer><t-button theme="default" variant="outline" :disabled="exporting" @click="$emit('close')"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
   </PageDialog>
 </template>
 <style scoped>
-.stats-filters,dl,.overview { display:grid; gap:var(--gap,14px); grid-template-columns:1.3fr 1fr 1fr; overflow-wrap:anywhere }
+.stats-filters,dl,.overview { display:grid; gap:var(--gap,16px); grid-template-columns:1.3fr 1fr 1fr; overflow-wrap:anywhere }
 .stats-filters > * { min-width:0; margin-bottom:0 }
-.stats-tools { margin-block:14px; display:flex; align-items:center; flex-wrap:wrap; gap:8px }
-.stats-tools small { flex:1 1 320px; color:var(--el-text-color-secondary); line-height:1.5 }
+.stats-tools small { flex:1 1 320px; color:var(--td-text-color-secondary); line-height:1.5 }
 .overview { grid-template-columns:minmax(0,2fr) minmax(0,3fr) }
 dl { margin:0; grid-column:1/-1; grid-template-columns:repeat(5,minmax(0,1fr)) }
-dl div,article { border:1px solid var(--el-border-color-lighter); border-radius:12px; padding:var(--panel-inset,14px); min-width:0 }
-dl div { background:var(--el-fill-color-lighter) }
-dt { font-size:13px; color:var(--el-text-color-secondary) }
-dd { margin:8px 0 0; font-size:20px; color:var(--el-text-color-primary); font-weight:600; font-variant-numeric:tabular-nums }
+dl div,article { border:1px solid var(--td-component-stroke); border-radius:12px; padding:var(--panel-inset,16px); min-width:0 }
+dl div { background:var(--td-bg-color-secondarycontainer) }
+dt { font-size:13px; color:var(--td-text-color-secondary) }
+dd { margin:8px 0 0; font-size:20px; color:var(--td-text-color-primary); font-weight:600; font-variant-numeric:tabular-nums }
 h3 { margin:0 0 8px; font-size:15px }
-.bars { max-height:260px; overflow:auto }
 @media(max-width:800px) {
   .stats-filters,.overview { grid-template-columns:minmax(0,1fr) }
   dl { grid-template-columns:repeat(2,minmax(0,1fr)) }

@@ -1,24 +1,25 @@
 <script setup lang="ts">
-import { Check, Close, Delete, EditPen, Refresh, RefreshRight } from '@element-plus/icons-vue'
+import { Alert as TAlert, Button as TButton, DatePicker as TDatePicker, Input as TInput, InputNumber as TInputNumber, Option as TOption, Switch as TSwitch, Textarea as TTextarea } from 'tdesign-vue-next'
+import { revealInvalidField, vNativeField } from '../../components/nativeField'
+import { CheckIcon as Check, CloseIcon as Close, DeleteIcon as Delete, Edit1Icon as EditPen, RefreshIcon as Refresh, RefreshIcon as RefreshRight } from 'tdesign-icons-vue-next'
 import type { LeaderOption, User } from '../../types/v1.generated'
 import { fetchActiveLanguages } from '../localization/activeLanguages'
 import RecordEditorGroups from './RecordEditorGroups.vue'
 import ProfileAvatar from '../identity/components/ProfileAvatar.vue'
 import MenuIconPicker from '../menu/MenuIconPicker.vue'
 import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
-import { ElCollapseTransition, ElButton, ElAlert, ElDatePicker, ElInput, ElInputNumber, ElOption, ElSwitch } from 'element-plus'
 import PermissionScopes from './PermissionScopes.vue'
 import MenuChoices from './MenuChoices.vue'
-import { PageDialog as ElDialog } from '../../components/PageOverlays'
+import { PageDialog } from '../../components/PageOverlays'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
 import SysDict from '../../components/SysDict.vue'
 import BinaryChoice from '../../components/BinaryChoice.vue'
-import DictTag, { listClasses } from '../../components/DictTag.vue'
+import DictTag from '../../components/DictTag.vue'
 import { initialChoice, initialStatus, useSessionStore, type Menu } from '../identity/stores/sessionStore'
 import { useUnsavedForm } from '../../hooks/useUnsavedForm'
 import { menuTitle } from '../../layout/contextMenu'
 import { ApiError, displayError, collectPaginatedItems, request, type Row } from '../../utils/apiClient'
-import { dictionaryLabel, t } from '../localization/messages'
+import { dictionaryChoices, t } from '../localization/messages'
 import { employeeAvatar, builtin, dictionaries, flatten, hasDirectoryId, hints, tenantSections, userSections, userTab, labelKey, numeric, payload, menuHierarchy, scopedMenus, platformTenant, resources, secrets, visibleFields, writable, type Resource } from './resources'
 import ChangeRecord from './ChangeRecord.vue'
 import MultiLangInput from '../localization/MultiLangInput.vue'
@@ -54,6 +55,12 @@ const admin = !platform && (session.current?.isSuperAdmin || session.current?.ac
 const canProtect = !!canSystem && !!session.current?.isSuperAdmin
 const flagFields = ['sysFlag','isTenant']
 const binaryFields = [...flagFields,'visible','keepAlive','affixTab','isDefault']
+function editorRows(keys: string[]) {
+  return keys.flatMap(key => {
+    const field = { key, heading: false }
+    return sections[key] ? [{ key, heading: true }, field] : [field]
+  })
+}
 const fields = computed(() => visibleFields(resource, model.value, !!existing).filter(key =>
   (key !== 'sysFlag' || canProtect) && key !== 'permissionScopes' && (key !== 'isAdmin' || admin)))
 const parents = ref<Menu[]>([])
@@ -84,11 +91,17 @@ async function cancel() {
   else emit('close')
 }
 function named(rows: Row[]) {
-  return rows.map(row => ({ value: row.id, disabled: resource !== 'orgs' && row.status === 2, label: '　'.repeat(row.depth ?? 0) + (resource === 'menus' ? menuTitle(row) : row.name || row.title) + ' · ' + row.code }))
+  return rows.map(row => {
+    const name = (resource === 'menus' ? menuTitle(row) : row.name || row.title)?.trim()
+    return {
+      value: row.id, disabled: resource !== 'orgs' && row.status === 2,
+      label: name ? '　'.repeat(row.depth ?? 0) + [name, row.code].filter(Boolean).join(' · ') : '—',
+    }
+  })
 }
 function people(rows: LeaderOption[], exclude?: string) {
   return rows.filter(user => user.id && user.id !== exclude).map(user => ({
-    value:user.id, label:[user.name,user.account,user.orgName].filter(Boolean).join(' · '),
+    value:user.id, label:[user.name,user.account,user.orgName].filter(Boolean).join(' · ') || '—',
   }))
 }
 async function managerOptions() {
@@ -144,12 +157,8 @@ async function init() {
       if (resource === 'orgs') {
         const leaders = await request<LeaderOption[]>('/users/options')
         choices.leaderUserId = people(leaders)
-        if (row.leaderName && !row.leaderUserId) {
-          value.leaderUserId = 'legacy'
-          choices.leaderUserId.push({value:'legacy',label:row.leaderName})
-        }
         if (row.leaderUserId && !choices.leaderUserId.some(o => o.value === row.leaderUserId)) {
-          choices.leaderUserId.push({ value:row.leaderUserId, label:row.leaderName || row.leaderUserId })
+          choices.leaderUserId.push({ value:row.leaderUserId, label:row.leaderName?.trim() || '—', disabled:true })
         }
         groupParents.value = new Set(candidates.filter(item => String(item.orgType) === '101').map(item => item.id))
         hasGroupChild.value = !!existing && !!flatten(orgs).find(item => item.id === row.id)?.children?.some((child: Row) => String(child.orgType) === '101')
@@ -164,8 +173,8 @@ async function init() {
       ])
       choices.managerUserId = managers
       if (!hasDirectoryId(value.managerUserId) || value.managerUserId === existing?.id) value.managerUserId = undefined
-      else if (row.managerName && !managers.some(item => item.value === value.managerUserId)) {
-        choices.managerUserId.push({value:value.managerUserId,label:row.managerName,disabled:true})
+      else if (!managers.some(item => item.value === value.managerUserId)) {
+        choices.managerUserId.push({value:value.managerUserId,label:row.managerName?.trim() || '—',disabled:true})
       }
       choices.languageCode = languages.map(item => ({ value:item.code, label:item.name + ' (' + item.code + ')' }))
       choices.extraOrgIds = choices.orgId
@@ -187,21 +196,37 @@ async function init() {
       const all = await collectPaginatedItems<Menu>((page, pageSize) => request('/menus', { query: { page, pageSize } }), undefined, session.pagination.maxSize)
       parents.value = all
       const parent = all.find(item => item.id === props.parentId)
-      if (parent?.scope === 'PLATFORM' && !existing) value.scope = parent.scope
+      // 新建子菜单时平台父级确定了可见范围，不能把子项开放给企业。
+      if (!existing && parent?.scope === 'PLATFORM') value.scope = parent.scope
       choices.parentId = named(flatten(menuHierarchy(all), existing?.id).filter(item => ['ROUTE','GROUP'].includes(item.menuType)))
-      if (!platform) value.scope = 'COMMON'
-      choices.scope = enums(platform ? ['COMMON','PLATFORM'] : ['COMMON'])
-      choices.menuType = enums(['GROUP','ROUTE','BUTTON','EXTERNAL',...(session.allowed('report.view') || value.menuType==='REPORT' ? ['REPORT'] : [])])
+      choices.scope = dictionaryChoices(session.dicts.menu_scope).filter(item =>
+        platform ? parent?.scope !== 'PLATFORM' || item.value === 'PLATFORM' : item.value === 'COMMON')
+      choices.menuType = dictionaryChoices(session.dicts.menu_type).filter(item =>
+        item.value !== 'REPORT' || session.allowed('report.view') || value.menuType === 'REPORT')
       if (session.allowed('report.view')) {
         const reports = await collectPaginatedItems<Row>((page,pageSize)=>request('/reports',{query:{page,pageSize,status:1}}),undefined,session.pagination.maxSize)
-        choices.reportId = reports.map(row=>({value:row.id,label:row.name || row.title || row.code}))
+        choices.reportId = reports.map(row=>({value:row.id,label:row.name?.trim() || row.title?.trim() || '—'}))
       }
-      choices.openMode = [{value:'NEW_WINDOW',label:t('menus.newTab')},{value:'EMBED',label:t('menus.iframe')}]
+      choices.openMode = dictionaryChoices(session.dicts.menu_open_mode)
     }
     if (resource === 'dict-items') {
-      choices.tagType = listClasses.map(key => ({ value: key, label: t('dictionary.style.' + key) }))
+      choices.tagType = dictionaryChoices(session.dicts.dict_tag_type)
       // 归属由当前工作空间决定，字典类型允许企业扩展并不代表平台能代建企业项。
       if (!existing) value.ownerScope = platform ? 'SYSTEM' : 'TENANT'
+    }
+    // Preserve inaccessible associations without letting the select render their raw values.
+    for (const key of ['orgId','extraOrgIds','customOrgIds','roleIds','posId','posIds']) {
+      const items = choices[key]
+      if (!items) continue
+      const ids = key.endsWith('Ids') ? [...(value[key] ?? [])] : [value[key]]
+      if (key === 'customOrgIds') {
+        for (const scope of value.permissionScopes ?? []) ids.push(...(scope.customOrgIds ?? []))
+      }
+      for (const id of new Set(ids)) {
+        if (hasDirectoryId(id) && !items.some(item => item.value === id)) {
+          items.push({value:id, label:'—', disabled:true})
+        }
+      }
     }
     if (choices.parentId) choices.parentId.unshift({ value:'0', label:t('editor.topLevel') })
     options.value = choices
@@ -217,7 +242,6 @@ async function init() {
   finally { pending.value = false }
 }
 const detail = ref<Row>()
-function enums(values: string[]) { return values.map(key => ({ value: key, label: t('space.' + key) })) }
 function selectField(key: string, selected: Row[string]) {
   const draft = model.value
   const previous = draft[key]
@@ -264,7 +288,6 @@ function required(key: string) {
     !(resource === 'tenants' && key === 'title') || !!dictionaries[key]
 }
 function locked(key: string) {
-  if (key === 'scope' && !platform) return true
   if (key === 'isTenant' && !canSystem && existing) return true
   if (resource === 'dict-types' && (key === 'sysFlag' || key === 'status')) return existing?.sysFlag === 'Y' || detail.value?.sysFlag === 'Y'
   if (!existing) return false
@@ -299,18 +322,20 @@ async function compareLatest() {
 const differences = computed(() => {
   const base = latest.value ?? detail.value ?? {}
   const draft = preview.value ?? payload('roles',model.value,detail.value)
-  const namedMenu = new Map(flatten(menuTree.value).map(item => [item.id,menuTitle(item) + ' · ' + (item.permissionCode || item.code || item.id)]))
-  const lookup = (key:string,id:string) => key === 'menuIds' ? namedMenu.get(id) ?? id :
-    options.value.customOrgIds?.find(option => option.value === id)?.label ?? id
+  const menus = flatten(menuTree.value)
+  const namedMenu = new Map(menus.map(item => [item.id, menuTitle(item)?.trim() || '—']))
+  const namedPermission = new Map(menus.filter(item => item.permissionCode).map(item => [item.permissionCode, namedMenu.get(item.id)]))
+  const lookup = (key:string,id:string) => key === 'menuIds' ? namedMenu.get(id) ?? '—' :
+    options.value.customOrgIds?.find(option => option.value === id)?.label ?? '—'
   const describeValue = (key:string, value:unknown) => {
     const code = dictionaries[key]
     const option = session.dicts[code]?.find(o => String(o.value) === String(value))
-    return option ? dictionaryLabel(code, option) : String(value)
+    return code ? option?.label?.trim() || '—' : String(value)
   }
   const rows: { key:string; before:string; after:string }[] = []
   for (const key of resources.roles.fields.split(' ')) {
     if (key === 'permissionScopes') {
-      const describe = (items:Row[] = []) => (items ?? []).map(v => v.permissionCode + ' · ' +
+      const describe = (items:Row[] = []) => (items ?? []).map(v => (namedPermission.get(v.permissionCode) ?? '—') + ' · ' +
         describeValue('dataScope', v.dataScope) +
         (v.customOrgIds?.length ? ' (' + v.customOrgIds.map((id:string)=>lookup('customOrgIds',id)).join(', ') + ')' : '')).sort().join(' / ')
       const before = describe(base[key]), after = describe(draft[key])
@@ -345,16 +370,14 @@ async function save() {
   if (!ready.value || pending.value || !writable(session, resource, existing, props.dictionary)) return
   if (conflict.value || preview.value || unavailable.value.length) return
   const body = payload(resource, model.value, existing && detail.value, props.dictionary)
-  if (resource === 'orgs' && body.leaderUserId === 'legacy') {
-    body.leaderUserId = null
-    body.leaderName = detail.value?.leaderName
-  }
   error.value = ''
   invalidField.value = ''
   grantMissing.value = false
   if (resource === 'tenants' && !existing && !body.packageId) {
     if (!model.value.menuIds.length) {
       grantMissing.value = true
+      await nextTick()
+      revealInvalidField(form.value?.querySelector('[data-grant]'))
       return
     }
     body.grantedMenuIds = [...model.value.menuIds]
@@ -362,6 +385,7 @@ async function save() {
   if (resource === 'menus' && body.menuType === 'BUTTON' &&
     (!body.permissionCode || !parents.value.some(m=>m.id === body.parentId && m.menuType === 'ROUTE' && m.permissionCode))) {
     error.value = t('wave.buttonParent')
+    await showFieldError(body.permissionCode ? 'parentId' : 'permissionCode')
     return
   }
   if (resource === 'roles') {
@@ -369,6 +393,7 @@ async function save() {
     body.permissionScopes = (body.permissionScopes ?? []).filter((s:Row)=>codes.has(s.permissionCode))
     if (body.permissionScopes.some((s:Row)=>s.dataScope === 5 && !s.customOrgIds?.length)) {
       error.value = t('wave.scopeMissing')
+      await showFieldError('menuIds')
       return
     }
   }
@@ -381,13 +406,12 @@ async function save() {
   for (const key of fields.value) {
     if (required(key) && empty(body[key])) {
       error.value = t('form.required', { label: t(fieldLabel(key)) })
-      if (resource === 'users') await showUserError(key)
-      else invalidField.value = key
+      await showFieldError(key)
       return
     }
-    if (resource === 'users' && key === 'email' && form.value?.querySelector<HTMLInputElement>('input[type=email]')?.validity.typeMismatch) {
+    if (key === 'email' && form.value?.querySelector<HTMLInputElement>('input[type=email]')?.validity.typeMismatch) {
       error.value = t('error.PROFILE_EMAIL_INVALID')
-      await showUserError(key)
+      await showFieldError(key)
       return
     }
   }
@@ -396,7 +420,11 @@ async function save() {
     try {
       const parsed = JSON.parse(body[key])
       if (key === 'slaveConnections' && (!Array.isArray(parsed) || parsed.some(v => typeof v !== 'string' || !v.trim()))) throw Error()
-    } catch { error.value = t('space.json', { label: t(fieldLabel(key)) }); return }
+    } catch {
+      error.value = t('space.json', { label:t(fieldLabel(key)) })
+      await showFieldError(key)
+      return
+    }
   }
   if (resource === 'roles') {
     error.value = ''
@@ -405,14 +433,12 @@ async function save() {
   }
   await commit(body)
 }
-async function showUserError(key:string) {
-  if (!fields.value.includes(key)) return
-  activeTab.value = userTab(key)
+async function showFieldError(key?:string) {
+  if (!key || !fields.value.includes(key)) return
+  if (resource === 'users') activeTab.value = userTab(key)
   invalidField.value = key
   await nextTick()
-  const field = form.value?.querySelector<HTMLElement>(`[data-field="${key}"]`)
-  field?.scrollIntoView?.({block:'center'})
-  field?.querySelector<HTMLElement>('input:not([disabled]), textarea, [role=switch]')?.focus({preventScroll:true})
+  revealInvalidField(form.value?.querySelector(`[data-field="${key}"]`))
 }
 const userErrorFields: Record<string,string> = {
   USER_PHONE_INVALID:'phone', PROFILE_EMAIL_INVALID:'email', USER_POSITION_DISABLED:'posId',
@@ -431,9 +457,10 @@ async function commit(body:Row) {
     emit('saved', data ?? {}, body.adminAccount || body.account)
   } catch (e) {
     error.value = displayError(e as Error)
-    if (resource === 'users' && e instanceof ApiError) {
+    if (e instanceof ApiError) {
       const field = e.body.details?.field
-      await showUserError(typeof field === 'string' && fields.value.includes(field) ? field : userErrorFields[e.body.code ?? ''])
+      await showFieldError(typeof field === 'string' && fields.value.includes(field)
+        ? field : resource === 'users' ? userErrorFields[e.body.code ?? ''] : undefined)
     }
     if (existing && resource === 'roles' && e instanceof ApiError && e.status === 409 &&
         (!e.body.code || e.body.code === 'VERSION_CONFLICT')) {
@@ -445,17 +472,17 @@ async function commit(body:Row) {
 </script>
 
 <template>
-  <el-dialog :model-value="true" :title="editorTitle" :before-close="cancel"
+  <PageDialog :model-value="true" :title="editorTitle" :before-close="cancel"
     :width="fields.includes('menuIds') || (resource === 'tenants' && !existing) ? 'min(1040px,94vw)' : 'min(780px,94vw)'">
-    <form v-if="ready" v-show="!preview && !latest" ref="form" :id="formId" :novalidate="resource === 'users'" class="form-grid directory-fields" @submit.prevent="save">
+    <form v-if="ready" v-show="!preview && !latest" ref="form" :id="formId" novalidate class="form-grid directory-fields" @submit.prevent="save">
       <RecordEditorGroups v-model="activeTab" :users="resource === 'users'" :fields="fields" v-slot="{keys}">
         <ProfileAvatar v-if="resource === 'users' && keys.includes('account') && existing && detail?.accountType === 777 && existing.id !== session.current?.userId && session.allowed('user.manage')"
           class="full-line" :user-id="existing.id" :name="detail.realName || detail.account" :url="employeeAvatar(detail,session.allowed('user.view'))"
           :disabled="pending" @saved="avatarSaved" />
         <TransitionGroup name="field-row">
-          <template v-for="key in keys" :key="key">
-            <h3 v-if="sections[key]" class="full-line editor-heading">{{ t(sections[key]) }}</h3>
-            <div class="field-label" :data-field="key" :inert="(!!translations.saved && key !== translations.field) || (translations.allowed && pending)"
+          <template v-for="{ key, heading } in editorRows(keys)" :key="(heading ? 'heading-' : 'field-') + key">
+            <h3 v-if="heading" :key="'heading-' + key" class="full-line editor-heading">{{ t(sections[key]) }}</h3>
+            <div v-else :key="'field-' + key" class="field-label" :data-field="key" :inert="(!!translations.saved && key !== translations.field) || (translations.allowed && pending)"
               :class="{ 'full-line': ['menuIds','extData','remark','customOrgIds','roleIds','isAdmin'].includes(key) }">
               <span>{{ t(fieldLabel(key)) }}<b v-if="required(key)" aria-hidden="true"> *</b>
               </span>
@@ -463,34 +490,37 @@ async function commit(body:Row) {
                 :options="key === 'orgType' ? orgTypes : undefined"
                 :filter="key === 'status' && resource === 'tenants' ? item => Number(item.value) !== 3 : undefined" :numeric="numeric.includes(key)"
                 :disabled="locked(key)" :aria-label="t(fieldLabel(key))" />
-              <el-input v-else-if="key === 'ownerScope'" readonly :model-value="t('space.' + model.ownerScope)" :aria-label="t(fieldLabel(key))" />
+              <t-input v-native-field v-else-if="key === 'ownerScope'" readonly :model-value="t('space.' + model.ownerScope, {}, '—')" :aria-label="t(fieldLabel(key))" />
               <MenuIconPicker v-else-if="key === 'icon'" v-model="model.icon" :disabled="pending || locked(key)" />
               <template v-else-if="key === 'menuIds'">
                 <MenuChoices v-model="model.menuIds" :menus="menuTree" :disabled="pending" />
-                <el-button :icon="Delete" v-if="unavailable.length" :disabled="pending" @click="removeUnavailable">{{ t('roles.removeUnavailable') }}</el-button>
+                <t-button theme="default" variant="outline" v-if="unavailable.length" :disabled="pending" @click="removeUnavailable"><template #icon><Delete /></template>{{ t('roles.removeUnavailable') }}</t-button>
               </template>
               <AdaptiveSelect v-else-if="options[key]" :model-value="model[key]" :multiple="key.endsWith('Ids')" filterable
                 @update:model-value="selectField(key, $event)"
                 :disabled="locked(key)" :aria-label="t(fieldLabel(key))" :clearable="!required(key)" :placeholder="['leaderUserId','managerUserId'].includes(key) ? t('site.findLeader') : undefined">
-                <el-option v-for="opt in key === 'extraOrgIds' ? options[key].filter(o => o.value !== model.orgId) : options[key]" :key="opt.value" :label="opt.label" :value="opt.value" :disabled="opt.disabled">
+                <t-option v-for="opt in key === 'extraOrgIds' ? options[key].filter(o => o.value !== model.orgId) : options[key]" :key="opt.value" :label="opt.label" :value="opt.value" :disabled="opt.disabled">
                   <DictTag v-if="key === 'tagType'" :list-class="opt.value" :label="opt.label" />
                   <template v-else>{{ opt.label }}</template>
-                </el-option>
+                </t-option>
               </AdaptiveSelect>
               <BinaryChoice v-else-if="binaryFields.includes(key)" v-model="model[key]" code="yes_no" :flag="flagFields.includes(key)"
                 :positive-only="key==='isTenant' && !canSystem" :disabled="pending || locked(key)" :aria-label="t(fieldLabel(key))" />
-              <el-switch v-else-if="key==='isAdmin'" v-model="model[key]"
+              <t-switch role="switch" :aria-checked="!!model[key]" v-else-if="key==='isAdmin'" v-model="model[key]"
                 :disabled="locked(key)" :aria-label="t(fieldLabel(key))" />
-              <el-input-number v-else-if="['orderNo','sortNo'].includes(key)" v-model="model[key]" :aria-label="t(fieldLabel(key))" :min="0" :precision="0" />
-              <el-date-picker v-else-if="key === 'joinDate'" v-model="model.joinDate" type="date" clearable
-                format="YYYY-MM-DD" value-format="YYYY-MM-DD" :aria-label="t(fieldLabel(key))" />
-              <el-date-picker v-else-if="key === 'expireTime'" v-model="model[key]" type="datetime" :aria-label="t(fieldLabel(key))" :disabled="locked(key)" />
+              <t-input-number v-native-field v-else-if="['orderNo','sortNo'].includes(key)" v-model="model[key]" :aria-label="t(fieldLabel(key))" :min="0" :decimal-places="0" />
+              <t-date-picker v-native-field :popup-props="{ overlayClassName: 'form-date-options' }" v-else-if="key === 'joinDate'" v-model="model.joinDate" clearable
+                format="YYYY-MM-DD" value-type="YYYY-MM-DD" :aria-label="t(fieldLabel(key))" />
+              <t-date-picker v-native-field :popup-props="{ overlayClassName: 'form-date-options' }" v-else-if="key === 'expireTime'" v-model="model[key]" enable-time-picker value-type="Date" :aria-label="t(fieldLabel(key))" :disabled="locked(key)" />
               <MultiLangInput v-else-if="key === translations.field" v-model="model[key]" :editor="translations"
                 :disabled="pending || locked(key)" :aria-label="t(fieldLabel(key))" :required="required(key)" :placeholder="placeholder(key)" />
-              <el-input v-else v-model="model[key]" :disabled="locked(key)" :aria-label="t(fieldLabel(key))" :required="required(key)"
-                :maxlength="key === 'jobNum' ? 32 : key === 'remark' && resource === 'users' ? 500 : undefined"
-                :type="secrets.includes(key) ? 'password' : ['remark','extData'].includes(key) ? 'textarea' : key === 'email' ? 'email' : 'text'"
-                :show-password="secrets.includes(key)" :autocomplete="secrets.includes(key) ? 'new-password' : 'off'"
+              <t-textarea v-native-field v-else-if="key === 'remark' || key === 'extData'" v-model="model[key]"
+                :disabled="locked(key)" :aria-label="t(fieldLabel(key))" :required="required(key)"
+                :maxlength="key === 'remark' && resource === 'users' ? 500 : undefined" :placeholder="placeholder(key)" />
+              <t-input v-native-field v-else v-model="model[key]" :disabled="locked(key)" :aria-label="t(fieldLabel(key))" :required="required(key)"
+                :maxlength="key === 'jobNum' ? 32 : undefined"
+                :type="secrets.includes(key) ? 'password' : 'text'"
+                :inputmode="key === 'email' ? 'email' : undefined" :autocomplete="secrets.includes(key) ? 'new-password' : 'off'"
                 :placeholder="placeholder(key)" />
               <small v-if="key === 'posIds'">{{ t('editor.positions') }}</small>
               <small v-if="key === 'roleIds'">{{ t('platform.users.roleLimit') }}</small>
@@ -502,20 +532,20 @@ async function commit(body:Row) {
           </template>
         </TransitionGroup>
       </RecordEditorGroups>
-      <small v-if="resource === 'dict-types' && (!canSystem || !session.current?.isSuperAdmin)">{{ t('wave.dictTypeHint') }}</small>
-      <small v-if="resource === 'dict-items'">{{ t('wave.dictHint') }}</small>
+      <small class="full-line" v-if="resource === 'dict-types' && (!canSystem || !session.current?.isSuperAdmin)">{{ t('wave.dictTypeHint') }}</small>
+      <small class="full-line" v-if="resource === 'dict-items'">{{ t('wave.dictHint') }}</small>
       <div v-if="resource === 'dict-items'" class="inline-actions">
         {{ t('common.preview') }}
         <SysDict code="preview" model-value="preview" :options="[{ ...model, value: 'preview', label: model.label || t('space.label') }]" />
       </div>
-      <el-collapse-transition>
-        <div v-if="resource === 'tenants' && !existing && !model.packageId" class="full-line">
+      <Transition name="form-feedback">
+        <div v-if="resource === 'tenants' && !existing && !model.packageId" class="full-line" data-grant>
           <Transition name="form-feedback">
             <p v-if="!hasGrant" :role="grantMissing ? 'alert' : undefined" :class="{ 'field-error': grantMissing }">{{ t('editor.requireGrant') }}</p>
           </Transition>
           <MenuChoices v-model="model.menuIds" :menus="menuTree" :disabled="pending" />
         </div>
-      </el-collapse-transition>
+      </Transition>
       <PermissionScopes v-if="resource === 'roles'" v-model="model.permissionScopes" :ids="model.menuIds"
         :menus="menuTree" :orgs="options.customOrgIds ?? []" :disabled="pending" />
       <p v-if="resource === 'positions' && existing && model.status===2" class="full-line">{{ t('wave.positionHint') }}</p>
@@ -523,16 +553,16 @@ async function commit(body:Row) {
     </form>
     <p v-else-if="!error">{{ t('common.loading') }}</p>
     <Transition name="form-feedback">
-      <el-alert v-if="translations.saved && error" type="warning" :title="t('translation.partial')" :closable="false" />
+      <t-alert v-if="translations.saved && error" theme="warning" :title="t('translation.partial')" />
     </Transition>
     <Transition name="form-feedback">
-      <el-alert v-if="error && !invalidField" type="error" :title="error" :closable="false" />
+      <t-alert v-if="error && !invalidField" theme="error" :title="error" />
     </Transition>
     <template v-if="conflict">
-      <el-alert :title="t('roles.reloadHint')" type="warning" :closable="false" />
-      <el-button :icon="RefreshRight" v-if="!latest" :loading="pending" @click="compareLatest">{{ t('common.retry') }}</el-button>
+      <t-alert :title="t('roles.reloadHint')" theme="warning" />
+      <t-button theme="default" variant="outline" v-if="!latest" :loading="pending" @click="compareLatest"><template #icon><RefreshRight /></template>{{ t('common.retry') }}</t-button>
     </template>
-    <el-collapse-transition>
+    <Transition name="form-feedback">
       <section v-if="preview || latest" class="comparison">
         <h3>{{ t('roles.compare') }}</h3>
         <div class="compare-row">
@@ -547,25 +577,25 @@ async function commit(body:Row) {
         </div>
         <p v-if="!differences.length">{{ t('roles.noChanges') }}</p>
       </section>
-    </el-collapse-transition>
+    </Transition>
     <template v-if="preview" #footer>
-      <el-button :icon="EditPen" @click="preview = undefined">{{ t('workspace.edit') }}</el-button>
-      <el-button :icon="Check" type="primary" @click="commit(preview)">{{ t('common.confirmSave') }}</el-button>
+      <t-button theme="default" variant="outline" @click="preview = undefined"><template #icon><EditPen /></template>{{ t('workspace.edit') }}</t-button>
+      <t-button theme="primary" @click="commit(preview)"><template #icon><Check /></template>{{ t('common.confirmSave') }}</t-button>
     </template>
     <template v-else #footer>
-      <el-button :icon="Close" :disabled="pending" @click="cancel">{{ t('common.cancel') }}</el-button>
-      <el-button :icon="Refresh" v-if="conflict" :loading="pending" type="primary" @click="reload">{{ t('roles.reload') }}</el-button>
-      <el-button :icon="Check" v-else type="primary" :loading="pending" :disabled="!ready || !!unavailable.length" native-type="submit" :form="formId">{{ t('common.save') }}</el-button>
+      <t-button theme="default" variant="outline" :disabled="pending" @click="cancel"><template #icon><Close /></template>{{ t('common.cancel') }}</t-button>
+      <t-button theme="primary" v-if="conflict" :loading="pending" @click="reload"><template #icon><Refresh /></template>{{ t('roles.reload') }}</t-button>
+      <t-button theme="primary" v-else :loading="pending" :disabled="!ready || !!unavailable.length" type="submit" :form="formId"><template #icon><Check /></template>{{ t('common.save') }}</t-button>
     </template>
-  </el-dialog>
+  </PageDialog>
 </template>
 
 <style scoped>
 .compare-row { display:grid; grid-template-columns:1fr 2fr 2fr; gap:8px; padding:8px 0; overflow-wrap:anywhere; border-bottom:1px solid var(--hair) }
-.el-dialog .directory-fields { grid-template-columns:repeat(2,minmax(0,1fr)) }
-.editor-heading { margin: 6px 0 0; padding-block-start: 14px; border-block-start: 1px solid var(--hair); color: var(--ink); font-size: 15px; }
+.t-dialog .directory-fields { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.editor-heading { margin: 8px 0 0; padding-block-start: 16px; border-block-start: 1px solid var(--hair); color: var(--ink); font-size: 15px; }
 .editor-heading:first-child { margin: 0; border: 0; padding: 0; }
 .directory-fields b, .field-error { color:var(--bad) }
-.directory-fields .el-switch { justify-self:start }
-@media(max-width:620px) { .el-dialog .directory-fields { grid-template-columns:minmax(0,1fr) } }
+.directory-fields .t-switch { justify-self:start }
+@media(max-width:620px) { .t-dialog .directory-fields { grid-template-columns:minmax(0,1fr) } }
 </style>

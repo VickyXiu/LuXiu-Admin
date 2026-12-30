@@ -2,14 +2,14 @@
 body { margin:0; font:13px/1.5 system-ui,sans-serif; background:var(--sub); color:var(--ink) }
 #studio { height:100vh; display:grid; grid-template-columns:158px minmax(0,1fr) 244px; overflow:hidden }
 #tools,#settings { background:var(--panel); overflow:auto; padding:8px; scrollbar-width:thin }
-#tools h4 { margin:4px 2px 8px; font-size:12px; color:var(--muted) }
-#tools [tid] { display:flex; align-items:center; gap:4px; cursor:grab; padding:6px; min-height:32px; margin-bottom:4px;
+#tools h4 { margin:4px 4px 8px; font-size:12px; font-weight:600; color:var(--muted) }
+#tools [tid] { display:flex; align-items:center; gap:4px; cursor:grab; padding:8px; min-height:32px; margin-bottom:4px;
   border:1px solid var(--line); border-radius:6px; user-select:none; overflow-wrap:anywhere; touch-action:manipulation }
 #tools [tid]:is(:hover,:focus-visible) { border-color:var(--accent); color:var(--accent) }
 #tools [tid] svg { width:16px; height:16px; flex:none }
-#settings { padding:6px; background:white; color:#243142; color-scheme:light }
+#settings { padding:8px; background:white; color:#243142; color-scheme:light }
 body.dark #settings { filter:invert(.9) hue-rotate(180deg) }
-#settings:empty::before { content:attr(data-placeholder); display:block; color:#657182; font-weight:600; margin:6px }
+#settings:empty::before { content:attr(data-placeholder); display:block; color:#657182; font-weight:600; margin:8px }
 .dark #paper .hiprint-printPaper.design { box-shadow:0 0 0 16px #e6ebf2 }
 #settings input,#settings select { max-width:100% }
 /* 只过渡设计器两侧工具栏，不改变打印纸张、标尺或拖拽元素的几何位置。 */
@@ -26,7 +26,17 @@ body.motion-off #studio * { transition-duration:0s !important; animation:none !i
 #paper { color:#111; font:12px Arial,sans-serif; color-scheme:light }
 #paper .hiprint-printPaper { background-color:#fff; box-shadow:0 2px 12px #0002 }
 #paper .hiprint-printPanel { margin:0 }
-#paper .hiprint-printElement-table td { overflow-wrap:anywhere }
+/* 优先在空格处换行，避免插件的 break-all 将时分秒切成两半。 */
+#paper .hiprint-printElement-table td { word-break:normal; overflow-wrap:anywhere; white-space:normal }
+#studio #viewport { padding-inline-start:32px }
+/* 保留 Hiprint 绑定拖拽及右键菜单的原始把柄，移到表格外侧的画布留白。 */
+#studio .design .hiprint-printElement-table > .hiprint-printElement-table-handle {
+  top:0; right:calc(100% + 4px); left:auto; cursor:move; border-radius:4px; background:var(--accent)
+}
+@media screen and (max-width:640px) {
+  body > #paper { zoom:var(--preview-scale,1) }
+  body > #paper .hiprint-printPaper { margin:0 auto 8px!important }
+}
 @media(max-width:760px) {
   #studio { grid-template-columns:120px minmax(0,1fr); grid-template-rows:minmax(0,1fr) 174px }
   #settings { grid-column:1/-1; border-top:1px solid var(--line) }

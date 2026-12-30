@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Monitor, SwitchButton, User } from '@element-plus/icons-vue'
+import { Button as TButton } from 'tdesign-vue-next'
+import { DesktopIcon as Monitor, PoweroffIcon as SwitchButton, UserIcon as User } from 'tdesign-icons-vue-next'
 import { computed, onMounted, ref } from 'vue'
-import { ElButton } from 'element-plus'
 import DynamicFormDialog, { type FormField } from '../../components/DynamicFormDialog.vue'
 import { useRecordAction } from '../../hooks/useRecordAction'
 import { request, type Row } from '../../utils/apiClient'
@@ -74,12 +74,12 @@ function endAll() {
     <ProfileAvatar v-if="manager && staff" :user-id="row.id" :name="row.realName || row.account" :url="url" :disabled="busy || !manager || !staff" @saved="emit('changed')" />
     <div class="heading-actions">
       <strong v-if="admin">{{ t('wave.admin') }}</strong>
-      <el-button :icon="User" v-if="canAssign && (staff || (admin && canAdmin))" :disabled="busy" @click="assign">{{ assignmentTitle }}</el-button>
-      <el-button :icon="Monitor" v-if="sessions && individual" :disabled="busy" @click="terminals=true">{{ t('accounts.sessions') }}</el-button>
-      <el-button :icon="SwitchButton" v-if="sessions && !self" :disabled="busy" @click="endAll">{{ t('wave.endAll') }}</el-button>
+      <t-button theme="default" variant="outline" v-if="canAssign && (staff || (admin && canAdmin))" :disabled="busy" @click="assign"><template #icon><User /></template>{{ assignmentTitle }}</t-button>
+      <t-button theme="default" variant="outline" v-if="sessions && individual" :disabled="busy" @click="terminals=true"><template #icon><Monitor /></template>{{ t('accounts.sessions') }}</t-button>
+      <t-button theme="default" variant="outline" v-if="sessions && !self" :disabled="busy" @click="endAll"><template #icon><SwitchButton /></template>{{ t('wave.endAll') }}</t-button>
     </div>
     <EmployeeSessions v-if="terminals && sessions && individual" :employee="row" @close="terminals=false" @changed="emit('changed')" />
   </template>
-  <DynamicFormDialog v-if="editing" append-to-body v-model="draft" open :title="assignmentTitle + ' · ' + row.account" :fields="fields"
+  <DynamicFormDialog v-if="editing" v-model="draft" open :title="assignmentTitle + ' · ' + row.account" :fields="fields"
     :pending="busy" @close="close" @submit="save" />
 </template>

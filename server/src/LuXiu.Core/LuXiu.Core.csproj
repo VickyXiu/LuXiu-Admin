@@ -2,6 +2,7 @@
   <ItemGroup>
     <None Update="IP2Region/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="SeedData/InterfaceTexts.json" LogicalName="InterfaceTexts.json" />
+    <EmbeddedResource Include="SeedData/InterfacePackUpgrade20261229.json" LogicalName="InterfacePackUpgrade20261229.json" />
     <PackageReference Include="System.DirectoryServices.Protocols" Version="11.0.1" />
     <PackageReference Include="Yitter.IdGenerator" Version="1.0.15" />
     <PackageReference Include="SqlSugarCore" Version="$(SqlSugarVersion)" />

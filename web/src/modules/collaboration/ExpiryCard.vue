@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Calendar, OfficeBuilding } from '@element-plus/icons-vue'
+import { CalendarIcon as Calendar, BuildingIcon as OfficeBuilding } from 'tdesign-icons-vue-next'
 import { t } from '../localization/messages'
 import { dateTime } from '../../utils/displayFormatters'
 import type { Bucket, Expiry } from './model'
@@ -37,7 +37,7 @@ const fields = {
 
 <style scoped>
 .expiry-card { display:flex; flex-direction:column; gap:12px; padding:var(--panel-inset) }
-header, footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 10px }
+header, footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 12px }
 h2 { font-size:15px }
 header a { color:var(--work-link); font-size:13px; font-weight:600 }
 [data-bucket="EXPIRED"] { --tone:var(--bad) }
@@ -47,10 +47,10 @@ header a { color:var(--work-link); font-size:13px; font-weight:600 }
 .expiry-track { display:flex; height:8px; border-radius:8px; background:var(--sub); overflow:hidden }
 .expiry-track span { flex-basis:0; background:var(--tone) }
 .expiry-track [data-bucket="EXPIRING_30D"] { background:color-mix(in srgb,var(--accent) 45%,var(--sub)) }
-.expiry-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:1fr; gap:9px; flex:1 }
+.expiry-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:1fr; gap:8px; flex:1 }
 .expiry-grid a {
-  display:flex; flex-direction:column; justify-content:center; gap:5px; padding:14px;
-  border-radius:10px; color:var(--text); font-size:13px;
+  display:flex; flex-direction:column; justify-content:center; gap:4px; padding:16px;
+  border-radius:8px; color:var(--text); font-size:13px;
   background:color-mix(in srgb,var(--tone) 8%,var(--panel));
   border:1px solid color-mix(in srgb,var(--tone) 24%,var(--border));
   transition:border-color var(--motion-fast);
@@ -60,6 +60,6 @@ header a { color:var(--work-link); font-size:13px; font-weight:600 }
 .expiry-grid [data-bucket="EXPIRING_30D"] strong { color:var(--ink) }
 footer { font-size:12px; color:var(--muted) }
 @media(max-width:640px) {
-  .expiry-grid a { padding:12px 10px }
+  .expiry-grid a { padding:12px 12px }
 }
 </style>

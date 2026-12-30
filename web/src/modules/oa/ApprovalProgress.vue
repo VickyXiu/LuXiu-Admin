@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { readableOaName } from './options'
+import { TabPanel as TTabPanel, Tabs as TTabs, Timeline as TTimeline, TimelineItem as TTimelineItem } from 'tdesign-vue-next'
 import { computed, defineAsyncComponent, ref } from 'vue'
-import { ElTabPane, ElTabs, ElTimeline, ElTimelineItem } from 'element-plus'
-import { Back, Check, Close, Connection, Lightning, Message, Promotion, Right, UserFilled } from '@element-plus/icons-vue'
+import { ArrowLeftIcon as Back, CheckIcon as Check, CloseIcon as Close, TreeRoundDotIcon as Connection, ThunderIcon as Lightning, MailIcon as Message, SendIcon as Promotion, ArrowRightIcon as Right, UserFilledIcon as UserFilled } from 'tdesign-icons-vue-next'
 import type { OaInstanceDetail } from '../../types/v1.generated'
 import { dateTime } from '../../utils/displayFormatters'
 import { t } from '../localization/messages'
@@ -19,7 +20,7 @@ const graph = computed<Diagram>(() => {
   const projection = props.detail.flowGraph
   return {
     nodes:(projection?.nodes ?? []).flatMap(node => node.key && node.type && node.name ?
-      [{key:node.key,type:node.type,name:node.name,status:node.status}] : []),
+      [{key:node.key,type:node.type,name:readableOaName(node.key,node.name) ?? '—',status:node.status}] : []),
     edges:(projection?.edges ?? []).flatMap(edge => edge.sourceNodeId && edge.targetNodeId ?
       [{sourceNodeId:edge.sourceNodeId,targetNodeId:edge.targetNodeId}] : []),
   }
@@ -27,14 +28,22 @@ const graph = computed<Diagram>(() => {
 const names = computed(() => new Map(graph.value.nodes.map(node=>[node.key,node.name])))
 const users = computed(() => {
   const names = new Map<string,string>()
+  function add(id?:string|null, label?:string|null) {
+    const name = readableOaName(id,label)
+    if (id && name) names.set(id,name)
+  }
   const {instance,records,tasks,copies} = props.detail
-  if (instance?.initiatorId && instance.initiatorName) names.set(instance.initiatorId,instance.initiatorName)
-  for (const item of tasks ?? []) if (item.assigneeId && item.assigneeName) names.set(item.assigneeId,item.assigneeName)
-  for (const item of copies ?? []) if (item.recipientId && item.recipientName) names.set(item.recipientId,item.recipientName)
-  for (const item of records ?? []) if (item.operatorId && item.operatorName) names.set(item.operatorId,item.operatorName)
+  add(instance?.initiatorId,instance?.initiatorName)
+  for (const item of tasks ?? []) add(item.assigneeId,item.assigneeName)
+  for (const item of copies ?? []) add(item.recipientId,item.recipientName)
+  for (const item of records ?? []) add(item.operatorId,item.operatorName)
   return names
 })
 const ongoing = computed(() => props.detail.tasks?.filter(task => task.status === 'PENDING') ?? [])
+function recordAction(action?: string | null) {
+  const label = actionLabel(action)
+  return label === action?.trim() ? '—' : label
+}
 function marker(action?: string | null) {
   switch (action) {
     case 'START': case 'RESUBMIT': case 'SUB_START':
@@ -67,31 +76,31 @@ const history = computed(() => {
 })
 </script>
 <template>
-  <section class="oa-progress">
-    <el-tabs v-model="tab">
-      <el-tab-pane name="track" :label="t('oa.track')">
-        <el-timeline v-if="history.length">
-          <el-timeline-item v-for="{ record, tone, icon } in history" :key="record.id" :class="tone" :icon="icon" hide-timestamp>
-            <div class="record-head">
-              <strong>{{ actionLabel(record.action) }}</strong>
+  <section class="oa-progress min-w-0 overflow-clip rounded-lg wrap-anywhere">
+    <t-tabs v-model="tab">
+      <t-tab-panel value="track" :label="t('oa.track')">
+        <t-timeline v-if="history.length">
+          <t-timeline-item v-for="{ record, tone, icon } in history" :key="record.id" :class="tone"><template #dot><component :is="icon" /></template>
+            <div class="record-head flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <strong>{{ recordAction(record.action) }}</strong>
               <time :datetime="record.createdAt">{{ dateTime(record.createdAt) }}</time>
             </div>
             <div v-if="record.nodeKey && names.has(record.nodeKey)" class="record-node">{{ names.get(record.nodeKey) }}</div>
             <div class="participant">
-              {{ record.operatorName }}
+              {{ readableOaName(record.operatorId,record.operatorName) || users.get(record.operatorId!) || '—' }}
               <span v-if="record.targetNodeKey && names.has(record.targetNodeKey)"> → {{ names.get(record.targetNodeKey) }}</span>
-              <span v-if="record.targetUserName || record.targetUserId"> → {{ record.targetUserName?.trim() || users.get(record.targetUserId!) || '—' }}</span>
+              <span v-if="record.targetUserName || record.targetUserId"> → {{ readableOaName(record.targetUserId,record.targetUserName) || users.get(record.targetUserId!) || '—' }}</span>
             </div>
             <p v-if="record.comment">{{ record.comment }}</p>
             <RecordEvidence v-if="detail.instance?.id && (record.attachmentIds?.length || record.signatureFileId)"
               :record="record" :instance-id="detail.instance.id" :monitor="monitor" />
-          </el-timeline-item>
-        </el-timeline>
+          </t-timeline-item>
+        </t-timeline>
         <p v-else>{{ t('common.noRecords') }}</p>
         <div v-if="ongoing.length" class="ongoing">
           <strong>{{ t('oa.current') }}</strong>
           <div v-for="task in ongoing" :key="task.id">
-            <span>{{ task.nodeName }} · {{ task.assigneeName }}</span> <StateTag :state="task.status" />
+            <span>{{ readableOaName(task.nodeKey,task.nodeName) || '—' }} · {{ readableOaName(task.assigneeId,task.assigneeName) || '—' }}</span> <StateTag :state="task.status" />
             <StateTag v-if="task.claimState" :state="task.claimState" group="claim" />
             <small v-if="task.dueAt">{{ t('oa.dueAt') }} · {{ dateTime(task.dueAt) }}</small>
           </div>
@@ -102,68 +111,61 @@ const history = computed(() => {
             {{ names.get(child.nodeKey!) || t('oa.node.SUB_PROCESS') }} <StateTag :state="child.status" />
           </div>
         </div>
-      </el-tab-pane>
-      <el-tab-pane name="graph" :label="t('oa.graph')" lazy>
+      </t-tab-panel>
+      <t-tab-panel value="graph" :label="t('oa.graph')" :destroy-on-hide="false">
         <FlowCanvas v-if="tab==='graph'" :graph="graph" class="diagram" />
-      </el-tab-pane>
-      <el-tab-pane v-if="detail.instance?.id" name="comments" :label="t('oa.comments')" lazy>
+      </t-tab-panel>
+      <t-tab-panel v-if="detail.instance?.id" value="comments" :label="t('oa.comments')" lazy :destroy-on-hide="false">
         <Comments :detail="detail" :monitor="monitor" @draft="(dirty,busy)=>emit('draft',dirty,busy)" />
-      </el-tab-pane>
-    </el-tabs>
+      </t-tab-panel>
+    </t-tabs>
   </section>
 </template>
 <style scoped>
 .oa-progress {
-  min-width:0;
-  overflow-wrap:anywhere;
   border:1px solid var(--border);
-  border-radius:10px;
-  overflow:clip;
   background:var(--panel);
 }
-.oa-progress :deep(.el-tabs__header) {
-  --el-tabs-header-height:43px;
-  padding-inline:14px;
+.oa-progress :deep(.t-tabs__header) {
+  padding-inline:12px;
   background:var(--sub);
   margin:0;
   border-bottom:1px solid var(--border);
 }
-.oa-progress :deep(.el-tabs__nav-wrap::after) { display:none }
-.oa-progress :deep(.el-tabs__item) { padding-inline:10px; font-size:13px }
-.oa-progress :deep(.el-tabs__content) { padding:14px }
+.oa-progress :deep(.t-tabs__nav-item) { font-size:13px }
+.oa-progress :deep(.t-tabs__content) { padding:12px 16px 16px }
 .oa-progress .diagram { height:clamp(355px,50dvh,570px) }
-.oa-progress :deep(.el-timeline) { padding:0; margin:0 }
-.oa-progress :deep(.el-timeline-item) { padding-bottom:16px }
-.oa-progress :deep(.el-timeline-item:last-child) { padding-bottom:0 }
-.oa-progress :deep(.el-timeline-item__wrapper) { padding-inline-start:32px; top:0 }
-.oa-progress :deep(.el-timeline-item__tail) { left:10px; border-color:var(--border); border-width:1px }
-.oa-progress :deep(.el-timeline-item__node) {
-  left:0;
-  width:22px;
-  height:22px;
-  border:1px solid color-mix(in srgb,var(--tone) 35%,var(--panel));
-  background:color-mix(in srgb,var(--tone) 9%,var(--panel));
+.oa-progress :deep(.t-timeline-item) { min-height:0 }
+.oa-progress :deep(.t-timeline-item__wrapper) { flex:0 0 24px }
+.oa-progress :deep(.t-timeline-item__content) { min-width:0; padding:0 0 4px; padding-inline-start:8px }
+.oa-progress :deep(.t-timeline-item__dot--custom) { top:0 }
+.oa-progress :deep(.t-timeline-item__dot-content) {
+  display:grid;
+  place-items:center;
+  width:24px;
+  height:24px;
+  border-radius:50%;
+  border:1px solid color-mix(in srgb,var(--tone) 32%,var(--panel));
+  background:color-mix(in srgb,var(--tone) 8%,var(--panel));
+  color:var(--tone);
+  font-size:16px;
 }
-.oa-progress :deep(.el-timeline-item__icon) { color:var(--tone); font-size:13px }
 .start { --tone:var(--accent) }
 .approved { --tone:var(--good) }
-.auto { --tone:#2563cc }
-.routed { --tone:#526986 }
+.auto { --tone:var(--td-text-color-brand) }
+.routed { --tone:var(--td-text-color-secondary) }
 .stopped { --tone:var(--bad) }
-[data-mode="dark"] .auto { --tone:#80b6ff }
-[data-mode="dark"] .routed { --tone:#a1b4cf }
-.record-head { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; line-height:22px }
+.record-head { line-height:24px }
 .record-head strong { font-weight:600; color:var(--tone) }
 .record-head time { margin-inline-start:auto; color:var(--quiet); font-size:12px; font-variant-numeric:tabular-nums }
-.record-node, .participant, .oa-progress p { font-size:13px; line-height:1.55; margin:2px 0 0 }
+.record-node, .participant, .oa-progress p { font-size:13px; line-height:1.55; margin:4px 0 0 }
 .record-node { color:var(--text) }
 .participant { color:var(--muted) }
 .oa-progress p { white-space:pre-wrap; color:var(--ink) }
-.ongoing { margin-top:14px; padding-top:10px; border-top:1px dashed var(--border); line-height:1.7; font-size:13px }
+.ongoing { margin-top:16px; padding-top:12px; border-top:1px dashed var(--border); line-height:1.7; font-size:13px }
 .ongoing strong { color:var(--accent) }
-.ongoing > div { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:4px }
+.ongoing > div { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:4px }
 @media(max-width:540px) {
-  .oa-progress :deep(.el-tabs__content) { padding:12px }
-  .oa-progress :deep(.el-tabs__item) { padding-inline:7px }
+  .oa-progress :deep(.t-tabs__content) { padding:12px }
 }
 </style>

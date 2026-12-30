@@ -3,10 +3,50 @@ namespace LuXiu.Core;
 /// <summary>内置菜单种子。</summary>
 public static class MenuSeed
 {
-    /// <summary>补齐缺失的内置菜单。</summary>
+    // 只替换指定路由原有的内置图标，保留其他路由即使同名的管理员选择。
+    private sealed record RouteIcon(string Name, string? Previous = null);
+    private static readonly Dictionary<string, RouteIcon> CoreRouteIcons = new(StringComparer.Ordinal)
+    {
+        ["home"] = new("House"), ["tenants"] = new("OfficeBuilding"), ["menus"] = new("Menu"),
+        ["dept"] = new("TreeSquareDot"), ["position"] = new("Briefcase"), ["role"] = new("UserSafety"),
+        ["user"] = new("Usergroup"), ["dict"] = new("Notebook"), ["account"] = new("User"),
+        ["lang-texts"] = new("Translate", "Document"), ["audit-logs"] = new("FileSafety", "Document"),
+        ["runtime-logs"] = new("SystemLog", "Document")
+    };
+
+    private static void UpgradeIcons(Store db, IEnumerable<Menu> rows)
+    {
+        var missing = rows.Where(m => m.BuiltIn && CoreRouteIcons.TryGetValue(m.Code, out var icon) &&
+            (string.IsNullOrWhiteSpace(m.Icon) || m.Icon == icon.Previous)).ToArray();
+        if (missing.Length == 0) return;
+        var tenant = db.Owner;
+        db.Atomic(() =>
+        {
+            foreach (var row in missing)
+            {
+                // 同时校验原图标，避免覆盖读取后管理员刚提交的设置。
+                var icon = CoreRouteIcons[row.Code].Name;
+                db.Db.Updateable<Menu>().SetColumns(m => m.Icon == icon)
+                    .Where(m => m.TenantId == tenant && m.Id == row.Id && m.BuiltIn && !m.IsDeleted &&
+                        m.Code == row.Code && m.Icon == row.Icon).ExecuteCommand();
+            }
+            return true;
+        });
+    }
+
+    /// <summary>平台初始化内置菜单，企业仅升级已有菜单快照的内置图标。</summary>
     public static void Apply(Store db)
     {
+        if (db.Owner != Store.Platform)
+        {
+            // 企业菜单只在开户或调整功能授权时增减。
+            var codes = CoreRouteIcons.Keys.ToArray();
+            UpgradeIcons(db, db.Rows<Menu>().Where(m => m.BuiltIn && codes.Contains(m.Code)).ToList());
+            return;
+        }
+
         var existing = db.Rows<Menu>().ToList().ToDictionary(m => m.Code, StringComparer.OrdinalIgnoreCase);
+        UpgradeIcons(db, existing.Values);
         var parents = ModuleMenuSeed.EnsureRoots(db, existing);
         int sort = 0;
         long Add(string code, string title, string scope, long parent = 0, string path = "", string permission = "",
@@ -17,7 +57,8 @@ public static class MenuSeed
             if (path != "") parent = parents[code];
             return db.Add(new Menu { Visible = true, Status = (int)CommonStatusEnum.Enabled, ParentId = parent, Code = code, Title = title, Scope = scope,
                 KeepAlive = code == "home", AffixTab = code == "home",
-                TitleKey = titleKey, Icon = icon, RoutePath = path, PermissionCode = permission, BuiltIn = true, SortNo = sort,
+                TitleKey = titleKey, Icon = CoreRouteIcons.TryGetValue(code, out var route) ? route.Name : icon,
+                RoutePath = path, PermissionCode = permission, BuiltIn = true, SortNo = sort,
                 MenuType = path != "" ? "ROUTE" : permission == "" ? "GROUP" : "BUTTON" }).Id;
         }
 
@@ -61,7 +102,7 @@ public static class MenuSeed
                      ("publish", "发布公告"), ("withdraw", "撤回公告"), ("receipts.view", "查看回执") })
             Add("t.notice." + action, label, "COMMON", notices, permission: "notice." + action);
         Add("languages", "多语言管理", "COMMON", path: "/languages", permission: "languages.manage", icon: "Collection");
-        Add("lang-texts", "翻译词条", "COMMON", path: "/lang-texts", permission: "languages.manage", icon: "Document");
+        Add("lang-texts", "翻译词条", "COMMON", path: "/lang-texts", permission: "languages.manage");
         Add("auth-providers", "认证集成", "COMMON", path: "/auth-providers", icon: "Key");
         Add("regions", "行政区划", "COMMON", path: "/regions", permission: "settings.manage", icon: "Location");
         Add("site-settings", "品牌设置", "COMMON", path: "/site-settings", icon: "Brush");
@@ -78,7 +119,7 @@ public static class MenuSeed
         Add("files.upload", "上传文件", "COMMON", files, permission: "file.upload");
         Add("files.manage", "管理文件", "COMMON", files, permission: "file.manage");
         Add("report-datasets", "数据集目录", "COMMON", path: "/report-datasets", permission: "datasets.manage", icon: "DataBoard");
-        var platformAudit = Add("audit-logs", "审计日志", "COMMON", path: "/audit-logs", permission: "audit.view", icon: "Document");
+        var platformAudit = Add("audit-logs", "审计日志", "COMMON", path: "/audit-logs", permission: "audit.view");
         var monitor = Add("ops-monitor", "运维监控", "COMMON", path: "/ops-monitor", permission: "ops.view", icon: "Monitor");
         Add("ops.manage", "管理运维", "COMMON", monitor, permission: "ops.manage");
         Add("ops-tasks", "定时任务", "COMMON", path: "/ops-tasks", permission: "ops.view", icon: "Timer");
@@ -97,7 +138,7 @@ public static class MenuSeed
         var packages = Add("tenant-packages", "租户套餐", "PLATFORM", path: "/tenant-packages", permission: "platform.packages.view", icon: "Box");
         Add("tenant-packages.manage", "维护套餐", "PLATFORM", packages, permission: "platform.packages.manage");
         Add("audit-logs.ip", "查看完整来源地址", "COMMON", platformAudit, permission: "audit.ip");
-        Add("runtime-logs", "运行日志", "COMMON", path: "/runtime-logs", permission: "audit.view", icon: "Document");
+        Add("runtime-logs", "运行日志", "COMMON", path: "/runtime-logs", permission: "audit.view");
         Add("cache-monitor", "缓存监控", "COMMON", path: "/cache-monitor", permission: "ops.view", icon: "Monitor");
         Add("interface-docs", "接口文档", "COMMON", path: "/interface-docs", permission: "ops.view", icon: "Reading");
         Add("messages", "站内消息中心", "COMMON", path: "/messages", titleKey: "messages.center.title", icon: "Bell");

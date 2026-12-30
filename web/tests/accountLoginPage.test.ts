@@ -1,3 +1,10 @@
+import controlsCss from '../src/assets/styles/controls.css?raw'
+import loginCss from '../src/assets/styles/login.css?raw'
+import { Select as TSelect } from 'tdesign-vue-next'
+import AdaptiveSelect from '../src/components/AdaptiveSelect'
+import { openPopup, selectOptions } from './controlQueries'
+import inputCss from 'tdesign-vue-next/es/input/style/index.css?raw'
+import selectCss from 'tdesign-vue-next/es/select/style/index.css?raw'
 import { mockTransport } from './mockTransport'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
@@ -9,7 +16,7 @@ import {
   readLoginAppearance,
   saveLoginAppearance,
 } from '../src/appearance/preferences'
-import { defaultLocale, localeState } from '../src/modules/localization/locale'
+import { defaultLocale, localeState, t } from '../src/modules/localization/locale'
 import { createRoutes } from '../src/router'
 import { setAccessToken, loadApiConfiguration } from '../src/utils/apiClient'
 
@@ -61,6 +68,59 @@ describe('AccountLoginPage 登录页重写回归', () => {
     localeState.texts = {}
   })
 
+  it('租户标签关联唯一的原生输入框，必填聚焦且登录三栏等高，长名称可选', async () => {
+    const name = '杭州澄海文化展览运营中心'
+    branding = { matched: false, allowTenantSelect: true, tenants: [{ id: '9', code:'chenghai_expo', name }] }
+    const { wrapper } = await setupLogin('/login', () => jsonResponse({ data: [] }))
+    const style = document.createElement('style')
+    style.textContent = controlsCss + '\n' + inputCss + '\n' + selectCss + '\n' + loginCss
+    document.head.append(style)
+    try {
+      const language = wrapper.get('.login-topbar').getComponent(AdaptiveSelect)
+      expect(language.props('modelValue')).toBe(localeState.code)
+      expect(getComputedStyle(language.element).inlineSize).toBe('128px')
+      const tenant = wrapper.get('.login-form').getComponent(AdaptiveSelect)
+      expect(tenant.props('filterable')).toBe(true)
+      expect(tenant.getComponent(TSelect).props('size')).toBe('large')
+      const input = wrapper.get<HTMLInputElement>('input#login-tenant')
+      expect(wrapper.findAll('#login-tenant')).toHaveLength(1)
+      expect(wrapper.get<HTMLLabelElement>('label[for="login-tenant"]').element.control).toBe(input.element)
+      for (const id of ['login-tenant','login-username','login-password']) {
+        expect(getComputedStyle(wrapper.get('#' + id).element.closest('.t-input')!).height).toBe('44px')
+      }
+      await wrapper.get('.login-form').trigger('submit')
+      expect(document.activeElement).toBe(input.element)
+      await openPopup(input, () => !!document.querySelector('.adaptive-options .t-select-option'))
+      const option = document.querySelector<HTMLElement>('.adaptive-options .t-select-option')!
+      expect(option.textContent).toBe(name + ' · chenghai_expo')
+      expect(getComputedStyle(option).fontSize).toBe('14px')
+      expect(getComputedStyle(option.querySelector('span')!).whiteSpace).toBe('normal')
+      const select = tenant.getComponent(TSelect)
+      expect(select.props('filter')!('CHENGHAI', select.props('options')![0])).toBe(true)
+      option.click()
+      await flushPromises()
+      expect(tenant.props('modelValue')).toBe('9')
+      expect(input.element.value).toBe(name)
+      expect(tenant.attributes('title')).toBe(name)
+    } finally { wrapper.unmount(); style.remove() }
+  })
+
+  it('目录服务来自选项插槽，切换认证源时同步清除旧密码', async () => {
+    branding.code = 'demo'
+    const providers = ['华东目录','华北目录'].map((name,i) => ({ id: String(i + 1), name, providerType: 'LDAP' }))
+    const { wrapper } = await setupLogin('/login', () => jsonResponse({data:{providers}}))
+    try {
+      await wrapper.findAll('.login-method button')[1].trigger('click')
+      const directory = wrapper.get('.login-form').getComponent(AdaptiveSelect)
+      expect(selectOptions(directory).map(item=>item.label)).toEqual(['华东目录','华北目录'])
+      await wrapper.get('#login-password').setValue('sample')
+      directory.getComponent(TSelect).vm.$emit('change', '2')
+      await flushPromises()
+      expect(directory.props('modelValue')).toBe('2')
+      expect(wrapper.get<HTMLInputElement>('#login-password').element.value).toBe('')
+    } finally { wrapper.unmount() }
+  })
+
   it('先填写账号密码再选择租户时，保留输入并更新品牌与标题', async () => {
     branding = { matched: false, allowTenantSelect: true, title: 'Portal', tenants: [{ id: '9', code: 'alpha', name: 'Alpha' }] }
     const { wrapper } = await setupLogin('/login', () => jsonResponse({ data: [] }))
@@ -70,7 +130,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     await wrapper.get('.login-form').trigger('submit')
     expect(wrapper.find('.field-error').exists()).toBe(true)
     branding = { ...branding, tenantId: '9', title: 'Alpha Workspace', logo: '/api/v1/site-settings/logo/alpha.png' }
-    const select = wrapper.findAllComponents({ name: 'AdaptiveSelect' }).at(-1)!
+    const select = wrapper.findAllComponents(TSelect).at(-1)!
     select.vm.$emit('update:modelValue', '9')
     select.vm.$emit('change', '9')
     await flushPromises()
@@ -93,7 +153,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     vi.stubGlobal('turnstile', { render, remove: vi.fn() })
     const { wrapper, fetchMock } = await setupLogin('/login?tenantCode=alpha', url =>
       jsonResponse({ data: { providers: url.includes('tenantCode=alpha') ? [{ id: '1', providerType: 'LDAP' }] : [] } }))
-    const select = wrapper.findAllComponents({ name: 'AdaptiveSelect' }).at(-1)!
+    const select = wrapper.findAllComponents(TSelect).at(-1)!
     render.mock.calls[0][1].callback('alpha-answer')
     if (mode === 'LDAP') await wrapper.findAll('.login-method button')[1].trigger('click')
     await wrapper.get('#login-username').setValue('employee')
@@ -186,6 +246,22 @@ describe('AccountLoginPage 登录页重写回归', () => {
     wrapper.unmount()
   })
 
+  it('忘记密码空账号就地报错并聚焦，不弹浏览器提示且不提交请求', async () => {
+    branding = { ...branding, isPlatform:false }
+    const { wrapper, fetchMock } = await setupLogin('/login', () => jsonResponse({data:true}))
+    try {
+      await wrapper.get('.login-forgot').trigger('click')
+      await flushPromises()
+      const form = document.querySelector<HTMLFormElement>('form#forgot')!
+      expect(form.noValidate).toBe(true)
+      form.dispatchEvent(new Event('submit', { bubbles:true, cancelable:true }))
+      await flushPromises()
+      expect(form.querySelector('#recover-error.field-error')?.textContent?.trim()).toBe(t('identity.login.enterUsername'))
+      expect(document.activeElement).toBe(form.querySelector('input'))
+      expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/auth/forgot'))).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
   it('requests a recovery email for the matched tenant without sending the password',async () => {
     branding={...branding,isPlatform:false}
     const {wrapper,fetchMock}=await setupLogin('/login',()=>jsonResponse({data:true}))
@@ -222,10 +298,11 @@ describe('AccountLoginPage 登录页重写回归', () => {
     const { wrapper, fetchMock } = await setupLogin('/login', () => jsonResponse({}), () =>
       ++calls === 1 ? fail() : jsonResponse({ data: branding }))
     const before = fetchMock.mock.calls.length
-    const language = wrapper.getComponent({ name: 'AdaptiveSelect' })
+    const language = wrapper.getComponent(AdaptiveSelect)
     for (const [code, message, button] of [['zh-CN', zh, '重试'], ['en-US', en, 'Retry'], ['zh-CN', zh, '重试']]) {
       language.vm.$emit('change', code)
       await flushPromises()
+      expect(language.props('modelValue')).toBe(code)
       expect(wrapper.get('.login-alert').text()).toBe(message)
       expect(wrapper.get('.login-submit').text()).toBe(button)
       expect(fetchMock).toHaveBeenCalledTimes(before)
@@ -398,6 +475,13 @@ describe('AccountLoginPage 登录页重写回归', () => {
 
     const root = wrapper.get('.login-screen')
     expect(root.attributes('data-theme')).toBe('red')
+    expect(document.documentElement.getAttribute('theme-mode')).toBe('light')
+    expect(wrapper.find('.login-topbar .login-hero').exists()).toBe(true)
+    expect(wrapper.find('.login-side .login-stage .login-form').exists()).toBe(true)
+    expect(wrapper.findAll('.login-hills path')).toHaveLength(4)
+    expect(loginCss).toContain('prefers-reduced-motion:no-preference')
+    expect(loginCss).toContain(':root:not(.motion-off) .login-hills path')
+    for (const duration of [36,28,22,16]) expect(loginCss).toContain(duration+'s')
     expect(root.attributes('data-mode')).toBe('light')
 
     await wrapper.get('.theme-trigger').trigger('click')
@@ -420,6 +504,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     await wrapper.get('.mode-trigger').trigger('click')
     expect(root.attributes('data-theme')).toBe('celadon')
     expect(root.attributes('data-mode')).toBe('dark')
+    expect(document.documentElement.getAttribute('theme-mode')).toBe('dark')
     expect(JSON.parse(localStorage.getItem(LOGIN_APPEARANCE_STORAGE_KEY) || '{}')).toEqual({
       theme: 'celadon',
       mode: 'dark',
@@ -446,7 +531,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
       return jsonResponse({data:{mode,captchaId:String(count),imageBase64:images[count-1],expiresIn:90}})
     })
     expect(wrapper.get('.login-scenery img').attributes('src')).toBe(branding.loginBackground)
-    expect(wrapper.find('.login-hills').exists()).toBe(false)
+    expect(wrapper.findAll('.login-hills path')).toHaveLength(4)
     expect(wrapper.get('.captcha-image-btn img').attributes('src')).toBe(images[0])
     expect(wrapper.get('#login-captcha').attributes('disabled')).toBeUndefined()
     await wrapper.get('#login-captcha').setValue('7')
@@ -456,6 +541,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     expect(wrapper.get('.captcha-image-btn img').attributes('src')).toBe(images[1])
     expect(wrapper.get<HTMLInputElement>('#login-captcha').element.value).toBe('')
     await wrapper.get('.login-scenery img').trigger('error')
+    expect(wrapper.find('.login-scenery img').exists()).toBe(false)
     expect(wrapper.findAll('.login-hills path').map(layer => layer.attributes('fill'))).toEqual([
       'var(--hill-1)', 'var(--hill-2)', 'var(--hill-3)', 'var(--hill-acc)',
     ])
@@ -502,16 +588,17 @@ describe('AccountLoginPage 登录页重写回归', () => {
     await flushPromises()
     expect(issued).toBe(1)
     expect(wrapper.find('.login-form .puzzle').exists()).toBe(false)
+    expect(document.querySelector('.t-dialog.slide-dialog > .t-dialog__header .verification-header')).not.toBeNull()
     expect(document.querySelector('.slide-dialog .slide-label')?.textContent).toContain('拖动滑块完成拼图')
     async function drag(){
       vi.spyOn(document.querySelector('.slide-dialog .puzzle')!,'getBoundingClientRect').mockReturnValue(new DOMRect(0,0,160,80))
-      vi.spyOn(document.querySelector('.slide-dialog .slide-runway')!,'getBoundingClientRect').mockReturnValue(new DOMRect(0,0,114,40))
+      vi.spyOn(document.querySelector('.slide-dialog .slide-runway')!,'getBoundingClientRect').mockReturnValue(new DOMRect(0,0,112,40))
       for(let n=0;n<=12;n++){
         const event=new PointerEvent(n===0?'pointerdown':n===12?'pointerup':'pointermove',{
           bubbles:true, pointerId:2,clientX:10+n*5,clientY:120+n%5,
         })
         Object.defineProperty(event,'timeStamp',{value:100+n*40})
-        document.querySelector('.slide-dialog .el-slider__button')!.dispatchEvent(event)
+        document.querySelector('.slide-dialog .t-slider__button')!.dispatchEvent(event)
       }
       await flushPromises()
     }
@@ -524,8 +611,8 @@ describe('AccountLoginPage 登录页重写回归', () => {
     const payload=JSON.parse(String(checks[1].body))
     expect(payload.captchaId).toBe('2')
     expect(payload.tracks).toHaveLength(13)
-    // The 46px handle travels 114px while the original 40px piece travels 280px.
-    expect(payload.tracks.at(-1)).toEqual({x:147,y:4,t:480})
+    // The 48px handle travels 112px while the original 40px piece travels 280px.
+    expect(payload.tracks.at(-1)).toEqual({x:150,y:4,t:480})
     expect(document.querySelector('.slide-track.verified')?.textContent).toContain('验证通过')
     const posts=()=>fetchMock.mock.calls.filter(([url])=>url==='/api/v1/auth/login')
     await vi.waitFor(()=>expect(posts()).toHaveLength(1))
@@ -541,7 +628,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     document.querySelector<HTMLButtonElement>('.refresh-puzzle')!.click()
     await flushPromises()
     expect(issued).toBe(4)
-    document.querySelector<HTMLButtonElement>('.slide-dialog .el-dialog__headerbtn')!.click()
+    document.querySelector<HTMLButtonElement>('.slide-dialog .t-dialog__close')!.click()
     await vi.waitFor(() => expect(document.querySelector('.slide-dialog')).toBeNull())
     expect(posts()).toHaveLength(1)
     wrapper.unmount()
@@ -599,7 +686,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     await wrapper.get('#login-password').setValue('example')
     await wrapper.get('form').trigger('submit')
     expect(wrapper.findAll('.field-error')).toHaveLength(2)
-    wrapper.findAllComponents({ name: 'AdaptiveSelect' }).at(-1)!.vm.$emit('update:modelValue','9')
+    wrapper.findAllComponents(AdaptiveSelect).at(-1)!.vm.$emit('update:modelValue','9')
     await wrapper.get('#login-captcha').setValue('ABCD')
     await wrapper.get('form').trigger('submit')
     await flushPromises()

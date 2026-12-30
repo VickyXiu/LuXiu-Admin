@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, reactive, ref, shallowRef } from 'vue'
-import { Check, Close, Delete, Promotion, RefreshRight, View, ZoomIn, ZoomOut } from '@element-plus/icons-vue'
-import { ElButton, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
+import { Button as TButton, Input as TInput, Option as TOption, MessagePlugin } from 'tdesign-vue-next'
+import { confirmAction } from '../../components/confirmAction'
+import { vNativeField } from '../../components/nativeField'
+import AdaptiveSelect from '../../components/AdaptiveSelect'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { CheckIcon as Check, CloseIcon as Close, DeleteIcon as Delete, SendIcon as Promotion, BrowseIcon as View, ZoomInIcon as ZoomIn, ZoomOutIcon as ZoomOut } from 'tdesign-icons-vue-next'
 import { PageDialog } from '../../components/PageOverlays'
 import SysDict from '../../components/SysDict.vue'
 import ListQueryError from '../../components/ListQueryError.vue'
 import { useUnsavedForm } from '../../hooks/useUnsavedForm'
 import { displayError, request } from '../../utils/apiClient'
+import { relationName } from '../../utils/displayFormatters'
 import type { PrintSource, PrintLimits, PrintTemplate, PrintInput } from '../../types/v1.generated'
 import { initialStatus, useSessionStore } from '../identity/stores/sessionStore'
 import { t } from '../localization/messages'
 import HiprintFrame from '../printing/components/HiprintFrame.vue'
-import { bindingKey, emptyLayout, paperSizes } from '../printing/layout'
+import { bindingKey, emptyLayout } from '../printing/layout'
 import PrintSnapshot from './PrintSnapshot.vue'
 
 const props = defineProps<{ row?: PrintTemplate; sources: PrintSource[]; limits?: PrintLimits }>()
@@ -25,16 +29,28 @@ const attempted = ref(false)
 const scale = ref(100)
 const preview = shallowRef<PrintTemplate>()
 const saved = shallowRef(props.row)
-const layout = ref(props.row ? props.row.layoutJson! : JSON.stringify(emptyLayout()))
+const layout = ref(props.row?.layoutJson ?? '')
 const savedLayout = ref<string>()
 const invalidLayout = ref(false)
+function paperDefault(code:string) {
+  const option = session.dicts[code]?.find(item => item.isDefault === true && Number(item.status) !== 2)
+  return option ? String(option.value) : undefined
+}
 const form = reactive({
-  name:props.row?.name, code:props.row?.code, category:props.row?.category,
+  name:props.row?.name ?? undefined, code:props.row?.code ?? undefined, category:props.row?.category ?? undefined,
   status:props.row ? props.row.status : initialStatus(session.dicts.common_status),
-  paperSize:props.row ? props.row.paperSize : 'A4',
-  orientation:props.row ? props.row.orientation : 'PORTRAIT',
+  paperSize:props.row ? props.row.paperSize ?? undefined : paperDefault('print_paper_size'),
+  orientation:props.row ? props.row.orientation ?? undefined : paperDefault('print_orientation'),
   binding:props.row?.binding,
 })
+// 新建模板在明确选定纸张和方向后才创建画布，首次挂载后由 hiprint 原位调整尺寸。
+watch([() => form.paperSize, () => form.orientation], ([paper, orientation]) => {
+  if (layout.value || !paper || !orientation) return
+  try {
+    layout.value = JSON.stringify(emptyLayout(paper, orientation))
+    error.value = ''
+  } catch (e) { error.value = displayError(e as Error) }
+}, { immediate:true })
 const baseline = ref(JSON.stringify(form))
 const dirty = computed(() => invalidLayout.value || (savedLayout.value !== undefined && layout.value !== savedLayout.value)
   || JSON.stringify(form) !== baseline.value)
@@ -60,6 +76,9 @@ function onReady() {
   savedLayout.value = layout.value
 }
 const chosen = computed(() => props.sources.find(item => bindingKey(item) === bindingKey(form.binding)))
+function sourceLabel(source:PrintSource) {
+  return (source.reportId ? t('insights.reports') + ' · ' : '') + (relationName(source.reportId || source.definitionId, source.name) || '—')
+}
 function choose(key:string) {
   const item = props.sources.find(s => bindingKey(s) === key)
   form.binding = item ? { type:item.type, ...(item.reportId && { reportId:item.reportId }),
@@ -69,7 +88,7 @@ async function close() {
   if (await canClose()) emit('close')
 }
 async function clear() {
-  try { await ElMessageBox.confirm(t('printing.confirmClear'), t('printing.clear'), { type:'warning' }) }
+  try { await confirmAction(t('printing.confirmClear'), t('printing.clear'), t('printing.clear')) }
   catch { return }
   frame.value?.clear()
   captureLayout()
@@ -104,20 +123,20 @@ async function save() {
     baseline.value = JSON.stringify(form)
     savedLayout.value = layout.value = body.layoutJson
     invalidLayout.value = false
-    ElMessage.success(t('common.done'))
+    MessagePlugin.success(t('common.done'))
     emit('saved')
   } catch (e) { error.value = displayError(e as Error) }
   finally { busy.value = false }
 }
 async function publish() {
   if (busy.value || dirty.value || !saved.value?.id || !session.allowed('print.manage')) return
-  try { await ElMessageBox.confirm(t('printing.publishQuestion',{name:form.name!}),t('printing.publishTitle')) }
+  try { await confirmAction(t('printing.publishQuestion',{name:form.name!}),t('printing.publishTitle'),t('common.publish')) }
   catch { return }
   busy.value = true
   error.value = ''
   try {
     saved.value = await request<PrintTemplate>('/print-templates/' + saved.value.id + '/publish', {method:'POST'})
-    ElMessage.success(t('printing.publishedVersion',{version:saved.value.publishedVersion!}))
+    MessagePlugin.success(t('printing.publishedVersion',{version:saved.value.publishedVersion!}))
     emit('saved')
   } catch (e) { error.value = displayError(e as Error) }
   finally { busy.value = false }
@@ -125,58 +144,65 @@ async function publish() {
 </script>
 
 <template>
-  <PageDialog :model-value="true" :title="t('printing.designer')" width="min(1460px,97vw)" :before-close="close">
-    <form class="designer" @submit.prevent="save">
-      <div class="print-actions">
-        <el-button :icon="Check" type="primary" native-type="submit" :loading="busy" :disabled="!ready">{{ t('printing.draft') }}</el-button>
-        <el-button :icon="View" :disabled="busy || !ready || needsSave" @click="showPreview">{{ t('common.preview') }}</el-button>
-        <el-button :icon="Promotion" :disabled="busy || !ready || !saved?.id || dirty" @click="publish">{{ t('common.publish') }}</el-button>
-        <el-button :icon="Delete" :disabled="busy || !ready" @click="clear">{{ t('printing.clear') }}</el-button>
-        <el-button :icon="RefreshRight" :disabled="busy || !ready" @click="form.orientation = form.orientation === 'PORTRAIT' ? 'LANDSCAPE' : 'PORTRAIT'">
-          {{ t('insights.orientation') }} · {{ t('insights.' + form.orientation) }}
-        </el-button>
-        <div class="zoom">
-          <el-button :icon="ZoomOut" :disabled="scale <= 30 || busy" @click="scale -= 10">{{ t('printing.zoomOut') }}</el-button>
-          <span>{{ scale }}%</span>
-          <el-button :icon="ZoomIn" :disabled="scale >= 180 || busy" @click="scale += 10">{{ t('printing.zoomIn') }}</el-button>
+  <PageDialog class="template-designer" :model-value="true" :title="t('printing.designer')" width="min(1460px,97vw)" :before-close="close">
+    <form class="designer grid min-w-0 grid-cols-1 gap-3" @submit.prevent="save">
+      <div class="designer-settings grid min-w-0 grid-cols-1 gap-3">
+        <div class="print-actions flex min-w-0 flex-wrap items-center gap-2">
+          <t-button theme="primary" type="submit" :loading="busy" :disabled="!ready"><template #icon><Check /></template>{{ t('printing.draft') }}</t-button>
+          <t-button theme="default" variant="outline" :disabled="busy || !ready || needsSave" @click="showPreview"><template #icon><View /></template>{{ t('common.preview') }}</t-button>
+          <t-button theme="default" variant="outline" :disabled="busy || !ready || !saved?.id || dirty" @click="publish"><template #icon><Promotion /></template>{{ t('common.publish') }}</t-button>
+          <t-button theme="default" variant="outline" :disabled="busy || !ready" @click="clear"><template #icon><Delete /></template>{{ t('printing.clear') }}</t-button>
+          <div class="zoom inline-flex max-w-full flex-wrap items-center gap-2">
+            <t-button theme="default" variant="outline" :disabled="scale <= 30 || busy" @click="scale -= 10"><template #icon><ZoomOut /></template>{{ t('printing.zoomOut') }}</t-button>
+            <span>{{ scale }}%</span>
+            <t-button theme="default" variant="outline" :disabled="scale >= 180 || busy" @click="scale += 10"><template #icon><ZoomIn /></template>{{ t('printing.zoomIn') }}</t-button>
+          </div>
         </div>
+        <div class="metadata grid min-w-0 gap-3">
+          <label>{{ t('common.name') }} *<t-input v-native-field v-model="form.name" :aria-label="t('common.name')" :maxlength="100" :disabled="busy" /></label>
+          <label>{{ t('common.code') }} *<t-input v-native-field v-model="form.code" :aria-label="t('common.code')" :maxlength="64" :disabled="busy" /></label>
+          <label>{{ t('common.category') }}<t-input v-native-field v-model="form.category" :aria-label="t('common.category')" :maxlength="64" :disabled="busy" /></label>
+          <label>{{ t('common.status') }} *<SysDict v-model="form.status" mode="select" numeric code="common_status" :disabled="busy" /></label>
+          <label>{{ t('insights.paper') }} *
+            <SysDict mode="select" code="print_paper_size" v-model="form.paperSize" :disabled="busy" :aria-label="t('insights.paper')" />
+          </label>
+          <label>{{ t('insights.orientation') }} *
+            <SysDict mode="select" code="print_orientation" v-model="form.orientation" :disabled="busy" :aria-label="t('insights.orientation')" />
+          </label>
+          <label class="binding-field" :title="chosen && sourceLabel(chosen)">{{ t('wave.binding') }}
+            <AdaptiveSelect filterable :disabled="busy" :model-value="bindingKey(form.binding)" :aria-label="t('wave.binding')" @update:model-value="choose">
+              <t-option value="" :label="t('wave.unbound')" />
+              <t-option v-for="source in sources" :key="bindingKey(source)" :value="bindingKey(source)"
+                :label="sourceLabel(source)" />
+            </AdaptiveSelect>
+            <small v-if="chosen" class="wrap-anywhere md:hidden">{{ sourceLabel(chosen) }}</small>
+          </label>
+        </div>
+        <small>{{ t(form.binding?.type === 'oa' ? 'oa.printHint' : 'wave.printData') }} {{ needsSave || dirty ? t('printing.saveFirst') : '' }}</small>
+        <ListQueryError :error="validation || error" />
       </div>
-      <div class="metadata">
-        <label>{{ t('common.name') }} *<el-input v-model="form.name" maxlength="100" :disabled="busy" /></label>
-        <label>{{ t('common.code') }} *<el-input v-model="form.code" maxlength="64" :disabled="busy" /></label>
-        <label>{{ t('common.category') }}<el-input v-model="form.category" maxlength="64" :disabled="busy" /></label>
-        <label>{{ t('common.status') }} *<SysDict v-model="form.status" mode="select" numeric code="common_status" :disabled="busy" /></label>
-        <label>{{ t('insights.paper') }} *
-          <el-select v-model="form.paperSize" :disabled="busy">
-            <el-option v-for="paper in Object.keys(paperSizes)" :key="paper" :value="paper" />
-          </el-select>
-        </label>
-        <label>{{ t('wave.binding') }}
-          <el-select filterable :disabled="busy" :model-value="bindingKey(form.binding)" :aria-label="t('wave.binding')" @update:model-value="choose">
-            <el-option value="" :label="t('wave.unbound')" />
-            <el-option v-for="source in sources" :key="bindingKey(source)" :value="bindingKey(source)"
-              :label="source.reportId ? t('insights.reports')+' · '+source.name+' · '+source.reportId : source.name || source.type!" />
-          </el-select>
-        </label>
-      </div>
-      <small>{{ t(form.binding?.type === 'oa' ? 'oa.printHint' : 'wave.printData') }} {{ needsSave || dirty ? t('printing.saveFirst') : '' }}</small>
-      <ListQueryError :error="validation || error" />
-      <HiprintFrame ref="frame" :layout-json="layout" :limits="limits" :source="chosen" :disabled="busy"
+      <p v-if="!layout" class="rounded-lg bg-surface p-4 text-center text-muted">{{ t('form.required',{label:t(!form.paperSize ? 'insights.paper' : 'insights.orientation')}) }}</p>
+      <HiprintFrame v-else ref="frame" :layout-json="layout" :limits="limits" :source="chosen" :disabled="busy"
         :paper-size="form.paperSize!" :orientation="form.orientation!" :scale="scale/100"
         @ready="onReady" @changed="captureLayout" @escape="close" @error="error=$event" />
     </form>
     <template #footer>
-      <el-button :icon="Close" :disabled="busy" @click="close">{{ t('common.close') }}</el-button>
+      <t-button theme="default" variant="outline" :disabled="busy" @click="close"><template #icon><Close /></template>{{ t('common.close') }}</t-button>
     </template>
     <PrintSnapshot v-if="preview" :row="preview" :history="false" @close="preview=undefined" />
   </PageDialog>
 </template>
 <style scoped>
-.designer { display:grid; grid-template-columns:minmax(0,1fr); gap:10px }
-.metadata { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr)); gap:10px }
-.metadata label { min-width:0; display:grid; gap:5px }
+@media (width > 840px) {
+  .designer { display:flex; flex-direction:column; min-height:0; flex:1 1 auto }
+  .designer-settings { min-height:0; overflow:auto; overscroll-behavior:contain }
+  /* 矮屏先收缩参数区，保留可用画布。常规高度由画布填满其余空间。 */
+  .designer > :deep(.print-frame) { flex:1 0 auto; flex-basis:min(192px,28dvh); min-height:0; height:auto }
+}
+.metadata { grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr)) }
+.metadata .binding-field { grid-column:span 2 }
+.metadata label { min-width:0; display:grid; gap:4px }
 small { color:var(--muted) }
-.print-actions,.zoom { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
-.print-actions .el-button { margin:0; padding-inline:10px }
-@media (max-width:600px) { .metadata { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+.print-actions .t-button { margin:0; padding-inline:12px }
+@media (max-width:600px) { .metadata { grid-template-columns:minmax(0,1fr) } .metadata .binding-field { grid-column:1/-1 } }
 </style>

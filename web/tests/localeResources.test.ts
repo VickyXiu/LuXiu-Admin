@@ -1,6 +1,6 @@
 /** 测试 --> 第三种语言、RTL、回退链与默认文案避免资源不全导致页面不可用。 */
-import { beforeEach, expect, it, vi } from 'vitest'
-import { dictionaryLabel } from '../src/modules/localization/messages'
+import type { LocaleResource } from '../src/modules/localization/localization.api'
+import { beforeEach, expect, expectTypeOf, it, vi } from 'vitest'
 import { dateTime, relativeDate, shortDate, statusLabel } from '../src/utils/displayFormatters'
 import { resolveApiErrorMessage } from '../src/utils/apiClient'
 import { englishFallbacks } from '../src/modules/localization/englishFallbacks'
@@ -58,10 +58,11 @@ it('一次请求使用已合并的回退链和当前语种方向，缺项仍用�
   expect(t('error.EXAMPLE', { target: 'A' }, '记录 {target} 暂不可用')).toBe('记录 A 暂不可用')
 })
 
-it('英文登录资源缺失或照抄中文时补齐本地译文，保留自定义英文及其他回退值', async () => {
-  mocks.resource.mockResolvedValue({ direction: 'LTR', fallbackCode: 'zh-CN', texts: {
+it('英文登录资源按明确继承的键补译，保留自定义译文及业务回退值', async () => {
+  mocks.resource.mockResolvedValue({ direction: 'LTR', fallbackCode: 'zh-CN',
+    fallbackKeys: ['identity.login.enterTenantCode', 'common.cancel', 'billing.label'], texts: {
     'identity.login.tenant': 'Staff portal', 'identity.login.enterTenantCode': '请输入企业编码',
-    'common.cancel': '取消', 'identity.login.submit': ' ', 'billing.label': '本地账单',
+    'common.cancel': '取消', 'billing.label': '本地账单',
   } })
   await activateLocale('en-US')
   expect(mocks.resource.mock.calls).toEqual([['en-US']])
@@ -236,7 +237,7 @@ it('全部业务错误在中文保留具体原因，空白或缺失时用登记�
   expect(v1Errors).toHaveLength(244)
   expect(keys).toHaveLength(281)
   expect(Object.keys(defaultTexts).filter(k => k.startsWith('error.')).sort()).toEqual(keys.sort())
-  mocks.resource.mockResolvedValue({ direction: 'LTR', texts: {} })
+  mocks.resource.mockResolvedValue({ direction: 'LTR', fallbackKeys: [], texts: {} })
   const message = '请给第 3 行指定上级部门 {field}'
   for (const locale of ['zh-CN', 'zh-Hant-TW', 'en-US']) {
     await activateLocale(locale)
@@ -304,7 +305,7 @@ it('仅在无内置语种主请求失败时加载默认包，过期响应不会�
   await Promise.resolve()
   expect(mocks.resource.mock.calls).toEqual([['fr-FR'], ['zh-CN']])
   await activateLocale('en-GB')
-  complete({ direction: 'LTR', texts: { 'common.save': '自定义保存' } })
+  complete({ direction: 'LTR', fallbackKeys: [], texts: { 'common.save': '自定义保存' } })
   await old
   expect(localeState.code).toBe('en-GB')
   expect(t('common.save')).toBe('Save')
@@ -313,27 +314,26 @@ it('仅在无内置语种主请求失败时加载默认包，过期响应不会�
 
 it('五项公告徽章沿用原目录中的中英文', async () => {
   const codes = ['DRAFT', 'SCHEDULED', 'RECONFIRM', 'PUBLISHED', 'WITHDRAWN']
-  mocks.resource.mockResolvedValue({ direction: 'LTR', texts: {} })
+  mocks.resource.mockResolvedValue({ direction: 'LTR', fallbackKeys: [], texts: {} })
   await activateLocale('zh-CN')
   expect(codes.map(statusLabel)).toEqual(['草稿', '已预约', '待确认', '已发布', '已撤回'])
   await activateLocale('en-US')
   expect(codes.map(statusLabel)).toEqual(['Draft', 'Scheduled', 'To confirm', 'Published', 'Withdrawn'])
 })
 
-it('同名中文默认值仅在英文下回退，自定义混排、参数和未知业务键不改写', async () => {
-  mocks.resource.mockResolvedValue({ direction: 'LTR', texts: {
-    'workspace.closeTab': 'Close {title} 工作区', 'common.save': '保存', 'business.row': '来源 English',
-  } })
+it('requires explicit inheritance metadata and never infers it from published text', async () => {
+  expectTypeOf<LocaleResource['fallbackKeys']>().toEqualTypeOf<string[]>()
+  const texts={'common.save':'保存','common.cancel':'取消','billing.label':'账单'}
+  mocks.resource.mockResolvedValueOnce({direction:'LTR',fallbackKeys:['common.cancel'],texts})
   await activateLocale('en-US')
-  expect(t('common.save')).toBe('Save')
-  expect(t('workspace.closeTab', { title: '华东' })).toBe('Close 华东 工作区')
-  expect(t('business.row')).toBe('来源 English')
-  await activateLocale('zh-CN')
   expect(t('common.save')).toBe('保存')
+  expect(t('common.cancel')).toBe('Cancel')
+  expect(t('billing.label')).toBe('账单')
+  expect(texts['common.cancel']).toBe('取消')
 })
 
 it('uses the published tenant label verbatim and exposes the standard OSS translation key', async () => {
-  mocks.resource.mockResolvedValueOnce({ code:'zh-CN', direction:'LTR', texts:{'space.TENANT':'租户'} })
+  mocks.resource.mockResolvedValueOnce({ code:'zh-CN', direction:'LTR', fallbackKeys:[], texts:{'space.TENANT':'租户'} })
   await activateLocale('zh-CN')
   expect(t('space.TENANT')).toBe('租户')
   expect(defaultTexts['storage.provider.OSS']).toBe('阿里云 OSS')
@@ -341,7 +341,7 @@ it('uses the published tenant label verbatim and exposes the standard OSS transl
 })
 
 it('共用状态与列操作响应英文资源更新，业务扩展值不进入界面翻译', async () => {
-  mocks.resource.mockResolvedValue({ direction: 'LTR', texts: {
+  mocks.resource.mockResolvedValue({ direction: 'LTR', fallbackKeys:['status.ENABLED'], texts: {
     'status.ENABLED': '已启用', 'status.DISABLED': 'Unavailable (暂停)', 'status.ORG': 'Do not substitute',
   } })
   await activateLocale('en-US')
@@ -351,65 +351,24 @@ it('共用状态与列操作响应英文资源更新，业务扩展值不进入�
   expect(statusLabel('ORG')).toBe('ORG')
   expect(statusLabel('自定义业务文案')).toBe('自定义业务文案')
   expect(t('table.moveUp', { name: '批次' })).toBe('Move 批次 up')
-  mocks.resource.mockResolvedValue({ direction: 'LTR', texts: {} })
+  mocks.resource.mockResolvedValue({ direction: 'LTR', fallbackKeys: [], texts: {} })
   await activateLocale('zh-CN')
   expect(statusLabel('SUCCESS')).toBe('成功')
 })
 
 it.each([
-  ['zh-CN','员工账号','所属部门','开放API调用记录','导入账号','所属组织 / 岗位','开放 API 调用记录'],
-  ['en-US','employee accounts','Department','Open API calls','Import accounts','Organization / Position','Open API call records'],
-])('replaces only obsolete seeded defaults for %s', async (code, accounts, org, calls, title, column, heading) => {
-  mocks.resource.mockResolvedValueOnce({ code, direction:'LTR', texts:{
-    'imports.employees':accounts, 'accounts.department':org, 'openapi.callRecords.title':calls,
-  } })
+  ['zh-CN','所属部门','街道','日志编号','请检查打印绑定、布局或业务记录编号。'],
+  ['en-US','Department','Township / subdistrict','Log identifier','Check the selected print record.'],
+])('uses published resources and safe same-language errors verbatim for %s', async (code,org,level,log,reason) => {
+  const texts = { 'accounts.department':org, 'regions.4':level, 'audit.logId':log }
+  mocks.resource.mockResolvedValueOnce({code, direction:'LTR', fallbackKeys:[], texts})
   await activateLocale(code)
-  expect(t('imports.title',{kind:t('imports.employees')})).toBe(title)
-  expect(t('accounts.department') + ' / ' + t('space.posName')).toBe(column)
-  expect(t('openapi.callRecords.title')).toBe(heading)
-  localeState.texts['accounts.department'] = 'Custom'
-  expect(t('accounts.department')).toBe('Custom')
+  for (const [key,text] of Object.entries(texts)) expect(t(key)).toBe(text)
+  expect(resolveApiErrorMessage({code:'PRINT_BINDING_INVALID',message:reason},code)).toBe(reason)
 })
 
-it('uses ID labels throughout the Chinese catalog and upgrades old published labels without touching custom text', async () => {
+it('uses ID labels consistently throughout the built-in Chinese catalog', () => {
   expect(Object.values(defaultTexts).filter(text => text.includes('编号'))).toEqual([])
-  const old = {
-    'audit.logId':'日志编号', 'audit.traceId':'链路编号', 'monitor.tenantId':'租户编号', 'wave.operatorId':'操作人编号',
-    'openapi.kid':'公钥编号 kid', 'wave.idEntry':'可输入目标编号后按回车添加', 'wave.secondary':'指定编号使用',
-    'wave.confirmRevoke':'立即吊销密钥 {id}？此操作不可撤销。若为主密钥，需轮换后才能恢复无编号调用。',
-    'file.id':'文件编号', 'monitor.audit':'审计中心', 'navigation.audit':'审计中心',
-    'error.PRINT_BINDING_INVALID':'请检查打印绑定、布局或业务记录编号。',
-  }
-  mocks.resource.mockResolvedValueOnce({code:'zh-CN',direction:'LTR',texts:{...old,'audit.orgId':'自定义组织标识'}})
-  await activateLocale('zh-CN')
-  for (const key of Object.keys(old)) expect(t(key),key).toBe(defaultTexts[key])
-  expect(t('audit.logId')).toBe('日志 ID')
-  expect(t('audit.traceId')).toBe('链路 ID')
-  expect(t('openapi.kid')).toBe('公钥 ID (kid)')
-  expect(t('monitor.audit')).toBe('审计日志')
-  expect(t('audit.orgId')).toBe('自定义组织标识')
-  expect(resolveApiErrorMessage({code:'PRINT_BINDING_INVALID',message:old['error.PRINT_BINDING_INVALID']},'zh-CN'))
-    .toBe('请检查打印绑定、布局或业务记录 ID。')
-  expect(resolveApiErrorMessage({code:'PRINT_BINDING_INVALID',message:'自定义打印提示'},'zh-CN')).toBe('自定义打印提示')
-})
-
-it('updates only obsolete organization and tenant labels in seeded texts and enum options', async () => {
-  mocks.resource.mockResolvedValueOnce({ direction:'LTR', texts:{
-    'facet.dept':'部门', 'facet.allDepartments':'全部部门', 'facet.findDepartment':'查找部门',
-    'permissions.custom':'自定义部门', 'departments.code':'部门编码',
-    'imports.employeeHint':'按登录用户名识别员工。请先导入员工所属部门，再按部门编码填写模板。',
-  } })
-  await activateLocale('zh-CN')
-  expect([t('facet.dept'),t('facet.allDepartments'),t('facet.findDepartment')]).toEqual(['组织架构','全部组织','搜索组织'])
-  expect(t('departments.code')).toBe('组织编码')
-  expect(t('imports.employeeHint')).toContain('账号所属组织，再按组织编码')
-  expect(dictionaryLabel('tenant_type',{value:'1',label:'共享库(Id)'})).toBe('共享库（ID）')
-  expect(dictionaryLabel('tenant_type',{value:2,label:'独立库(Db)'})).toBe('独立库（DB）')
-  expect(dictionaryLabel('data_scope',{value:'5',label:'自定义部门'})).toBe('自定义组织')
-  expect(t('permissions.chooseOrgs')).toBe('选择组织')
-  expect(dictionaryLabel('data_scope',{value:5,label:'指定小组'})).toBe('指定小组')
-  mocks.resource.mockResolvedValueOnce({ direction:'LTR', texts:{'permissions.custom':'Custom departments'} })
-  await activateLocale('en-US')
-  expect(dictionaryLabel('tenant_type',{value:1,label:'Shared database (Id)'})).toBe('Shared DB (ID)')
-  expect(dictionaryLabel('data_scope',{value:5,label:'Custom departments'})).toBe('Custom organizations')
+  expect(defaultTexts['audit.traceId']).toBe('链路 ID')
+  expect(defaultTexts['openapi.kid']).toBe('公钥 ID (kid)')
 })

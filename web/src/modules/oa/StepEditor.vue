@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { readableOaName } from './options'
+import { Button as TButton, Form as TForm, Option as TOption, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
+import { confirmAction } from '../../components/confirmAction'
 import { computed } from 'vue'
-import { ElCollapseTransition, ElButton, ElForm, ElMessage, ElMessageBox, ElOption, ElTag } from 'element-plus'
-import { ArrowDown, ArrowUp, Delete } from '@element-plus/icons-vue'
+import { ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp, DeleteIcon as Delete } from 'tdesign-icons-vue-next'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
 import OfflineIcon from '../menu/OfflineIcon.vue'
-import { t } from '../localization/messages'
+import { useSessionStore } from '../identity/stores/sessionStore'
+import { dictionaryChoices, t } from '../localization/messages'
 import type { BuilderField } from '../devtools/formSchema'
 import { findStep, insertTypes, isGateway, makeNode, walk, type Step } from './flow'
 import { branchKey, type Diagram } from './graph'
@@ -13,6 +16,11 @@ import BranchSettings from './BranchSettings.vue'
 
 const props = defineProps<{ tree:Step[]; fields:BuilderField[]; graph:Diagram; readonly:boolean; current:string; definitionId?:string; custom?:boolean }>()
 const emit = defineEmits<{ select:[key:string] }>()
+const session = useSessionStore()
+const insertions = computed(() => dictionaryChoices(session.dicts.oa_node_type).flatMap(item => {
+  const type = insertTypes.find(value => value === item.value)
+  return type ? [{type, label:item.label}] : []
+}))
 const card = computed(() => props.graph.nodes.find(c=>c.key===props.current))
 const spot = computed(() => findStep(props.tree,card.value?.parent ?? props.current))
 const step = computed(() => spot.value?.step)
@@ -29,7 +37,7 @@ function insert(type:typeof insertTypes[number]) {
   if (!canAdd.value || !here) return
   const depth = here.depth + Number(lane.value!=null)
   if ([...walk(props.tree)].length>=150 || depth>6 || depth>=6 && ['PARALLEL','CONDITION','INCLUSIVE'].includes(type)) {
-    ElMessage.warning(t('oa.stepLimit'))
+    MessagePlugin.warning(t('oa.stepLimit'))
     return
   }
   const node = makeNode(type,props.tree)
@@ -52,7 +60,7 @@ async function remove() {
   const here = spot.value
   if (!movable.value || props.readonly || !here) return
   try {
-    await ElMessageBox.confirm(t('oa.removeNode',{name:here.step.name || t('oa.node.'+here.step.type)}),t('form.confirm'),{type:'warning'})
+    await confirmAction(t('oa.removeNode',{name:here.step.name || t('oa.node.'+here.step.type, {}, '—')}),t('form.confirm'),t('form.confirm'))
   } catch { return }
   here.siblings.splice(here.index,1)
   if (here.siblings.length) emit('select',here.siblings[Math.max(0,here.index-1)].key)
@@ -60,33 +68,33 @@ async function remove() {
 }
 </script>
 <template>
-  <div class="step-editor">
+  <div class="step-editor min-w-0">
     <AdaptiveSelect :model-value="current" filterable :aria-label="t('oa.stepList')" @update:model-value="emit('select',$event)">
-      <el-option v-for="node in graph.nodes" :key="node.key" :value="node.key"
-        :label="node.parent ? [findStep(tree,node.parent)?.step.name,node.name].filter(Boolean).join(' · ') :
-          [t('oa.node.'+node.type),node.name].filter((text,i,all)=>text && all.indexOf(text)===i).join(' · ')" />
+      <t-option v-for="node in graph.nodes" :key="node.key" :value="node.key"
+        :label="node.parent ? [readableOaName(node.parent,findStep(tree,node.parent)?.step.name),node.name].filter(Boolean).join(' · ') :
+          [t('oa.node.'+node.type, {}, '—'),readableOaName(node.key,node.name)].filter((text,i,all)=>text && all.indexOf(text)===i).join(' · ')" />
     </AdaptiveSelect>
     <template v-if="step">
-      <div class="step-header">
-        <el-tag>{{ t('oa.node.'+step.type) }}</el-tag>
-        <div v-if="movable && !readonly" class="step-changes">
-          <el-button :icon="ArrowUp" text :disabled="!mayMove(-1)" @click="move(-1)">{{ t('common.moveUp') }}</el-button>
-          <el-button :icon="ArrowDown" text :disabled="!mayMove(1)" @click="move(1)">{{ t('common.moveDown') }}</el-button>
-          <el-button :icon="Delete" text type="danger" @click="remove">{{ t('common.delete') }}</el-button>
+      <div class="step-header my-3 flex flex-wrap items-center gap-1">
+        <t-tag>{{ t('oa.node.'+step.type, {}, '—') }}</t-tag>
+        <div v-if="movable && !readonly" class="step-changes ms-auto flex flex-wrap items-center gap-1">
+          <t-button theme="default" variant="text" :disabled="!mayMove(-1)" @click="move(-1)"><template #icon><ArrowUp /></template>{{ t('common.moveUp') }}</t-button>
+          <t-button theme="default" variant="text" :disabled="!mayMove(1)" @click="move(1)"><template #icon><ArrowDown /></template>{{ t('common.moveDown') }}</t-button>
+          <t-button theme="danger" variant="text" @click="remove"><template #icon><Delete /></template>{{ t('common.delete') }}</t-button>
         </div>
       </div>
-      <el-collapse-transition>
-        <div v-if="canAdd" class="insert">
+      <Transition name="form-feedback">
+        <div v-if="canAdd" class="insert mb-4 grid grid-cols-2 gap-2 rounded-lg p-3">
           <strong>{{ lane != null ? t('oa.addToLane') : t(step.type==='END' ? 'oa.addStepBefore' : 'oa.addStepAfter',
-            {name:step.name || t('oa.node.'+step.type)}) }}</strong>
-          <el-button v-for="type in insertTypes" :key="type" :data-insert="type" @click="insert(type)">
-            <template #icon><OfflineIcon :name="glyph[type]" /></template>{{ t('oa.node.'+type) }}
-          </el-button>
+            {name:step.name || t('oa.node.'+step.type, {}, '—')}) }}</strong>
+          <t-button theme="default" variant="outline" v-for="{type,label} in insertions" :key="type" :data-insert="type" @click="insert(type)">
+            <template #icon><OfflineIcon :name="glyph[type]" /></template>{{ label }}
+          </t-button>
         </div>
-      </el-collapse-transition>
-      <el-form v-if="lane==null" :key="current" :disabled="readonly" label-position="top" @submit.prevent>
+      </Transition>
+      <t-form v-if="lane==null" :key="current" :disabled="readonly" label-align="top">
         <StepSettings :step="step" :tree="tree" :fields="fields" :readonly="readonly" :custom="custom" :definition-id="definitionId" />
-      </el-form>
+      </t-form>
       <BranchSettings v-if="isGateway(step)" :key="current" :step="step" :fields="fields"
         :readonly="readonly" :index="lane" @select="selectLane" />
     </template>
@@ -94,11 +102,9 @@ async function remove() {
   </div>
 </template>
 <style scoped>
-.step-header { display:flex; gap:4px; align-items:center; flex-wrap:wrap; margin:12px 0 }
-.step-changes { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-inline-start:auto }
-.step-header .el-button { margin:0; padding-inline:5px }
-.insert { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:10px; background:var(--el-fill-color-lighter); border-radius:10px; gap:6px; margin-bottom:14px }
+.step-header .t-button { margin:0; padding-inline:4px }
+.insert { background:var(--td-bg-color-secondarycontainer) }
 .insert strong { grid-column:1/-1; font-size:13px; font-weight:500; line-height:1.5; overflow-wrap:anywhere }
-.insert .el-button { white-space:normal; height:auto; min-height:var(--el-component-size); padding:7px 4px; line-height:1.3; margin:0 }
-.insert :deep(.el-button span) { overflow-wrap:anywhere }
+.insert .t-button { white-space:normal; height:auto; min-height:var(--td-comp-size-m); padding:8px 4px; line-height:1.3; margin:0 }
+.insert :deep(.t-button span) { overflow-wrap:anywhere }
 </style>

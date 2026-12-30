@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { Button as TButton } from 'tdesign-vue-next'
 import { ref } from 'vue'
-import { ElButton } from 'element-plus'
-import { Close, Printer } from '@element-plus/icons-vue'
+import { CloseIcon as Close, PrintIcon as Printer } from 'tdesign-icons-vue-next'
 import type { PrintRender } from '../../types/v1.generated'
 import { PageDialog } from '../../components/PageOverlays'
 import ListQueryError from '../../components/ListQueryError.vue'
@@ -27,7 +27,7 @@ async function prepare() {
 void prepare()
 </script>
 <template>
-  <PageDialog :model-value="true" append-to-body :title="t('oa.print')" width="min(900px,95vw)" @close="$emit('close')">
+  <PageDialog :model-value="true" :title="t('oa.print')" width="min(900px,95vw)" @close="$emit('close')">
     <ListQueryError :error="error || renderError" retryable @retry="prepare" />
     <p v-if="loading">{{ t('common.loading') }}</p>
     <HiprintFrame v-else-if="!error && !renderError && data?.layoutJson && data.printData"
@@ -35,8 +35,8 @@ void prepare()
       :paper-size="data.paperSize || undefined" :orientation="data.orientation || undefined"
       @ready="ready=true" @error="renderError=$event" />
     <template #footer>
-      <el-button :icon="Close" @click="$emit('close')">{{ t('common.close') }}</el-button>
-      <el-button type="primary" :disabled="!ready || !!renderError" :icon="Printer" @click="output?.print()">{{ t('printing.print') }}</el-button>
+      <t-button theme="default" variant="outline" @click="$emit('close')"><template #icon><Close /></template>{{ t('common.close') }}</t-button>
+      <t-button theme="primary" :disabled="!ready || !!renderError" @click="output?.print()"><template #icon><Printer /></template>{{ t('printing.print') }}</t-button>
     </template>
   </PageDialog>
 </template>

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { Avatar as TAvatar } from 'tdesign-vue-next'
 import { readApiConfiguration, request, type Realm } from '../utils/apiClient'
 
 const props = defineProps<{ realm?: Realm; unified?: boolean; name?: string; url?: string | null; preview?: File | null }>()
-const failed = ref(false)
 const local = ref('')
 watch(() => props.preview, (file, _, cleanup) => {
   const url = file ? URL.createObjectURL(file) : ''
@@ -32,20 +32,17 @@ const src = computed(() => {
   if (!props.url || /^\/api\/(platform|tenant)\/users\/[\w-]+\/avatar(?:\?v=[\w-]+)?$/.exec(props.url)?.[1] !== scope) return ''
   return (readApiConfiguration().endpoint || '/api') + props.url.slice(4)
 })
-watch(src, () => { failed.value = false })
 </script>
 
 <template>
-  <span class="avatar" aria-hidden="true">
-    <img v-if="src && !failed" :key="src" :src="src" alt="" referrerpolicy="no-referrer" @error="failed = true" />
-    <template v-else>{{ Array.from(name?.trim() || '')[0] }}</template>
-  </span>
+  <t-avatar class="avatar shrink-0" :image="src" :image-props="{ fit: 'cover', referrerpolicy: 'no-referrer' }"
+    hide-on-load-failed alt="" aria-hidden="true">
+    {{ Array.from(name?.trim() || '')[0] }}
+  </t-avatar>
 </template>
 
 <style scoped>
-.avatar { position: relative; }
-.avatar img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
-</style>
-<style scoped>
-.employee-avatar { display:grid; place-items:center; flex:none; inline-size:30px; block-size:30px; border-radius:50%; background:var(--tint); color:var(--ink) }
+.avatar { height:auto; aspect-ratio:1 }
+.avatar :deep(.t-image__wrapper) { width:100%; height:100% }
+.employee-avatar { width:32px; background:var(--tint); color:var(--ink) }
 </style>

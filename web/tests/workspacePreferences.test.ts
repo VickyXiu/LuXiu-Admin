@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { createApp, effectScope, reactive } from 'vue'
 import { routeLocationKey } from 'vue-router'
 import { mount } from '@vue/test-utils'
-import { Grid } from '@element-plus/icons-vue'
+import { ViewModuleIcon as Grid } from 'tdesign-icons-vue-next'
 import WorkspaceSidebar from '../src/layout/WorkspaceSidebar.vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWorkspaceOptions } from '../src/layout/useWorkspaceOptions'
@@ -16,7 +16,7 @@ it('isolates columns by route even for a shared endpoint and keeps them on reloa
   useSessionStore(pinia).current = { userId:'4', tenant:{id:'20'} } as Identity
   const scope = effectScope()
   const read = (api = '/audit/logs') => scope.run(() => app.runWithContext(
-    () => useTableTools(null, api, { name:'common.name', status:'common.status', code:'common.code' })))!
+    () => useTableTools(api, { name:'common.name', status:'common.status', code:'common.code' })))!
   try {
     const a = read()
     a.move('code', -1)
@@ -45,14 +45,14 @@ it('restores rail, order and visibility only for the same account, tenant and ta
   const session = useSessionStore()
   const who = (userId:string, id:string) => { session.current = {userId,tenant:{id}} as Identity }
   const columns = {code:'common.code',name:'common.name',status:'common.status'}
-  const tools = scope.run(() => useTableTools(null,'/roles',columns))!
+  const tools = scope.run(() => useTableTools('/roles',columns))!
   const workspace = useWorkspaceOptions()
   who('1','23')
   workspace.update({sidebarCollapsed:true})
   tools.move('name',-1)
   tools.toggle('status', false)
   expect(tools.visibleIds).toEqual(['name','code'])
-  expect(scope.run(() => useTableTools(null,'/users',columns))!.visibleIds).toEqual(Object.keys(columns))
+  expect(scope.run(() => useTableTools('/users',columns))!.visibleIds).toEqual(Object.keys(columns))
   who('1','24')
   expect(workspace.preferences.sidebarCollapsed).toBe(false)
   expect(tools.visibleIds).toEqual(Object.keys(columns))

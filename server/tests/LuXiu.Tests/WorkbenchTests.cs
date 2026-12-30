@@ -60,6 +60,8 @@ public partial class ApiTests
         await Login();
         var tenantId = Id(await CreateTenant(2, host.Password));
         Token(await Call("auth/login", new { tenantId, account = "owner", password = host.Password }));
+        await ConfigureInbox("NOTICE_PUBLISH");
+        await ConfigureInbox("NOTICE_RECEIPT");
         var row = await Call("notices", new { noticeType = "ADMIN", priority = "NORMAL", audienceType = "ALL", title = "Policy", content = "Content" }, 201);
         var path = "notices/" + Id(row);
         var when = DateTimeOffset.UtcNow.AddHours(1);
@@ -107,6 +109,7 @@ public partial class ApiTests
         await Login();
         var tenantId = Id(await CreateTenant(1, host.Password));
         Token(await Call("auth/login", new { tenantId, account = "owner", password = host.Password }));
+        await ConfigureInbox("NOTICE_APPROVAL");
         JsonNode? last = null;
         await OverridePolicy("notice.publish_mode", "APPROVAL");
         for (int i = 0; i < 10; i++)

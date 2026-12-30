@@ -8,10 +8,8 @@ internal static class LogTenantNames
     {
         logs ??= [];
         if (tasks.Count == 0 && logs.Count == 0) return;
-        var ids = tasks.Select(t => t.TenantId).Concat(logs.Select(l => l.TenantId))
-            .Concat(exportTargets ?? []).Distinct().ToArray();
-        var names = main.Rows<Tenant>().Where(t => ids.Contains(t.Id))
-            .Select(t => new { t.Id, t.Name }).ToList().ToDictionary(t => t.Id, t => t.Name);
+        var names = TenantService.Names(main, tasks.Select(t => t.TenantId).Concat(logs.Select(l => l.TenantId))
+            .Concat(exportTargets ?? []));
         foreach (var task in tasks) task.TenantName = names.GetValueOrDefault(task.TenantId);
         foreach (var log in logs)
         {

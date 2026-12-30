@@ -1,8 +1,9 @@
+import { openPopup } from './controlQueries'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, nextTick } from 'vue'
-import { ElButton, ElForm, ElInputNumber, ElMessage, ElSelect } from 'element-plus'
+import { Button as TButton, Form as TForm, InputNumber as TInputNumber, MessagePlugin, Select as TSelect } from 'tdesign-vue-next'
 import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
 import { t } from '../src/modules/localization/messages'
 import { resetQueries } from '../src/utils/queryClient'
@@ -19,12 +20,12 @@ const api=vi.mocked(request)
 const code='oa_process_category'
 const type={code,id:'885239092219973',name:'Approval categories',isTenant:'Y',status:1}
 const global={stubs:{PageDialog:{template:'<section role="dialog"><slot/><slot name="footer"/></section>'}}}
-const opts={mode:'select' as const,code,teleported:false}
+const opts={mode:'select' as const,code}
 const catalog=(row=type)=>({items:[{...row,code:'other_'+code,id:'100'},row],total:2})
 const initial={value:'0',label:'One',status:1}
 const statuses=[{value:'1',label:'On',isEnum:true},{value:'2',label:'Off',isEnum:true}]
 const yesNo=[{value:'1',label:'Yes'},{value:'2',label:'No'}]
-const host=defineComponent({components:{SysDict,ElForm},template:'<el-form disabled><SysDict mode="select" code="oa_process_category" /></el-form>'})
+const host=defineComponent({components:{SysDict,TForm},template:'<t-form disabled><SysDict mode="select" code="oa_process_category" /></t-form>'})
 
 enableAutoUnmount(afterEach)
 beforeEach(()=>{
@@ -34,13 +35,15 @@ beforeEach(()=>{
   session.current={userId:'82',tenant:{id:'19',isPlatform:false},permissions:['dict.manage']} as Identity
   session.dicts={common_status:statuses,yes_no:yesNo,[code]:[initial]}
   api.mockReset()
-  vi.spyOn(ElMessage,'success').mockImplementation(()=>({close:vi.fn()}))
-  vi.spyOn(ElMessage,'warning').mockImplementation(()=>({close:vi.fn()}))
+  vi.spyOn(MessagePlugin,'success').mockImplementation(async ()=>({close:vi.fn()}))
+  vi.spyOn(MessagePlugin,'warning').mockImplementation(async ()=>({close:vi.fn()}))
 })
 afterEach(()=>vi.restoreAllMocks())
 
 async function show(view:ReturnType<typeof mount>){
-  view.getComponent(ElSelect).vm.$emit('visible-change',true)
+  const select = view.getComponent(TSelect)
+  if (select.props('disabled')) await select.get('input').trigger('click')
+  else await openPopup(select.get('input'), () => !!select.props('popupVisible'))
   await flushPromises()
 }
 
@@ -49,23 +52,23 @@ it('does not load or show maintenance in custom, enum, disabled, system-only and
   for (const extra of [{options:[]},{disabled:true},{code:'common_status'}]) {
     const view=mount(SysDict,{props:{...opts,...extra}})
     await show(view)
-    expect(view.find('.dict-quick-actions').exists()).toBe(false)
+    expect(view.findAllComponents(TButton).some(item=>item.text()===t('dictionary.addOption'))).toBe(false)
   }
   const inherited=mount(host)
   await show(inherited)
-  expect(inherited.find('.dict-quick-actions').exists()).toBe(false)
+  expect(inherited.findAllComponents(TButton).some(item=>item.text()===t('dictionary.addOption'))).toBe(false)
   const restricted=mount(SysDict,{props:opts})
   for (const item of [{...initial,source:'ENUM' as const},{...initial,isTenant:'N'}]){
     session.dicts={[code]:[item]}
     await nextTick()
     await show(restricted)
-    expect(restricted.find('.dict-quick-actions').exists()).toBe(false)
+    expect(restricted.findAllComponents(TButton).some(item=>item.text()===t('dictionary.addOption'))).toBe(false)
   }
   session.current={...session.current!,permissions:['dict.view']}
   session.dicts={[code]:[]}
   await nextTick()
   await show(restricted)
-  expect(restricted.find('.dict-quick-actions').exists()).toBe(false)
+  expect(restricted.findAllComponents(TButton).some(item=>item.text()===t('dictionary.addOption'))).toBe(false)
   expect(api).not.toHaveBeenCalled()
 })
 it.each([{isEnum:true},{isTenant:'N'},{status:2},{code:'unrelated'}])('checks authoritative metadata for empty dictionaries (%o)',async change=>{
@@ -73,7 +76,7 @@ it.each([{isEnum:true},{isTenant:'N'},{status:2},{code:'unrelated'}])('checks au
   api.mockResolvedValue(catalog({...type,...change}))
   const view=mount(SysDict,{props:opts})
   await show(view)
-  expect(view.find('.dict-quick-actions').exists()).toBe(false)
+  expect(view.findAllComponents(TButton).some(item=>item.text()===t('dictionary.addOption'))).toBe(false)
 })
 it('offers both actions when the list is empty and links to the exact type in an isolated tab',async()=>{
   useSessionStore().dicts={[code]:[]}
@@ -82,15 +85,15 @@ it('offers both actions when the list is empty and links to the exact type in an
   expect(api).not.toHaveBeenCalled()
   await show(view)
   expect(api).toHaveBeenCalledWith('/dict-types',expect.objectContaining({query:{keyword:code,page:1,pageSize:100,status:1}}))
-  const link=view.get('.dict-quick-actions a')
+  const link=view.findAllComponents(TButton).find(item=>item.text()===t('dictionary.manageAll'))!
   expect(link.attributes()).toMatchObject({href:'/dicts?dictTypeId='+type.id,target:'_blank',rel:'noopener noreferrer'})
   expect(link.text()).toBe(t('dictionary.manageAll'))
-  await view.get('.dict-quick-actions button').trigger('click')
+  await view.findAllComponents(TButton).find(item=>item.text()===t('dictionary.addOption'))!.trigger('click')
   await vi.waitFor(()=>expect(view.findComponent(DictOptionDialog).exists()).toBe(true))
   expect(view.text()).toContain(type.name)
-  expect(view.text()).toContain(code)
+  expect(view.text()).not.toContain(code)
   await view.setProps({disabled:true})
-  expect(view.find('.dict-quick-actions').exists()).toBe(false)
+  expect(view.findAllComponents(TButton).some(item=>item.text()===t('dictionary.addOption'))).toBe(false)
   expect(view.findComponent(DictOptionDialog).exists()).toBe(false)
 })
 
@@ -102,14 +105,14 @@ it.each([false,true])('validates required values, persists the correct owner and
   api.mockImplementation(async path=>path==='/dict-types'?catalog():path==='/dicts/all'?{...session.dicts,[code]:[initial,result]}:result)
   const view=mount(SysDict,{global,props:{...opts,multiple,numeric:multiple,modelValue:multiple?[0]:'0'}})
   await show(view)
-  await view.get('.dict-quick-actions button').trigger('click')
+  await view.findAllComponents(TButton).find(item=>item.text()===t('dictionary.addOption'))!.trigger('click')
   await vi.waitFor(()=>expect(view.findComponent(DictOptionDialog).exists()).toBe(true))
   const modal=view.getComponent(DictOptionDialog)
-  const submit=()=>modal.findAllComponents(ElButton).find(b=>b.text()===t('common.save'))!.trigger('click')
+  const submit=()=>modal.findAllComponents(TButton).find(b=>b.text()===t('common.save'))!.trigger('click')
   await submit()
   await flushPromises()
   expect(api).toHaveBeenCalledTimes(1)
-  expect(modal.getComponent(ElInputNumber).props('modelValue')).toBeUndefined()
+  expect(modal.getComponent(TInputNumber).props('modelValue')).toBeUndefined()
   expect(modal.getComponent(BinaryChoice).props('modelValue')).toBeUndefined()
   expect(modal.getComponent(SysDict).props('modelValue')).toBeUndefined()
   const input=(key:string)=>modal.get('input[aria-label="'+t(key)+'"]')
@@ -117,7 +120,7 @@ it.each([false,true])('validates required values, persists the correct owner and
   expect((input('space.ownerScope').element as HTMLInputElement).value).toBe(t(isPlatform?'space.SYSTEM':'space.TENANT'))
   await input('space.label').setValue(' Travel ')
   await input('dictionary.stored').setValue(multiple?'invalid':result.value)
-  modal.getComponent(ElInputNumber).vm.$emit('update:modelValue',0)
+  modal.getComponent(TInputNumber).vm.$emit('update:modelValue',0)
   modal.getComponent(BinaryChoice).vm.$emit('update:modelValue',false)
   modal.getComponent(SysDict).vm.$emit('update:modelValue',1)
   await nextTick()
@@ -136,7 +139,7 @@ it.each([false,true])('validates required values, persists the correct owner and
   expect(view.emitted('change')).toEqual([[multiple?[0,7]:'TRAVEL']])
   expect(view.emitted('update:modelValue')).toEqual(view.emitted('change'))
   expect(view.findComponent(DictOptionDialog).exists()).toBe(false)
-  expect(ElMessage.success).toHaveBeenCalledOnce()
+  expect(MessagePlugin.success).toHaveBeenCalledOnce()
 })
 it('applies explicit dictionary defaults and retries failed reloads without a second POST',async()=>{
   const session=useSessionStore()
@@ -145,13 +148,13 @@ it('applies explicit dictionary defaults and retries failed reloads without a se
   const view=mount(DictOptionDialog,{global,props:{dictionary:type,numeric:false}})
   await view.get('input[aria-label="'+t('space.label')+'"]').setValue('Item')
   await view.get('input[aria-label="'+t('dictionary.stored')+'"]').setValue('ITEM')
-  view.getComponent(ElInputNumber).vm.$emit('update:modelValue',1)
+  view.getComponent(TInputNumber).vm.$emit('update:modelValue',1)
   await view.get('form').trigger('submit')
   await flushPromises()
   expect(api.mock.calls[0][1]?.body).toMatchObject({isDefault:false,status:1})
   expect(view.text()).toContain(t('dictionary.refreshFailed'))
   expect(view.emitted('saved')).toBeUndefined()
-  await view.findAllComponents(ElButton).find(b=>b.text()===t('common.retry'))!.trigger('click')
+  await view.findAllComponents(TButton).find(b=>b.text()===t('common.retry'))!.trigger('click')
   await flushPromises()
   expect(api.mock.calls.map(([url])=>url)).toEqual(['/dict-items','/dicts/all','/dicts/all'])
   expect(view.emitted('saved')).toEqual([['ITEM']])

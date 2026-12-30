@@ -12,21 +12,25 @@ public sealed class Notices(Access access, DictionaryService dictionaries, TimeP
     /// <summary>查询受众选项。</summary>
     public AudienceOptions Options() => Audience.Options();
 
+    // 管理列表和打印记录选择必须按相同的组织及本人范围过滤，再执行分页。
+    internal ISugarQueryable<Notice> ManagedRows()
+    {
+        var rows = Store.Rows<Notice>();
+        if (access.VisibleOrgs("notice.view") is not { } range) return rows;
+        var orgs = range.ToArray();
+        var owner = access.IncludesSelf("notice.view") ? access.User.Id : -1;
+        return rows.Where(n => orgs.Contains(n.OrgId) || n.CreatedBy == owner);
+    }
+
     /// <summary>按管理或个人视角查询公告。</summary>
     public Page<Notice> List(Query query, bool mine, string? status, string? noticeType, string? priority)
     {
         var text = query.Text;
-        var rows = Store.Rows<Notice>().WhereIF(mine, n => n.Status == "PUBLISHED")
+        var rows = (mine ? Store.Rows<Notice>().Where(n => n.Status == "PUBLISHED") : ManagedRows())
             .WhereIF(!string.IsNullOrEmpty(status), n => n.Status == status)
             .WhereIF(!string.IsNullOrEmpty(noticeType), n => n.NoticeType == noticeType)
             .WhereIF(!string.IsNullOrEmpty(priority), n => n.Priority == priority)
             .WhereIF(text != "", n => n.Title.Contains(text) || n.Content.Contains(text));
-        if (!mine && access.VisibleOrgs("notice.view") is { } range)
-        {
-            var orgs = range.ToArray();
-            var owner = access.IncludesSelf("notice.view") ? access.User.Id : -1;
-            rows = rows.Where(n => orgs.Contains(n.OrgId) || n.CreatedBy == owner);
-        }
         query.SortOrder ??= "desc";
         if (mine)
         {

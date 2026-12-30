@@ -51,8 +51,10 @@ public sealed partial class DevelopmentTools(Database db, ISchemaPlan plan, ICon
         _ => "string"
     }) + (c.IsNullable ? "?" : "");
 
-    /// <summary>按列配置生成后端与前端代码预览。</summary>
-    private CodePreview BasePreview(CodegenInput input)
+    private sealed record GeneratorSource(CodeFile Model, CodeFile Service, CodeFile Controller, PageField[] Fields);
+
+    /// <summary>按物理列校验映射，共用同一份后端模型和可见字段配置。</summary>
+    private GeneratorSource PrepareSource(CodegenInput input)
     {
         var table = Tables(Required(input.TableName, 128)).SingleOrDefault(t => t.TableName == input.TableName)
             ?? throw new Fault(ErrorCodes.CodegenTableInvalid);
@@ -122,34 +124,16 @@ public sealed partial class DevelopmentTools(Database db, ISchemaPlan plan, ICon
                 public Result<Page<@{{entity}}>> List([FromQuery] Query query) => Send(service.List(query));
             }
             """;
-        var config = input.Columns.Where(c => !hiddenColumns.Contains(c.ColumnName))
-            .Select(c => new { prop = JsonNamingPolicy.CamelCase.ConvertName(c.PropertyName),
-                c.ControlType, c.QueryType, c.InList, inForm = Present(c.InForm) && c.ColumnName != "tenant_id" &&
-                    !table.Columns.Any(m => m.ColumnName == c.ColumnName && m.IsPrimaryKey) });
-        var vue = $$"""
-            <script setup lang="ts">
-            import { reactive } from 'vue'
-            defineProps<{ rows: Record<string, unknown>[] }>()
-            const controls: Record<string, string> = {
-              Input: 'el-input', InputNumber: 'el-input-number', DictSelector: 'el-select', TreeSelector: 'el-tree-select',
-              DatePicker: 'el-date-picker', TextArea: 'el-input', Switch: 'el-switch', Upload: 'el-upload', Editor: 'el-input'
-            }
-            const fields: { prop: string; controlType: string; queryType: string; inList: boolean; inForm: boolean }[] = {{JsonSerializer.Serialize(config, JsonSerializerOptions.Web)}}
-            const draft = reactive<Record<string, string>>({})
-            </script>
-            <template>
-              <el-table :data="rows">
-                <el-table-column v-for="f in fields.filter(x => x.inList)" :key="f.prop" :prop="f.prop" :label="f.prop" />
-              </el-table>
-              <el-form :model="draft">
-                <el-form-item v-for="f in fields.filter(x => x.inForm)" :key="f.prop" :label="f.prop">
-                  <component :is="controls[f.controlType]" v-model="draft[f.prop]"
-                    :type="['TextArea', 'Editor'].includes(f.controlType) ? 'textarea' : undefined" />
-                </el-form-item>
-              </el-form>
-            </template>
-            """;
-        return new([new(path + ".cs", "csharp", model), new(path + "Service.cs", "csharp", service),
-            new(path + "Controller.cs", "csharp", controller), new($"web/src/modules/{module}/{entity}Page.vue", "vue", vue)]);
+        var pageFields = input.Columns.Where(c => !hiddenColumns.Contains(c.ColumnName) && !Reserved(c.ColumnName))
+            .Select(c =>
+            {
+                var column = table.Columns.Single(m => m.ColumnName == c.ColumnName);
+                var label = string.IsNullOrWhiteSpace(column.ColumnComment) ? c.PropertyName : column.ColumnComment.TrimEnd('。');
+                return new PageField(JsonNamingPolicy.CamelCase.ConvertName(c.PropertyName), label, c.ControlType,
+                    c.QueryType, Present(c.InList) && !column.IsPrimaryKey, Present(c.InForm) && !column.IsPrimaryKey,
+                    c.ColumnName.EndsWith("_id", StringComparison.OrdinalIgnoreCase));
+            }).ToArray();
+        return new(new(path + ".cs", "csharp", model), new(path + "Service.cs", "csharp", service),
+            new(path + "Controller.cs", "csharp", controller), pageFields);
     }
 }

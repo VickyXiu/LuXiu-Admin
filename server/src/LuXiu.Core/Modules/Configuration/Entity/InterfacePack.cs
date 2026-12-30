@@ -14,4 +14,8 @@ public sealed class InterfacePack : EntityBaseTenant
     /// <summary>线上快照。</summary>
     [SugarColumn(ColumnName = "published", ColumnDataType = "longtext")]
     public string Published { get; set; } = "{}";
+    /// <summary>上次已合并的内置词条，仅用于升级时识别管理员改动。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    [SugarColumn(ColumnName = "seed_snapshot", ColumnDataType = "longtext", IsNullable = true)]
+    public string? SeedSnapshot { get; set; }
 }

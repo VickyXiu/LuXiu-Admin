@@ -1,7 +1,5 @@
 import type { Plugin } from 'vite'
-import { h } from 'vue'
-import { renderToString } from 'vue/server-renderer'
-import { Icon, type IconifyJSON } from '@iconify/vue/offline'
+import type { IconifyJSON } from '@iconify/vue/offline'
 import { icons as remix } from '@iconify-json/ri'
 import { icons as tdesign } from '@iconify-json/tdesign'
 import { icons as iconPark } from '@iconify-json/icon-park-outline'
@@ -15,11 +13,14 @@ function pick(set: IconifyJSON, name: string) {
 }
 
 const icons = {
-  // 工作台只提取首屏用到的图标，避免加载整个 Remix 图标包。
+  // 工作台、菜单类型和编辑工具栏按名称内联，避免为常用图标加载整个 Remix 图标包。
   ...Object.fromEntries([
     'building-2-line', 'team-line', 'user-follow-line', 'shield-user-line', 'briefcase-4-line', 'computer-line',
     'survey-line', 'send-plane-line', 'checkbox-circle-line', 'time-line', 'alarm-warning-line',
-    'task-line', 'arrow-go-back-line',
+    'task-line', 'arrow-go-back-line', 'arrow-go-forward-line',
+    'folder-3-line', 'window-line', 'bar-chart-box-line', 'external-link-line', 'equalizer-line',
+    'bold', 'italic', 'underline', 'strikethrough', 'h-2', 'h-3', 'list-unordered', 'list-ordered',
+    'double-quotes-l', 'code-block', 'link', 'align-left', 'align-center', 'align-right', 'format-clear',
     'mail-unread-line', 'file-chart-line', 'arrow-right-up-line', 'vip-diamond-line',
   ].map(name => ['ri:' + name, pick(remix, name)])),
   'ri:global-line': pick(remix, 'global-line'),
@@ -34,23 +35,9 @@ const icons = {
   'simple-icons:openid': pick(simple, 'openid'),
 }
 
-const masks = ['check-line','close-line','edit-line','delete-bin-line','shut-down-line','send-plane-fill']
-const stylesheet = 'virtual:message-box-icons.css'
-
 export function shellIcons(): Plugin {
   return {
     name: 'luxiu-shell-icons',
     config: () => ({ define: { __SHELL_ICONS__: JSON.stringify(icons) } }),
-    resolveId(id) {
-      if (id === stylesheet) return '\0' + id
-    },
-    async load(id) {
-      if (id !== '\0' + stylesheet) return
-      const declarations = await Promise.all(masks.map(async name => {
-        const svg = await renderToString(h(Icon, { icon: pick(remix, name) }))
-        return '--ri-' + name + ':url("data:image/svg+xml,' + encodeURIComponent(svg) + '");'
-      }))
-      return '.el-message-box__btns {' + declarations.join('') + '}'
-    },
   }
 }

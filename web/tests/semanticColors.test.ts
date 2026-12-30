@@ -1,9 +1,14 @@
+import { compileStyle, parse } from 'vue/compiler-sfc'
 import { palette } from '../src/appearance/palette'
-import { LOGIN_THEMES, type LoginMode } from '../src/appearance/preferences'
+import { LOGIN_THEMES } from '../src/appearance/preferences'
 import source from '../src/assets/styles/palettes.css?raw'
+import workbench from '../src/modules/directory/HomePage.vue?raw'
 import { describe, expect, it } from 'vitest'
 
-const palettes = [...source.matchAll(/:root\[data-theme="(\w+)"\]\[data-mode="(\w+)"\]\s*\{([^}]+)\}/g)]
+const overrides = [...source.matchAll(/:root\[data-theme="(\w+)"\]\[data-mode="(\w+)"\]\s*\{([^}]+)\}/g)]
+const palettes = LOGIN_THEMES.flatMap(theme => (['light', 'dark'] as const).map(mode => ({
+  theme, mode, css: overrides.find(([, key, kind]) => key === theme && kind === mode)?.[3] ?? '',
+})))
 const colors = (css: string) => Object.fromEntries(
   [...css.matchAll(/--lx-([\w-]+):\s*#([0-9a-f]{6});/g)].map(([, key, value]) => [
     key, value.match(/../g)!.map(channel => parseInt(channel, 16)),
@@ -28,21 +33,22 @@ function contrast(fg: number[], bg: number[]) {
   return Math.max(x, y) / Math.min(x, y)
 }
 
-describe('平台概览和企业工作台共用横幅', () => {
-  const soft = new Map([...source.matchAll(/:root\[data-theme="(\w+)"\]\[data-mode="light"\] \.panorama\s*\{([^}]+)\}/g)]
-    .map(([, theme, css]) => [theme, css]))
-  it('七套浅色横幅均有单独的浅色风景主题', () => {
-    expect(soft.size).toBe(7)
+describe('平台概览和企业工作台共用欢迎条', () => {
+  it('文字与链接只使用当前主题的强调色及中性文字色', () => {
+    expect(workbench).toContain('--work-link:color-mix(in srgb,var(--accent) 76%,var(--ink))')
+    expect(workbench).toContain('--glow:8%')
+    expect(workbench).toContain('--glow:12%')
   })
-  for (const [, theme, mode, css] of palettes) {
-    it(theme + ' ' + mode + ' 的指标文字和悬停色在横幅底色上均保持可读', () => {
+  for (const { theme, mode } of palettes) {
+    it(theme + ' ' + mode + ' 的欢迎条文字与链接在渐变两端均保持可读', () => {
       const tokens = surfaces(mode)
-      const accent = rgb(palette[theme as keyof typeof palette][mode as LoginMode][4])
-      const art = mode === 'light' ? soft.get(theme)! : css
-      const base = colors(art.replaceAll('--art-', '--lx-')).base
-      const hover = tokens.ink.map((channel, index) => channel * .6 + accent[index] * .4)
-      for (const text of [tokens.ink, hover]) {
-        expect(contrast(text, base)).toBeGreaterThanOrEqual(4.5)
+      const accent = rgb(palette[theme][mode][4])
+      const link = mix(tokens.ink, accent, .76)
+      const glow = mix(tokens.surface, accent, mode === 'dark' ? .12 : .08)
+      for (const bg of [tokens.surface, glow]) {
+        for (const text of [tokens.ink, tokens['ink-secondary'], link]) {
+          expect(contrast(text, bg)).toBeGreaterThanOrEqual(4.5)
+        }
       }
     })
   }
@@ -50,9 +56,9 @@ describe('平台概览和企业工作台共用横幅', () => {
 
 describe('浅深色下的校验与危险操作', () => {
   it('七种主题均包含浅色和深色', () => {
-    expect(new Set(palettes.map(([, theme, mode]) => theme + mode)).size).toBe(14)
+    expect(new Set(palettes.map(({ theme, mode }) => theme + mode)).size).toBe(14)
   })
-  for (const [, theme, mode, css] of palettes) {
+  for (const { theme, mode, css } of palettes) {
     it(theme + ' ' + mode + ' 采用红色警示并保留文本对比度', () => {
       const tokens = { ...common, ...(mode === 'dark' ? dark : {}), ...colors(css) }
       const [red, green, blue] = tokens.danger
@@ -70,8 +76,8 @@ describe('浅深色下的校验与危险操作', () => {
 describe('全站共用中性表面和交互强调色', () => {
   it('主题只能改变强调色与插画，不能覆盖公共表面、输入框、边线和文本', () => {
     expect(common.surface).toEqual(rgb('#ffffff'))
-    expect(dark.surface).toEqual(rgb('#151820'))
-    for (const [, , , css] of palettes) {
+    expect(dark.surface).toEqual(rgb('#242424'))
+    for (const [, , , css] of overrides) {
       expect(css).not.toMatch(/--lx-(surface|input|border|ink)(-|:)/)
     }
   })
@@ -81,7 +87,11 @@ describe('全站共用中性表面和交互强调色', () => {
         const [action, hover, pressed, ink, text, textHover] = palette[theme][mode].map(rgb)
         const tokens = surfaces(mode)
         for (const bg of [action, hover, pressed]) expect(contrast(ink, bg)).toBeGreaterThanOrEqual(4.5)
-        for (const bg of [tokens.surface, tokens['surface-subtle'], tokens['input-bg']]) {
+        const canvas = rgb(mode === 'dark' ? '#181818' : '#f2f3f5')
+        for (const bg of [canvas, tokens.surface]) {
+          for (const fg of [action, hover, pressed]) expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5)
+        }
+        for (const bg of [canvas, tokens.surface, tokens['surface-subtle'], tokens['input-bg']]) {
           for (const fg of [tokens.ink, tokens['ink-secondary'], text, textHover]) {
             expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5)
           }
@@ -91,4 +101,32 @@ describe('全站共用中性表面和交互强调色', () => {
       })
     }
   }
+})
+
+it('全局样式、组件与打印框架仅使用四像素间距和标准字重', () => {
+  const styles = import.meta.glob<string>(['../src/**/*.css', '../src/**/*.vue'], {
+    query:'?raw', import:'default', eager:true,
+  })
+  const failures: string[] = []
+  for (const [filename, raw] of Object.entries(styles)) {
+    const source = filename.endsWith('.vue')
+      ? parse(raw,{ filename }).descriptor.styles.map(block=>block.content).join('\n')
+      : raw
+    if (!source.trim()) continue
+    const result = compileStyle({ filename, source, id:'theme-audit', trim:false })
+    expect(result.errors, filename).toEqual([])
+    result.rawResult!.root.walkDecls(({ prop, value }) => {
+      const spacing = /^(?:gap|row-gap|column-gap|(?:scroll-)?(?:margin|padding)(?:-|$))/.test(prop)
+      if (spacing && [...value.matchAll(/(-?[\d.]+)px/g)].some(([, px]) => Number(px) % 4 !== 0)) {
+        failures.push(filename + ' ' + prop + ' ' + value)
+      }
+      if (/^font(?:-weight)?$/.test(prop) && /\b(?![4-7]00)\d{3}\b/.test(value)) {
+        failures.push(filename + ' ' + prop + ' ' + value)
+      }
+    })
+  }
+  expect(styles['../src/layout/workspace.css']).toContain('.workspace-header')
+  expect(styles['../src/modules/printing/printFrame.css']).toContain('#tools')
+  expect(workbench).toMatch(/\.workbench b\s*\{\s*font-weight:\s*[4-7]00\b/)
+  expect(failures).toEqual([])
 })

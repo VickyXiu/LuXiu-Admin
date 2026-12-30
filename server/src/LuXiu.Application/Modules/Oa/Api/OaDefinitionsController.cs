@@ -62,6 +62,11 @@ public sealed class OaDefinitionsController(OaDefinitions service, OaProcesses p
     public Result<JsonElement[]> Fields(long id) =>
         Send(service.Fields(id));
 
+    /// <summary>列出审批条件可用的字典类型。</summary>
+    [HttpGet("dictionary-options"), RequirePermission("oa.definition.manage")]
+    public Result<OaDictionaryOption[]> DictionaryOptions() =>
+        Send(service.DictionaryOptions(RequestLanguage.Resolve(Request)));
+
     /// <summary>查询审批流程可选人员与设计资源。</summary>
     /// <remarks>仅有 oa.monitor 时可查 APPROVER 和 PROCESS。流程选项包含已发布后停用的流程，指定 status=1 可只查启用流程。</remarks>
     [HttpGet("options"), RequirePermission("oa.definition.manage", "oa.start", "oa.task.view", "oa.delegate.manage", "oa.monitor")]

@@ -1,19 +1,20 @@
 <script setup lang="ts">
-import { Check, Close } from '@element-plus/icons-vue'
-import { PageDialog as ElDialog } from './PageOverlays'
-import { ElAlert, ElButton } from 'element-plus'
+import { CheckIcon, CloseIcon } from 'tdesign-icons-vue-next'
+import { PageDialog } from './PageOverlays'
+import { Alert as TAlert, Button as TButton } from 'tdesign-vue-next'
 import DynamicFormControl from './DynamicFormControl.vue'
 import { fieldColumn } from './formGrid'
+import { keepErrorVisible, revealInvalidField } from './nativeField'
 /** 组件 --> 复用各管理页的逐项编辑表单和错误反馈。 */
 import { t } from '../modules/localization/locale'
-import { computed, ref, useId, watch, type Component } from 'vue'
+import { computed, nextTick, ref, useId, watch, type Component } from 'vue'
 import { useUnsavedForm } from '../hooks/useUnsavedForm'
 import { ApiError, displayError } from '../utils/apiClient'
 export interface FormField {
   key: string
   label: string
   span?: number
-  kind?: 'text' | 'integer' | 'select' | 'user' | 'switch' | 'password' | 'textarea' | 'date' | 'datetime'
+  kind?: 'text' | 'integer' | 'select' | 'user' | 'switch' | 'url' | 'password' | 'textarea' | 'date' | 'datetime'
   options?: { label: string; value: any; disabled?: boolean }[]
   search?: (keyword: string) => void
   loading?: boolean
@@ -39,12 +40,14 @@ const props = withDefaults(defineProps<{
   width?: string
   columns?: 1 | 2
   closeOnClickModal?: boolean
+  confirmDisabled?: boolean
   confirmLabel?: string
   confirmIcon?: Component
 }>(), { closeOnClickModal: true })
 const value = defineModel<Record<string, any>>({ required: true })
 const emit = defineEmits<{ close: []; submit: [] }>()
 const formId = useId()
+const form = ref<HTMLFormElement>()
 const hasLayout = computed(() => props.fields.some(field => field.span !== undefined))
 const paired = computed(() => props.columns === 2 && !hasLayout.value)
 const dialogWidth = computed(() => props.width ?? (hasLayout.value ? 'min(760px, 95vw)' : paired.value ? '720px' : '540px'))
@@ -92,6 +95,14 @@ function fieldMessage(field: FormField) {
   return serverField.value === field.key ? serverMessage.value : attempted.value ? validate(field) : ''
 }
 
+async function revealError() {
+  await nextTick()
+  if (!props.open) return
+  const error = form.value?.querySelector<HTMLElement>(':is(.field-error, .t-form-item-tips, .form-request-error):not(.form-feedback-leave-active)')
+  revealInvalidField(error?.closest<HTMLElement>('.field-label') ?? error)
+}
+watch(() => props.error, error => { if (error) void revealError() })
+
 /** 关闭表单前等待保存结束，存在未提交的修改时由用户确认。 */
 async function close() {
   if (await canClose()) emit('close')
@@ -99,15 +110,16 @@ async function close() {
 
 /** 避免等待服务端响应期间通过回车重复提交。 */
 function submit() {
-  if (props.readonly || props.pending) return
+  if (props.readonly || props.pending || props.confirmDisabled) return
   attempted.value = true
-  if (!props.fields.some((field) => validate(field))) emit('submit')
+  if (props.fields.some(field => validate(field))) void revealError()
+  else emit('submit')
 }
 </script>
 
 <template>
-  <el-dialog :model-value="open" :title="title" :width="dialogWidth" :close-on-click-modal="closeOnClickModal" :before-close="close">
-    <form :id="formId" class="form-grid" :class="{ paired, 'schema-grid': !paired }" novalidate @submit.prevent="submit">
+  <PageDialog :model-value="open" :title="title" :width="dialogWidth" :close-on-click-modal="closeOnClickModal" :before-close="close">
+    <form ref="form" :id="formId" class="form-grid" :class="{ paired, 'schema-grid': !paired }" novalidate @submit.prevent="submit">
       <slot name="before-fields" />
       <TransitionGroup name="field-row">
         <component v-for="field in visibleFields" :key="field.key"
@@ -118,21 +130,23 @@ function submit() {
             <DynamicFormControl v-model="value[field.key]" :field="field" :pending="pending" />
           </slot>
           <small v-if="field.help">{{ field.help }}</small>
-          <Transition name="form-feedback">
+          <Transition name="form-feedback" @after-enter="keepErrorVisible">
             <small v-if="fieldMessage(field)" class="field-error" role="alert">{{ fieldMessage(field) }}</small>
           </Transition>
         </component>
       </TransitionGroup>
       <slot name="after-fields" />
-      <Transition name="form-feedback">
-        <el-alert v-if="serverMessage && !serverField" :title="serverMessage" type="error" :closable="false" show-icon />
+      <Transition name="form-feedback" @after-enter="keepErrorVisible">
+        <t-alert v-if="serverMessage && !serverField" class="form-request-error full-line" theme="error">{{ serverMessage }}</t-alert>
       </Transition>
     </form>
     <template #footer>
-      <el-button :icon="Close" :disabled="pending" @click="close">{{ t(readonly ? 'common.close' : 'common.cancel') }}</el-button>
-      <el-button :icon="confirmIcon ?? Check" v-if="!readonly" type="primary" native-type="submit" :form="formId" :loading="pending">{{ confirmLabel || t('form.confirm') }}</el-button>
+      <t-button variant="outline" theme="default" :disabled="pending" @click="close"><template #icon><CloseIcon /></template>{{ t(readonly ? 'common.close' : 'common.cancel') }}</t-button>
+      <t-button v-if="!readonly" theme="primary" type="submit" :form="formId" :disabled="confirmDisabled" :loading="pending">
+        <template #icon><component :is="confirmIcon ?? CheckIcon" /></template>
+        {{ confirmLabel || t('form.confirm') }}</t-button>
     </template>
-  </el-dialog>
+  </PageDialog>
 </template>
 
 <style scoped>
@@ -140,5 +154,6 @@ function submit() {
   .form-grid.paired { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .form-grid.paired > .field-label:nth-child(odd):not(:has(~ .field-label)) { grid-column: 1 / -1; }
 }
-.field-error, .required { color: var(--el-color-danger); }
+.field-error, .required { color: var(--lx-danger); }
+.form-grid:has(.field-error, .form-request-error) { padding-block-end:8px }
 </style>

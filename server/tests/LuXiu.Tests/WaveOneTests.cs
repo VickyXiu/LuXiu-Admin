@@ -184,6 +184,7 @@ public partial class ApiTests
     public async Task WaveOnePackageAndExpiry()
     {
         await Login();
+        await ConfigureInbox("TENANT_EXPIRY");
         var ids = Flatten(await Call("tenant-packages/grantable-menus")).Where(n => n["permissionCode"]?.ToString() == "user.view").Select(Id).ToArray();
         var code = "batch" + Guid.NewGuid().ToString("N")[..10];
         var packageId = Id(await Call("tenant-packages", new { status = 1, code, name = "Office", menuIds = ids }, 201));
@@ -202,12 +203,29 @@ public partial class ApiTests
         var main = verification.ServiceProvider.GetRequiredService<Database>().Main;
         var historyCount = main.Db.Ado.GetInt("select count(*) from sys_tenant_feature_grant_history where tenant_id = @id", new { id = long.Parse(tenant) });
         Assert.Equal(2, historyCount);
-        Assert.Equal(2, Number(await Call(grants + "/history"), "total"));
+        var history = await Call(grants + "/history");
+        Assert.Equal(2, Number(history, "total"));
+        Assert.All(history["items"]!.AsArray(), entry => Assert.False(string.IsNullOrWhiteSpace(entry!["operatorName"]!.ToString())));
         await Call(grants, new { packageId, version = 1 }, 409, "PUT");
         await Call(path + "/expiry-plan", new { days = new[] { 7, 7, 1 }, channel = "IN_APP", platformChannel = "IN_APP", version = 0 }, method: "PUT");
         var task = (await Call("ops/tasks?keyword=tenant_expiry"))["items"]![0]!;
+        await Call("ops/tasks/" + Id(task) + "/trigger", method: "POST");
+        var recipient = long.Parse(tenant);
+        Assert.Null(main.Rows<ExpiryDelivery>().Single(d => d.RecipientTenantId == recipient).QueuedAt);
+        // 套餐未授予设置权限，直接安排该租户的站内投递规则。
+        var target = verification.ServiceProvider.GetRequiredService<Database>().For(main.Get<Tenant>(long.Parse(tenant)));
+        target.Add(new LuXiu.Application.NotificationRule
+        {
+            BusinessType = "TENANT_EXPIRY", Enabled = true, InboxEnabled = true, WorkdayStartHour = 0,
+            WorkdayEndHour = 24, TimeZoneId = "UTC", ReminderIntervalMinutes = 60, DailyReminderLimit = 3
+        });
         for (var i = 0; i < 2; i++) await Call("ops/tasks/" + Id(task) + "/trigger", method: "POST");
-        Assert.Equal(2, Number(await Call(path + "/expiry-deliveries"), "total"));
+        Assert.NotNull(main.Rows<ExpiryDelivery>().Single(d => d.RecipientTenantId == recipient).QueuedAt);
+        var deliveries = await Call(path + "/expiry-deliveries");
+        Assert.Equal(2, Number(deliveries, "total"));
+        Assert.All(deliveries["items"]!.AsArray(), d => Assert.Equal("Office", d!["tenantName"]!.ToString()));
+        var received = (await Call("expiry-reminders/deliveries?pageSize=100"))["items"]!.AsArray();
+        Assert.Contains(received, d => d!["tenantId"]!.ToString() == tenant && d["tenantName"]!.ToString() == "Office");
         var reminders = (await Call("notifications?businessType=TENANT_EXPIRY&pageSize=100"))["items"]!.AsArray();
         Assert.Contains(reminders, n => n!["targetPath"]!.ToString() == "/tenants?detail=" + tenant);
         var session = api.DefaultRequestHeaders.Authorization;
@@ -220,6 +238,29 @@ public partial class ApiTests
         api.DefaultRequestHeaders.Authorization = session;
         var reset = await Call(path + "/reset-admin-password", method: "POST");
         Assert.NotEmpty(reset["temporaryPassword"]!.ToString());
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ExpiryDeliveryNamesAreScopedToTheCurrentRecipient(int kind)
+    {
+        var tenant = await NewOwner(kind);
+        var id = long.Parse(Id(tenant));
+        using var scope = host.Services.CreateScope();
+        var main = scope.ServiceProvider.GetRequiredService<Database>().Main;
+        foreach (var (target, recipient) in new[] { (id, id), (id, Store.Platform), (Store.Platform, id) })
+            main.Add(new ExpiryDelivery
+            {
+                TenantId = target, RecipientTenantId = recipient, EventKey = Guid.NewGuid().ToString("N"),
+                Days = 3, Deadline = DateTime.UtcNow.AddDays(3), Channel = "IN_APP"
+            });
+        var page = await Call("expiry-reminders/deliveries");
+        Assert.Equal(1, Number(page, "total"));
+        var row = Assert.Single(page["items"]!.AsArray())!;
+        Assert.Equal(Id(tenant), row["tenantId"]!.ToString());
+        Assert.Equal(tenant["name"]!.ToString(), row["tenantName"]!.ToString());
+        await Call($"tenants/{id}/expiry-deliveries", status: 403);
     }
 
     [Fact]

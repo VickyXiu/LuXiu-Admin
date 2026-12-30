@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { ElButton, ElIcon, ElOption } from 'element-plus'
-import { ArrowDown, ArrowUp, Check, Close, Setting } from '@element-plus/icons-vue'
-import { PageDialog } from '../../components/PageOverlays'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
+import { PageDialog } from '../../components/PageOverlays'
+import { Button as TButton, Option as TOption } from 'tdesign-vue-next'
+import { computed, ref } from 'vue'
+import { ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp, CheckIcon as Check, CloseIcon as Close, SettingIcon as Setting } from 'tdesign-icons-vue-next'
 import { contextMenu } from '../../layout/contextMenu'
 import { destinations } from '../../layout/navigation'
 import { usePageGuard } from '../../hooks/workspaceState'
@@ -51,28 +51,30 @@ async function save() {
   <section class="panel shortcuts">
     <header>
       <h2>{{ t('dashboard.shortcuts') }}</h2>
-      <el-button v-if="options.size" :icon="Setting" link type="primary" @click="draft = [...codes]; editing = true">{{ t('dashboard.configure') }}</el-button>
+      <t-button v-if="options.size" variant="text" theme="primary" @click="draft = [...codes]; editing = true"><template #icon><component :is="Setting" /></template>{{ t('dashboard.configure') }}</t-button>
     </header>
     <nav v-if="codes.length" :aria-label="t('dashboard.shortcuts')">
       <router-link v-for="code in codes" :key="code" :to="options.get(code)!.path!">
-        <el-icon><component :is="options.get(code)!.icon" /></el-icon><span :title="options.get(code)!.label">{{ options.get(code)!.label }}</span>
+        <span class="shortcut-icon" aria-hidden="true"><component :is="options.get(code)!.icon" /></span><span :title="options.get(code)!.label">{{ options.get(code)!.label }}</span>
       </router-link>
     </nav>
     <p v-else-if="options.size" class="muted">{{ t('workbench.addShortcuts') }}</p>
     <p v-if="![...options.values()].some(item => item.path !== '/messages')" class="muted">{{ t('dashboard.noRole') }}</p>
   </section>
-  <PageDialog v-model="editing" :before-close="cancel" :title="t('dashboard.shortcuts')" width="min(520px,94vw)">
+  <PageDialog :model-value="editing" @close="cancel" :title="t('dashboard.shortcuts')" width="min(520px,94vw)">
     <AdaptiveSelect v-model="draft" multiple filterable :aria-label="t('dashboard.shortcuts')" :disabled="saving">
-      <el-option v-for="[code, item] in options" :key="code" :label="item.label" :value="code" />
+      <t-option v-for="[code, item] in options" :key="code" :label="item.label" :value="code" />
     </AdaptiveSelect>
-    <div v-for="(code, i) in draft" :key="code" class="order-row">
-      <span>{{ options.get(code)?.label }}</span>
-      <el-button :disabled="saving || !i" :icon="ArrowUp" :aria-label="t('table.moveUp',{ name: options.get(code)?.label })" @click="move(i,-1)">{{ t('common.moveUp') }}</el-button>
-      <el-button :disabled="saving || i === draft.length - 1" :icon="ArrowDown" :aria-label="t('table.moveDown',{ name: options.get(code)?.label })" @click="move(i,1)">{{ t('common.moveDown') }}</el-button>
-    </div>
+    <TransitionGroup name="shortcut-order">
+      <div v-for="(code, i) in draft" :key="code" class="order-row">
+        <span>{{ options.get(code)?.label }}</span>
+        <t-button :disabled="saving || !i" :aria-label="t('table.moveUp',{ name: options.get(code)?.label })" @click="move(i,-1)" variant="outline" theme="default"><template #icon><component :is="ArrowUp" /></template>{{ t('common.moveUp') }}</t-button>
+        <t-button :disabled="saving || i === draft.length - 1" :aria-label="t('table.moveDown',{ name: options.get(code)?.label })" @click="move(i,1)" variant="outline" theme="default"><template #icon><component :is="ArrowDown" /></template>{{ t('common.moveDown') }}</t-button>
+      </div>
+    </TransitionGroup>
     <template #footer>
-      <el-button :icon="Close" :disabled="saving" @click="cancel">{{ t('common.cancel') }}</el-button>
-      <el-button :icon="Check" type="primary" :disabled="!dirty()" :loading="saving" @click="save">{{ t('common.save') }}</el-button>
+      <t-button :disabled="saving" @click="cancel" variant="outline" theme="default"><template #icon><component :is="Close" /></template>{{ t('common.cancel') }}</t-button>
+      <t-button theme="primary" :disabled="!dirty()" :loading="saving" @click="save"><template #icon><component :is="Check" /></template>{{ t('common.save') }}</t-button>
     </template>
   </PageDialog>
 </template>
@@ -80,22 +82,24 @@ async function save() {
 .shortcuts { padding:var(--panel-inset) }
 header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:var(--gap) }
 h2 { font-size:15px }
-header .el-button { color:var(--work-link); font-size:13px }
-nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px }
+header .t-button { padding:4px 8px; margin-inline-end:-8px; color:var(--work-link); font-size:13px }
+nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
 nav a {
   display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; min-width:0;
   padding:calc(8px + var(--density-step)) 4px; font-size:13px; font-weight:500; color:var(--ink);
-  background:var(--sub); border:1px solid transparent; border-radius:10px;
+  background:var(--sub); border:1px solid transparent; border-radius:8px;
   transition:border-color var(--motion-fast), background var(--motion-fast);
 }
 nav a:is(:hover,:focus-visible) { background:var(--hover); border-color:var(--accent); text-decoration:none }
 nav a span { text-align:center; max-width:100%; line-height:1.35; overflow-wrap:anywhere }
-nav .el-icon {
-  flex:none; width:30px; height:30px; border-radius:9px; font-size:18px; color:var(--work-link);
+.shortcut-icon {
+  display:grid; place-items:center; flex:none; width:32px; height:32px; border-radius:8px; font-size:18px; color:var(--work-link);
   background:color-mix(in srgb,var(--accent) 10%,var(--panel));
 }
+.shortcut-icon :deep(svg) { width:1em; height:1em }
+.shortcut-order-move { transition:transform var(--motion-fold) var(--ease-standard) }
 nav + p, p + p { margin-top:8px }
-.order-row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding-top:8px }
-.order-row .el-button { padding-inline:7px; font-size:13px }
-.order-row > span { flex:1 1 90px; min-width:0; overflow-wrap:anywhere }
+.order-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding-top:8px }
+.order-row .t-button { padding-inline:8px; font-size:13px }
+.order-row > span { flex:1 1 92px; min-width:0; overflow-wrap:anywhere }
 </style>

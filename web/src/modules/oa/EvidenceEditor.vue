@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { Button as TButton, FormItem as TFormItem, Upload as TUpload, MessagePlugin } from 'tdesign-vue-next'
 import { computed, ref } from 'vue'
-import { ElButton, ElFormItem, ElMessage, ElUpload, type UploadFile } from 'element-plus'
-import { EditPen, Remove, Upload } from '@element-plus/icons-vue'
+import { Edit1Icon as EditPen, MinusCircleIcon as Remove, UploadIcon as Upload } from 'tdesign-icons-vue-next'
 import type { FileObject } from '../../types/v1.generated'
 import { displayError, request } from '../../utils/apiClient'
 import { t } from '../localization/messages'
@@ -26,13 +26,13 @@ async function upload(file:File) {
   if (!validId(item.id)) throw new Error(t('error.OA_ATTACHMENT_INVALID'))
   return item.id
 }
-async function attach(file:UploadFile) {
-  if (props.disabled || busy.value || !file.raw || files.value.length>=20) return
+async function attach([file]:File[]) {
+  if (props.disabled || busy.value || !file || files.value.length>=20) return
   busy.value=true
   try {
-    const id=await upload(file.raw)
+    const id=await upload(file)
     if (!files.value.some(item=>item.id===id)) files.value.push({id,name:file.name})
-  } catch(e) { ElMessage.error(displayError(e as Error)) }
+  } catch(e) { MessagePlugin.error(displayError(e as Error)) }
   finally { busy.value=false }
 }
 async function prepare() {
@@ -46,29 +46,28 @@ async function prepare() {
     }
     if (props.required && !signatureId) throw new Error(t('error.OA_SIGNATURE_REQUIRED'))
     return { attachmentIds:files.value.map(item=>item.id), signatureFileId:signatureId }
-  } catch(e) { ElMessage.error(displayError(e as Error)) }
+  } catch(e) { MessagePlugin.error(displayError(e as Error)) }
   finally { busy.value=false }
 }
 defineExpose({prepare,busy,signed,dirty:computed(()=>signed.value || files.value.length>0)})
 </script>
 <template>
-  <el-form-item :label="t('oa.evidence')">
-    <el-upload :auto-upload="false" :show-file-list="false" :disabled="disabled || busy || files.length>=20" :on-change="attach">
-      <el-button :icon="Upload" :loading="busy" :disabled="disabled || busy || files.length>=20">
+  <t-form-item :label="t('oa.evidence')">
+    <t-upload :auto-upload="false" theme="custom" :disabled="disabled || busy || files.length>=20" :files="[]" @select-change="attach">
+      <t-button theme="default" variant="outline" :loading="busy" :disabled="disabled || busy || files.length>=20"><template #icon><Upload /></template>
         {{ t('common.upload') }} ({{ files.length }}/20)
-      </el-button>
-    </el-upload>
-    <div v-for="(file,index) in files" :key="file.id" class="file">
+      </t-button>
+    </t-upload>
+    <div v-for="(file,index) in files" :key="file.id" class="file mt-2 flex min-w-0 basis-full items-center justify-between gap-2">
       <span>{{ file.name }}</span>
-      <el-button link type="danger" :icon="Remove" :disabled="disabled || busy" @click="files.splice(index,1)">{{ t('common.remove') }}</el-button>
+      <t-button theme="danger" variant="text" :disabled="disabled || busy" @click="files.splice(index,1)"><template #icon><Remove /></template>{{ t('common.remove') }}</t-button>
     </div>
-  </el-form-item>
-  <el-form-item :label="t('oa.signature')" :required="required">
+  </t-form-item>
+  <t-form-item :label="t('oa.signature')" :required-mark="required">
     <SignatureInput v-if="required || visible" ref="signature" :disabled="disabled || busy" @change="inkChanged" />
-    <el-button v-else :icon="EditPen" :disabled="disabled || busy" @click="visible=true">{{ t('oa.addSignature') }}</el-button>
-  </el-form-item>
+    <t-button theme="default" variant="outline" v-else :disabled="disabled || busy" @click="visible=true"><template #icon><EditPen /></template>{{ t('oa.addSignature') }}</t-button>
+  </t-form-item>
 </template>
 <style scoped>
-.file { display:flex; flex:0 0 100%; min-width:0; justify-content:space-between; align-items:center; gap:8px; margin-top:6px }
 .file span { overflow-wrap:anywhere; line-height:1.5 }
 </style>

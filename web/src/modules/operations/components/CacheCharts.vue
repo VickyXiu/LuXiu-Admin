@@ -86,7 +86,7 @@ const active = computed(() => commands.value.find(item => item.name === (hover.v
 <template>
   <div class="cache-charts">
     <section class="panel chart" v-for="gauge in gauges" :key="gauge.name">
-      <div class="ring">
+      <div class="cache-ring">
         <EChart :option="gauge.option" aria-hidden="true" />
         <strong>{{ ratioLabel(gauge.ratio) }}</strong>
       </div>
@@ -118,33 +118,36 @@ const active = computed(() => commands.value.find(item => item.name === (hover.v
 </template>
 
 <style scoped>
-.cache-charts { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) minmax(0,2fr); gap: 10px; margin-bottom: var(--gap); }
-.chart { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.cache-charts { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) minmax(0,2fr); gap: 12px; margin-bottom: var(--gap); }
+.chart { display: flex; align-items: center; gap: 12px; padding: 12px 12px; margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .chart > div:last-child { min-width: 0; flex: 1; }
 h3 { font-size: 14px; }
-small { font-size: 12px; font-weight: 400; color: var(--text); margin-inline-start: 5px; }
+small { font-size: 12px; font-weight: 400; color: var(--text); margin-inline-start: 4px; }
 p { margin: 4px 0 0; font-size: 12px; color: var(--text); }
-.ring { width: 88px; height: 88px; display: grid; place-items: center; flex: none; }
-.ring > * { grid-area: 1/1; }
+.cache-ring { width: 88px; height: 88px; display: grid; place-items: center; flex: none; }
+.cache-ring > * { grid-area: 1/1; }
 strong { font-size: 13px; color: var(--ink); }
-.commands { padding-block: 14px; }
-.commands > div:last-child { display: grid; gap: 10px; grid-template-columns: minmax(0,1fr); }
+.commands { padding-block: 16px; }
+.commands > div:last-child { display: grid; gap: 12px; grid-template-columns: minmax(0,1fr); }
 .commands p { margin: 0; }
 .commands .distribution { width: 100px; height: 100px; flex: none; }
-.legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(114px,100%),1fr)); gap: 2px 5px; max-height: 58px; overflow-y: auto; }
-.legend button { display: flex; align-items: center; text-align: start; gap: 5px; color: var(--text); border-radius: 5px; padding: 3px 5px; min-height: 28px; font-size: 12px; }
-.legend button:focus-visible { outline-offset: -2px; }
+.legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(116px,100%),1fr)); gap: 4px; max-height: 64px; overflow-y: auto; }
+.legend button { display: flex; align-items: center; text-align: start; gap: 4px; color: var(--text); border-radius: 4px; padding: 4px; min-height: 28px; line-height: 20px; font-size: 12px; }
+.legend button:focus-visible { outline-offset: -4px; }
 .legend .current { color: var(--ink); background: var(--tint); }
-.legend i { width: 9px; height: 9px; flex: none; border-radius: 3px; }
+.legend i { width: 8px; height: 8px; flex: none; border-radius: 4px; }
 .legend span { margin-inline-start: auto; }
 @media (max-width: 1250px) {
   .cache-charts { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .commands { grid-column: 1 / -1; }
 }
+@media (max-width: 900px) {
+  .legend { max-height: none; overflow: visible; }
+}
 @media (max-width: 620px) {
   .cache-charts { grid-template-columns: minmax(0,1fr); }
-  .commands .distribution { width: 84px; height: 84px; }
-  .legend { max-height: 104px; }
-  .legend button { min-height: 33px; }
+  .commands { flex-direction: column; align-items: stretch; }
+  .commands .distribution { width: 84px; height: 84px; align-self: center; }
+  .legend button { min-height: 32px; }
 }
 </style>

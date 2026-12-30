@@ -30,6 +30,11 @@ public record PreviewInput(Dictionary<string, JsonElement>? SampleData = null, s
 /// <summary>绑定 user、org、notice、file、report 或 oa。报表使用 ReportId，审批可限定 DefinitionId。</summary>
 public record PrintBinding(string Type, long? ReportId = null, long? DefinitionId = null);
 
+/// <summary>可打印的业务记录选项。</summary>
+/// <param name="Value">提交给预览或正式打印的记录标识。</param>
+/// <param name="Label">当前用户可读的业务名称。</param>
+public sealed record PrintRecordOption([property: Required] string Value, [property: Required] string Label);
+
 /// <summary>可绑定的真实业务字段。</summary>
 public record PrintSource(string Type, string Name, long? ReportId, ReportField[] Fields, long? DefinitionId = null);
 

@@ -8,6 +8,11 @@ import relativeTime from 'dayjs/plugin/relativeTime'
 
 dayjs.extend(relativeTime)
 
+export function relationName(id: string | null | undefined, ...candidates: (string | null | undefined)[]) {
+  return candidates.map(text => typeof text === 'string' ? text.trim() : '')
+    .find(text => text && text !== id && !/(?:^|\D)\d{15,}(?:\D|$)/.test(text))
+}
+
 export function localDate(value: string | number | Date) {
   return dayjs(value).locale(localeState.code.toLowerCase().startsWith('zh') ? 'zh-cn' : 'en')
 }

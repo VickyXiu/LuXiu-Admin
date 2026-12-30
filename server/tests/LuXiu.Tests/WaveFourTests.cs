@@ -50,7 +50,7 @@ public partial class ApiTests
         {
             status = 1, datasetId = ids[key], code = key, name = key, configJson = JsonSerializer.Serialize(config)
         }, 201));
-        var staff = await Definition("organization", new { dimensions = new[] { "department", "role" }, metrics = new[] { "count" } });
+        var staff = await Definition("organization", new { groupBy = new[] { "department", "role" }, metrics = new[] { "count" } });
         var files = await Definition("files", new { groupBy = new[] { "department" }, aggregates = new object[] {
             new { function = "count" }, new { function = "sum", field = "storageBytes", alias = "bytes" },
             new { function = "avg", field = "storageBytes" }, new { function = "min", field = "storageBytes" },
@@ -88,11 +88,27 @@ public partial class ApiTests
         });
         var template = "print-templates/" + Id(await Call("print-templates", new { paperSize = "A4", orientation = "PORTRAIT", status = 1, code = "filetable", name = "Files", layoutJson,
             binding = new { type = "report", reportId = files.Split('/')[1] } }, 201));
+        Assert.Equal(0, Number(await Call(template + "/record-options"), "total"));
         await Call(template + "/publish", method: "POST");
+        async Task<string> RecordOptionsFor(string type)
+        {
+            var item = await Call("print-templates", new
+            {
+                paperSize = "A4", orientation = "PORTRAIT", status = 1, code = "options_" + type, name = type,
+                layoutJson = Hiprint(HiprintText("tenant.name")), binding = new { type }
+            }, 201);
+            return $"print-templates/{Id(item)}/record-options";
+        }
+        var fileOptions = await RecordOptionsFor("file");
+        var noticeOptions = await RecordOptionsFor("notice");
         await OverridePolicy("report.max_export_rows", "1");
         Assert.Equal(1, Number(await Call("reports/limits"), "maxExportRows"));
         await Call(files + "/export", new { format = "csv" }, 400);
         await Use("eastern");
+        Assert.Equal(2, Number(await Call(fileOptions + "?keyword=.txt&pageSize=1"), "total"));
+        Assert.Equal(0, Number(await Call(fileOptions + "?keyword=west"), "total"));
+        Assert.Equal(Id(draft), Assert.Single((await Call(noticeOptions))["items"]!.AsArray())!["value"]!.GetValue<string>());
+        Assert.Equal(0, Number(await Call(noticeOptions + "?keyword=West"), "total"));
         await Call("notices/mine/" + Id(draft));
         var reach = (await Call(notices + "/query", new { }))["rows"]!.AsArray();
         Assert.Equal(1, Number(Assert.Single(reach)!, "readCount"));
@@ -133,6 +149,8 @@ public partial class ApiTests
         Assert.Equal(0, Number(await Call(files + "/query", new { }), "total"));
         Assert.Equal("=Eastern", Assert.Single((await Call(staff + "/query", new { }))["rows"]!.AsArray())!["department"]!.ToString());
         await Use("readonly");
+        await Call(fileOptions, status: 403);
+        await Call(noticeOptions, status: 403);
         await Call(staff + "/query", new { }, 403);
         await Call(files + "/export", new { }, 403);
         await Call(notices + "/query", new { }, 403);
@@ -187,6 +205,17 @@ public partial class ApiTests
         var layoutJson = Hiprint(HiprintText("actor.name"), HiprintText("realName"));
         var template = new { paperSize = "A4", orientation = "PORTRAIT", status = 1, code = "profile", name = "Card", layoutJson, binding = new { type = "user" } };
         var path = "print-templates/" + Id(await Call("print-templates", template, 201));
+        var options = path + "/record-options";
+        var page1 = await Call(options + "?page=1&pageSize=1");
+        var page2 = await Call(options + "?page=2&pageSize=1");
+        Assert.Equal(3, Number(page1, "total"));
+        Assert.Equal(3, Number(page2, "total"));
+        Assert.NotEqual(Assert.Single(page1["items"]!.AsArray())!["value"]!.ToString(),
+            Assert.Single(page2["items"]!.AsArray())!["value"]!.ToString());
+        Assert.Empty((await Call(options + "?page=4&pageSize=1"))["items"]!.AsArray());
+        await Call(options + "?page=0", status: 400);
+        await Call(options + "?pageSize=0", status: 400);
+        await Call(options + "?versionId=1", status: 409);
         var request = new { recordId = person };
         var preview = await Call(path + "/preview", new { recordId = person, sampleData = new { realName = "Test" } });
         Assert.Equal("Test", preview["printData"]!["realName"]!.ToString());
@@ -196,7 +225,24 @@ public partial class ApiTests
         await Call(path + "/publish", method: "POST");
         await Call(path, new { paperSize = "A4", orientation = "PORTRAIT", status = 1, version = 1, code = "profile", name = "Department", layoutJson = Hiprint(HiprintText("name")),
             binding = new { type = "org" } }, method: "PUT");
+        var version = Id((await Call(path + "/versions"))["items"]![0]!);
+        var snapshot = options + "?versionId=" + version;
+        var org = Assert.Single((await Call(options + "?keyword=dept"))["items"]!.AsArray())!;
+        Assert.Equal(orgId, org["value"]!.GetValue<string>());
+        Assert.Contains("Office", org["label"]!.ToString());
+        Token(await Call("auth/login", new { tenantId, account = "other", password = host.Password }));
+        await Call(snapshot, status: 403);
         Token(await Call("auth/login", new { tenantId, account = "author", password = host.Password }));
+        await Call(options, status: 403);
+        var records = await Call(snapshot);
+        Assert.Equal(1, Number(records, "total"));
+        var selected = Assert.Single(records["items"]!.AsArray())!;
+        Assert.Equal(2, selected.AsObject().Count);
+        Assert.Equal(person, selected["value"]!.GetValue<string>());
+        Assert.Contains("Lee", selected["label"]!.ToString());
+        Assert.DoesNotContain(person, selected["label"]!.ToString());
+        Assert.Equal(0, Number(await Call(snapshot + "&keyword=other"), "total"));
+        Assert.Equal(1, Number(await Call(snapshot + "&keyword=%20author%20"), "total"));
         var allowed = await Call("print-templates/bindings");
         var source = Assert.Single(allowed.AsArray())!;
         Assert.Equal("user", source["type"]!.ToString());
@@ -211,10 +257,12 @@ public partial class ApiTests
         await Call(path + "/render", new { recordId = other }, 404);
         api.DefaultRequestHeaders.Authorization = admin;
         await Call(path + "/publish", method: "POST");
+        Assert.Equal(person, Assert.Single((await Call(snapshot + "&keyword=author"))["items"]!.AsArray())!["value"]!.GetValue<string>());
         Assert.Equal("Office", (await Call(path + "/render", new { recordId = orgId }))["printData"]!["name"]!.ToString());
         var previous = new { recordId = person, versionId = first["versionId"]!.ToString() };
         Assert.Equal(1, Number(await Call(path + "/render", previous), "publishedVersion"));
         Assert.Equal("RETIRED", (await Call(path + "/retire", method: "POST"))["lifecycle"]!.ToString());
+        await Call(snapshot, status: 409);
         await Call(path + "/render", previous, 409);
         await Call(path + "/publish", status: 409, method: "POST");
         await Call(path, template, 409, "PUT");
@@ -240,6 +288,16 @@ public partial class ApiTests
         }
         var n = await Bound("notice", "title");
         var f = await Bound("file", "originalName");
+        var noticePath = n.Replace("/render", "/record-options");
+        var filePath = f.Replace("/render", "/record-options");
+        var noticeChoice = Assert.Single((await Call(noticePath + "?keyword=Train"))["items"]!.AsArray())!;
+        Assert.Equal(note, noticeChoice["value"]!.GetValue<string>());
+        Assert.Equal("Training", noticeChoice["label"]!.ToString());
+        var fileChoice = Assert.Single((await Call(filePath + "?keyword=budget"))["items"]!.AsArray())!;
+        Assert.Equal(file, fileChoice["value"]!.GetValue<string>());
+        Assert.Equal("budget.txt", fileChoice["label"]!.ToString());
+        var noticeVersion = Id((await Call(n.Replace("/render", "/versions")))["items"]![0]!);
+        await Call(filePath + "?versionId=" + noticeVersion, status: 404);
         foreach (var english in new[] { true, false })
         {
             Language(english ? "en-US" : "zh-CN");
@@ -258,8 +316,10 @@ public partial class ApiTests
         Assert.Equal("budget.txt", result["printData"]!["originalName"]!.ToString());
         Assert.DoesNotContain("storedKey", result.ToJsonString());
         await Call("files/" + file, method: "DELETE");
+        Assert.Equal(0, Number(await Call(filePath + "?keyword=budget"), "total"));
         await Call(f, new { recordId = file }, 404);
         await NewOwner();
+        await Call(noticePath, status: 404);
         await Call(n, new { recordId = note }, 404);
     }
 

@@ -1,0 +1,50 @@
+/* Brand primitives follow the site palette, including its contrast-safe text and foreground. */
+:root[theme-mode] {
+  --td-brand-color-1: color-mix(in srgb,var(--lx-accent) 8%,var(--panel));
+  --td-brand-color-2: color-mix(in srgb,var(--lx-accent) 16%,var(--panel));
+  --td-brand-color-3: color-mix(in srgb,var(--lx-accent) 28%,var(--panel));
+  --td-brand-color-4: color-mix(in srgb,var(--lx-accent) 44%,var(--panel));
+  --td-brand-color-5: color-mix(in srgb,var(--lx-accent) 64%,var(--panel));
+  --td-brand-color-6: color-mix(in srgb,var(--lx-accent) 84%,var(--panel));
+  --td-brand-color-7: var(--lx-accent);
+  --td-brand-color-8: var(--lx-accent-active);
+  --td-brand-color-9: color-mix(in srgb,var(--lx-accent) 72%,black);
+  --td-brand-color-10: color-mix(in srgb,var(--lx-accent) 52%,black);
+  --td-brand-color: var(--lx-accent);
+  --td-brand-color-hover: var(--lx-accent-hover);
+  --td-brand-color-active: var(--lx-accent-active);
+  --td-brand-color-light: var(--td-brand-color-1);
+  --td-text-color-brand: var(--lx-accent-text);
+  --td-error-color: var(--lx-danger);
+  --td-error-color-hover: var(--lx-danger-hover);
+  --td-error-color-light: var(--lx-danger-bg);
+  --td-radius-default: 6px;
+  --td-radius-medium: 8px;
+  --td-comp-size-m: 32px;
+  --td-font-family: "PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  --density-step: 0px;
+  --gutter: 16px;
+  --panel: var(--lx-surface);
+  --sub: var(--lx-surface-subtle);
+  --ink: var(--lx-ink);
+  --muted: var(--lx-ink-secondary);
+  --gap: 16px;
+  --panel-inset: 16px;
+}
+:root[theme-mode=light] { --page:#f2f3f5; --hair:#e7e9ed }
+:root[theme-mode=dark] { --page:#181818; --hair:#393939 }
+:root[data-density=COMPACT] { --density-step:-4px; --td-comp-size-m:28px; --gap:12px; --panel-inset:12px }
+:root[data-density=RELAXED] { --density-step:4px; --td-comp-size-m:36px; --gap:20px; --panel-inset:20px }
+
+@media (max-width:600px) { :root[theme-mode] { --gutter:12px } }
+h1,h2,h3 { letter-spacing:normal; font-weight:600 }
+.t-button .t-button__text > svg { flex:none }
+.t-button .t-button__text { display:inline-flex; align-items:center; gap:4px; min-width:0 }
+.t-button > :is(svg,.t-icon,.t-loading) + .t-button__text:not(:empty) { margin-inline-start:4px; margin-inline-end:0 }
+.t-button.button-stack { flex-direction:column; gap:4px }
+.t-button.button-stack > .t-button__text:not(:empty) { margin-inline-start:0 }
+.t-button.t-button--theme-primary.t-button--variant-base:where(:not(.t-is-disabled)) { color:var(--lx-accent-ink) }
+.t-button.t-button--theme-danger.t-button--variant-base:where(:not(.t-is-disabled)) { color:var(--lx-danger-ink) }
+.t-button--variant-text.t-button--theme-primary:where(:not(.t-is-disabled)) { color:var(--lx-accent-text) }
+.t-button.icon-button .t-icon { font-size:20px }
+.t-dialog { max-width:calc(100dvw - 32px) }

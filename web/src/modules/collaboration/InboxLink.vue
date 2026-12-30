@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElButton } from 'element-plus'
+import { Button as TButton } from 'tdesign-vue-next'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { request } from '../../utils/apiClient'
@@ -9,7 +9,7 @@ import { useSessionStore } from '../identity/stores/sessionStore'
 import ListQueryError from '../../components/ListQueryError.vue'
 import TableEmpty from '../../components/TableEmpty.vue'
 import { resolveNotificationAction, unread, type Notification } from './model'
-import { Bell, DocumentChecked, List, Refresh, View } from '@element-plus/icons-vue'
+import { NotificationIcon as Bell, CheckDoubleIcon as DocumentChecked, ViewListIcon as List, RefreshIcon as Refresh, BrowseIcon as View } from 'tdesign-icons-vue-next'
 import { t } from '../localization/messages'
 import { useActivity, useSnapshot } from './activity'
 import { useRefresh } from './useRefresh'
@@ -22,7 +22,7 @@ const router = useRouter()
 const notice = ref('')
 const showError = useRequestError()
 const panelId = useId()
-const trigger = ref<InstanceType<typeof ElButton>>()
+const trigger = ref<InstanceType<typeof TButton>>()
 const panel = ref<HTMLElement>()
 const open = ref(false)
 const busy = ref(false)
@@ -41,6 +41,10 @@ const count = computed(() => data.value?.unreadCount ?? 0)
 watch(count, value => { activity.inboxBadge.value = value }, { immediate:true })
 const label = computed(() => t('messages.center.title') + ' · ' + (error.value || t('messages.unreadCount', { count: count.value })))
 
+function notificationLabel(row: Notification) {
+  const options = row.category ? session.dicts.notify_category : session.dicts.notify_delivery_state
+  return options?.find(item => item.value === (row.category || row.deliveryState))?.label?.trim() || '—'
+}
 function refreshList() {
   void loadList({ page:1, pageSize:Math.min(8,session.pagination.maxSize), unreadOnly:true })
 }
@@ -49,8 +53,8 @@ function refresh() {
   refreshList()
 }
 function place() {
-  if (!trigger.value?.ref || !panel.value) return
-  const box = trigger.value.ref.getBoundingClientRect()
+  if (!trigger.value?.$el || !panel.value) return
+  const box = trigger.value.$el.getBoundingClientRect()
   const width = panel.value.offsetWidth
   const left = Math.min(window.innerWidth - width - 12, Math.max(12, box.x + box.width/2 - width/2))
   position.value = { top:box.bottom + 10 + 'px', left:left + 'px' }
@@ -60,12 +64,12 @@ function close() {
   open.value = false
 }
 function outside(event: Event) {
-  if (!panel.value?.contains(event.target as Node) && !trigger.value?.ref?.contains(event.target as Node)) close()
+  if (!panel.value?.contains(event.target as Node) && !trigger.value?.$el?.contains(event.target as Node)) close()
 }
 function escape(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     close()
-    trigger.value?.ref?.focus()
+    trigger.value?.$el?.focus()
   }
 }
 watch(open, (visible, _, cleanup) => {
@@ -111,19 +115,19 @@ async function read(row?:Notification, navigate=false) {
 </script>
 
 <template>
-  <el-button text :icon="Bell" class="icon-button inbox-link" ref="trigger" aria-haspopup="dialog"
-    :aria-expanded="open" :aria-controls="open ? panelId : undefined" @click="open ? close() : open = true" :aria-label="label" :title="label">
+  <t-button variant="text" class="icon-button inbox-link" ref="trigger" aria-haspopup="dialog"
+    :aria-expanded="open" :aria-controls="open ? panelId : undefined" @click="open ? close() : open = true" :aria-label="label" :title="label"><template #icon><component :is="Bell" /></template>
     <span class="inbox-count" v-if="count || error" aria-hidden="true">{{ error ? '!' : count > 99 ? '99+' : count }}</span>
-  </el-button>
+  </t-button>
   <Teleport to="body">
-    <Transition name="el-zoom-in-top">
+    <Transition name="workspace-popup">
       <section v-if="open" :id="panelId" ref="panel" tabindex="-1" role="dialog" :aria-label="t('messages.preview')"
         class="inbox-preview" :style="position">
         <header>
           <strong>{{ t('messages.preview') }}</strong>
           <span>{{ t('messages.unreadCount',{count}) }}</span>
-          <el-button link :icon="DocumentChecked" class="mark-all" :disabled="!count || busy" @click="read()">{{ t('messages.readAll') }}</el-button>
-          <el-button text :icon="Refresh" class="icon-button" :aria-label="t('common.refresh')" :disabled="busy || loading" @click="refresh" />
+          <t-button variant="text" class="mark-all" :disabled="!count || busy" @click="read()"><template #icon><component :is="DocumentChecked" /></template>{{ t('messages.readAll') }}</t-button>
+          <t-button variant="text" class="icon-button" :aria-label="t('common.refresh')" :disabled="busy || loading" @click="refresh"><template #icon><component :is="Refresh" /></template></t-button>
         </header>
         <div class="feed" :aria-busy="loading">
           <p v-if="loading" role="status">{{ t('common.loading') }}</p>
@@ -131,18 +135,18 @@ async function read(row?:Notification, navigate=false) {
           <TableEmpty v-else-if="!list?.items?.length" />
           <article v-else v-for="row in list.items" :key="row.id" :class="{ unread:unread(row) }">
             <div class="meta">
-              <span>{{ row.category ? t('messages.category.' + row.category,{},row.category) : t('delivery.' + row.deliveryState) }}</span>
+              <span>{{ notificationLabel(row) }}</span>
               <time>{{ dateTime(row.createdAt) }}</time>
             </div>
             <h3>{{ row.title }}</h3>
             <p v-if="row.summary && row.summary !== row.title">{{ row.summary }}</p>
             <div class="actions">
-              <el-button link :icon="DocumentChecked" v-if="unread(row)" :disabled="busy" @click="read(row)">{{ t('messages.markRead') }}</el-button>
-              <el-button link :icon="View" v-if="resolveNotificationAction(row)" :disabled="busy" @click="read(row,true)">{{ t('messages.go') }}</el-button>
+              <t-button variant="text" v-if="unread(row)" :disabled="busy" @click="read(row)"><template #icon><component :is="DocumentChecked" /></template>{{ t('messages.markRead') }}</t-button>
+              <t-button variant="text" v-if="resolveNotificationAction(row)" :disabled="busy" @click="read(row,true)"><template #icon><component :is="View" /></template>{{ t('messages.go') }}</t-button>
             </div>
           </article>
         </div>
-        <el-button text :icon="List" class="all-messages" :disabled="busy" @click="visit('/messages')">{{ t('messages.viewAll') }}</el-button>
+        <t-button variant="text" class="all-messages" :disabled="busy" @click="visit('/messages')"><template #icon><component :is="List" /></template>{{ t('messages.viewAll') }}</t-button>
       </section>
     </Transition>
   </Teleport>
@@ -152,31 +156,32 @@ async function read(row?:Notification, navigate=false) {
 <style scoped>
 .inbox-link { position:relative }
 .inbox-link :deep(> span) { display:contents }
-.inbox-count { position:absolute; inset-block-start:0; inset-inline-end:0; background:var(--action); color:var(--lx-accent-ink); font-size:10px; line-height:16px; min-width:16px; border-radius:10px; text-align:center; padding:0 3px }
+.inbox-count { position:absolute; inset-block-start:0; inset-inline-end:0; background:var(--action); color:var(--lx-accent-ink); font-size:10px; line-height:16px; min-width:16px; border-radius:8px; text-align:center; padding:0 4px }
 .inbox-preview {
   position:fixed; z-index:2000; width:min(380px,calc(100vw - 24px)); max-height:calc(100dvh - 84px);
-  display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--border); border-radius:14px;
+  display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--border); border-radius:12px;
   background:var(--panel); color:var(--ink); box-shadow:0 12px 36px color-mix(in srgb,var(--ink) 14%,transparent);
   font-size:13px; outline:none; overflow-wrap:anywhere;
 }
 header,.meta,.actions { display:flex; align-items:center; gap:8px }
-header { padding:10px 12px 10px 16px; border-bottom:1px solid var(--hair); flex-wrap:wrap; gap:6px }
+header { padding:12px 12px 12px 16px; border-bottom:1px solid var(--hair); flex-wrap:wrap; gap:8px }
 header strong { font-size:16px }
 header > span,time,article p,.actions { color:var(--muted) }
-header .icon-button { width:30px; height:30px }
-.inbox-preview .el-button.is-link { padding:0; font-size:13px }
+.inbox-preview .t-button--variant-text:not(.icon-button) {
+  padding:4px 8px; height:auto; min-height:32px; border-radius:8px; font-size:13px;
+}
 .mark-all { margin-inline-start:auto }
-.feed { overflow:auto; max-height:380px; overscroll-behavior:contain }
+.feed { overflow:auto; max-height:380px; overscroll-behavior:contain; border-block-end:1px solid var(--border) }
 .feed > p,.feed :deep(.table-empty) { width:100%; padding:28px 0; text-align:center }
 article { padding:8px 16px; border-bottom:1px solid var(--hair) }
 .meta { font-size:12px }
-.meta span { background:var(--sub); color:var(--muted); padding:2px 6px; border-radius:5px }
-.unread .meta::before { content:''; width:7px; height:7px; border-radius:50%; background:var(--action) }
+.meta span { background:var(--sub); color:var(--muted); padding:4px 8px; border-radius:4px }
+.unread .meta::before { content:''; width:8px; height:8px; border-radius:50%; background:var(--action) }
 time { margin-inline-start:auto }
-h3 { font-size:14px; line-height:1.5; margin:6px 0 0; font-weight:500 }
-.unread h3 { font-weight:650 }
+h3 { font-size:14px; line-height:1.5; margin:8px 0 0; font-weight:500 }
+.unread h3 { font-weight:700 }
 article p { margin:4px 0 0; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.55 }
-.actions { justify-content:flex-end; gap:16px }
-.actions:not(:empty) { margin-top:6px }
-.all-messages.el-button { width:100%; padding:13px; border-top:1px solid var(--border); border-radius:0; font-weight:600 }
+.actions { justify-content:flex-end; flex-wrap:wrap; gap:8px }
+.actions:not(:empty) { margin-top:8px }
+.all-messages.t-button { flex:none; margin:8px; font-weight:600 }
 </style>

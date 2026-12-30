@@ -1,11 +1,16 @@
+import { openPopup } from './controlQueries'
+import { Cascader as TCascader } from 'tdesign-vue-next'
+import { selectOptions } from './controlQueries'
+import AdaptiveSelect from '../src/components/AdaptiveSelect'
+import * as dialogs from '../src/components/confirmAction'
 import { checkSwitchField } from './switchField'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
-import { ElCascader, ElMessage, ElMessageBox, ElSelect } from 'element-plus'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
+import { MessagePlugin } from 'tdesign-vue-next'
 import { ApiError, request, type Row } from '../src/utils/apiClient'
 import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
-import { t, textOverride } from '../src/modules/localization/messages'
+import { t } from '../src/modules/localization/messages'
 import { defaultTexts } from '../src/modules/localization/localeTexts'
 import { englishFallbacks } from '../src/modules/localization/englishFallbacks'
 import RegionsPage from '../src/modules/settings/RegionsPage.vue'
@@ -19,30 +24,35 @@ vi.mock('../src/utils/apiClient',async original=>({
   readPaginationConfiguration:()=>({defaultSize:20,maxSize:100,sizes:[20,50,100]}),
 }))
 const api=vi.mocked(request as (url:string,options?:Row)=>Promise<unknown>)
-const global={stubs:{PageDialog:{template:'<div class="modal"><slot/><slot name="footer"/></div>'}}}
+const global={get plugins() { return [getActivePinia()!] }, stubs:{PageDialog:{template:'<div class="modal"><slot/><slot name="footer"/></div>'}}}
 const root={id:'9007199254740993',parentId:'0',level:1,name:'Guangdong',code:'44',status:1,hasChildren:true,version:3}
 const child={...root,id:'2',parentId:root.id,level:2,name:'Guangzhou',code:'4401',hasChildren:false}
 enableAutoUnmount(afterEach)
 beforeEach(()=>{
   setActivePinia(createPinia())
+  useSessionStore().dicts = {
+    region_level: [1,2,3,4].map(value => ({ value, label:t('regions.' + value) })),
+    region_sync_level:[{value:'4', label:t('regions.four')},{value:'3', label:t('regions.three')}],
+    region_sync_scope:[{value:'false',label:t('regions.nationwide')},{value:'true',label:t('regions.specific')}],
+  }
   api.mockReset()
   vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}))
-  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   useSessionStore().current={userId:'1',tenant:{id:'1',isPlatform:false},permissions:['settings.manage']} as Identity
 })
-afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks();ElMessage.closeAll()})
+afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks();MessagePlugin.closeAll()})
 it('resolves an existing region path exactly once, lazy loads enabled children and clears',async()=>{
   api.mockImplementation(async (url,o)=>url==='/regions/2'?{...child,ancestors:[root,child]}:o?.query.parentId==='0'?[root]:[child])
   const view=mount(RegionCascader,{props:{modelValue:'2',checkStrictly:true}})
   await flushPromises()
-  const control=view.getComponent(ElCascader)
+  const control=view.getComponent(TCascader)
   expect(control.props('modelValue')).toEqual([root.id,'2'])
   expect(api).toHaveBeenCalledWith('/regions',{query:{parentId:'0',enabledOnly:true}})
   expect(api).toHaveBeenCalledWith('/regions',{query:{parentId:root.id,enabledOnly:true}})
   expect(view.get<HTMLInputElement>('input').element.value).toContain('Guangzhou')
-  control.vm.$emit('update:modelValue',[root.id])
+  control.vm.$emit('change',[root.id],{source:'check'})
   expect(view.emitted('update:modelValue')?.[0]).toEqual([root.id])
-  control.vm.$emit('update:modelValue',null)
+  control.vm.$emit('change',[],{source:'clear'})
   expect(view.emitted('update:modelValue')?.[1]).toEqual([undefined])
 })
 const syncPath='/regions/sync-amap'
@@ -52,11 +62,11 @@ it('shows a localized empty cascader without offering unsynced provinces or modi
   api.mockResolvedValue([])
   const view=mount(RegionCascader,{attachTo:document.body})
   await flushPromises()
-  await view.get('input').trigger('click')
+  await openPopup(view.get('input'), () => !!document.querySelector('.t-cascader__panel'))
   await flushPromises()
   expect(api).toHaveBeenCalledTimes(1)
   expect(api).toHaveBeenCalledWith('/regions',{query:{parentId:'0',enabledOnly:true}})
-  expect(document.querySelector('.el-cascader-menu__empty-text')?.textContent).toBe(t('common.noRecords'))
+  expect(document.querySelector('.t-cascader__panel')?.textContent).toBe(t('common.noRecords'))
   expect(view.emitted('update:modelValue')).toBeUndefined()
 })
 it('starts a nationwide sync from the empty tree and replaces the prompt when the first province arrives',async()=>{
@@ -69,11 +79,14 @@ it('starts a nationwide sync from the empty tree and replaces the prompt when th
   const view=mount(RegionsPage,{global})
   await flushPromises()
   expect(view.get('.region-empty .table-empty').text()).toBe(t('common.noRecords'))
-  await view.get('.region-empty .el-button').trigger('click')
-  expect(view.findAll<HTMLInputElement>('.sync-options input[type=radio]')[2].element.checked).toBe(true)
+  await view.get('.region-empty .t-button').trigger('click')
+  expect(view.findAll('.sync-options .t-is-checked')).toHaveLength(0)
+  expect(view.get('.modal button.t-button--theme-primary.t-button--variant-base').attributes('disabled')).toBeDefined()
+  await view.findAll('.sync-options label.t-radio')[0].trigger('click')
+  await view.findAll('.sync-options label.t-radio')[2].trigger('click')
   expect(view.get('.modal').text()).toContain(t('regions.nationwide'))
   expect(view.get('.modal').text()).not.toContain(t('regions.specific'))
-  expect(view.find('.modal .el-select').exists()).toBe(false)
+  expect(view.find('.modal .t-select__wrap').exists()).toBe(false)
   await clickAction(view,t('regions.start'))
   expect(api).toHaveBeenCalledWith(syncPath,expect.objectContaining({body:{maxLevel:4,provinceCodes:[]}}))
   expect(api.mock.calls.filter(([url])=>url===statusPath)).toHaveLength(1)
@@ -101,18 +114,15 @@ it('does not show the first sync prompt for an empty search result',async()=>{
   expect(view.find('.region-empty').exists()).toBe(false)
   expect(view.get('.table-empty').text()).toBe(t('common.noRecords'))
 })
-it('uses the same fourth-level label for browsing and sync, including older language packs',()=>{
+it('uses the same fourth-level label for browsing and sync',()=>{
   for(const [texts,label] of [[defaultTexts,'乡镇/街道'],[englishFallbacks,'Township / Subdistrict']] as const){
     expect(texts['regions.4']).toBe(label)
     expect(texts['regions.four']).toContain(label)
   }
-  expect(textOverride('zh-CN','regions.4','街道')).toBeUndefined()
-  expect(textOverride('zh-CN','regions.4','乡镇街道')).toBeUndefined()
-  expect(textOverride('en-US','regions.4','Township / subdistrict')).toBeUndefined()
-  expect(textOverride('zh-CN','regions.4','自定义层级')).toBe('自定义层级')
 })
 it('browses and inspects read-only regions without sync privileges or write actions',async()=>{
   useSessionStore().current!.permissions=['settings.view']
+  useSessionStore().dicts.region_level=[{value:'2',label:'Municipal area'}]
   api.mockImplementation(async (url,o)=>url==='/regions/2'?{...child,ancestors:[root,child]}:o?.query.parentId==='0'?[root]:[child])
   const view=mount(RegionsPage,{global})
   await flushPromises()
@@ -124,6 +134,8 @@ it('browses and inspects read-only regions without sync privileges or write acti
   await view.findAll('.region-name')[1].trigger('click')
   await flushPromises()
   expect(view.get('.region-details').text()).toContain('Guangdong / Guangzhou')
+  expect(view.get('.region-details').text()).toContain('Municipal area')
+  expect(view.get('.t-table tbody').text()).toContain('Municipal area')
   await clickAction(view,t('common.close'))
   await view.get('.toolbar input').setValue('City')
   await view.get('form.toolbar').trigger('submit')
@@ -137,7 +149,7 @@ it('paginates flat searches and keeps the loaded provinces available while filte
   api.mockImplementation(async (url,o)=>url===statusPath ? {status:'IDLE'} : o?.query.level ? items : [root])
   const view=mount(RegionsPage,{global})
   await flushPromises()
-  view.getComponent(ElSelect).vm.$emit('update:modelValue',4)
+  view.getComponent(AdaptiveSelect).vm.$emit('update:modelValue',4)
   await view.get('form.toolbar').trigger('submit')
   await flushPromises()
   expect(api).toHaveBeenLastCalledWith('/regions',{query:{level:4}})
@@ -148,9 +160,9 @@ it('paginates flat searches and keeps the loaded provinces available while filte
   await flushPromises()
   expect(view.get('.region-name').text()).toBe('Town '+pager.props('size'))
   await clickAction(view,t('regions.sync'))
-  await view.findAll('.sync-options input[type=radio]')[3].setValue(true)
-  const options=view.findAllComponents(ElSelect).find(item=>item.props('multiple'))!.findAllComponents({name:'ElOption'})
-  expect(options.map(option=>[option.props('label'),option.props('value')])).toEqual([[root.name,'440000']])
+  await view.findAll('.sync-options label.t-radio')[3].trigger('click')
+  const options=selectOptions(view.findAllComponents(AdaptiveSelect).find(item=>item.props('multiple'))!)
+  expect(options.map(option=>[option.label,option.value])).toEqual([[root.name,'440000']])
 })
 it('starts a nationwide four-level sync, polls in the background and refreshes the tree on completion',async()=>{
   vi.useFakeTimers()
@@ -164,6 +176,8 @@ it('starts a nationwide four-level sync, polls in the background and refreshes t
   await flushPromises()
   await clickAction(view,t('regions.sync'))
   expect(view.get('.sync-hint').text()).toContain('region.amap_key')
+  await view.findAll('.sync-options label.t-radio')[0].trigger('click')
+  await view.findAll('.sync-options label.t-radio')[2].trigger('click')
   await clickAction(view,t('regions.start'))
   expect(api).toHaveBeenCalledWith(syncPath,expect.objectContaining({method:'POST',body:{maxLevel:4,provinceCodes:[]}}))
   expect(view.get('.batch').text()).toContain('2 / 8')
@@ -185,11 +199,11 @@ it('requires a province for selective sync and guides users to configure a missi
   const view=mount(RegionsPage,{global})
   await flushPromises()
   await clickAction(view,t('regions.sync'))
-  const radios=view.findAll('.sync-options input[type=radio]')
-  await radios[1].setValue(true)
-  await radios[3].setValue(true)
-  expect(view.get('.modal button.el-button--primary:not(.is-link)').attributes('disabled')).toBeDefined()
-  view.findAllComponents(ElSelect).find(item=>item.props('multiple'))!.vm.$emit('update:modelValue',['440000'])
+  const radios=view.findAll('.sync-options label.t-radio')
+  await radios[1].trigger('click')
+  await radios[3].trigger('click')
+  expect(view.get('.modal button.t-button--theme-primary.t-button--variant-base').attributes('disabled')).toBeDefined()
+  view.findAllComponents(AdaptiveSelect).find(item=>item.props('multiple'))!.vm.$emit('update:modelValue',['440000'])
   await flushPromises()
   await clickAction(view,t('regions.start'))
   expect(api).toHaveBeenCalledWith(syncPath,expect.objectContaining({body:{maxLevel:3,provinceCodes:['440000']}}))
@@ -241,6 +255,9 @@ async function templates(customized=true, channel='EMAIL', body='Sample'){
 it('keeps notification tabs and refresh in the same header, targeting only the active tab', async()=>{
   const view=await templates()
   const header=()=>view.get('.page-heading > h1 + .page-section-tabs + .heading-actions')
+  const table = view.getComponent({ name:'AdaptiveTable' })
+  expect(table.props('rowKey')).toBe('templateKey')
+  expect(table.props('data')[0].templateKey).toBe(JSON.stringify(key))
   expect(header().text()).toBe(t('common.refresh'))
   expect(view.get('form.toolbar > .filter-actions').text()).toContain(t('common.search'))
   expect(view.find('.toolbar .toolbar').exists()).toBe(false)
@@ -280,15 +297,15 @@ it.each([true,false])('switches the exact notification template variant (customi
 it.each([true,false])('filters, inserts, previews and versions templates (customized=%s)',async customized=>{
   useSessionStore().dicts = {notify_channel:[{value:'EMAIL',label:'Mail channel'},{value:'WECOM',label:'Robot'}]}
   const view=await templates(customized)
-  const channels = view.findAllComponents(ElSelect)[1].findAllComponents({name:'ElOption'})
-  expect(channels.map(o=>o.props('label'))).toEqual([t('bundle.all'),'Mail channel'])
-  view.findAllComponents(ElSelect)[1].vm.$emit('update:modelValue','EMAIL')
+  const channels = selectOptions(view.findAllComponents(AdaptiveSelect)[1])
+  expect(channels.map(o=>o.label)).toEqual([t('bundle.all'),'Mail channel'])
+  view.findAllComponents(AdaptiveSelect)[1].vm.$emit('update:modelValue','EMAIL')
   await view.get('form.toolbar').trigger('submit')
   await flushPromises()
   expect(api).toHaveBeenLastCalledWith('/notification-templates',{signal:expect.any(AbortSignal),query:expect.objectContaining({channel:'EMAIL'})})
   await clickAction(view,t('common.edit'))
   expect(view.get('.modal').text()).toContain(t('common.cancel'))
-  await checkSwitchField(view.get<HTMLInputElement>('.template-fields input[role="switch"]').element)
+  await checkSwitchField(view.get<HTMLInputElement>('.template-fields [role="switch"]').element)
   const title=view.get<HTMLInputElement>('.modal input')
   title.element.setSelectionRange(0,0)
   await title.trigger('focus')

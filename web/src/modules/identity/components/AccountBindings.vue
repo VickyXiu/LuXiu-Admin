@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Link, Remove, Close, Check } from '@element-plus/icons-vue'
+import { vNativeField } from '../../../components/nativeField'
+import { Button as TButton, Dialog as TDialog, Input as TInput, MessagePlugin } from 'tdesign-vue-next'
+import { LinkIcon as Link, LinkUnlinkIcon as Remove, CloseIcon as Close, CheckIcon as Check } from 'tdesign-icons-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import AuthProviderIcon from './AuthProviderIcon.vue'
-import { PageDialog } from '../../../components/PageOverlays'
-import { ElButton, ElInput, ElMessage } from 'element-plus'
+import { dateTime, relationName } from '../../../utils/displayFormatters'
 import { request } from '../../../utils/apiClient'
 import type { UserIdentity, ProviderOptions, ProviderChoice, LdapLoginInput } from '../../../types/v1.generated'
 import { t } from '../../localization/messages'
@@ -28,6 +29,10 @@ onMounted(()=>{
 const ldap = ref<ProviderChoice>()
 const account = ref('')
 const password = ref('')
+function bindingName(item:UserIdentity) {
+  const name = relationName(item.externalId?.trim(), item.externalName)
+  return name && !/^\d+$/.test(name) ? name : '—'
+}
 function close() {
   ldap.value = undefined
   password.value = account.value = ''
@@ -39,7 +44,7 @@ function bind() {
   void perform(async()=>{
     await request('/account/bindings/ldap',{method:'POST',body})
     close()
-    ElMessage.success(t('authx.bound'))
+    MessagePlugin.success(t('authx.bound'))
     await load()
   })
 }
@@ -57,29 +62,29 @@ function unlink(id:string) {
     <div class="binding" v-for="item in data" :key="item.id">
       <AuthProviderIcon :type="item.providerType" />
       <strong>{{ t('authx.'+item.providerType) }}</strong>
-      <span>{{ item.externalName || item.externalId }}</span>
-      <time>{{ item.boundAt && new Date(item.boundAt).toLocaleString() }}</time>
-      <el-button :icon="Remove" :disabled="busy || disabled" @click="unlink(item.id!)">{{ t('authx.unbind') }}</el-button>
+      <span>{{ bindingName(item) }}</span>
+      <time>{{ dateTime(item.boundAt) }}</time>
+      <t-button :disabled="busy || disabled" @click="unlink(item.id!)" variant="outline" theme="default"><template #icon><component :is="Remove" /></template>{{ t('authx.unbind') }}</t-button>
     </div>
     <template v-if="data">
       <div class="binding" v-for="p in available" :key="p.id">
         <AuthProviderIcon :type="p.providerType" /><span>{{ p.name }}</span>
-        <el-button :icon="Link" :disabled="busy || disabled" @click="p.providerType==='LDAP' ? ldap=p : perform(()=>authorize(p.id!,tenantCode,true))">{{ t('authx.bind') }}</el-button>
+        <t-button :disabled="busy || disabled" @click="p.providerType==='LDAP' ? ldap=p : perform(()=>authorize(p.id!,tenantCode,true))" variant="outline" theme="default"><template #icon><component :is="Link" /></template>{{ t('authx.bind') }}</t-button>
       </div>
     </template>
   </section>
-  <PageDialog v-if="ldap" :model-value="true" :title="t('authx.bindLdap') + ' · ' + ldap.name" width="min(420px,94vw)" :before-close="() => !busy && close()">
+  <t-dialog attach="body" placement="center" dialog-class-name="page-dialog" v-if="ldap" :visible="true" :header="t('authx.bindLdap') + ' · ' + ldap.name" width="min(420px,94vw)" @close="!busy && close()">
     <form id="ldap-binding" class="form-grid" @submit.prevent="bind">
-      <label>{{ t('identity.login.username') }}<el-input v-model="account" autocomplete="off" :disabled="busy" required /></label>
-      <label>{{ t('identity.login.password') }}<el-input v-model="password" type="password" autocomplete="off" :disabled="busy" required /></label>
+      <label>{{ t('identity.login.username') }}<t-input v-native-field v-model="account" autocomplete="off" :disabled="busy" required /></label>
+      <label>{{ t('identity.login.password') }}<t-input v-native-field v-model="password" type="password" autocomplete="off" :disabled="busy" required /></label>
     </form>
     <template #footer>
-      <el-button :icon="Close" :disabled="busy" @click="close">{{ t('common.cancel') }}</el-button>
-      <el-button :icon="Check" type="primary" native-type="submit" form="ldap-binding" :loading="busy" :disabled="disabled || !account.trim() || !password">{{ t('authx.bind') }}</el-button>
+      <t-button :disabled="busy" @click="close" variant="outline" theme="default"><template #icon><component :is="Close" /></template>{{ t('common.cancel') }}</t-button>
+      <t-button theme="primary" type="submit" form="ldap-binding" :loading="busy" :disabled="disabled || !account.trim() || !password"><template #icon><component :is="Check" /></template>{{ t('authx.bind') }}</t-button>
     </template>
-  </PageDialog>
+  </t-dialog>
 </template>
 <style scoped>
-.binding { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding-block:10px; border-bottom:1px solid var(--hair); overflow-wrap:anywhere }
+.binding { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding-block:12px; border-bottom:1px solid var(--hair); overflow-wrap:anywhere }
 .binding button { margin-inline-start:auto }
 </style>

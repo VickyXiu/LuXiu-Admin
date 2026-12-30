@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import ElSelect from './AdaptiveSelect'
-import { ElOption, ElPagination } from 'element-plus'
+import { Pagination as TPagination } from 'tdesign-vue-next'
 /** 组件 --> 将分页控件同步到服务端查询条件。 */
 import { computed, nextTick, ref } from 'vue'
 import { getActivePinia } from 'pinia'
@@ -10,10 +9,10 @@ import { t } from '../modules/localization/locale'
 import { readPaginationConfiguration } from '../utils/apiClient'
 import { fitPageSize, positiveLimit, type PaginationLimits } from '../config/runtimeLimits'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   total: number; page: number; size: number; compact?: boolean; jumper?: boolean; fixedSize?: boolean; disabled?: boolean
   pagination?: PaginationLimits
-}>()
+}>(), { jumper: true })
 const emit = defineEmits<{ change: [page: number]; size: [size: number] }>()
 
 function changePage(page: number) {
@@ -44,23 +43,14 @@ const sizes = computed(() => {
 <template>
   <div ref="box" class="pager" :class="{ compact: compact || narrow }">
     <span>{{ t(total === 1 ? 'table.totalOne' : 'table.total', { total }) }}</span>
-    <el-select v-if="narrow && !compact && !fixedSize" :model-value="currentSize" :aria-label="t('table.capacity')" class="capacity"
-      :disabled="disabled" @change="changeSize">
-      <el-option v-for="number in sizes" :key="number" :value="number" :label="t('table.each',{number})" />
-    </el-select>
-    <el-pagination
-      background
-      :disabled="disabled"
-      :pager-count="5"
-      :current-page="page"
-      :page-size="currentSize"
-      :total="total"
-      :page-sizes="sizes"
-      :layout="compact ? 'prev, slot, next' : narrow || fixedSize ? 'prev, pager, next' : jumper ? 'sizes, prev, pager, next, jumper' : 'sizes, prev, pager, next'"
-      @current-change="changePage"
-      @size-change="changeSize"
-    >
-      <span v-if="compact" class="page-index">{{ page }} / {{ disabled && !total ? '…' : Math.max(1, Math.ceil(total / currentSize)) }}</span>
-    </el-pagination>
+    <t-pagination
+      :disabled="disabled" :current="page" :page-size="currentSize" :total="total"
+      :theme="compact || narrow ? 'simple' : 'default'" :size="compact || narrow ? 'small' : 'medium'"
+      :total-content="false" :max-page-btn="5" :folded-max-page-btn="3"
+      :show-jumper="jumper" :show-page-size="!fixedSize && !compact"
+      :select-props="{ autoWidth:false }"
+      :page-size-options="sizes.map(number => ({ value:number, label:t('table.each', { number }) }))"
+      @current-change="changePage" @page-size-change="changeSize"
+    />
   </div>
 </template>

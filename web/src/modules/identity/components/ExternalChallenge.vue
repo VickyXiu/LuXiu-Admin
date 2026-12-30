@@ -23,9 +23,9 @@ function load() {
 }
 </script>
 <script setup lang="ts">
-import { Refresh, RefreshRight } from '@element-plus/icons-vue'
+import { Button as TButton } from 'tdesign-vue-next'
+import { RefreshIcon as Refresh, RefreshIcon as RefreshRight } from 'tdesign-icons-vue-next'
 import { onMounted, onBeforeUnmount, ref } from 'vue'
-import { ElButton } from 'element-plus'
 import { readApiConfiguration } from '../../../utils/apiClient'
 import { t } from '../../localization/messages'
 const props = defineProps<{ siteKey?:string }>()
@@ -66,6 +66,6 @@ defineExpose({ start })
     <Transition name="form-feedback">
       <p v-if="failed" role="alert" class="field-error">{{ t('wave.externalFailed') }}</p>
     </Transition>
-    <el-button :icon="failed ? RefreshRight : Refresh" link @click="start">{{ t(failed ? 'common.retry' : 'common.refresh') }}</el-button>
+    <t-button variant="text" @click="start"><template #icon><component :is="failed ? RefreshRight : Refresh" /></template>{{ t(failed ? 'common.retry' : 'common.refresh') }}</t-button>
   </div>
 </template>

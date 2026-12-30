@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Check, Close, Plus, RefreshRight, Search, View } from '@element-plus/icons-vue'
+import { Button as TButton, Input as TInput, Option as TOption, Switch as TSwitch, Tag as TTag, Textarea as TTextarea, MessagePlugin } from 'tdesign-vue-next'
+import { vNativeField } from '../../components/nativeField'
+import { CheckIcon as Check, CloseIcon as Close, AddIcon as Plus, RefreshIcon as RefreshRight, SearchIcon as Search, BrowseIcon as View } from 'tdesign-icons-vue-next'
 import { computed, nextTick, ref, watch } from 'vue'
-import { ElCollapseTransition, ElButton, ElInput, ElMessage, ElOption, ElSwitch, ElTableColumn, ElTag, ElLoadingDirective as vLoading } from 'element-plus'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
-import AdaptiveTable from '../../components/AdaptiveTable'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import { useLocalPagination } from '../../hooks/useLocalPagination'
 import ListPagination from '../../components/ListPagination.vue'
 import RowStatusSwitch from '../../components/RowStatusSwitch.vue'
@@ -29,9 +30,9 @@ const { busy, perform, toggleStatus } = useRecordAction()
 const filters = ref({language:localeState.code,channel:'',businessType:''})
 const types = ref<string[]>([])
 const channels = ref<string[]>([])
-const business = (code:string) => t('business.'+code,{},code)
+const business = (code:string) => t('business.'+code,{},'—')
 const channel = (code:string) => session.dicts.notify_channel?.find(item=>item.value===code)?.label
-  ?? t('notificationRules.'+code,{},code)
+  ?? t('notificationRules.'+code,{},'—')
 async function search() {
   const {language,channel,businessType} = filters.value
   if (await load({language,channel:channel || undefined,businessType:businessType || undefined}) && !businessType && !channel) {
@@ -47,8 +48,8 @@ const draft = ref<Partial<NotificationTemplateInput>>()
 const preview = ref<RenderedNotification>()
 type Field = 'titleTemplate' | 'bodyTemplate'
 let focused:Field = 'bodyTemplate'
-const title = ref<InstanceType<typeof ElInput>>()
-const body = ref<InstanceType<typeof ElInput>>()
+const title = ref<InstanceType<typeof TInput>>()
+const body = ref<InstanceType<typeof TTextarea>>()
 const identity = (row:NotificationTemplateView) => ({businessType:row.businessType,channel:row.channel,language:row.language})
 let initial = ''
 const dirty = () => !!draft.value && JSON.stringify(draft.value) !== initial
@@ -76,7 +77,7 @@ async function close() {
 }
 async function insert(name:string) {
   if (!draft.value || !manage.value || busy.value) return
-  const control = focused === 'titleTemplate' ? title.value?.input : body.value?.textarea
+  const control = focused === 'titleTemplate' ? title.value?.$el.querySelector('input') : body.value?.$el.querySelector('textarea')
   const text = draft.value[focused] ?? ''
   const start = control?.selectionStart ?? text.length
   const token = '{{'+name+'}}'
@@ -99,11 +100,13 @@ function save() {
   void perform(async()=>{
     await request(path,{method:'PUT',body:{...draft.value}})
     draft.value = undefined
-    ElMessage.success(t('common.saved'))
+    MessagePlugin.success(t('common.saved'))
     await search()
   })
 }
-const { visible, pagination } = useLocalPagination(() => data.value, [
+const { visible, pagination } = useLocalPagination(() => data.value?.map(row => ({
+  ...row, templateKey: JSON.stringify(identity(row)),
+})), [
   () => filters.value.language, () => filters.value.channel, () => filters.value.businessType,
 ])
 </script>
@@ -111,40 +114,40 @@ const { visible, pagination } = useLocalPagination(() => data.value, [
   <section class="panel">
     <form class="toolbar" @submit.prevent="search">
       <AdaptiveSelect v-model="filters.language" :aria-label="t('common.language')">
-        <el-option v-for="lang in activeLanguages" :key="lang.code" :value="lang.code" :label="lang.name+' ('+lang.code+')'" />
+        <t-option v-for="lang in activeLanguages" :key="lang.code" :value="lang.code" :label="lang.name+' ('+lang.code+')'" />
       </AdaptiveSelect>
       <AdaptiveSelect v-model="filters.channel" clearable :aria-label="t('templates.channel')" :placeholder="t('templates.channel')">
-        <el-option value="" :label="t('bundle.all')" />
-        <el-option v-for="code in channels" :key="code" :value="code" :label="channel(code)" />
+        <t-option value="" :label="t('bundle.all')" />
+        <t-option v-for="code in channels" :key="code" :value="code" :label="channel(code)" />
       </AdaptiveSelect>
       <AdaptiveSelect v-model="filters.businessType" clearable :aria-label="t('settings.bizType')" :placeholder="t('settings.bizType')">
-        <el-option v-for="code in types" :key="code" :value="code" :label="business(code)" />
+        <t-option v-for="code in types" :key="code" :value="code" :label="business(code)" />
       </AdaptiveSelect>
       <div class="inline-actions filter-actions">
-        <el-button :icon="Search" native-type="submit" type="primary" :loading="loading">{{ t('common.search') }}</el-button>
-        <el-button :icon="RefreshRight" @click="filters={language:localeState.code,channel:'',businessType:''}; search()">{{ t('common.reset') }}</el-button>
+        <t-button theme="primary" type="submit" :loading="loading"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
+        <t-button theme="default" variant="outline" @click="filters={language:localeState.code,channel:'',businessType:''}; search()"><template #icon><RefreshRight /></template>{{ t('common.reset') }}</t-button>
       </div>
     </form>
     <ListQueryError :error="error" retryable @retry="search" />
-    <AdaptiveTable v-loading="loading" :data="visible" data-card-below="780">
-      <el-table-column :label="t('settings.bizType')" min-width="145"><template #default="{row}">{{ business(row.businessType) }}</template></el-table-column>
-      <el-table-column :label="t('templates.channel')" width="112"><template #default="{row}">{{ channel(row.channel) }}</template></el-table-column>
-      <el-table-column :label="t('common.language')" prop="language" width="124" />
-      <el-table-column :label="t('templates.subject')" prop="titleTemplate" min-width="208" />
-      <el-table-column :label="t('common.source')" width="134">
-        <template #default="{row}"><el-tag :type="row.customized?'primary':'info'">{{ t(row.customized?'bundle.custom':'bundle.builtin') }}</el-tag></template>
-      </el-table-column>
-      <el-table-column :label="t('common.status')" width="110">
+    <AdaptiveTable :loading="loading" :data="visible" row-key="templateKey" data-card-below="780">
+      <RecordColumn :title="t('settings.bizType')" min-width="145"><template #default="{row}">{{ business(row.businessType) }}</template></RecordColumn>
+      <RecordColumn :title="t('templates.channel')" width="112"><template #default="{row}">{{ channel(row.channel) }}</template></RecordColumn>
+      <RecordColumn :title="t('common.language')" col-key="language" width="124" />
+      <RecordColumn :title="t('templates.subject')" col-key="titleTemplate" min-width="208" />
+      <RecordColumn :title="t('common.source')" width="134">
+        <template #default="{row}"><t-tag :theme="row.customized?'primary':'default'">{{ t(row.customized?'bundle.custom':'bundle.builtin') }}</t-tag></template>
+      </RecordColumn>
+      <RecordColumn :title="t('common.status')" width="110">
         <template #default="{row}">
           <RowStatusSwitch :value="row.enabled" :name="business(row.businessType)" :writable="manage"
             :disabled="busy || loading" :toggle="next => toggle(row, next)" />
         </template>
-      </el-table-column>
-      <el-table-column fixed="right" class-name="operation-column" :show-overflow-tooltip="false" :label="t('common.actions')" width="90">
+      </RecordColumn>
+      <RecordColumn fixed="right" class-name="operation-column" :ellipsis="false" :title="t('common.actions')" width="90">
         <template #default="{row}">
           <TableActionIcon :action="manage?'edit':'detail'" :label="t(manage?'common.edit':'common.view')" :disabled="busy" @click="open(row)" />
         </template>
-      </el-table-column>
+      </RecordColumn>
     </AdaptiveTable>
     <ListPagination jumper v-bind="pagination" />
   </section>
@@ -152,40 +155,45 @@ const { visible, pagination } = useLocalPagination(() => data.value, [
     <div class="template-fields">
       <strong>{{ business(draft.businessType!) }} · {{ channel(draft.channel!) }} · {{ draft.language }}</strong>
       <label>{{ t('templates.subject') }}
-        <el-input ref="title" v-model="draft.titleTemplate" :readonly="!manage || busy" maxlength="200" @focus="focused='titleTemplate'" />
+        <t-input v-native-field ref="title" :model-value="draft.titleTemplate ?? undefined" @update:model-value="draft.titleTemplate = String($event)" :readonly="!manage || busy" :maxlength="200" @focus="focused='titleTemplate'" />
       </label>
       <label>{{ t('templates.body') }}
-        <el-input ref="body" v-model="draft.bodyTemplate" type="textarea" :rows="5" :readonly="!manage || busy" maxlength="2000" @focus="focused='bodyTemplate'" />
+        <t-textarea v-native-field ref="body" :model-value="draft.bodyTemplate ?? undefined" @update:model-value="draft.bodyTemplate = String($event)" :rows="5" :readonly="!manage || busy" :maxlength="2000" @focus="focused='bodyTemplate'" />
       </label>
-      <div class="variables">
+      <div class="variables flex flex-wrap items-center gap-2 text-xs">
         <span>{{ t('templates.vars') }}</span>
-        <el-button :icon="Plus" v-for="item in selected.variables" :key="item.name!" :disabled="!manage || busy" @mousedown.prevent @click="insert(item.name!)"><code>{{ item.name }}</code> · {{ item.description }}</el-button>
+        <t-button theme="default" variant="outline" v-for="item in selected.variables" :key="item.name!" :disabled="!manage || busy" @mousedown.prevent @click="insert(item.name!)"><template #icon><Plus /></template><code>{{ item.name }}</code> · {{ item.description }}</t-button>
       </div>
-      <label>{{ t('platform.remark') }}<el-input v-model="draft.remark" :readonly="!manage || busy" maxlength="255" /></label>
-      <div class="switch-field">
+      <label>{{ t('platform.remark') }}<t-input v-native-field :model-value="draft.remark ?? undefined" @update:model-value="draft.remark = String($event)" :readonly="!manage || busy" :maxlength="255" /></label>
+      <div class="switch-field flex items-center gap-2">
         <span>{{ t('common.enable') }}</span>
-        <el-switch v-model="draft.enabled" :aria-label="t('common.enable')" :disabled="!manage || busy" />
+        <t-switch role="switch" :aria-checked="!!draft.enabled" v-model="draft.enabled" :aria-label="t('common.enable')" :disabled="!manage || busy" />
       </div>
-      <el-collapse-transition>
+      <Transition name="form-feedback">
         <article v-if="preview" aria-live="polite">
           <strong>{{ preview.title }}</strong>
           <div v-if="draft.channel === 'EMAIL'" class="email-preview" v-html="sanitizeHtml(preview.body ?? '')" />
           <p v-else>{{ preview.body }}</p>
         </article>
-      </el-collapse-transition>
+      </Transition>
     </div>
     <template #footer>
-      <el-button :icon="Close" :disabled="busy" @click="close">{{ t(manage ? 'common.cancel' : 'common.close') }}</el-button>
-      <el-button :icon="View" :disabled="busy || !valid" @click="renderSample">{{ t('templates.preview') }}</el-button>
-      <el-button :icon="Check" v-if="manage" type="primary" :disabled="!valid || !dirty()" :loading="busy" @click="save">{{ t('common.save') }}</el-button>
+      <t-button theme="default" variant="outline" :disabled="busy" @click="close"><template #icon><Close /></template>{{ t(manage ? 'common.cancel' : 'common.close') }}</t-button>
+      <t-button theme="default" variant="outline" :disabled="busy || !valid" @click="renderSample"><template #icon><View /></template>{{ t('templates.preview') }}</t-button>
+      <t-button theme="primary" v-if="manage" :disabled="!valid || !dirty()" :loading="busy" @click="save"><template #icon><Check /></template>{{ t('common.save') }}</t-button>
     </template>
   </PageDialog>
 </template>
 <style scoped>
 .template-fields { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; overflow-wrap:anywhere }
-.switch-field { display:flex; align-items:center; gap:8px }
-.variables { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:12px }
-.variables .el-button { padding:4px 7px; font-size:12px; text-align:start }
+.template-fields label { display:grid; gap:8px; font-size:13px; font-weight:500; color:var(--text) }
+.variables .t-button {
+  height:auto; min-height:28px; max-width:100%; padding:4px 8px; font-size:12px;
+  text-align:start; white-space:normal; overflow-wrap:anywhere;
+}
+.variables :deep(.t-button__text) { flex-wrap:wrap; white-space:normal }
+.variables code { min-width:0; white-space:normal }
+article p { margin-block-start:8px }
 article { padding:12px; background:var(--sub); border-radius:8px; white-space:pre-wrap }
 .email-preview { margin-block-start:8px; white-space:normal; overflow-wrap:anywhere; overflow-x:auto }
 </style>

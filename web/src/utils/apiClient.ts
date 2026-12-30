@@ -6,7 +6,7 @@ import type { paths } from '../types/v1.generated'
 import { apiConfigFiles, resolveApiConfigFile } from '../config/apiConfigFiles'
 import { mergePagination, publicMeta } from '../config/runtimeLimits'
 import type { ApiErrorBody, PageResponse, Realm, Row } from '../types/apiTypes'
-import { isChineseLocale, t, localeState, textOverride } from '../modules/localization/messages'
+import { isChineseLocale, t, localeState } from '../modules/localization/messages'
 
 export type { PageResponse, Realm, Row } from '../types/apiTypes'
 
@@ -41,10 +41,7 @@ export function resolveApiErrorMessage(body: ApiErrorBody, language?: string | n
   const message = typeof body.message === 'string' ? body.message.trim() : ''
   const safe = message && !/<[!/?a-z]|[\r\n]\s*at\s|\w+(?:Exception|Error):|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN/i.test(message)
   const matches = language ? language.toLowerCase() === localeState.code.toLowerCase() : isChineseLocale()
-  if (safe && matches) {
-    // 同语种的服务端错误也可能来自旧版预置词条。
-    return textOverride(localeState.code, 'error.' + code, message) ?? translated
-  }
+  if (safe && matches) return message
   if (translated && !/\{[\w.-]+\}/.test(translated)) return translated
   return safe && !language && !/[\u3400-\u9fff]/.test(message) ? message : fallback
 }

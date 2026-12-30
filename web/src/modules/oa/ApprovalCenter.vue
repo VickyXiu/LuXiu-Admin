@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { readableOaName } from './options'
+import { Button as TButton, Checkbox as TCheckbox, Tag as TTag } from 'tdesign-vue-next'
 import { computed, defineAsyncComponent, inject, ref, shallowRef, watch } from 'vue'
 import { routeLocationKey, routerKey } from 'vue-router'
 import { createReusableTemplate } from '@vueuse/core'
-import { ElButton, ElCheckbox, ElOption, ElTag } from 'element-plus'
-import { DataAnalysis, DocumentChecked } from '@element-plus/icons-vue'
+import { ChartAnalyticsIcon as DataAnalysis, TaskCheckedIcon as DocumentChecked } from 'tdesign-icons-vue-next'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
 import PagedRecords from '../../components/PagedRecords.vue'
 import TableActionIcon from '../../components/TableActionIcon.vue'
@@ -13,11 +14,11 @@ import { pageStateKey } from '../../hooks/workspaceState'
 import { dateTime } from '../../utils/displayFormatters'
 import { request, type Row } from '../../utils/apiClient'
 import type { OaInstanceDetail, OaTaskItem } from '../../types/v1.generated'
-import { t } from '../localization/messages'
+import { booleanOptions, t } from '../localization/messages'
 import { useSessionStore } from '../identity/stores/sessionStore'
 import { useActivity } from '../collaboration/activity'
 import OfflineIcon from '../menu/OfflineIcon.vue'
-import { instanceStates, type Reference } from './actions'
+import type { Reference } from './actions'
 import { validId } from './formModel'
 import DelegateList from './DelegateList.vue'
 import StateTag from './StateTag.vue'
@@ -61,8 +62,6 @@ const fixed = computed(() => {
   if (active.value === 'pending' || active.value === 'done') return { state:active.value.toUpperCase() }
   return {}
 })
-const states = computed(() => tasks.value
-  ? ['PENDING','RESERVED','APPROVED','REJECTED','RETURNED','BLOCKED','AFTER','REMOVED','CANCELLED'] : instanceStates)
 const labels = computed<Record<string,string>>(() => {
   const result: Record<string,string> = { title:'oa.title', serialNo:'oa.serialNo', processName:'oa.workflow' }
   if (tasks.value) Object.assign(result, { nodeName:'oa.step', kind:'common.category', taskState:'oa.taskStatus', dueAt:'oa.dueAt', timeoutAt:'oa.timeoutAt' })
@@ -74,6 +73,11 @@ const labels = computed<Record<string,string>>(() => {
   if (active.value === 'done') result.finishedAt = 'oa.finishedAt'
   return result
 })
+// 已办页多一个办结时间。实宽合计含操作列仍低于 1600px，列名和时间不被固定列压住。
+const taskWidths = {
+  title:192, serialNo:224, processName:104, nodeName:96, kind:68, taskState:96,
+  dueAt:136, timeoutAt:136, initiatorName:84, status:92, createdAt:140, finishedAt:140,
+}
 const list = ref<InstanceType<typeof PagedRecords>>()
 const batch = computed(()=>active.value==='pending' && session.allowed('oa.task.approve'))
 const eligible = computed(()=>batch.value ? (list.value?.rows as OaTaskItem[] ?? []).filter(({task,instance})=>
@@ -120,47 +124,45 @@ function read(id:string) {
 </script>
 <template>
   <DefineSections>
-    <nav class="page-section-tabs section-switcher" :aria-label="t('menu.oa.' + section)">
-      <el-button v-for="[key,label,icon] in tabs" :key="key" text :bg="active === key"
-        :type="active === key ? 'primary' : undefined" :aria-pressed="active === key" @click="tab=key">
+    <nav class="page-section-tabs section-switcher" role="tablist" :aria-label="t('menu.oa.' + section)">
+      <t-button :theme="active === key ? 'primary' : 'default'" variant="text" v-for="[key,label,icon] in tabs" :key="key" role="tab" :aria-selected="active === key" @click="tab=key">
         <template #icon><OfflineIcon :name="icon" /></template>{{ t(label) }}
-      </el-button>
+      </t-button>
     </nav>
   </DefineSections>
   <DelegateList v-if="active === 'delegates'"><template #tabs><Sections /></template></DelegateList>
   <PagedRecords v-else-if="active" :key="active" ref="list" :path="path" :title="'menu.oa.' + section" :column-key="path + ':' + active"
     :row-key="tasks ? 'task.id' : copies ? 'cc.id' : 'id'" :fixed-filters="fixed" :hide-keyword="copies" :labels="labels"
-    :actions-width="copies ? 105 : 82" :widths="{title:180,serialNo:164,processName:128,nodeName:120,taskState:126,status:110}">
+    :actions-width="copies ? 105 : 80" :wrap-columns="tasks ? Object.keys(taskWidths) : ['title','serialNo']"
+    :widths="tasks ? taskWidths : {title:196,serialNo:224,processName:128,status:110}">
     <template #tabs><Sections /></template>
     <template v-if="active==='monitor' || batch" #toolbar-actions="{loading}">
-      <el-button v-if="active==='monitor'" :icon="DataAnalysis" @click="stats=true">{{ t('oa.statistics') }}</el-button>
-      <el-button v-if="batch" :icon="DocumentChecked" :disabled="loading || !picked.length" type="primary"
-        @click="review=eligible.filter(item=>picked.includes(item.task!.id!))">{{ t('oa.batchApprove') }} ({{ picked.length }})</el-button>
+      <t-button theme="default" variant="outline" v-if="active==='monitor'" @click="stats=true"><template #icon><DataAnalysis /></template>{{ t('oa.statistics') }}</t-button>
+      <t-button theme="primary" v-if="batch" :disabled="loading || !picked.length"
+        @click="review=eligible.filter(item=>picked.includes(item.task!.id!))"><template #icon><DocumentChecked /></template>{{ t('oa.batchApprove') }} ({{ picked.length }})</t-button>
     </template>
     <template #filters="{ filters }">
-      <el-checkbox v-if="batch" :disabled="!eligible.length" :model-value="!!eligible.length && picked.length===Math.min(100,eligible.length)"
+      <t-checkbox v-if="batch" :disabled="!eligible.length" :checked="!!eligible.length && picked.length===Math.min(100,eligible.length)"
         :indeterminate="!!picked.length && picked.length<Math.min(100,eligible.length)"
-        @change="picked=$event ? eligible.slice(0,100).map(item=>item.task!.id!) : []">{{ t('oa.pickPage') }}</el-checkbox>
+        @change="picked=$event ? eligible.slice(0,100).map(item=>item.task!.id!) : []">{{ t('oa.pickPage') }}</t-checkbox>
       <small v-if="active === 'monitor'" class="muted">{{ t('oa.monitorHint') }}</small>
-      <AdaptiveSelect v-if="copies" v-model="filters.unread" clearable :aria-label="t('oa.readState')" :placeholder="t('oa.readState')">
-        <el-option :value="true" :label="t('oa.unread')" /><el-option :value="false" :label="t('oa.read')" />
-      </AdaptiveSelect>
-      <AdaptiveSelect v-else-if="!fixed.state" v-model="filters.state" clearable :placeholder="t('common.status')" :aria-label="t('common.status')">
-        <el-option v-for="state in states" :key="state" :value="state" :label="t('oa.state.'+state)" />
-      </AdaptiveSelect>
+      <AdaptiveSelect v-if="copies" v-model="filters.unread" :options="booleanOptions(session.dicts.oa_cc_unread)"
+        clearable :aria-label="t('oa.readState')" :placeholder="t('oa.readState')" />
+      <SysDict v-else-if="!fixed.state" v-model="filters.state" mode="select" :code="tasks ? 'oa_task_state' : 'oa_instance_state'"
+        clearable :placeholder="t('common.status')" :aria-label="t('common.status')" />
     </template>
     <template #title="{row,loading}">
-      <div class="oa-title">
-        <el-checkbox v-if="batch" :aria-label="row.instance?.title" :model-value="picked.includes(row.task.id)"
+      <div class="flex min-w-0 items-center gap-2 wrap-anywhere">
+        <t-checkbox v-if="batch" class="shrink-0" :aria-label="row.instance?.title" :checked="picked.includes(row.task.id)"
           :disabled="loading || !eligible.some(item=>item.task?.id===row.task.id) || picked.length>=100 && !picked.includes(row.task.id)"
           @change="check(row.task.id,!!$event)" />
-        <span>{{ instance(row).title || '—' }}</span>
+        <span class="min-w-0 whitespace-normal wrap-anywhere text-pretty">{{ instance(row).title || '—' }}</span>
       </div>
     </template>
-    <template #serialNo="{row}">{{ instance(row).serialNo || '—' }}</template>
-    <template #processName="{row}">{{ instance(row).processName || '—' }}</template>
+    <template #serialNo="{row}"><span class="whitespace-normal wrap-anywhere">{{ readableOaName(instance(row).id,instance(row).serialNo) || '—' }}</span></template>
+    <template #processName="{row}">{{ readableOaName(instance(row).definitionId,instance(row).processName) || '—' }}</template>
     <template #category="{row}"><SysDict code="oa_process_category" :model-value="row.category" /></template>
-    <template #initiatorName="{row}">{{ instance(row).initiatorName || '—' }}</template>
+    <template #initiatorName="{row}">{{ readableOaName(instance(row).initiatorId,instance(row).initiatorName) || '—' }}</template>
     <template #status="{row}"><StateTag :state="instance(row).status" /></template>
     <template #taskState="{row}">
       <StateTag :state="row.task.status" />
@@ -168,9 +170,9 @@ function read(id:string) {
     </template>
     <template #dueAt="{row}">{{ dateTime(row.task.dueAt) }}</template>
     <template #timeoutAt="{row}">{{ dateTime(row.task.timeoutAt) }}</template>
-    <template #nodeName="{row}">{{ row.task.nodeName }}</template>
+    <template #nodeName="{row}">{{ readableOaName(row.task.nodeKey,row.task.nodeName) || '—' }}</template>
     <template #kind="{row}">{{ t('oa.kind.' + row.task.kind, {}, '—') }}</template>
-    <template #readAt="{row}"><el-tag :type="row.cc.readAt ? 'info' : 'primary'">{{ t(row.cc.readAt ? 'oa.read' : 'oa.unread') }}</el-tag></template>
+    <template #readAt="{row}"><t-tag :theme="row.cc.readAt ? 'default' : 'primary'">{{ t(row.cc.readAt ? 'oa.read' : 'oa.unread') }}</t-tag></template>
     <template #createdAt="{row}">{{ dateTime(row.task?.activatedAt ?? row.cc?.createdAt ?? row.createdAt) }}</template>
     <template #finishedAt="{row}">{{ dateTime(row.task.finishedAt) }}</template>
     <template #actions="{ row }">
@@ -186,7 +188,3 @@ function read(id:string) {
   <StartDialog v-if="previous?.instance?.definitionId" :definition-id="previous.instance.definitionId" :previous="previous"
     @close="previous=undefined" @saved="previous=undefined; list?.load(1)" />
 </template>
-<style scoped>
-.oa-title { display:flex; gap:8px; align-items:center; min-width:0; overflow-wrap:anywhere }
-.oa-title .el-checkbox { margin:0; flex-shrink:0 }
-</style>

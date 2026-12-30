@@ -5,6 +5,11 @@ using Xunit;
 
 public partial class ApiTests
 {
+    private async Task ConfigureInbox(string kind, bool email = false) =>
+        await Call("notification-rules/" + kind, new { enabled = true, inboxEnabled = true, emailEnabled = email,
+            webhookEnabled = false, workdayStartHour = 0, workdayEndHour = 24, timeZoneId = "UTC",
+            reminderEnabled = false, reminderIntervalMinutes = 60, dailyReminderLimit = 3 }, method: "PUT");
+
     private sealed class DeliveryStub(string channel, bool success) : INotificationChannelSender
     {
         public int Sent { get; private set; }
@@ -39,6 +44,7 @@ public partial class ApiTests
             Assert.Equal(expected + " · NOTICE_APPROVAL", inbox.LastTitle);
         }
 
+        await probe.ConfigureInbox("NOTICE_APPROVAL");
         await CheckTitle("LuXiu");
         await probe.OverridePolicy("site.title", "Company Portal");
         await CheckTitle("Company Portal");
@@ -62,7 +68,19 @@ public partial class ApiTests
         const string path = "notification-rules/NOTICE_APPROVAL";
         var defaults = (await Call("notification-rules")).AsArray();
         Assert.Equal(5, defaults.Count);
-        Assert.All(defaults, x => Assert.Equal("Asia/Shanghai", x!["timeZoneId"]!.ToString()));
+        var required = new Dictionary<string, object> {
+            ["enabled"] = true, ["inboxEnabled"] = true, ["emailEnabled"] = false, ["webhookEnabled"] = false,
+            ["workdayStartHour"] = 0, ["workdayEndHour"] = 24, ["timeZoneId"] = "UTC",
+            ["reminderEnabled"] = false, ["reminderIntervalMinutes"] = 60, ["dailyReminderLimit"] = 3
+        };
+        foreach (var field in required.Keys)
+        {
+            Assert.All(defaults, x => Assert.Null(x![field]));
+            var incomplete = new Dictionary<string, object>(required);
+            incomplete.Remove(field);
+            await Call(path, incomplete, 400, "PUT");
+        }
+        await Call(path + "/test", status: 404, method: "POST");
         await Call("notification-rules/UNKNOWN", new { }, 400, "PUT");
         await Call(path, new { enabled = true, emailEnabled = false, webhookEnabled = false, workdayStartHour = 0, workdayEndHour = 24, timeZoneId = "Asia/Shanghai", reminderEnabled = false, reminderIntervalMinutes = 60, dailyReminderLimit = 3, inboxEnabled = false }, 400, "PUT");
         await Call(path, new { enabled = true, inboxEnabled = true, emailEnabled = false, webhookEnabled = false, timeZoneId = "Asia/Shanghai", reminderEnabled = false, reminderIntervalMinutes = 60, dailyReminderLimit = 3, workdayStartHour = 12, workdayEndHour = 12 }, 400, "PUT");
@@ -121,7 +139,7 @@ public partial class ApiTests
         Assert.Equal(1, await Pending());
         Assert.Equal(0, Number(await Call("notifications/unread-count"), "unreadCount"));
         Assert.Equal(3, store.Rows<Notification>().Count(n => n.DeliveryState == "PENDING"));
-        await Call(path, new { enabled = true, inboxEnabled = true, workdayStartHour = 0, workdayEndHour = 24, timeZoneId = "Asia/Shanghai", webhookUrl = "", webhookEnabled = true, emailEnabled = true,
+        await Call(path, new { enabled = true, inboxEnabled = true, workdayStartHour = 0, workdayEndHour = 24, timeZoneId = "Asia/Shanghai", webhookUrl = "******", webhookEnabled = true, emailEnabled = true,
             reminderEnabled = true, reminderIntervalMinutes = 30, dailyReminderLimit = 1,
             version = Number(saved, "version") }, method: "PUT");
         Assert.Equal(cipher, store.Rows<NotificationRule>().ToList().Single(r => !string.IsNullOrEmpty(r.EncryptedWebhook)).EncryptedWebhook);
@@ -154,6 +172,9 @@ public partial class ApiTests
         clock.Offset += TimeSpan.FromDays(1);
         await dispatcher.Dispatch(store, default);
         Assert.Equal(2, email.Sent);
+        required["webhookUrl"] = isolation == 1 ? "" : null!;
+        var cleared = await Call(path, required, method: "PUT");
+        Assert.False(cleared["hasWebhookUrl"]!.GetValue<bool>());
     }
 
     [Fact]

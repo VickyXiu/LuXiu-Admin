@@ -1,0 +1,15 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source("../../");
+
+@theme inline {
+  --spacing: 4px;
+  --color-brand: var(--td-brand-color);
+  --color-surface: var(--panel);
+  --color-canvas: var(--page);
+  --color-subtle: var(--sub);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-divider: var(--hair);
+  --radius-control: var(--td-radius-default);
+}

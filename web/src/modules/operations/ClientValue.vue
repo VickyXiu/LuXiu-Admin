@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElTag } from 'element-plus'
+import { Tag as TTag } from 'tdesign-vue-next'
 import { computed } from 'vue'
 import type { OnlineUser } from '../../types/v1.generated'
 import type { clientLabels } from './logPresentation'
@@ -16,9 +16,9 @@ const value = computed(() => {
 </script>
 
 <template>
-  <el-tag v-if="typeof value === 'boolean'" :type="value ? 'info' : 'success'" size="small" effect="light" round>
+  <t-tag v-if="typeof value === 'boolean'" :theme="value ? 'default' : 'success'" size="small" variant="light" shape="round">
     {{ t(value ? 'common.yes' : 'common.no') }}
-  </el-tag>
+  </t-tag>
   <span v-else class="client-value" dir="auto">{{ value?.trim() || '—' }}</span>
 </template>
 

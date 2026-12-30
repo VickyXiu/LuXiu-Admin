@@ -1,7 +1,7 @@
 import type { LanguageBundle } from '../../types/v1.generated'
 import { englishFallbacks } from '../localization/englishFallbacks'
 import { defaultTexts } from '../localization/localeTexts'
-import { isEnglish, textOverride } from '../localization/messages'
+import { isEnglish } from '../localization/messages'
 
 export type BundleLanguage = { code: string; name: string; active?: boolean; isDefault?: boolean | null }
 export type TermStatus = 'builtin' | 'custom' | 'missing'
@@ -23,7 +23,7 @@ export function builtInText(code: string, key: string) {
 }
 
 export function effectiveText(code: string, key: string, texts?: Record<string,string> | null) {
-  return (texts && textOverride(code, key, own(texts,key).trim())) || builtInText(code,key)
+  return (texts && own(texts,key).trim()) || builtInText(code,key)
 }
 
 export function bundleTerms(languages: BundleLanguage[], drafts: ReadonlyMap<string, LanguageBundle>) {

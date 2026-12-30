@@ -1,11 +1,14 @@
+import { openPopup } from './controlQueries'
+import DictTag from '../src/components/DictTag.vue'
+import AdaptiveSelect from '../src/components/AdaptiveSelect'
 import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { ElOption, ElSelect } from 'element-plus'
 import MenuIconPicker from '../src/modules/menu/MenuIconPicker.vue'
 import { initialStatus } from '../src/modules/identity/stores/sessionStore'
 import { t } from '../src/modules/localization/messages'
 import SysDict from '../src/components/SysDict.vue'
+import AuditActor from '../src/modules/directory/AuditActor.vue'
 import RecordEditor from '../src/modules/directory/RecordEditor.vue'
 import { payload, writable, resources, labelKey, type Resource } from '../src/modules/directory/resources'
 import { useSessionStore, type Identity, type Menu } from '../src/modules/identity/stores/sessionStore'
@@ -33,6 +36,14 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
+it.each([
+  ['tenant_type','1','共享库(Id)'], ['data_scope','5','Custom departments'],
+])('respects labels published by the %s dictionary', (code,value,label) => {
+  useSessionStore().dicts[code]=[{value,label}]
+  const view=mount(SysDict,{props:{code,modelValue:value}})
+  try { expect(view.get('.dict-tag').text()).toBe(label) } finally { view.unmount() }
+})
+
 it('renders zero and multiple values, filters and formats tags without changing the cache', () => {
   const view = mount(SysDict, { props: { code: 'choice', modelValue: [0, 1], filter: row => row.value === '0', formatter: row => row.label + '!' } })
   expect(view.get('.dict-tag').attributes('data-kind')).toBe('success')
@@ -44,19 +55,21 @@ it('renders zero and multiple values, filters and formats tags without changing 
 })
 it.each(['radio','radio-button','checkbox'] as const)('keeps numeric selection in %s mode', async mode => {
   const view = mount(SysDict, { props: { mode, code: 'choice', modelValue: mode === 'checkbox' ? [0] : 0 }, attachTo: document.body })
-  await view.findAll('input')[1].setValue(true)
+  if (mode === 'checkbox') await view.findAll('input')[1].setValue(true)
+  else await view.findAll('label')[1].trigger('click')
   expect(view.emitted('update:modelValue')?.at(-1)).toEqual([mode === 'checkbox' ? [0,1] : 1])
   view.unmount()
 })
 it.each([false,true])('uses the actual select and updates when tenant dictionaries change, multiple=%s', async multiple => {
   const view = mount(SysDict, { props: { mode: 'select', code: 'choice', multiple, modelValue: multiple ? ['0'] : '0' } })
   await flushPromises()
-  expect(view.text()).toContain('First')
+  const label = () => multiple ? view.text() : view.get<HTMLInputElement>('input').element.value
+  expect(label()).toContain('First')
   useSessionStore().dicts = { choice: [{ ...option, label: 'Tenant B' }] }
   await flushPromises()
-  expect(view.text()).toContain('Tenant B')
+  expect(label()).toContain('Tenant B')
   const value = multiple ? ['0','1'] : '1'
-  view.getComponent(ElSelect).vm.$emit('update:modelValue', value)
+  view.getComponent(AdaptiveSelect).vm.$emit('update:modelValue', value)
   expect(view.emitted('change')?.at(-1)).toEqual([value])
   view.unmount()
 })
@@ -121,11 +134,11 @@ it('role editor only checks the actual grants, omits platform children and requi
   expect(view.find('[data-menu-id="5"]').exists()).toBe(false)
   await view.get('form').trigger('submit')
   expect(api).toHaveBeenCalledTimes(3)
-  view.findAllComponents(ElSelect).find(s => s.props('multiple'))!.vm.$emit('update:modelValue',[id])
+  view.findAllComponents(AdaptiveSelect).find(s => s.props('multiple'))!.vm.$emit('update:modelValue',[id])
   await view.get('form').trigger('submit')
   expect(api).toHaveBeenCalledTimes(3)
   expect(view.get('.comparison').text()).toContain('Dept')
-  await view.get('button.el-button--primary').trigger('click')
+  await view.get('button.t-button--theme-primary').trigger('click')
   expect(api).toHaveBeenCalledWith('/roles/' + id, { method: 'PUT', body: expect.objectContaining({
     version: 3, dataScope: 5, customOrgIds: [id], menuIds: ['3'],
   }) })
@@ -146,17 +159,45 @@ it('every configurable field has a bilingual label and belongs to its OpenAPI in
   }
 })
 
-async function newForm(resource: Resource) {
+async function newForm(resource: Resource, attachTo?:HTMLElement) {
   api.mockImplementation(async (path: string) => path === '/menus' || path === '/tenant-packages' || path === '/users'
     ? { items:[], total:0, page:1, pageSize:10 }
     : path === '/positions/options' ? [{id:'8',name:'A'}, {id:'9',name:'B'}] : [])
-  const view = mount(RecordEditor, { props:{ resource },
+  const view = mount(RecordEditor, { props:{ resource }, attachTo,
     global:{ stubs:{ PageDialog:{ template:'<div><slot/></div>' } } } })
   await flushPromises()
   const dict = (code:string) => view.findAllComponents(SysDict).find(item => item.props('code') === code)!
-  const select = (key:string) => view.findAllComponents(ElSelect).find(item => item.props('ariaLabel') === t(labelKey(key)))!
+  const select = (key:string) => view.findAllComponents(AdaptiveSelect).find(item => item.props('ariaLabel') === t(labelKey(key)))!
   return { view, dict, select }
 }
+
+it.each([['menus','title'],['positions','name']] as const)('%s 新建时只在首个必填字段下报错并移入焦点', async (resource, key) => {
+  useSessionStore().current = {
+    ...base, tenant:{...local,isPlatform:true}, permissions:['menus.manage','position.manage'],
+  } as unknown as Identity
+  const { view } = await newForm(resource, document.body)
+  try {
+    const form = view.get('form')
+    expect(form.element.noValidate).toBe(true)
+    await form.trigger('submit')
+    await flushPromises()
+    const field = view.get('[data-field=' + key + ']')
+    expect(field.get('.field-error[role=alert]').text()).toBe(t('form.required',{label:t(labelKey(key))}))
+    expect(field.element.contains(document.activeElement)).toBe(true)
+    expect(api.mock.calls.some(([,options]) => options?.method === 'POST')).toBe(false)
+  } finally { view.unmount() }
+})
+
+it('审计主体名称与本地化类型相同时仅展示一份', async () => {
+  const name = t('audit.actor.SYSTEM')
+  const view = mount(AuditActor, {props:{name:' ' + name + ' ',type:'SYSTEM'}})
+  expect(view.text()).toBe(name)
+  await view.setProps({name:'Owner'})
+  expect(view.text()).toBe('Owner · ' + name)
+  await view.setProps({name:undefined})
+  expect(view.text()).toBe(name)
+  view.unmount()
+})
 
 it('requires an administrator name and either a package or explicit menu grants when creating tenants',async()=>{
   useSessionStore().current={...base,tenant:{...local,isPlatform:true}} as unknown as Identity
@@ -230,7 +271,7 @@ it('applies a selected no option to menu flags and clears the missing grant erro
   session.dicts.yes_no = [{value:'1',label:'Yes'}, {value:'2',label:'No',isDefault:true}]
   const {view} = await newForm('menus')
   for (const key of ['visible','keepAlive','affixTab']) {
-    expect(view.get('[data-field='+key+'] .is-checked').text()).toBe('No')
+    expect(view.get('[data-field='+key+'] .t-is-checked').text()).toBe('No')
   }
   view.unmount()
   const form = await newForm('tenants')
@@ -259,7 +300,7 @@ it('clears inapplicable menu inputs and excludes them from the request',async ()
   for (const field of ['visible','keepAlive','affixTab']) {
     expect(view.get('[data-field='+field+'] b').text()).toBe('*')
     expect(view.findAll('[data-field='+field+'] input[type=radio]')).toHaveLength(2)
-    expect(view.find('[data-field='+field+'] .is-checked').exists()).toBe(false)
+    expect(view.find('[data-field='+field+'] .t-is-checked').exists()).toBe(false)
   }
   expect(payload('menus',{menuType:'ROUTE',keepAlive:true,affixTab:false})).toMatchObject({keepAlive:true,affixTab:false})
   const hidden = {routePath:'/old',component:'Page',icon:'Grid',visible:true}
@@ -271,7 +312,7 @@ it('clears inapplicable menu inputs and excludes them from the request',async ()
   await flushPromises()
   expect(view.get<HTMLInputElement>(route).element.value).toBe('')
   expect(view.getComponent(MenuIconPicker).props('modelValue')).toBeUndefined()
-  expect(view.find('[data-field=visible] .is-checked').exists()).toBe(false)
+  expect(view.find('[data-field=visible] .t-is-checked').exists()).toBe(false)
   view.unmount()
 })
 
@@ -299,8 +340,10 @@ it('keeps the primary position first without promoting another position on remov
 })
 
 it('renders all six tag styles inside the dictionary picker', async () => {
+  useSessionStore().dicts.dict_tag_type = ['default','primary','success','warning','danger','info'].map(value => ({value, label:t('dictionary.style.' + value)}))
   const {view,select} = await newForm('dict-items')
-  const options = select('tagType').findAllComponents(ElOption)
-  expect(options.map(o=>o.get('.dict-tag').attributes('data-kind'))).toEqual(['default','primary','success','warning','danger','info'])
+  const options = select('tagType')
+  await openPopup(options.get('input'), () => options.findComponent(DictTag).exists())
+  expect(options.findAllComponents(DictTag).map(o => o.props('listClass'))).toEqual(['default','primary','success','warning','danger','info'])
   view.unmount()
 })

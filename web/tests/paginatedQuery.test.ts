@@ -3,10 +3,10 @@ import { resetQueries } from '../src/utils/queryClient'
 /** 测试 --> 列表在错误、无匹配及删除尾页时提供一致的分页反馈。 */
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ListQueryError from '../src/components/ListQueryError.vue'
 import { useRememberedListQuery, usePaginatedQuery } from '../src/hooks/usePaginatedQuery'
-import { useSessionStore } from '../src/modules/identity/stores/sessionStore'
+import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
 import { ApiError, loadApiConfiguration, request } from '../src/utils/apiClient'
 
 vi.mock('../src/utils/apiClient', async (original) => ({
@@ -29,9 +29,12 @@ beforeEach(async () => {
 })
 
 describe('通用分页列表', () => {
+  let scope:ReturnType<typeof effectScope>
+  beforeEach(()=>{ scope=effectScope() })
+  afterEach(()=>{ scope.stop() })
   it('v1 首次加载和翻页遵循租户分页，主动改选后才保存并提交容量', async () => {
     const saved = { filters: {}, page: 1, size: 20 }
-    const open = () => usePaginatedQuery(null, () => '/users', undefined, saved)
+    const open = () => scope.run(()=>usePaginatedQuery(() => '/users', undefined, saved))!
     vi.mocked(request).mockResolvedValue({ ...records(35, 1), pageSize: 13 })
     const list = open()
     await list.load()
@@ -51,7 +54,7 @@ describe('通用分页列表', () => {
     const session = useSessionStore()
     const employee = { defaultPageSize: 13, maxPageSize: 41 } as NonNullable<typeof session.current>
     session.current = employee
-    const list = usePaginatedQuery(null, () => '/roles')
+    const list = scope.run(()=>usePaginatedQuery(() => '/roles'))!
     expect(list.size.value).toBe(13)
     expect(list.limits.value.sizes).toEqual([10, 13, 20, 41])
     vi.mocked(request).mockResolvedValue(records(68, 1))
@@ -73,7 +76,7 @@ describe('通用分页列表', () => {
       .mockResolvedValueOnce(records(0, 1))
       .mockRejectedValueOnce(new ApiError(503, { message: '暂时无法读取' }))
       .mockResolvedValueOnce(records(0, 1))
-    const result = usePaginatedQuery('t', () => '/logs', () => filterState)
+    const result = scope.run(()=>usePaginatedQuery(() => '/logs', () => filterState))!
     await result.load(1)
     expect(result.emptyText.value).toBe('暂无数据')
     filterState.keyword = '研发'
@@ -82,7 +85,7 @@ describe('通用分页列表', () => {
     filterState.keyword = '草稿'
     await result.retry()
     expect(request).toHaveBeenLastCalledWith('/logs', { signal: expect.any(AbortSignal),
-      query: { source: 'ONLINE', keyword: '研发', page: 1, pageSize: 20 },
+      query: { source: 'ONLINE', keyword: '研发', page: 1 },
     })
     expect(result.emptyText.value).toBe('暂无数据')
   })
@@ -90,7 +93,7 @@ describe('通用分页列表', () => {
   /** 删除最后一条记录时回到有效页，无需用户重新查询。 */
   it('尾页无效后回到最后一页', async () => {
     vi.mocked(request).mockResolvedValueOnce(records(20, 2)).mockResolvedValueOnce(records(20, 1, [{ id: 'old' }]))
-    const result = usePaginatedQuery('t', () => '/roles')
+    const result = scope.run(()=>usePaginatedQuery(() => '/roles'))!
     await result.load(2)
     expect(result.page.value).toBe(1)
     expect(result.rows.value).toEqual([{ id: 'old' }])
@@ -98,19 +101,21 @@ describe('通用分页列表', () => {
 
   /** 关闭详情后保留普通筛选和页码，清除登录状态后下一位操作者使用默认值。 */
   it('返回列表恢复筛选和分页，并按会话清除', async () => {
-    vi.mocked(request).mockResolvedValue(records(60, 2))
+    vi.mocked(request).mockResolvedValue({...records(60, 2),pageSize:10})
     const session = useSessionStore()
-    session.t = { user: { id: '3' }, tenant: { id: '1' } }
-    const first = useRememberedListQuery('t', '/users', { keyword: '', status: '' })
+    session.current = {userId:'3', tenant:{id:'1'}} as Identity
+    const open = () => scope.run(()=>useRememberedListQuery('/users', {keyword:'',status:''}))!
+    const first = open()
     first.filters.keyword = 'alice'
-    first.size.value = 10
+    await first.changeSize(10)
     await first.load(2)
-    const restored = useRememberedListQuery('t', '/users', { keyword: '', status: '' })
+    const restored = open()
     expect(restored.filters.keyword).toBe('alice')
     expect(restored.page.value).toBe(2)
     expect(restored.size.value).toBe(10)
-    session.clear('t')
-    const reset = useRememberedListQuery('t', '/users', { keyword: '', status: '' })
+    session.clear()
+    session.current = {userId:'4', tenant:{id:'2'}} as Identity
+    const reset = open()
     expect(reset.filters.keyword).toBe('')
     expect(reset.page.value).toBe(1)
     expect(reset.size.value).toBe(20)
@@ -121,7 +126,6 @@ describe('通用分页列表', () => {
 it('展示列表读取失败并可重试', async () => {
   const view = mount(ListQueryError, {
     props: { error: '请求失败', retryable: true },
-    global: { stubs: { ElAlert: { template: '<div><slot /></div>' }, ElButton: { template: '<button><slot /></button>' } } },
   })
   await view.get('button').trigger('click')
   expect(view.emitted('retry')).toHaveLength(1)
@@ -133,7 +137,7 @@ it('展示列表读取失败并可重试', async () => {
 it('deduplicates a pending page, cancels superseded reads and isolates previous data on reset', async () => {
   const scope = effectScope()
   const read = vi.mocked(request)
-  const table = scope.run(() => usePaginatedQuery(null, () => '/sessions'))!
+  const table = scope.run(() => usePaginatedQuery(() => '/sessions'))!
   try {
     read.mockResolvedValueOnce(records(65,1,[{id:'a'}]))
     await table.load()

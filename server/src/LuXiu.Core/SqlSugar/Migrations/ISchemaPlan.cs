@@ -16,6 +16,8 @@ public interface IModuleSeed
 {
     /// <summary>在启动事务中补齐缺失数据。</summary>
     void Apply(Store main);
+    /// <summary>只升级既有企业的模块数据，保留开户授权范围。</summary>
+    void UpgradeTenant(Store tenant) { }
     /// <summary>复制模块基础数据。</summary>
     void CopyTo(TenantSnapshot snapshot) { }
 }

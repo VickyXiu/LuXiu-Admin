@@ -24,6 +24,9 @@ public sealed class ExpiryPlan : EntityBase
 [SugarIndex("uq_expiry_event", nameof(EventKey), OrderByType.Asc, true)]
 public sealed class ExpiryDelivery : EntityBase
 {
+    /// <summary>到期企业的当前名称，企业已删除时为空。</summary>
+    [SugarColumn(IsIgnore = true)]
+    public string? TenantName { get; internal set; }
     /// <summary>事件去重标识。</summary>
     [SugarColumn(ColumnName = "event_key", Length = 100)]
     public string EventKey { get; set; } = "";

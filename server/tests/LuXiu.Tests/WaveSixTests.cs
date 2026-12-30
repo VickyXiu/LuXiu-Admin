@@ -216,6 +216,7 @@ public partial class ApiTests
             Assert.Equal(200, (await InvokeOpen(app, "orgs.read", parallel: old)).Status);
             var keys = await Call(resource + "/keys");
             Assert.Equal(3, keys.AsArray().Count);
+            Assert.All(keys.AsArray(), key => Assert.StartsWith("Key · ", key!["keyLabel"]!.ToString()));
             Assert.DoesNotContain(parallel["appSecret"]!.ToString(), keys.ToString());
             await Call(resource + "/keys/" + Id(parallel["key"]!) + "/revoke", method: "POST");
             Assert.Equal(401, (await InvokeOpen(app, "orgs.read", parallel: parallel)).Status);
@@ -286,6 +287,9 @@ public partial class ApiTests
             Assert.Equal(2, Number(await Call(call + "/attempts"), "total"));
             var items = await Call(call + "/items");
             Assert.Equal(2, Number(items, "total"));
+            Assert.All(items["items"]!.AsArray(), item => Assert.NotNull(item!["resourceType"]));
+            Assert.Equal("Field", items["items"]!.AsArray().Single(i => i!["resourceId"]!.ToString() == user)!["resourceName"]!.ToString());
+            Assert.Null(items["items"]!.AsArray().Single(i => i!["resourceId"]!.ToString() == "999999")!["resourceName"]);
             Assert.All(items["items"]!.AsArray(), item => Assert.Equal(404, Number(item!, "statusCode")));
             var change = new { userIds = new[] { user }, targetOrgId = west };
             var valid = await InvokeOpen(app, move, change, "apply-move");

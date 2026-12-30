@@ -1,35 +1,35 @@
 import type { LoginTheme, LoginMode } from './preferences'
 
-/** 主操作填色与文字强调色分开配置，亮黄和天蓝按钮使用深色前景。 */
+/** 主操作填色与文字强调色分开配置，浅色使用白色按钮前景，暗色使用相应色相的深色前景。 */
 export const accentProperties = ['accent', 'accent-hover', 'accent-active', 'accent-ink', 'accent-text', 'accent-text-hover'] as const
 type AccentColors = readonly [normal: string, hover: string, active: string, ink: string, text: string, textHover: string]
 export const palette: Record<LoginTheme, Record<LoginMode, AccentColors>> = {
   red: {
-    light: ['#bd3431', '#a12725', '#871918', '#ffffff', '#ad2523', '#8b1715'],
-    dark: ['#ff8379', '#ffa294', '#ee6258', '#1b0302', '#ff9188', '#ffb4ad'],
+    light: ['#c53844', '#ac2b39', '#942331', '#ffffff', '#af2633', '#951e2b'],
+    dark: ['#fa8587', '#ff9c9c', '#e16d73', '#260f13', '#ff9da0', '#ffbabb'],
   },
   amber: {
-    light: ['#a65b21', '#8d4b18', '#733c11', '#fffdf9', '#884415', '#713509'],
-    dark: ['#e59a54', '#eeac6e', '#cf843d', '#1a1006', '#f0b278', '#f7cba2'],
+    light: ['#a95116', '#93420e', '#7b360c', '#ffffff', '#93400d', '#783209'],
+    dark: ['#eda265', '#f5b57f', '#d98949', '#261609', '#f6b67d', '#fbcba4'],
   },
   yellow: {
-    light: ['#efca32', '#e7b917', '#dea608', '#292000', '#755800', '#583f00'],
-    dark: ['#ffde59', '#ffe97c', '#efc61a', '#302800', '#ffe261', '#ffe866'],
+    light: ['#886911', '#745609', '#614704', '#ffffff', '#705504', '#5e4503'],
+    dark: ['#e3bf58', '#f1cf74', '#caa23a', '#221b09', '#edcc70', '#f4dc99'],
   },
   green: {
-    light: ['#29732e', '#1b5d22', '#134d17', '#ffffff', '#236528', '#145715'],
-    dark: ['#72d96d', '#88e881', '#31af33', '#041904', '#83e87c', '#aff5ad'],
+    light: ['#23764c', '#1b653f', '#155536', '#ffffff', '#19643d', '#115330'],
+    dark: ['#67c697', '#82d3ac', '#48ad80', '#0c2018', '#87d4aa', '#a9e4c6'],
   },
   celadon: {
-    light: ['#1b6b63', '#145750', '#0e433e', '#ffffff', '#1b6b63', '#145750'],
-    dark: ['#47c5b4', '#60d1c1', '#32ae9d', '#041917', '#60d1c1', '#8be0d4'],
+    light: ['#04766e', '#04645f', '#06534f', '#ffffff', '#06625c', '#064f4b'],
+    dark: ['#52bfb3', '#71d0c5', '#36a99f', '#071c1b', '#78d2c6', '#9bdfd5'],
   },
   sky: {
-    light: ['#7cc4f5', '#64b7f0', '#50a8e6', '#0b2438', '#115887', '#0e466e'],
-    dark: ['#58b2ec', '#70bff1', '#3fa0df', '#061421', '#7cc4f5', '#a1d6f8'],
+    light: ['#176dae', '#125e9b', '#0f5085', '#ffffff', '#105d99', '#0b4d82'],
+    dark: ['#6fb6ed', '#8cc7f4', '#539fd8', '#0b1b2b', '#91cbf4', '#b1dbfa'],
   },
   purple: {
-    light: ['#8b31a8', '#742489', '#5d136e', '#ffffff', '#8b31a8', '#481358'],
-    dark: ['#d989f1', '#e7a0ff', '#c462e3', '#140419', '#e9a6fd', '#f2c7ff'],
+    light: ['#7651bd', '#6542aa', '#52358e', '#ffffff', '#6640aa', '#51328f'],
+    dark: ['#b297ed', '#c4acfa', '#9f82df', '#1c122d', '#c8b0f8', '#dac7fc'],
   },
 }

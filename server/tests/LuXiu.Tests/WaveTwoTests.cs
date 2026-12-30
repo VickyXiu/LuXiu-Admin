@@ -234,6 +234,7 @@ public partial class ApiTests
     public async Task WaveTwoMessageAndNoticeTranslations()
     {
         await NewOwner();
+        await ConfigureInbox("NOTICE_APPROVAL");
         await OverridePolicy("notice.publish_mode", "APPROVAL");
         var row = await Call("notices", new { noticeType = "ADMIN", priority = "NORMAL", audienceType = "ALL", title = "Original", content = "Original body" }, 201);
         var path = "notices/" + Id(row);

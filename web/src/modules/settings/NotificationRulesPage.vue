@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import TableEmpty from '../../components/TableEmpty.vue'
+import { Button as TButton, Checkbox as TCheckbox, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
 import RowStatusSwitch from '../../components/RowStatusSwitch.vue'
 import TableActionIcon from '../../components/TableActionIcon.vue'
 import SettingsOptions from './SettingsOptions.vue'
 
 import { computed, ref, shallowRef } from 'vue'
-import { ElButton, ElMessage, ElTableColumn, ElTag, ElLoadingDirective as vLoading } from 'element-plus'
-import { Bell, Close, Message, Refresh } from '@element-plus/icons-vue'
+import { NotificationIcon as Bell, CloseIcon as Close, MailIcon as Message, RefreshIcon as Refresh } from 'tdesign-icons-vue-next'
 import NotificationTemplates from './NotificationTemplates.vue'
 import PageHeader from '../../components/PageHeader.vue'
-import AdaptiveTable from '../../components/AdaptiveTable'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import { useLocalPagination } from '../../hooks/useLocalPagination'
 import ListPagination from '../../components/ListPagination.vue'
 import DynamicFormDialog from '../../components/DynamicFormDialog.vue'
@@ -20,7 +19,7 @@ import { request } from '../../utils/apiClient'
 import { useSessionStore } from '../identity/stores/sessionStore'
 import { onPageVisit, useSnapshot } from '../collaboration/activity'
 import { t } from '../localization/messages'
-import { ruleDraft, ruleFields, type Rule, type RuleInput, type DeliveryTest } from './notificationRules'
+import { ruleDraft, ruleFields, type Rule, type RuleDraft, type DeliveryTest } from './notificationRules'
 
 const templates = ref(false)
 const templateList = ref<InstanceType<typeof NotificationTemplates>>()
@@ -30,23 +29,25 @@ const manage = computed(() => session.allowed('settings.manage'))
 const { data, loading, error, load } = useSnapshot<Rule[]>(path)
 const { busy, perform, toggleStatus } = useRecordAction()
 const editing = shallowRef<Rule>()
-const draft = ref<RuleInput>()
+const draft = ref<RuleDraft>()
 const failure = shallowRef<Error>()
 const result = shallowRef<DeliveryTest>()
-const fields = computed(() => draft.value && editing.value ? ruleFields(draft.value, editing.value.hasWebhookUrl) : [])
+const { visible: deliveries, pagination: deliveryPagination } = useLocalPagination(() => result.value?.results, [result])
+const fields = computed(() => draft.value && editing.value ? ruleFields(draft.value, editing.value.hasWebhookUrl === true, session.dicts.yes_no) : [])
 const channels = { inboxEnabled:'INBOX', emailEnabled:'EMAIL', webhookEnabled:'WEBHOOK' } as const
 const hour = (value: number) => String(value).padStart(2, '0') + ':00'
-const business = (code: string) => t('business.' + code, {}, code)
+const business = (code?: string | null) => code ? t('business.' + code, {}, '—') : '—'
 onPageVisit(() => { if (!templates.value) void load() })
 
 async function toggle(rule: Rule, enabled: boolean) {
-  if (!manage.value) return
+  if (!manage.value || !rule.businessType || rule.enabled == null) return
+  const { businessType } = rule
   const body = { ...ruleDraft(rule), enabled, webhookUrl: undefined }
-  await toggleStatus(business(rule.businessType), enabled,
-    () => request(path + '/' + encodeURIComponent(rule.businessType), { method:'PUT', body }), load)
+  await toggleStatus(business(businessType), enabled,
+    () => request(path + '/' + encodeURIComponent(businessType), { method:'PUT', body }), load)
 }
 function edit(rule: Rule) {
-  if (!manage.value || busy.value) return
+  if (!manage.value || busy.value || !rule.businessType) return
   draft.value = ruleDraft(rule)
   editing.value = rule
 }
@@ -57,30 +58,33 @@ function close() {
 }
 function save() {
   const rule = editing.value
-  if (!manage.value || !draft.value || !rule) return
+  if (!manage.value || !draft.value || !rule?.businessType) return
+  const { businessType } = rule
   const data = draft.value
   if (![data.enabled, data.inboxEnabled, data.emailEnabled, data.webhookEnabled, data.reminderEnabled].every(value => typeof value === 'boolean') ||
     ![data.workdayStartHour, data.workdayEndHour, data.reminderIntervalMinutes, data.dailyReminderLimit].every(Number.isInteger)
     || !data.timeZoneId?.trim()) {
-    ElMessage.warning(t('parameters.selectValid'))
+    MessagePlugin.warning(t('parameters.selectValid'))
     return
   }
-  const body = { ...draft.value, timeZoneId:draft.value.timeZoneId.trim(), webhookUrl:draft.value.webhookUrl?.trim() || undefined }
+  const { clearSavedUrl, ...input } = data
+  const body = { ...input, timeZoneId:data.timeZoneId.trim(), webhookUrl:clearSavedUrl ? null : input.webhookUrl?.trim() || undefined }
   void perform(async () => {
     failure.value = undefined
     try {
-      await request(path + '/' + encodeURIComponent(rule.businessType), { method:'PUT', body })
+      await request(path + '/' + encodeURIComponent(businessType), { method:'PUT', body })
       close()
-      ElMessage.success(t('common.saved'))
+      MessagePlugin.success(t('common.saved'))
       await load()
     } catch (e) { failure.value = e as Error }
   })
 }
 function test(rule: Rule) {
-  if (!manage.value) return
+  if (!manage.value || !rule.businessType) return
+  const { businessType } = rule
   void perform(async () => {
-    result.value = await request<DeliveryTest>(path + '/' + encodeURIComponent(rule.businessType) + '/test', { method:'POST' })
-  }, t('notificationRules.confirm', { name:business(rule.businessType) }))
+    result.value = await request<DeliveryTest>(path + '/' + encodeURIComponent(businessType) + '/test', { method:'POST' })
+  }, t('notificationRules.confirm', { name:business(businessType) }))
 }
 const { visible, pagination } = useLocalPagination(() => data.value)
 </script>
@@ -89,13 +93,13 @@ const { visible, pagination } = useLocalPagination(() => data.value)
   <PageHeader :title="t('notificationRules.title')">
     <template #tabs>
       <div class="page-section-tabs section-switcher" role="tablist" :aria-label="t('notificationRules.title')">
-        <el-button text :icon="tab ? Message : Bell" v-for="tab in [false,true]" :key="String(tab)" role="tab" :aria-selected="templates === tab"
-          :disabled="busy || templateList?.busy" @click="templates = tab">{{ t(tab ? 'templates.title' : 'notificationRules.title') }}</el-button>
+        <t-button theme="default" variant="text" v-for="tab in [false,true]" :key="String(tab)" role="tab" :aria-selected="templates === tab"
+          :disabled="busy || templateList?.busy" @click="templates = tab"><template #icon><component :is="tab ? Message : Bell" /></template>{{ t(tab ? 'templates.title' : 'notificationRules.title') }}</t-button>
       </div>
     </template>
     <template #actions>
-      <el-button :icon="Refresh" :loading="templates ? templateList?.loading : loading" :disabled="busy || templateList?.busy"
-        @click="templates ? templateList?.refresh() : load()">{{ t('common.refresh') }}</el-button>
+      <t-button theme="default" variant="outline" :loading="templates ? templateList?.loading : loading" :disabled="busy || templateList?.busy"
+        @click="templates ? templateList?.refresh() : load()"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>
     </template>
   </PageHeader>
   <NotificationTemplates v-if="templates" ref="templateList" />
@@ -104,66 +108,88 @@ const { visible, pagination } = useLocalPagination(() => data.value)
     <div class="inline-actions toolbar-actions"><SettingsOptions enterprise editable /></div>
   </div>
   <ListQueryError :error="error" retryable @retry="load()" />
-  <section class="panel">
-    <AdaptiveTable v-loading="loading" :data="visible" row-key="businessType" data-card-below="780" :empty-text="t('common.noRecords')">
-      <el-table-column :label="t('settings.bizType')" min-width="155">
+  <section class="panel rule-list">
+    <AdaptiveTable :loading="loading" :data="visible" row-key="businessType" data-card-below="780" :empty-text="t('common.noRecords')">
+      <RecordColumn :title="t('settings.bizType')" min-width="155">
         <template #default="{ row }"><b>{{ business(row.businessType) }}</b></template>
-      </el-table-column>
-      <el-table-column :label="t('common.status')" min-width="108">
+      </RecordColumn>
+      <RecordColumn :title="t('common.status')" min-width="108">
         <template #default="{ row }">
-          <RowStatusSwitch :value="row.enabled" :name="business(row.businessType)" :writable="manage"
+          <span v-if="row.enabled == null">—</span>
+          <RowStatusSwitch v-else :value="row.enabled" :name="business(row.businessType)" :writable="manage"
             :disabled="busy || loading" :toggle="next => toggle(row as Rule, next)" />
         </template>
-      </el-table-column>
-      <el-table-column :label="t('notificationRules.channels')" min-width="205">
+      </RecordColumn>
+      <RecordColumn :title="t('notificationRules.channels')" min-width="205">
         <template #default="{ row }">
-          <div class="channels">
+          <div class="channels flex flex-wrap gap-1">
             <template v-for="(label, key) in channels" :key="key">
-              <el-tag v-if="row[key]" size="small">{{ t('notificationRules.' + label) }}</el-tag>
+              <t-tag v-if="row[key]" size="small">{{ t('notificationRules.' + label) }}</t-tag>
             </template>
             <span v-if="!row.inboxEnabled && !row.emailEnabled && !row.webhookEnabled">—</span>
           </div>
         </template>
-      </el-table-column>
-      <el-table-column :label="t('notificationRules.window')" min-width="170">
+      </RecordColumn>
+      <RecordColumn :title="t('notificationRules.window')" min-width="170">
         <template #default="{ row }">
-          {{ hour(row.workdayStartHour) }} – {{ hour(row.workdayEndHour) }}
-          <small class="muted">{{ row.timeZoneId }}</small>
+          <template v-if="row.workdayStartHour != null && row.workdayEndHour != null">
+            {{ hour(row.workdayStartHour) }} – {{ hour(row.workdayEndHour) }}
+            <small class="muted block truncate">{{ row.timeZoneId }}</small>
+          </template>
+          <span v-else>—</span>
         </template>
-      </el-table-column>
-      <el-table-column :label="t('notificationRules.reminderEnabled')" min-width="175">
+      </RecordColumn>
+      <RecordColumn :title="t('notificationRules.reminderEnabled')" min-width="175">
         <template #default="{ row }">
-          {{ row.reminderEnabled ? t('notificationRules.frequency', { interval:row.reminderIntervalMinutes, limit:row.dailyReminderLimit }) : t('status.DISABLED') }}
+          <span v-if="row.reminderEnabled === false">{{ t('status.DISABLED') }}</span>
+          <span v-else-if="row.reminderEnabled && row.reminderIntervalMinutes != null && row.dailyReminderLimit != null">
+            {{ t('notificationRules.frequency', { interval:row.reminderIntervalMinutes, limit:row.dailyReminderLimit }) }}
+          </span>
+          <span v-else>—</span>
         </template>
-      </el-table-column>
-      <el-table-column v-if="manage" fixed="right" class-name="operation-column" :show-overflow-tooltip="false" :label="t('common.actions')" width="90">
+      </RecordColumn>
+      <RecordColumn v-if="manage" fixed="right" class-name="operation-column" :ellipsis="false" :title="t('common.actions')" width="90">
         <template #default="{ row }">
           <TableActionIcon action="edit" :label="t('common.edit')" :disabled="busy || loading" @click="edit(row as Rule)" />
-          <TableActionIcon action="send" :label="t('notificationRules.test')" :disabled="busy || loading" @click="test(row as Rule)" />
+          <TableActionIcon action="send" :label="t('notificationRules.test')" :disabled="busy || loading || row.enabled == null" @click="test(row as Rule)" />
         </template>
-      </el-table-column>
+      </RecordColumn>
     </AdaptiveTable>
     <ListPagination jumper v-bind="pagination" />
   </section>
-  <DynamicFormDialog v-if="editing && draft" v-model="draft" open :title="business(editing.businessType)"
-    :columns="2" :fields="fields" :pending="busy" :error="failure" :confirm-label="t('common.save')" @submit="save" @close="close" />
+  <DynamicFormDialog v-if="editing && draft" v-model="draft" open width="min(720px, calc(100dvw - 32px))" :title="business(editing.businessType)"
+    :columns="2" :fields="fields" :pending="busy" :error="failure" :confirm-label="t('common.save')" @submit="save" @close="close">
+    <template #after-fields>
+      <t-checkbox v-if="editing.hasWebhookUrl" class="clear-webhook"
+        v-model="draft.clearSavedUrl" :disabled="busy || draft.webhookEnabled !== false || !!draft.webhookUrl?.trim()">{{ t('notificationRules.clearUrl') }}</t-checkbox>
+    </template>
+  </DynamicFormDialog>
   <PageDialog v-if="result" :model-value="true" :title="t('notificationRules.test') + ' · ' + business(result.businessType)"
-    width="min(550px,94vw)" @close="result = undefined">
-    <TableEmpty v-if="!result.results.length" />
-    <article v-for="delivery in result.results" :key="delivery.channel">
-      <b>{{ t('notificationRules.' + delivery.channel, {}, delivery.channel) }}</b>
-      <el-tag :type="delivery.status === 'SENT' ? 'success' : 'warning'">{{ delivery.status === 'DISABLED' ? t('status.DISABLED') : t('delivery.' + delivery.status, {}, delivery.status) }}</el-tag>
-      <p v-if="delivery.message && delivery.message !== delivery.status">{{ delivery.message }}</p>
-    </article>
-    <template #footer><el-button :icon="Close" @click="result = undefined">{{ t('common.close') }}</el-button></template>
+    width="min(760px,94vw)" @close="result = undefined">
+    <AdaptiveTable :data="deliveries" row-key="channel" size="small" data-card-below="520">
+      <RecordColumn :title="t('wave.channel')" min-width="136">
+        <template #default="{ row }">{{ t('notificationRules.' + row.channel, {}, '—') }}</template>
+      </RecordColumn>
+      <RecordColumn :title="t('messages.delivery')" min-width="156">
+        <template #default="{ row }">
+          <t-tag :theme="row.status === 'SENT' ? 'success' : 'warning'">{{ row.status === 'DISABLED' ? t('status.DISABLED') : t('delivery.' + row.status, {}, '—') }}</t-tag>
+        </template>
+      </RecordColumn>
+      <RecordColumn :title="t('common.message')" min-width="208">
+        <template #default="{ row }">{{ row.message && row.message !== row.status ? row.message : '—' }}</template>
+      </RecordColumn>
+    </AdaptiveTable>
+    <ListPagination v-bind="deliveryPagination" />
+    <template #footer><t-button theme="default" variant="outline" @click="result = undefined"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
   </PageDialog>
   </template>
 </template>
 <style scoped>
-.channels { display:flex; gap:5px; flex-wrap:wrap }
+/* Confine the previous desktop table width until the resize observer switches to cards. */
+@media (max-width: 780px) {
+  .rule-list { min-inline-size:0; max-inline-size:100%; overflow-x:auto }
+}
+.clear-webhook { grid-column:1/-1; max-width:100%; height:auto; white-space:normal; overflow-wrap:anywhere }
+.clear-webhook :deep(.t-checkbox__label) { min-width:0; white-space:normal }
 small { display:block }
-article { padding-block:10px; overflow-wrap:anywhere }
-article + article { border-top:1px solid var(--border) }
-article b { margin-inline-end:10px }
-article p { margin-block:5px 0; color:var(--muted) }
 </style>

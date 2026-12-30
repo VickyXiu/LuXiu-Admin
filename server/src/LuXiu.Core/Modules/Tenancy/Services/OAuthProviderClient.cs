@@ -17,10 +17,8 @@ public interface IOAuthProviderClient
 }
 
 /// <summary>企业微信、钉钉、飞书与标准授权码及 UserInfo 端点。</summary>
-public sealed class OAuthProviderClient : IOAuthProviderClient
+public sealed class OAuthProviderClient(HttpClient http) : IOAuthProviderClient
 {
-    private static readonly HttpClient Http = new(PublicHttp.Handler()) { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 262144 };
-
     /// <inheritdoc/>
     public string Authorize(string type, ProviderConfig c, string state, string verifier)
     {
@@ -47,9 +45,9 @@ public sealed class OAuthProviderClient : IOAuthProviderClient
         return QueryHelpers.AddQueryString(c.AuthorizeUrl, args);
     }
 
-    private static async Task<JsonElement> Read(HttpRequestMessage request, CancellationToken ct)
+    private async Task<JsonElement> Read(HttpRequestMessage request, CancellationToken ct)
     {
-        using var response = await Http.SendAsync(request, ct);
+        using var response = await http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
         var json = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
         if (json.TryGetProperty("errcode", out var error) && error.GetInt32() != 0) throw new Fault(ErrorCodes.ExternalAuthFailed);
@@ -94,6 +92,7 @@ public sealed class OAuthProviderClient : IOAuthProviderClient
             _ => Field("sub") ?? Field("id")
         };
         if (string.IsNullOrWhiteSpace(id)) throw new Fault(ErrorCodes.ExternalAuthFailed);
-        return new(id, Field("preferred_username") ?? id, Field("name") ?? Field("nick") ?? id, Field("email"));
+        var name = UserIdentity.NameForDisplay(id, Field("name")) ?? UserIdentity.NameForDisplay(id, Field("nick"));
+        return new(id, Field("preferred_username") ?? "", name ?? "", Field("email"));
     }
 }

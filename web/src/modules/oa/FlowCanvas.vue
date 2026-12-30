@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import { Button as TButton } from 'tdesign-vue-next'
 import { computed, h, onBeforeUnmount, onMounted, ref, render, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
-import { ElButton } from 'element-plus'
-import { Aim, FullScreen, ZoomIn, ZoomOut } from '@element-plus/icons-vue'
+import { FocusIcon as Aim, FullscreenIcon as FullScreen, ZoomInIcon as ZoomIn, ZoomOutIcon as ZoomOut } from 'tdesign-icons-vue-next'
 import LogicFlow, { HtmlNode, HtmlNodeModel } from '@logicflow/core'
 import curvedEdge from '@logicflow/extension/es/materials/curved-edge'
 import '@logicflow/core/es/index.css'
@@ -15,7 +15,7 @@ const emit = defineEmits<{ select:[card:Card] }>()
 const surface = ref<HTMLElement>()
 const host = ref<HTMLElement>()
 let engine:LogicFlow | undefined
-let fitted = false
+let viewport: 'fit' | 'center' | 'manual' = 'fit'
 const positions = computed(() => graphLayout(props.graph))
 let topology = ''
 let previous = new Map<string,string>()
@@ -43,7 +43,7 @@ class StepView extends HtmlNode {
   }
 }
 function center() {
-  fitted = false
+  viewport = 'center'
   const node = positions.value.nodes.find(item => item.id === props.current) ??
     positions.value.nodes.find(item => item.properties.status === 'CURRENT') ?? positions.value.nodes[0]
   if (!engine || !node || !host.value) return
@@ -51,13 +51,13 @@ function center() {
   engine.focusOn({x:node.x, y:Math.max(node.y,host.value.clientHeight/2)})
 }
 function zoom(inward:boolean) {
-  fitted = false
+  viewport = 'manual'
   engine?.zoom(inward)
 }
 function fit(reveal = false) {
   if (!engine || !positions.value.nodes.length) return
-  fitted = true
-  engine.fitView(18,18)
+  viewport = 'fit'
+  engine.fitView(20,20)
   // 切到手机单栏时让仍有焦点的画布留在视口内，编辑表单时不抢滚动位置。
   const canvas = surface.value
   if (canvas && (reveal || canvas.contains(document.activeElement))) {
@@ -79,7 +79,8 @@ function sync() {
       sourceAnchorId:edge.sourceNodeId+'-out',targetAnchorId:edge.targetNodeId+'-in',
     })) })
     topology = next
-    center()
+    if (viewport === 'fit') fit()
+    else if (viewport === 'center') center()
   } else {
     for (const item of items) {
       if (previous.get(item.id)!==values.get(item.id)) engine.setProperties(item.id,item.properties)
@@ -99,15 +100,15 @@ function resize() {
     engine.register(curvedEdge)
     engine.setTheme({
       html:{stroke:'transparent',fill:'transparent',strokeWidth:0},
-      polyline:{stroke:'var(--el-text-color-placeholder)',strokeWidth:1.5},
+      polyline:{stroke:'var(--td-text-color-placeholder)',strokeWidth:1.5},
       arrow:{offset:6,verticalLength:4},
     })
     sync()
   } else {
     engine.resize(root.clientWidth,root.clientHeight)
     // 弹窗展开和工具栏换行会触发后续尺寸变化，保留用户选择的视图。
-    if (fitted) fit()
-    else center()
+    if (viewport === 'fit') fit()
+    else if (viewport === 'center') center()
   }
 }
 useResizeObserver(host,resize)
@@ -120,32 +121,30 @@ onBeforeUnmount(() => {
 defineExpose({center})
 </script>
 <template>
-  <section ref="surface" class="flow-surface" :aria-label="t('oa.graph')">
-    <div class="diagram-tools">
-      <el-button :icon="ZoomOut" @click="zoom(false)">{{ t('oa.zoomOut') }}</el-button>
-      <el-button :icon="ZoomIn" @click="zoom(true)">{{ t('oa.zoomIn') }}</el-button>
-      <el-button :icon="Aim" @click="center">{{ t('oa.center') }}</el-button>
-      <el-button :icon="FullScreen" @click="fit(true)">{{ t('oa.fit') }}</el-button>
+  <section ref="surface" class="flow-surface relative flex h-full min-w-0 flex-col overflow-hidden rounded-xl" :aria-label="t('oa.graph')">
+    <div class="diagram-tools flex flex-wrap justify-center gap-1 p-2">
+      <t-button theme="default" variant="outline" @click="zoom(false)"><template #icon><ZoomOut /></template>{{ t('oa.zoomOut') }}</t-button>
+      <t-button theme="default" variant="outline" @click="zoom(true)"><template #icon><ZoomIn /></template>{{ t('oa.zoomIn') }}</t-button>
+      <t-button theme="default" variant="outline" @click="center"><template #icon><Aim /></template>{{ t('oa.center') }}</t-button>
+      <t-button theme="default" variant="outline" @click="fit(true)"><template #icon><FullScreen /></template>{{ t('oa.fit') }}</t-button>
     </div>
-    <div ref="host" class="lf-host" />
+    <div ref="host" class="lf-host relative min-h-0 w-full min-w-0 flex-1 overflow-hidden" />
     <p v-if="!graph.nodes.length">{{ t('oa.noGraph') }}</p>
   </section>
 </template>
 <style scoped>
-.flow-surface { position:relative; min-width:0; display:flex; flex-direction:column; height:100%; overflow:hidden;
-  border:1px solid var(--el-border-color-light); border-radius:12px; background-color:var(--el-fill-color-lighter) }
-.diagram-tools { display:flex; flex-wrap:wrap; justify-content:center; padding:8px; gap:5px; background:var(--el-bg-color);
-  border-bottom:1px solid var(--el-border-color-lighter); z-index:1 }
-.diagram-tools .el-button { margin:0; height:auto; min-height:30px; padding:5px 8px }
-.flow-surface { container-type:inline-size }
+.flow-surface { container-type:inline-size; border:1px solid var(--td-component-stroke); background-color:var(--td-bg-color-secondarycontainer) }
+.diagram-tools { background:var(--td-bg-color-container);
+  border-bottom:1px solid var(--td-component-stroke); z-index:1 }
+.diagram-tools .t-button { margin:0; height:auto; min-height:var(--td-comp-size-m); padding:4px 8px }
 @container (max-width: 375px) {
-  .diagram-tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:6px }
-  .diagram-tools .el-button { white-space:normal; overflow-wrap:anywhere; padding-inline:4px }
+  .diagram-tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:8px }
+  .diagram-tools .t-button { white-space:normal; overflow-wrap:anywhere; padding-inline:4px }
 }
-.lf-host { position:relative; min-height:0; min-width:0; flex:1; width:100%; overflow:hidden;
-  background:radial-gradient(var(--el-border-color) 1px, transparent 1px) 0 0/18px 18px }
+.lf-host {
+  background:radial-gradient(var(--td-component-border) 1px, transparent 1px) 0 0/18px 18px }
 .lf-host :deep(.lf-graph),.lf-host :deep(.lf-canvas-overlay) { background:transparent }
 .lf-host :deep(.lf-node foreignObject) { pointer-events:all }
 .lf-host :deep(.lf-canvas-overlay) { touch-action:none }
-.flow-surface p { position:absolute; inset:50% 0 auto; text-align:center; color:var(--el-text-color-secondary) }
+.flow-surface p { position:absolute; inset:50% 0 auto; text-align:center; color:var(--td-text-color-secondary) }
 </style>

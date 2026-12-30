@@ -1,15 +1,20 @@
 import { onActivated, onBeforeUnmount, onDeactivated, onMounted, onUpdated } from 'vue'
 
 const workspaceScroll = '[data-workspace-scroll]'
-const region = '.el-dialog__body,[data-scroll-region],.workspace-page:has(.table-maximized)'
+const region = '.t-dialog__body,[data-scroll-region],.workspace-page:has(.table-maximized)'
 const trailing = '.pager,.list-footer,.table-footer,[data-reserve-space]'
 
 /** 只有桌面工作区的主列表占满剩余高度，弹窗、抽屉和移动端保留自然高度。 */
 export function mainListHeight(root: HTMLElement, room: number) {
   if (window.innerWidth <= 900 || !root.closest(workspaceScroll) ||
-      root.closest('.el-dialog,[data-scroll-region]')) return undefined
-  // 监控页的第二张表上方还有指标与实例列表，至少留出表头和完整的空态。
-  return Math.max(root.hasAttribute('data-stacked') ? 208 : 320, Math.floor(room))
+      root.closest('.t-dialog,[data-scroll-region]')) return undefined
+  return Math.max(320, Math.floor(room))
+}
+
+/** 普通手机页面由文档统一滚动，弹窗、抽屉和全屏表格仍有独立滚动区。 */
+export function isMobilePageList(root: HTMLElement) {
+  return window.innerWidth <= 900 && !!root.closest('.workspace-main,.workspace-page') &&
+    !root.closest(region + ',.t-dialog,.t-drawer')
 }
 
 /** 消息列表、未加载到任何目录的独立空态也按工作区主表的规则布局。 */
@@ -17,6 +22,7 @@ export function useMainListRoom(element: () => HTMLElement | undefined | null) {
   useViewportRoom(element, (el, { room }) => {
     const height = mainListHeight(el, room)
     el.style.height = height ? height + 'px' : ''
+    el.style.minHeight = isMobilePageList(el) ? Math.max(0, Math.floor(room)) + 'px' : ''
   })
 }
 
@@ -26,7 +32,7 @@ export function revealPageStart(pager?: HTMLElement) {
   const target = pager.previousElementSibling
   const table = target?.matches('.responsive-table') ? target : target?.querySelector('.responsive-table')
   if (!(table instanceof HTMLElement)) return
-  const wrap = table.querySelector<HTMLElement>('.el-table__body-wrapper .el-scrollbar__wrap')
+  const wrap = table.querySelector<HTMLElement>('.t-table__content')
   if (wrap) wrap.scrollTop = 0
   if (!table.classList.contains('record-list')) return
 
@@ -35,7 +41,7 @@ export function revealPageStart(pager?: HTMLElement) {
     ?? document.querySelector('.workspace-top, .workspace-header')?.getBoundingClientRect().bottom ?? 0
   const delta = table.getBoundingClientRect().top - top - 8
   if (delta >= 0) return
-  const host = box ?? table.closest<HTMLElement>(workspaceScroll)
+  const host = box ?? (isMobilePageList(table) ? null : table.closest<HTMLElement>(workspaceScroll))
   if (host) host.scrollTop += delta
   else window.scrollBy({ top: delta, behavior: 'instant' })
   if (pager.querySelector(':focus-visible')) {
@@ -49,7 +55,7 @@ export function viewportRoom(root: HTMLElement) {
   const bounds = root.getBoundingClientRect()
   const box = root.closest<HTMLElement>(region)
   const vv = window.visualViewport
-  const host = box ? null : root.closest<HTMLElement>(workspaceScroll)
+  const host = box || isMobilePageList(root) ? null : root.closest<HTMLElement>(workspaceScroll)
   // 桌面浮动画布的内边界小于视口。独立弹窗与移动页仍使用自己的可见区域。
   const origin = host ? host.getBoundingClientRect().top + host.clientTop : 0
   const end = Math.min(window.innerHeight, vv?.height ?? Infinity, host?.clientHeight ? origin + host.clientHeight : Infinity)
@@ -57,11 +63,11 @@ export function viewportRoom(root: HTMLElement) {
   let room = end - start
   let base = end - origin - (document.querySelector<HTMLElement>('.workspace-top, .workspace-header')?.offsetHeight ?? 0)
   if (box) {
-    const dialog = box.closest<HTMLElement>('.el-dialog')
+    const dialog = box.closest<HTMLElement>('.t-dialog')
     const outer = dialog?.getBoundingClientRect()
     const top = box.getBoundingClientRect().top
     const style = getComputedStyle(box)
-    const footer = dialog?.querySelector<HTMLElement>(':scope > .el-dialog__footer')
+    const footer = dialog?.querySelector<HTMLElement>(':scope > .t-dialog__footer')
     const bottom = (footer?.offsetHeight ?? 0) + (parseFloat(style.paddingBottom) || 0)
     // 短内容对话框还没有长到上限，不能把它当前的内容高度当作上限。
     const limit = dialog ? parseFloat(getComputedStyle(dialog).maxHeight) : NaN
@@ -69,7 +75,9 @@ export function viewportRoom(root: HTMLElement) {
     base = Math.min(end - top, capacity) - bottom
     room = base - (bounds.top - top + box.scrollTop)
   }
-  let reserve = box ? 2 : 18
+  const content = !box && root.closest<HTMLElement>('main.content')
+  const inset = content ? parseFloat(getComputedStyle(content).paddingBottom) : NaN
+  let reserve = box ? 2 : (Number.isFinite(inset) ? inset : 16) + 2
   let node: HTMLElement | null = root
   while (node && node !== box && !node.matches('.workspace-page,main,body')) {
     const next: Element | null = node.nextElementSibling
@@ -78,7 +86,7 @@ export function viewportRoom(root: HTMLElement) {
       reserve += rect.height + Math.max(0, rect.top - node.getBoundingClientRect().bottom)
     }
     const parent: HTMLElement | null = node.parentElement
-    if (parent && parent !== box && parent.matches('.panel,.form-card,.el-card__body')) {
+    if (parent && parent !== box && parent.matches('.panel,.form-card,.t-card__body')) {
       reserve += (parseFloat(getComputedStyle(parent).paddingBottom) || 0) + 1
     }
     node = parent
@@ -115,7 +123,7 @@ export function useViewportRoom(
         const parent: HTMLElement | null = item.parentElement
         if (!parent || parent.matches('html,body')) break
         for (const child of parent.children) targets.add(child)
-        if (parent.matches('.el-dialog,.workspace-page,main')) {
+        if (parent.matches('.t-dialog,.workspace-page,main')) {
           targets.add(parent)
           break
         }
@@ -139,7 +147,7 @@ export function useViewportRoom(
       let node = el.parentElement
       while (node && !node.matches('body,html')) {
         structure.observe(node, { childList: true })
-        if (node.matches('.el-dialog,.workspace-page,main')) break
+        if (node.matches('.t-dialog,.workspace-page,main')) break
         node = node.parentElement
       }
     }

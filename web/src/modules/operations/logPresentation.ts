@@ -1,4 +1,5 @@
 import { isEnglish, localeState, t } from '../localization/messages'
+import { dateTime } from '../../utils/displayFormatters'
 import { defaultTexts } from '../localization/localeTexts'
 
 export const clientLabels = {
@@ -19,9 +20,9 @@ export function logPath(path?: string | null) {
   return path?.trim().replace(snowflake, '{id}') || ''
 }
 
-export const sources: Record<string,string> = { LIVE:'audit.online', ARCHIVE:'wave.archive', ALL:'common.allResults' }
+const sourceLabels: Record<string,string> = { LIVE:'audit.online', ARCHIVE:'wave.archive', ALL:'common.allResults' }
 export function sourceLabel(source?: string | null) {
-  return source && Object.hasOwn(sources, source) ? t(sources[source]) : readable(source)
+  return source && Object.hasOwn(sourceLabels, source) ? t(sourceLabels[source]) : '—'
 }
 const logLabels: Record<string, string> = {
   SCHEDULED: 'audit.scheduled', MANUAL: 'monitor.manual', MANUAL_RETRY: 'operations.triggerRetry',
@@ -31,7 +32,8 @@ const logLabels: Record<string, string> = {
   AUDIT: 'task.auditCount', OPEN_API: 'task.openApiCount', TASK: 'task.taskCount',
 }
 export function logLabel(value?: string | null) {
-  return value && Object.hasOwn(logLabels, value) ? t(logLabels[value]) : readable(value)
+  if (value && Object.hasOwn(logLabels, value)) return t(logLabels[value])
+  return value && /^[A-Z][A-Z0-9_]+$/.test(value) ? '—' : readable(value)
 }
 export function logParts(...parts: (string | number | null | undefined)[]) {
   return parts.map(part => String(part ?? '').trim()).filter(Boolean).join(' · ') || '—'
@@ -40,10 +42,23 @@ export function requestTarget(method?: string | null, path?: string | null) {
   return [method?.trim(),logPath(path)].filter(Boolean).join(' ')
 }
 
+export function taskOutcome(status?:string|null) {
+  switch (status) {
+    case 'OK':
+    case 'SUCCESS': return {tone:'success', label:'status.SUCCESS'} as const
+    case 'ERROR':
+    case 'FAILED':
+    case 'FAILURE': return {tone:'danger', label:'status.FAILURE'} as const
+    case 'RUNNING': return {tone:'default', label:'operations.running'} as const
+    case 'SKIPPED_LOCKED': return {tone:'warning', label:'monitor.skipped'} as const
+    default: return undefined
+  }
+}
+
 const taskKey = (code: string) => 'operations.task.' + code
 export function taskLabel(code?: string | null, name?: string) {
   if (name && name !== code) return readable(name)
-  return code ? t(taskKey(code), {}, readable(code)) : readable(code)
+  return code ? t(taskKey(code), {}, '—') : '—'
 }
 
 const actions: Record<string, string> = {
@@ -266,9 +281,15 @@ export function changeLabel(key: string, entity = false, type?: string) {
   const keys = entity ? entityKeys : fieldKeys
   return Object.hasOwn(keys, name) ? t(keys[name], {}, key) : key
 }
+export function logDateTime(display:unknown) {
+  if (typeof display === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/.test(display)) return dateTime(display)
+}
 export function changeValue(field: string, value: unknown, label?: string) {
   const key = normalized(field)
   if (key === 'traceid') return String(value ?? '').trim() || '—'
+  const display = label?.trim() || value
+  const timestamp = logDateTime(display)
+  if (timestamp) return timestamp
   if (typeof label === 'string' && label.trim()) return readable(label)
   if (/(?:^id|Id|ID|_id)s?$/.test(field) && (Array.isArray(value) || /^\d+$/.test(String(value).trim()))) return '—'
   if (key === 'status') {

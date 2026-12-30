@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { Alert as TAlert, Button as TButton, DatePicker as TDatePicker, Form as TForm, FormItem as TFormItem, Textarea as TTextarea, MessagePlugin } from 'tdesign-vue-next'
+import { vNativeField } from '../../components/nativeField'
 import { computed, ref } from 'vue'
-import { ElAlert, ElButton, ElDatePicker, ElForm, ElFormItem, ElInput, ElMessage } from 'element-plus'
-import { Check, Close, Plus } from '@element-plus/icons-vue'
+import { CheckIcon as Check, CloseIcon as Close, AddIcon as Plus } from 'tdesign-icons-vue-next'
 import { PageDialog } from '../../components/PageOverlays'
 import PagedRecords from '../../components/PagedRecords.vue'
 import RowStatusSwitch from '../../components/RowStatusSwitch.vue'
@@ -15,7 +16,7 @@ import { initialStatus, useSessionStore } from '../identity/stores/sessionStore'
 import { t } from '../localization/messages'
 import { useOaOptions } from './options'
 import OaPicker from './OaPicker.vue'
-import { validId } from './formModel'
+import { fieldFeedback, validId } from './formModel'
 
 const session = useSessionStore()
 const { data: candidates } = useOaOptions(() => 'APPROVER')
@@ -63,7 +64,7 @@ async function save() {
     const row = draft.value
     await request(row.id ? path+'/'+row.id : path, { method:row.id?'PUT':'POST', body })
     draft.value = undefined
-    ElMessage.success(t('common.saved'))
+    MessagePlugin.success(t('common.saved'))
     await reload()
   } catch (e) { saveError.value = displayError(e as Error) }
   finally { pending.value = false }
@@ -85,7 +86,7 @@ function toggle(row:OaDelegate, next:boolean) {
     :labels="{agentId:'oa.agent',startsAt:'oa.startsAt',endsAt:'oa.endsAt',status:'common.status',remark:'oa.remark'}">
     <template #tabs><slot name="tabs" /></template>
     <template #toolbar-actions>
-      <el-button type="primary" :icon="Plus" :disabled="busy" @click="open()">{{ t('common.add') }}</el-button>
+      <t-button theme="primary" :disabled="busy" @click="open()"><template #icon><Plus /></template>{{ t('common.add') }}</t-button>
     </template>
     <template #filters="{filters}">
       <SysDict v-model="filters.status" clearable numeric mode="select" code="common_status" :placeholder="t('common.status')" :aria-label="t('common.status')" />
@@ -101,25 +102,25 @@ function toggle(row:OaDelegate, next:boolean) {
     </template>
   </PagedRecords>
   <PageDialog v-if="draft" :model-value="true" :before-close="close" width="min(500px,95vw)" :title="t('oa.delegation')">
-    <el-form label-position="top" :disabled="pending" @submit.prevent="save">
+    <t-form label-align="top" :disabled="pending" @submit="save">
       <p>{{ t('oa.coverHint') }}</p>
-      <el-form-item required :label="t('oa.agent')" :error="submitted && !draft.agentId ? t('form.requiredLabel') : ''">
+      <t-form-item required-mark :label="t('oa.agent')" v-bind="fieldFeedback(submitted && !draft.agentId ? t('form.requiredLabel') : '')">
         <OaPicker kind="APPROVER" :model-value="draft.agentId" :label="t('oa.agent')" :exclude="self ? [self] : []"
           @update:model-value="draft.agentId = typeof $event === 'string' ? $event : undefined" />
-      </el-form-item>
-      <el-form-item v-for="name in (['startsAt','endsAt'] as const)" :key="name" required :label="t('oa.'+name)"
-        :error="submitted && !draft[name] ? t('form.requiredLabel') : ''">
-        <el-date-picker v-model="draft[name]" type="datetime" :aria-label="t('oa.'+name)" style="width:100%" />
-      </el-form-item>
-      <el-form-item required :label="t('common.status')" :error="submitted && !draft.status ? t('form.requiredLabel') : ''">
-        <SysDict v-model="draft.status" mode="radio" code="common_status" numeric />
-      </el-form-item>
-      <el-form-item :label="t('oa.remark')"><el-input type="textarea" v-model="draft.remark" maxlength="500" /></el-form-item>
-      <Transition name="form-feedback"><el-alert v-if="issue" type="error" :title="issue" :closable="false" /></Transition>
-    </el-form>
+      </t-form-item>
+      <t-form-item v-for="name in (['startsAt','endsAt'] as const)" :key="name" required-mark :label="t('oa.'+name)"
+        v-bind="fieldFeedback(submitted && !draft[name] ? t('form.requiredLabel') : '')">
+        <t-date-picker v-native-field :popup-props="{ overlayClassName: 'form-date-options' }" v-model="draft[name]" enable-time-picker value-type="Date" :aria-label="t('oa.'+name)" style="width:100%" />
+      </t-form-item>
+      <t-form-item required-mark :label="t('common.status')" v-bind="fieldFeedback(submitted && !draft.status ? t('form.requiredLabel') : '')">
+        <SysDict :disabled="pending" v-model="draft.status" mode="radio" code="common_status" numeric />
+      </t-form-item>
+      <t-form-item :label="t('oa.remark')"><t-textarea v-native-field :model-value="draft.remark ?? undefined" @update:model-value="draft.remark=$event" :maxlength="500" /></t-form-item>
+      <Transition name="form-feedback"><t-alert v-if="issue" theme="error" :title="issue" /></Transition>
+    </t-form>
     <template #footer>
-      <el-button :icon="Close" :disabled="pending" @click="close">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :icon="Check" :loading="pending" @click="save">{{ t('common.save') }}</el-button>
+      <t-button theme="default" variant="outline" :disabled="pending" @click="close"><template #icon><Close /></template>{{ t('common.cancel') }}</t-button>
+      <t-button theme="primary" :loading="pending" @click="save"><template #icon><Check /></template>{{ t('common.save') }}</t-button>
     </template>
   </PageDialog>
 </template>

@@ -4,6 +4,10 @@ namespace LuXiu.Core;
 [SugarTable("sys_open_api_key")]
 public sealed class ApplicationKey : EntityBaseTenant
 {
+    /// <summary>仅用于展示的短标识，不参与签名。</summary>
+    [SugarColumn(IsIgnore = true)]
+    public string KeyLabel => $"Key · {CreatedAt:yyyy-MM-dd HH:mm:ss} · {Id & 0xFFFFFFFF:X8}";
+
     /// <summary>所属应用。</summary>
     [SugarColumn(ColumnName = "app_id")]
     public long AppId { get; set; }

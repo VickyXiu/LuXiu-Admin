@@ -1,7 +1,8 @@
 import { mockTransport } from './mockTransport'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { effectScope } from 'vue'
 import { mount } from '@vue/test-utils'
-import { ElMessage } from 'element-plus'
+import { MessagePlugin } from 'tdesign-vue-next'
 import { useRequestError } from '../src/hooks/useRequestError'
 import { useSnapshot } from '../src/modules/collaboration/activity'
 import { localeState } from '../src/modules/localization/messages'
@@ -94,7 +95,7 @@ it('超时与主动取消分开，取消不展示错误', async () => {
 })
 
 it('共用操作提示忽略取消与卸载后的失败，挂载期间仍展示真实错误', async () => {
-  const notify = vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
+  const notify = vi.spyOn(MessagePlugin, 'error').mockResolvedValue({ close: vi.fn() })
   let show!: ReturnType<typeof useRequestError>
   const wrapper = mount({
     setup() {
@@ -116,12 +117,17 @@ it('共用操作提示忽略取消与卸载后的失败，挂载期间仍展示�
 
 it('公共面板后续推送替换旧失败', async () => {
   fetchMock.mockResolvedValueOnce(new Response(null, { status: 502 }))
-  const panel = useSnapshot('/notifications/unread-count')
-  await panel.load()
-  expect(panel.error.value).toBe(unavailable)
-  expect(fetchMock).toHaveBeenCalledTimes(3)
-  panel.replace({ unreadCount: 0 })
-  expect(panel.error.value).toBe('')
+  const scope = effectScope()
+  try {
+    const panel = scope.run(() => useSnapshot('/notifications/unread-count'))!
+    await panel.load()
+    expect(panel.error.value).toBe(unavailable)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    panel.replace({ unreadCount: 0 })
+    expect(panel.error.value).toBe('')
+  } finally {
+    scope.stop()
+  }
 })
 
 it('进度上传保留业务语种和等待秒数，超时与取消分别处理', async () => {

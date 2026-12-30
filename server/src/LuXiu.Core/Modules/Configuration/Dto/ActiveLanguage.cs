@@ -17,6 +17,12 @@ public record ActiveLanguage(string Code, string Name, string Direction, string 
 
 /// <summary>界面文案及对应版本。</summary>
 public record LanguageBundle(string Code, Dictionary<string, string> Texts, int Version, int PublishedVersion);
+
+/// <summary>错误提示翻译目标。</summary>
+/// <param name="Value">用作翻译字段名的语义错误码。</param>
+/// <param name="Label">当前请求语言的内置消息模板，保留翻译占位符。</param>
+public sealed record TranslationErrorOption(string Value, string Label);
+
 /// <summary>按键合并草稿，空白值删除。</summary>
 public record DraftChange(Dictionary<string, string?> Texts, int Version);
 /// <summary>发布指定的草稿版本。</summary>

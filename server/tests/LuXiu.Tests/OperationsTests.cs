@@ -364,6 +364,7 @@ public partial class ApiTests
         Assert.Contains("JsonIgnore", hidden[0]!["content"]!.ToString());
         Assert.DoesNotContain("\"prop\":\"account\"", hidden[3]!["content"]!.ToString());
         var files = (await Call("devtools/codegen/preview", Config("account")))["files"]!.AsArray();
+        AssertGeneratedPage(files, "PREVIEW");
         Assert.Equal(new[]
         {
             "server/office/Staff.cs",

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import ElSelect from './AdaptiveSelect'
+import AdaptiveSelect from './AdaptiveSelect'
 import { defineAsyncComponent } from 'vue'
-import { ElDatePicker, ElInput, ElInputNumber, ElOption, ElSwitch } from 'element-plus'
+import { DatePicker as TDatePicker, Input as TInput, InputNumber as TInputNumber, Switch as TSwitch, Textarea as TTextarea } from 'tdesign-vue-next'
+import { vNativeField } from './nativeField'
 import type { FormField } from './DynamicFormDialog.vue'
 import { t } from '../modules/localization/locale'
 
@@ -12,11 +13,11 @@ const value = defineModel<any>()
 
 <template>
   <UserField v-if="field.kind === 'user'" v-model="value" :field="field" :disabled="field.disabled || pending" />
-  <el-select
+  <AdaptiveSelect
     v-else-if="field.kind === 'select'"
     v-model="value"
     filterable
-    :remote="!!field.search"
+    :options="field.options"
     :remote-method="field.search"
     :loading="field.loading"
     :disabled="field.disabled || pending"
@@ -25,54 +26,57 @@ const value = defineModel<any>()
     :placeholder="field.placeholder || t('form.pick')"
     :aria-label="field.label"
     :aria-required="field.required"
-  >
-    <el-option
-      v-for="item in field.options || []"
-      :key="String(item.value)"
-      :label="item.label"
-      :value="item.value"
-      :disabled="item.disabled"
-    />
-  </el-select>
-  <el-switch
+  />
+  <t-switch
     v-else-if="field.kind === 'switch'"
     v-model="value"
-    @keydown.enter.prevent
+    role="switch" :aria-checked="!!value" :aria-disabled="field.disabled || pending"
+    :tabindex="field.disabled || pending ? -1 : 0"
+    @keydown.enter.space.stop.prevent="!field.disabled && !pending && (value = !value)"
     :disabled="field.disabled || pending"
     :aria-label="field.label"
     :aria-required="field.required"
   />
-  <el-date-picker
+  <t-date-picker v-native-field
     v-else-if="field.kind === 'date' || field.kind === 'datetime'"
     v-model="value"
-    :type="field.kind"
-    :value-format="field.kind === 'date' ? 'YYYY-MM-DD' : undefined"
+    :popup-props="{ overlayClassName: 'form-date-options' }"
+    :enable-time-picker="field.kind === 'datetime'"
+    :value-type="field.kind === 'date' ? 'YYYY-MM-DD' : 'Date'"
     :placeholder="field.placeholder"
     :disabled="field.disabled || pending"
     :aria-label="field.label"
     :aria-required="field.required"
   />
-  <el-input-number
+  <t-input-number v-native-field
     v-else-if="field.kind === 'integer'"
     v-model="value"
     :placeholder="field.placeholder"
     :min="field.min"
-    :precision="field.precision"
+    :decimal-places="field.precision"
     :max="field.max"
     :disabled="field.disabled || pending"
     :aria-label="field.label"
     :aria-required="field.required"
   />
-  <el-input
+  <t-textarea v-else-if="field.kind === 'textarea'" v-native-field v-model="value"
+    :disabled="field.disabled || pending" :aria-required="field.required" :aria-label="field.label"
+    :placeholder="field.placeholder" :maxlength="field.max" />
+  <t-input v-native-field
     v-else
     v-model="value"
-    :type="field.kind === 'password' ? 'password' : field.kind === 'textarea' ? 'textarea' : 'text'"
+    :type="field.kind === 'password' || field.kind === 'url' ? field.kind : 'text'"
+    :class="{ 'private-url': field.kind === 'url' }"
     :disabled="field.disabled || pending"
     :aria-required="field.required"
     :placeholder="field.placeholder"
     autocomplete="off"
     :aria-label="field.label"
-    :show-password="field.kind === 'password'"
     :maxlength="field.max"
   />
 </template>
+
+<style scoped>
+/* Mask sensitive callback URLs without creating a login password field. */
+.private-url :deep(input) { -webkit-text-security: disc; }
+</style>

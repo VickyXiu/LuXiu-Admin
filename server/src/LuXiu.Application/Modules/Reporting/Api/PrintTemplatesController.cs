@@ -42,6 +42,11 @@ public sealed partial class PrintTemplatesController(Templates service, Access a
     [HttpGet("bindings"), RequirePermission("print.view", "print.manage")]
     public Result<PrintSource[]> Bindings() => Send(service.Bindings(English));
 
+    /// <summary>按草稿或指定发布版本的绑定分页搜索当前用户可打印的业务记录。</summary>
+    [HttpGet("{id:long}/record-options"), RequirePermission("print.view")]
+    public Result<Page<PrintRecordOption>> RecordOptions(long id, [FromQuery] Query q, long? versionId = null) =>
+        Send(service.RecordOptions(id, versionId, q));
+
     /// <summary>获取已发布的 hiprint 快照及授权打印数据。</summary>
     [HttpPost("{id:long}/render"), RequirePermission("print.view")]
     public Result<PrintRender> Render(long id, RenderInput input) => Send(service.Render(id, input, RequestLanguage.Resolve(Request)));

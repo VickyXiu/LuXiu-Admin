@@ -21,8 +21,8 @@ export function designerGraph(tree:Step[]):Diagram {
     for (const step of sequence) {
       const { key,type,name } = step
       nodes.push({ key,type,name,subtitle:[
-        step.selector?.type && t('oa.selector.'+step.selector.type),
-        step.mode && t('oa.mode.'+step.mode),
+        step.selector?.type && t('oa.selector.'+step.selector.type, {}, '—'),
+        step.mode && t('oa.mode.'+step.mode, {}, '—'),
       ].filter(Boolean).join(' · ') })
       for (const sourceNodeId of ends) edges.push({sourceNodeId,targetNodeId:key})
       ends = [key]

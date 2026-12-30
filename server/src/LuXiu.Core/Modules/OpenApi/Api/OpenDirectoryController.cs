@@ -27,5 +27,5 @@ public sealed class OpenDirectoryController(OpenApps service) : Api
 
     /// <summary>查看批次内各条操作结果。</summary>
     [HttpGet("calls/{id:long}/items")]
-    public Result<Page<OpenCallItem>> Items(long id, [FromQuery] Query q) => Send(service.Items(id, q));
+    public Result<Page<OpenCallItem>> Items(long id, [FromQuery] Query q) => Send(service.Items(id, q, English));
 }

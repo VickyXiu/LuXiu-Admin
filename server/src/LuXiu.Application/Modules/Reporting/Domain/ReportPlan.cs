@@ -24,7 +24,7 @@ internal sealed class ReportPlan
         try { saved = JsonSerializer.Deserialize<ReportQuery>(config, Json) ?? throw Invalid(); }
         catch (JsonException) { throw Invalid(); }
         var fields = ReportFields.Keys(source);
-        groups = request.GroupBy ?? request.Dimensions ?? saved.GroupBy ?? saved.Dimensions ?? [];
+        groups = request.GroupBy ?? saved.GroupBy ?? [];
         if (groups.Length > limits.MaxDimensions || groups.Distinct().Count() != groups.Length ||
             groups.Any(k => !fields.Contains(k))) throw Invalid();
         var custom = request.Metrics != null || request.Aggregates != null;
@@ -53,16 +53,18 @@ internal sealed class ReportPlan
         foreach (var filter in (saved.Filters ?? []).Concat(request.Filters ?? []))
         {
             var k = filter.Key;
-            if (!fields.Contains(k) && k != "keyword" && !(source == ReportDatasetSeed.Staff && k == "status")) throw Invalid();
+            if (!ReportFields.FilterKeys(source).Contains(k)) throw Invalid();
             if (filter.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array) throw Invalid();
             var value = filter.Value.ToString().Trim();
             if (value.Length > 255) throw Invalid();
-            if (k == "status" && source is "organization" or ReportDatasetSeed.Staff)
-                value = value switch { "1" => "ENABLED", "2" => "DISABLED", "" or "ENABLED" or "DISABLED" => value, _ => throw Invalid() };
-            if (k == "state" && value is not ("" or "READY" or "TRASHED") ||
-                k == "status" && source == "notices" && value is not
-                    ("" or "DRAFT" or "APPROVED" or "SCHEDULED" or "RECONFIRM" or "PUBLISHED" or "WITHDRAWN"))
-                throw Invalid();
+            var dictionary = ReportFields.FilterDictionary(source, k);
+            if (dictionary == "common_status")
+            {
+                value = ReportFields.AccountStatus(value);
+                if (value is not ("" or "ENABLED" or "DISABLED")) throw Invalid();
+            }
+            if (value.Length > 0 && dictionary is "file_state" or "notice_status" &&
+                !Dictionaries.Enums[dictionary].Any(item => item.Value == value)) throw Invalid();
             if (value == "") Filters.Remove(k);
             else Filters[k] = value;
         }

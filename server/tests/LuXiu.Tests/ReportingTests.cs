@@ -1,11 +1,137 @@
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json.Nodes;
+using LuXiu.Application;
+using LuXiu.Core;
 using MiniExcelLib;
 using MiniExcelLib.OpenXml;
 using Xunit;
 
 public partial class ApiTests
 {
+    private static void AssertReportSourceFields(JsonArray sources, bool english)
+    {
+        Assert.Equal(ReportFields.Names.Keys, sources.Select(s => s!["value"]!.GetValue<string>()));
+        foreach (var item in sources)
+        {
+            var source = item!.AsObject();
+            var code = source["value"]!.GetValue<string>();
+            var name = ReportFields.Names[code];
+            Assert.Equal(english ? name.En : name.Zh, source["label"]!.GetValue<string>());
+            var fields = Assert.IsType<JsonArray>(source["fields"]);
+            Assert.Equal(3, source.Count);
+            var keys = ReportFields.Keys(code);
+            Assert.Equal(keys, fields.Select(f => f!["key"]!.GetValue<string>()));
+            foreach (var (key, field) in keys.Zip(fields))
+            {
+                var descriptor = ReportFields.Describe(key, english);
+                Assert.Equal(3, field!.AsObject().Count);
+                Assert.Equal(descriptor.Label, field["label"]!.GetValue<string>());
+                Assert.Equal(descriptor.Numeric, field["numeric"]!.GetValue<bool>());
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("zh-CN", "公告与阅读", "所属组织", "组织名称（文本）")]
+    [InlineData("en-US", "Notices and readership", "Organization", "Organization name (text)")]
+    public async Task ReportSourcesAndOrganizationFiltersAreLocalized(string language, string notice, string org, string name)
+    {
+        await NewOwner();
+        Language(language);
+        var options = await Call("reports/options");
+        var sources = options["sources"]!.AsArray();
+        var catalog = await Call("report-datasets/source-options");
+        Assert.True(JsonNode.DeepEquals(sources, catalog));
+        AssertReportSourceFields(sources, language == "en-US");
+
+        static Dictionary<string, string> Labels(JsonArray items)
+        {
+            var labels = items.ToDictionary(f => f!["key"]!.GetValue<string>(), f => f!["label"]!.GetValue<string>());
+            Assert.Equal(labels.Count, labels.Values.Distinct().Count());
+            Assert.DoesNotContain("组织 ID", labels.Values);
+            Assert.DoesNotContain("Organization ID", labels.Values);
+            return labels;
+        }
+
+        var datasets = options["datasets"]!.AsArray().ToLookup(d => d!["sourceType"]!.GetValue<string>());
+        foreach (var source in sources)
+        {
+            var code = source!["value"]!.GetValue<string>();
+            var fields = Labels(source["fields"]!.AsArray());
+            Assert.Equal(org, fields["orgId"]);
+            if (code != ReportDatasetSeed.Staff) Assert.Equal(name, fields["department"]);
+            Assert.NotEmpty(datasets[code]);
+            foreach (var dataset in datasets[code])
+            {
+                Assert.True(JsonNode.DeepEquals(source["fields"], dataset!["fields"]));
+                var filters = Labels(dataset["filters"]!.AsArray());
+                foreach (var (key, label) in fields) Assert.Equal(label, filters[key]);
+            }
+        }
+        var rows = (await Call("report-datasets?pageSize=100"))["items"]!.AsArray();
+        var staff = rows.Single(d => d!["code"]!.ToString() == "org_staff_summary")!;
+        Assert.Equal("org_staff_summary", staff["sourceType"]!.ToString());
+        Assert.Equal("org_staff_summary", (await Call("report-datasets/" + Id(staff)))["sourceType"]!.ToString());
+        await Call("report-datasets", new { status = 1, code = "unsupported", name = "Invalid",
+            sourceType = "unknown", columnsJson = "[]" }, 400);
+        Assert.Equal(new[] { "files", "notices", "org_staff_summary", "organization" },
+            sources.Select(s => s!["value"]!.ToString()).Order(StringComparer.Ordinal));
+        Assert.Equal(notice, sources.Single(s => s!["value"]!.ToString() == "notices")!["label"]!.ToString());
+        var rate = sources.Single(s => s!["value"]!.ToString() == "notices")!["fields"]!
+            .AsArray().Single(f => f!["key"]!.ToString() == "readRate")!;
+        Assert.Equal(language == "en-US" ? "Read rate (%)" : "阅读率（%）", rate["label"]!.ToString());
+        Assert.True(rate["numeric"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task ReportSourceOptionsRequireDatasetManagementWithoutReportAccess()
+    {
+        const string path = "report-datasets/source-options";
+        Assert.Equal(ErrorCodes.Unauthorized, (await Call(path, status: 401))["code"]!.ToString());
+        var tenantId = Id(await NewOwner());
+        var posId = await CreatePosition();
+        foreach (var (account, permission) in new[] { ("viewer", "report.view"), ("catalog", "datasets.manage") })
+        {
+            var role = await Call("roles", new { code = account, name = account, status = 1, dataScope = 4,
+                sortNo = 0, permissionCodes = new[] { permission } }, 201);
+            await Call("users", new { account, realName = account, posId, roleIds = new[] { Id(role) },
+                employeeStatus = "ACTIVE", employmentType = "FULL_TIME", sortNo = 0, status = 1, initialPassword = host.Password }, 201);
+        }
+
+        Token(await Call("auth/login", new { tenantId, account = "viewer", password = host.Password }));
+        Assert.Equal(ErrorCodes.Forbidden, (await Call(path, status: 403))["code"]!.ToString());
+        Token(await Call("auth/login", new { tenantId, account = "catalog", password = host.Password }));
+        Assert.Equal(ErrorCodes.Forbidden, (await Call("reports/options", status: 403))["code"]!.ToString());
+        foreach (var code in new[] { "zh-CN", "en-US" })
+        {
+            Language(code);
+            AssertReportSourceFields((await Call(path)).AsArray(), code == "en-US");
+        }
+    }
+
+    [Fact]
+    public async Task ReportFiltersExposeLocalizedDictionaryOptions()
+    {
+        await NewOwner();
+        Language("en-US");
+        var catalog = await Call("dicts/all?codes=notice_status");
+        var datasets = (await Call("reports/options"))["datasets"]!.AsArray();
+        string[] Values(string source, string key)
+        {
+            var filters = datasets.First(d => d!["sourceType"]!.ToString() == source)!["filters"]!.AsArray();
+            Assert.Single(filters, f => f!["key"]!.ToString() == "keyword");
+            var options = filters.Single(f => f!["key"]!.ToString() == key)!["options"]!.AsArray();
+            Assert.All(options, item => Assert.False(string.IsNullOrWhiteSpace(item!["label"]!.ToString())));
+            return options.Select(item => item!["value"]!.ToString()).ToArray();
+        }
+        Assert.Equal(new[] { "READY", "TRASHED" }, Values("files", "state"));
+        Assert.Equal(new[] { "ENABLED", "DISABLED" }, Values("org_staff_summary", "status"));
+        Assert.Equal(6, catalog["notice_status"]!.AsArray().Count);
+        Assert.Contains(catalog["notice_status"]!.AsArray(), item => item!["label"]!.ToString() == "Published");
+        Assert.Equal(catalog["notice_status"]!.AsArray().Select(i => i!["value"]!.ToString()), Values("notices", "status"));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

@@ -1,6 +1,5 @@
 import { createRouter, createWebHistory, type RouterHistory } from 'vue-router'
 import type { Pinia } from 'pinia'
-import { legacyLink } from './legacyLinks'
 import { identityPublicRoutes } from '../modules/identity/routes'
 import { useSessionStore } from '../modules/identity/stores/sessionStore'
 import { adminRoutes, canOpenRoute } from './adminRouteRegistry'
@@ -19,7 +18,6 @@ export function createRoutes(pinia: Pinia, history: RouterHistory = createWebHis
     if (!router.currentRoute.value.meta.public) void router.replace(login(router.currentRoute.value.fullPath))
   })
   router.beforeEach(async to => {
-    if (to.name === 'missing') return legacyLink(to)
     if (to.meta.public) {
       if (to.path === '/login' && hasAccessToken()) return '/home'
       return

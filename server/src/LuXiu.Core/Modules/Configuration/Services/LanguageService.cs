@@ -163,7 +163,11 @@ public sealed class LanguageService(Database db, Translations translations, IEve
     {
         var lang = ByCode(code);
         if (!draft && !lang.Active) throw Fault.Missing();
-        return Bundle(lang, Main.Rows<InterfacePack>().First(p => p.LanguageId == lang.Id), draft);
+        var query = Main.Rows<InterfacePack>().Where(p => p.LanguageId == lang.Id);
+        var pack = draft
+            ? query.Select(p => new InterfacePack { Version = p.Version, Draft = p.Draft }).First()
+            : query.Select(p => new InterfacePack { Published = p.Published }).First();
+        return Bundle(lang, pack, draft);
     }
     /// <summary>锁定语种后保存草稿或发布。</summary>
     public LanguageBundle Change(string code, int version, Dictionary<string, string?>? changes) => Write(() =>

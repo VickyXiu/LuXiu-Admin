@@ -1,8 +1,11 @@
+import { selectOptions } from './controlQueries'
+import Versions from '../src/modules/oa/Versions.vue'
+import * as dialogs from '../src/components/confirmAction'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
+import { setupOaSession } from './oaSession'
 import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
-import { ElButton, ElDropdown, ElDropdownItem, ElInput, ElMessage, ElMessageBox, ElDatePicker } from 'element-plus'
-import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
+import { Button as TButton, Dropdown as TDropdown, MessagePlugin, DatePicker as TDatePicker, Table as TTable } from 'tdesign-vue-next'
+import { useSessionStore } from '../src/modules/identity/stores/sessionStore'
 import { t } from '../src/modules/localization/messages'
 import { queryClient, resetQueries } from '../src/utils/queryClient'
 import { request } from '../src/utils/apiClient'
@@ -34,13 +37,11 @@ vi.mock('../src/utils/apiClient', async importOriginal => ({
 const api = vi.mocked(request)
 enableAutoUnmount(afterEach)
 beforeEach(() => {
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   resetQueries()
   api.mockReset()
-  setActivePinia(createPinia())
-  const session = useSessionStore()
-  session.current = {userId:'10',originTenantId:'8',tenant:{id:'8'}} as Identity
-  session.allowed = () => true
-  vi.spyOn(ElMessage, 'success').mockImplementation(() => ({close:vi.fn()}))
+  setupOaSession()
+  vi.spyOn(MessagePlugin, 'success')
 })
 afterEach(() => {vi.restoreAllMocks()})
 const global = { stubs:{ PageDialog:{ template:'<section><slot/><slot name="footer"/></section>' } } }
@@ -64,7 +65,7 @@ it('warns switched administrators before entry and blocks both launch cards and 
   await flushPromises()
   expect(restart.text()).toContain(t('oa.localAccountRequired'))
   expect(restart.find('form').exists()).toBe(false)
-  expect(button(restart,'oa.submit').props('disabled')).toBe(true)
+  expect(button(restart,'oa.submit').props().disabled).toBe(true)
   expect(api.mock.calls.map(([path])=>path)).toEqual(['/oa/definitions/available'])
 })
 
@@ -77,21 +78,51 @@ it('allows a native account with switching privileges and rechecks the tenant be
   expect(view.text()).toContain(t('oa.startHint'))
   await view.get('button.workflow').trigger('click')
   await flushPromises()
-  expect(button(view,'oa.submit').props('disabled')).toBe(false)
+  expect(button(view,'oa.submit').props().disabled).toBe(false)
   expect(api.mock.calls[1][0]).toBe('/oa/definitions/11/start-form')
   const dialog=view.getComponent(StartDialog)
-  const inputs=dialog.findAllComponents(ElInput)
+  const inputs=dialog.findAll('form input:not([type=hidden])')
   await inputs[0].setValue('Trip')
   await inputs[1].setValue('LuXiu')
   const form=dialog.get('form')
   session.current={...session.current!,tenant:{...session.current!.tenant,id:'9'}}
   await form.trigger('submit')
   expect(dialog.text()).toContain(t('oa.localAccountRequired'))
-  expect(button(view,'oa.submit').props('disabled')).toBe(true)
+  expect(button(view,'oa.submit').props().disabled).toBe(true)
   expect(api.mock.calls.some(([path])=>path==='/oa/instances')).toBe(false)
 })
 
-it('groups the authorized launch catalog across pages, links category counts to search and separates version from code',async()=>{
+it('reserves desktop and mobile room for the launch catalog without letting a flex basis override its measured height', async () => {
+  api.mockResolvedValue({ items:[start.version], page:1, pageSize:10, total:1 })
+  vi.stubGlobal('innerWidth', 1920)
+  vi.stubGlobal('innerHeight', 900)
+  const host = document.createElement('main')
+  host.dataset.workspaceScroll = ''
+  document.body.append(host)
+  const view = mount(StartPage, { attachTo:host, global:{ stubs:{ OfflineIcon:true } } })
+  try {
+    await flushPromises()
+    const panel = view.get('.oa-launch')
+    const list = view.get<HTMLElement>('.workflow-list')
+    expect(panel.classes()).not.toContain('flex-col')
+    expect(list.classes()).not.toContain('flex-1')
+    expect(list.classes()).toContain('overflow-auto')
+    const bounds = new DOMRect(0,200,1200,300)
+    vi.spyOn(list.element, 'getClientRects').mockReturnValue([bounds] as unknown as DOMRectList)
+    vi.spyOn(list.element, 'getBoundingClientRect').mockReturnValue(bounds)
+    vi.spyOn(panel.element, 'getBoundingClientRect').mockReturnValue(bounds)
+    expect(view.findComponent(ListPagination).exists()).toBe(false)
+    expect(view.find('.pager').exists()).toBe(false)
+    window.dispatchEvent(new Event('resize'))
+    await vi.waitFor(() => expect(list.element.style.height).toBe('681px'))
+    vi.stubGlobal('innerWidth', 390)
+    vi.stubGlobal('innerHeight', 844)
+    window.dispatchEvent(new Event('resize'))
+    await vi.waitFor(() => expect(list.element.style.height).toBe('625px'))
+  } finally { host.remove(); vi.unstubAllGlobals() }
+})
+
+it('groups all authorized launch cards across API pages and searches by readable workflow name',async()=>{
   useSessionStore().dicts = { oa_process_category: [
     {value:'A', label:'Travel', status:1}, {value:'B', label:'Equipment', status:1},
     {value:'C', label:'Projects', status:1}, {value:'D', label:'Disabled', status:2},
@@ -111,21 +142,24 @@ it('groups the authorized launch catalog across pages, links category counts to 
   const counts=()=>view.findAll('.category-pills .count').map(el=>el.text())
   expect(counts()).toEqual(['12','11','1','0'])
   expect(view.get('.category-pills').text()).not.toContain('Disabled')
-  expect(view.findAll('button.workflow')).toHaveLength(10)
+  expect(view.findAll('button.workflow')).toHaveLength(12)
+  expect(view.findAll('.workflow-group').map(group => group.findAll('button.workflow').length)).toEqual([11,1])
+  expect(view.findComponent(ListPagination).exists()).toBe(false)
   expect(view.get('h2 .count').text()).toBe('11')
-  expect(view.get('.workflow .version').text()).toBe('v3')
-  expect(view.get('.workflow code').text()).toBe(items[0].code)
-  expect(view.get('.workflow-foot').text()).toContain(t('oa.launch.FORM_SCHEMA'))
+  expect(view.find('.workflow .version').exists()).toBe(false)
+  expect(view.get('.workflow-list').text()).not.toContain('v3')
+  expect(view.find('.workflow code').exists()).toBe(false)
+  expect(view.get('.workflow-list').html()).not.toContain('LONG_PROCESS_CODE_')
+  const searchLabel = t('facet.search', { title:t('oa.workflow') })
+  expect(view.get('.start-filters input').attributes()).toMatchObject({placeholder:searchLabel,'aria-label':searchLabel})
+  expect(view.get('.workflow-foot').text()).toBe(t('oa.startNow'))
+  expect(view.get('.workflow-list').text()).not.toContain(t('oa.launch.FORM_SCHEMA'))
   expect(view.get('.launch-link').text()).toBe(t('oa.startNow'))
-  const pager=view.getComponent(ListPagination)
-  pager.vm.$emit('change',2)
-  await nextTick()
-  expect(view.findAll('button.workflow')).toHaveLength(2)
-  expect(counts()).toEqual(['12','11','1','0'])
   await view.findAll('.category-pills button')[2].trigger('click')
-  expect(pager.props()).toMatchObject({total:1,page:1})
+  expect(view.findAll('button.workflow')).toHaveLength(1)
   expect(view.get('h2').text()).toContain('Equipment')
-  expect(view.get('.workflow-foot').text()).toContain(t('oa.launch.CUSTOM_ROUTE'))
+  expect(view.get('.workflow-foot').text()).toBe(t('oa.startNow'))
+  expect(view.get('.workflow-list').text()).not.toContain(t('oa.launch.CUSTOM_ROUTE'))
   await view.get('.start-filters input').setValue(' Laptop ')
   await view.get('.start-filters').trigger('submit')
   await flushPromises()
@@ -134,7 +168,7 @@ it('groups the authorized launch catalog across pages, links category counts to 
   await flushPromises()
   expect(counts()).toEqual(['12','11','1','0'])
   expect(view.get('.category-pills button').attributes('aria-pressed')).toBe('true')
-  expect(pager.props()).toMatchObject({total:12,page:1})
+  expect(view.findAll('button.workflow')).toHaveLength(12)
 })
 
 it('launches the displayed published version with explicit input, required fields and a scoped payload',async()=>{
@@ -143,11 +177,11 @@ it('launches the displayed published version with explicit input, required field
   await flushPromises()
   expect(api.mock.calls[0][0]).toBe('/oa/definitions/11/start-form')
   expect(view.text()).not.toContain('Salary')
-  const submit=()=>view.findAllComponents(ElButton).find(item=>item.text().includes(t('oa.submit')))!.trigger('click')
+  const submit=()=>view.findAllComponents(TButton).find(item=>item.text().includes(t('oa.submit')))!.trigger('click')
   await submit()
   expect(api).toHaveBeenCalledTimes(1)
   await vi.waitFor(() => expect(view.text()).toContain(t('form.required',{label:'Project'})))
-  const inputs=view.findAllComponents(ElInput)
+  const inputs=view.findAll('form input:not([type=hidden])')
   await inputs[0].setValue('Trip')
   await inputs[1].setValue('LuXiu')
   await submit()
@@ -164,15 +198,15 @@ it('uses the row version for status and blocks duplicate and unauthorized defini
     setup:()=>({row,load:vi.fn()})}
   const options={global:{stubs:{PagedRecords:list}}}
   const view=mount(DefinitionsPage,options)
-  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+
   api.mockResolvedValue({})
-  await view.getComponent(RowStatusSwitch).get('.el-switch').trigger('click')
+  await view.getComponent(RowStatusSwitch).get('.t-switch').trigger('click')
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/oa/definitions/32/status',{method:'PUT',body:{version:5,status:2}})
   view.unmount()
   useSessionStore().allowed=(code?:string)=>code==='oa.definition.view'
   const readOnly=mount(DefinitionsPage,options)
-  expect(readOnly.find('.el-switch').exists()).toBe(false)
+  expect(readOnly.find('.t-switch').exists()).toBe(false)
   expect(readOnly.text()).not.toContain(t('oa.new'))
   expect(readOnly.find('[aria-label="'+t('common.publish')+'"]').exists()).toBe(false)
 })
@@ -210,7 +244,11 @@ it('uses the same 24 columns for start, readonly, task edits and resubmission wi
   const createdAt='2026-04-02T02:20:00Z'
   const expected=['span 12','span 12','span 8','span 8','span 8','span 24']
   const widths=(wrapper:ReturnType<typeof mount>)=>wrapper.findAll<HTMLElement>('.schema-grid .schema-cell').map(el=>el.element.style.gridColumn)
-  api.mockResolvedValueOnce({...start,fields,fieldPermissions})
+  api.mockImplementation(async path=>{
+    if (path==='/oa/definitions/11/preview-route') return []
+    if (path==='/oa/definitions/11/start-form') return {...start,fields,fieldPermissions}
+    throw new Error('Unexpected request '+path)
+  })
   const requestForm=mount(StartDialog,{props:{definitionId:'11'},global})
   await flushPromises()
   expect(widths(requestForm)).toEqual(expected)
@@ -228,7 +266,7 @@ it('uses the same 24 columns for start, readonly, task edits and resubmission wi
     expect(view.get('.doc-meta .initiator').text()).toContain(instance.initiatorName)
     expect(view.get('.doc-meta time').attributes('datetime')).toBe(createdAt)
     expect(view.get('.sheet-head').text()).toContain(t('oa.fieldCount',{count:6}))
-    expect(view.get('.sheet-head').find('.el-tag').exists()).toBe(!editable)
+    expect(view.get('.sheet-head').find('.t-tag').exists()).toBe(!editable)
     expect(view.get('.document-fields').find('input').exists()).toBe(editable)
     expect(view.findAll('.document-fields .schema-cell')[1].get('.read-value').text()).toBe('0')
     expect(view.get('.document-fields .empty-value .read-value').text()).toBe('—')
@@ -245,12 +283,12 @@ it('presents the history from initiation to completion, preserving ties and colo
   const records = actions.map((action,i)=>({id:String(i+1), action, operatorName:'Actor '+i,
     createdAt:'2026-04-02T02:20:0'+Math.floor(i/2)+'Z'}))
   const view=mount(ApprovalProgress,{props:{detail:{records}}})
-  const rows=view.findAll('.el-timeline-item')
+  const rows=view.findAll('.t-timeline-item')
   expect(rows.map(row=>row.get('.participant').text())).toEqual(records.map(record=>record.operatorName))
   expect(rows.map(row=>row.get('.record-head time').attributes('datetime'))).toEqual(records.map(record=>record.createdAt))
   for (const [i,row] of rows.entries()) {
     expect(row.classes()).toContain(tones[i])
-    expect(row.find('.el-timeline-item__icon svg').exists()).toBe(true)
+    expect(row.find('.t-timeline-item__dot svg').exists()).toBe(true)
   }
   expect(rows[0].get('strong').text()).toBe(t('oa.start'))
   expect(rows.at(-1)!.get('strong').text()).toBe(t('oa.state.APPROVED'))
@@ -280,7 +318,7 @@ it('uses the recorded recipient name, resolves copies by user and never prints a
 const canvas = {name:'FlowCanvas', props:['graph','interactive'],template:'<div data-flow />', setup:()=>({center:vi.fn()})}
 const centerStubs = { ...global.stubs, SysDict:true, FlowCanvas:canvas,
   TableActionIcon:{props:['label'],template:'<button :aria-label="label"/>'} }
-const dialogButtons = (wrapper:ReturnType<typeof mount>) => wrapper.findAllComponents(ElButton)
+const dialogButtons = (wrapper:ReturnType<typeof mount>) => wrapper.findAllComponents(TButton)
 const button = (wrapper:ReturnType<typeof mount>,key:string) => dialogButtons(wrapper).find(item=>item.text()===t(key))!
 it.each(['tasks','instances'] as const)('keeps %s tabs beside the title and its own actions after the search controls', async section=>{
   api.mockResolvedValue({items:[],total:0,page:1,pageSize:10})
@@ -295,7 +333,7 @@ it.each(['tasks','instances'] as const)('keeps %s tabs beside the title and its 
     await flushPromises()
     const tabs=view.get('.page-heading > h1 + .page-section-tabs')
     expect(tabs.findAll('button').map(el=>el.text())).toEqual(labels.map(k=>t(k)))
-    expect(tabs.get('[aria-pressed=true]').text()).toBe(t(key))
+    expect(tabs.get('[aria-selected=true]').text()).toBe(t(key))
     expect(view.get('.page-section-tabs + .heading-actions').text()).toContain(t('common.refresh'))
     expect(view.get('.heading-actions').findAll('button').every(el=>el.element.closest('.table-tools'))).toBe(true)
     expect(view.findAll('.toolbar')).toHaveLength(1)
@@ -317,6 +355,41 @@ it.each(['tasks','instances'] as const)('keeps %s tabs beside the title and its 
   }
 })
 
+it.each(['oa.done','oa.allTasks'])('keeps the title, serial and last time column before the fixed actions in %s', async key=>{
+  const title='冬季交流会会场物资领用'
+  const serialNo='OA-20261227-AWHV7LZ5S8PQ'
+  api.mockResolvedValue({...page,items:[{task,instance:{...instance,title,serialNo}}],total:1})
+  const view=mount(ApprovalCenter,{props:{section:'tasks'},global:{stubs:centerStubs}})
+  await flushPromises()
+  await button(view,key).trigger('click')
+  await flushPromises()
+  const columns = view.getComponent(TTable).props('columns')!
+  expect(columns.reduce((sum,col)=>sum+Number(col.width ?? col.minWidth),0)).toBeLessThanOrEqual(1600)
+  expect(columns.at(-1)?.fixed).toBe('right')
+  expect(columns.at(-2)?.colKey).toBe(key==='oa.done'?'finishedAt':'createdAt')
+  expect(columns.find(c=>c.colKey==='title')).toMatchObject({width:192,ellipsis:false})
+  expect(columns.find(c=>c.colKey==='serialNo')).toMatchObject({width:224,ellipsis:false})
+  const first=view.get('.t-table tbody tr')
+  expect(first.text()).toContain(title)
+  expect(first.text()).toContain(serialNo)
+  expect(first.get('td .record-cell span.whitespace-normal').text()).toBe(title)
+})
+
+it('shows business serials but hides primary keys in approval lists and details', async () => {
+  const id='885239092219973'
+  const unsafe={...instance,id,serialNo:'OA-'+id}
+  api.mockImplementation(async path=>path==='/oa/instances'
+    ? {...page,items:[unsafe,instance],total:2} : {...detail,instance:unsafe})
+  const view=mount(ApprovalCenter,{props:{section:'instances'},global:{stubs:centerStubs}})
+  await flushPromises()
+  expect(view.text()).toContain(instance.serialNo)
+  expect(view.text()).not.toContain(id)
+  const modal=mount(ApprovalDetail,{props:{reference:{context:'mine',id}},global})
+  await flushPromises()
+  expect(modal.get('.doc-meta code').text()).toBe('—')
+  expect(modal.text()).not.toContain(id)
+})
+
 it('only requests ALL after an authorized switch and never offers updates or printing on a monitoring detail', async()=>{
   api.mockImplementation(async path=>path==='/oa/instances' ? page : detail)
   const view=mount(ApprovalCenter,{props:{section:'instances'},global:{stubs:centerStubs}})
@@ -334,7 +407,7 @@ it('only requests ALL after an authorized switch and never offers updates or pri
   expect(modal.text()).not.toContain('Secret')
   expect(modal.find('input').exists()).toBe(false)
   for (const code of ['print','withdraw','remind','approve','again']) expect(modal.text()).not.toContain(t('oa.'+code))
-  await modal.findAll('[role=tab]').find(item=>item.text()===t('oa.graph'))!.trigger('click')
+  await modal.findAll('.t-tabs__nav-item').find(item=>item.text()===t('oa.graph'))!.trigger('click')
   await flushPromises()
   const diagram=modal.getComponent({name:'FlowCanvas'})
   expect(diagram.props('graph')).toEqual(detail.flowGraph)
@@ -422,9 +495,9 @@ it('opens a workbench task without loading its definition, validates required ed
   const modal=view.getComponent(ApprovalDetail)
   expect(modal.text()).not.toContain('Secret')
   expect(modal.get('.read-value').text()).toBe('0')
-  const edit=modal.getComponent(ElInput)
+  const edit=modal.get('.document-fields input')
   await edit.setValue('')
-  vi.spyOn(ElMessage,'warning').mockImplementation(()=>({close:vi.fn()}))
+  vi.spyOn(MessagePlugin, 'warning')
   await button(view,'oa.approve').trigger('click')
   expect(view.findComponent(ActionDialog).exists()).toBe(false)
   await edit.setValue('Approved travel')
@@ -441,12 +514,12 @@ it('does not overwrite unsaved edits when a live task version changes and blocks
   api.mockResolvedValue(detail)
   const view=mount(ApprovalDetail,{props:{reference:{context:'task',id:'2'}},global})
   await flushPromises()
-  await view.getComponent(ElInput).setValue('Local change')
+  await view.get('.document-fields input').setValue('Local change')
   queryClient.setQueriesData({queryKey:['oa-detail']},{...detail,data:{memo:'Server value'},tasks:[{...task,version:4}]})
   await vi.waitFor(()=>expect(view.text()).toContain(t('oa.refreshPrompt')))
   expect(view.get('input').element.value).toBe('Local change')
-  expect(button(view,'oa.approve').props('disabled')).toBe(true)
-  const confirm=vi.spyOn(ElMessageBox,'confirm').mockRejectedValue('cancel')
+  expect(button(view,'oa.approve').props().disabled).toBe(true)
+  const confirm=vi.spyOn(dialogs, 'confirmAction').mockRejectedValue('cancel')
   await button(view,'common.close').trigger('click')
   await flushPromises()
   expect(confirm).toHaveBeenCalled()
@@ -464,14 +537,15 @@ it('keeps the main mobile decisions visible and routes secondary commands throug
     await flushPromises()
     expect(view.get('.request-actions').findAll('button').map(item=>item.text())).toEqual(
       ['common.close','oa.print','oa.approve','oa.reject','table.more'].map(key=>t(key)))
-    const menu=view.getComponent(ElDropdown)
-    expect(menu.findAllComponents(ElDropdownItem).map(item=>item.props('command')))
+    const menu=view.getComponent(TDropdown)
+    expect(menu.props('maxColumnWidth')).toBe('var(--lx-dropdown-width)')
+    expect(menu.props('options')!.map(item=>item.value))
       .toEqual(['return','transfer','delegate','add-before','add-after','remove-sign','cc'])
-    menu.vm.$emit('command','return')
+    menu.props('options')![0].onClick!('return', { e:new MouseEvent('click') })
     await flushPromises()
     expect(view.getComponent(ActionDialog).props('action')).toBe('return')
     expect(api.mock.calls[1][0]).toBe('/oa/tasks/2/return-nodes')
-    expect(button(view,'form.confirm').props('disabled')).toBe(true)
+    expect(button(view,'form.confirm').props().disabled).toBe(true)
   } finally {
     vi.unstubAllGlobals()
   }
@@ -484,7 +558,7 @@ it('requires an explicit historical return node and sends the selected key',asyn
   await button(view,'oa.return').trigger('click')
   await flushPromises()
   expect(api.mock.calls[1][0]).toBe('/oa/tasks/2/return-nodes')
-  expect(button(view,'form.confirm').props('disabled')).toBe(true)
+  expect(button(view,'form.confirm').props().disabled).toBe(true)
   view.getComponent(AdaptiveSelect).vm.$emit('update:modelValue','a')
   await nextTick()
   await button(view,'form.confirm').trigger('click')
@@ -519,7 +593,7 @@ it.each(['task','cc','mine','monitor'] as const)('only prints a permitted %s ren
   }))
   const preview=view.getComponent({name:'HiprintFrame'})
   expect(preview.props('printData')).toEqual({name:'Trip'})
-  expect(button(view,'printing.print').props('disabled')).toBe(true)
+  expect(button(view,'printing.print').props().disabled).toBe(true)
   preview.vm.$emit('ready')
   await nextTick()
   await button(view,'printing.print').trigger('click')
@@ -528,10 +602,44 @@ it.each(['task','cc','mine','monitor'] as const)('only prints a permitted %s ren
 
 const fields=[{key:'reason',kind:'text',label:'Reason',required:true}]
 const dictionaries={
+  oa_node_type:[{value:'APPROVAL',label:t('oa.node.APPROVAL')}],
+  oa_field_access:[{value:'EDIT',label:t('oa.access.EDIT')},{value:'READONLY',label:t('oa.access.READONLY')}],
   common_status:[{value:'1',label:'On'},{value:'2',label:'Off'}],
   oa_process_category:[{value:'other',label:'Inactive',isDefault:true,status:2},{value:'HR',label:'Human Resources'}],
 }
 const designerStubs = { ...global.stubs, FlowCanvas:canvas, OaPicker:true, SysDict:true }
+it('流程设计器在桌面检查流程、切页签时复位正文滚动区，手机恢复后仍能定位',async({onTestFinished})=>{
+  useSessionStore().dicts=dictionaries
+  onTestFinished(()=>{ vi.unstubAllGlobals() })
+  vi.stubGlobal('innerWidth',1920)
+  const view=mount(Designer,{global:{stubs:designerStubs}})
+  await flushPromises()
+  const content=view.get<HTMLElement>('.properties .t-tabs__content').element
+  const header=view.get('.properties .t-tabs__header').element
+  expect(header.parentElement).toBe(content.parentElement)
+  view.getComponent(ProtocolChoice).vm.$emit('update:modelValue','CUSTOM_ROUTE')
+  await flushPromises()
+  for(const scrollTop of [464,436]) {
+    content.scrollTop=scrollTop
+    await button(view,'oa.validation').trigger('click')
+    await flushPromises()
+    expect(content.scrollTop).toBe(0)
+    expect(content.querySelector('.t-form-item-tips')).not.toBeNull()
+  }
+  content.scrollTop=464
+  await view.findAll('.t-tabs__nav-item').find(item=>item.text()===t('oa.node'))!.trigger('click')
+  await flushPromises()
+  expect(content.scrollTop).toBe(0)
+  vi.stubGlobal('innerWidth',390)
+  await button(view,'oa.validation').trigger('click')
+  await flushPromises()
+  vi.stubGlobal('innerWidth',1920)
+  content.scrollTop=464
+  await button(view,'oa.validation').trigger('click')
+  await flushPromises()
+  expect(content.scrollTop).toBe(0)
+  expect(api).not.toHaveBeenCalled()
+})
 it('keeps the draft blank until each required choice is explicit, edits the tree and guards against losing a draft',async()=>{
   useSessionStore().dicts=dictionaries
   api.mockImplementation(async url=>url.endsWith('/fields')?fields:{})
@@ -560,25 +668,25 @@ it('keeps the draft blank until each required choice is explicit, edits the tree
   pickers[1].vm.$emit('update:modelValue','61')
   await flushPromises()
   expect(api.mock.calls[0][0]).toBe('/oa/definitions/forms/31/fields')
-  await view.findAll('[role=tab]').find(item=>item.text()===t('oa.node'))!.trigger('click')
+  await view.findAll('.t-tabs__nav-item').find(item=>item.text()===t('oa.node'))!.trigger('click')
   await button(view,'oa.access.EDIT').trigger('click')
   await view.get('[data-insert=APPROVAL]').trigger('click')
   await nextTick()
   await entry('oa.nodeName').setValue('Department')
-  const choices=view.findAllComponents(ProtocolChoice).filter(item=>['mode','empty','selector'].includes(item.props('group')))
+  const choices=view.findAllComponents(ProtocolChoice).filter(item=>['oa_approval_mode','oa_empty_policy','oa_selector_type'].includes(item.props('code')))
   expect(choices.length).toBe(3)
   for(const item of choices) {
     expect(item.props('modelValue')).toBeUndefined()
-    item.vm.$emit('update:modelValue',({mode:'AND',empty:'ADMIN',selector:'SELF_SELECT'} as const)[item.props('group')])
+    item.vm.$emit('update:modelValue',({oa_approval_mode:'AND',oa_empty_policy:'ADMIN',oa_selector_type:'SELF_SELECT'} as Record<string,string>)[item.props('code')])
   }
   await button(view,'oa.access.READONLY').trigger('click')
-  const confirm=vi.spyOn(ElMessageBox,'confirm').mockRejectedValue('cancel')
+  const confirm=vi.spyOn(dialogs, 'confirmAction').mockRejectedValue('cancel')
   await button(view,'common.close').trigger('click')
   await flushPromises()
   expect(confirm).toHaveBeenCalledOnce()
   expect(view.emitted('close')).toBeUndefined()
   await button(view,'oa.validation').trigger('click')
-  expect(ElMessage.success).toHaveBeenCalledWith(t('oa.valid'))
+  expect(MessagePlugin.success).toHaveBeenCalledWith(t('oa.valid'))
   await button(view,'oa.draft').trigger('click')
   await flushPromises()
   expect(api).toHaveBeenLastCalledWith('/oa/definitions',{method:'POST',body:expect.objectContaining({
@@ -608,16 +716,16 @@ it('requires an eligible delegate, explicit status and increasing dates before s
   useSessionStore().dicts={common_status:statusOptions}
   const list={template:'<div><slot name="toolbar-actions"/></div>', setup:()=>({load:vi.fn()})}
   api.mockResolvedValue({items:[{id:'12',name:'Sam'}],page:1,pageSize:20,total:1})
-  const view=mount(DelegateList,{global:{stubs:{...global.stubs,PagedRecords:list,SysDict:true,OaPicker:true,ElDatePicker:true}}})
+  const view=mount(DelegateList,{global:{stubs:{...global.stubs,PagedRecords:list,SysDict:true,OaPicker:true,TDatePicker:true}}})
   await button(view,'common.add').trigger('click')
   const picker=view.getComponent(OaPicker)
   expect(picker.props('exclude')).toEqual(['10'])
   expect(picker.props('modelValue')).toBeUndefined()
   const status=view.getComponent(SysDict)
   expect(status.props('modelValue')).toBeUndefined()
-  const dates=view.findAllComponents(ElDatePicker)
+  const dates=view.findAllComponents(TDatePicker)
   expect(dates).toHaveLength(2)
-  for (const date of dates) expect(date.props('modelValue')).toBe('')
+  for (const date of dates) expect(date.props('modelValue')).toBeUndefined()
   const save=async()=>{await button(view,'common.save').trigger('click');await flushPromises()}
   const writes=()=>api.mock.calls.filter(([,options])=>options?.method==='POST')
   await save()
@@ -680,4 +788,69 @@ it('restores permitted data only and never inherits the previous approvers on re
   expect(api).toHaveBeenLastCalledWith('/oa/instances',{method:'POST',body:{
     title:instance.title,definitionId:'11',processVersion:3,selections:{a:['99']},data:{name:'Trip'},
   }})
+})
+
+it('preserves history actions and labels across desktop and mobile table layouts', async () => {
+  const internal='885239092219973'
+  api.mockResolvedValue({items:[{id:internal,versionNo:3,name:'Travel',createdBy:internal,createdByName:internal}],page:1,pageSize:10,total:1})
+  const view=mount(Versions,{attachTo:document.body,global,props:{definition:{id:'11',name:'Travel'}}})
+  try {
+    await flushPromises()
+    const table=view.get<HTMLElement>('.responsive-table').element
+    const resize=async(width:number,height:number,available:number) => {
+      vi.stubGlobal('innerWidth',width)
+      vi.stubGlobal('innerHeight',height)
+      const rect=new DOMRect(0,100,available,360)
+      table.getBoundingClientRect=()=>rect
+      table.getClientRects=()=>[rect] as unknown as DOMRectList
+      window.dispatchEvent(new Event('resize'))
+      await vi.waitFor(()=>expect(table.classList.contains('record-list')).toBe(width===390),{interval:10})
+      expect(table.textContent).toContain('Travel')
+      expect(table.textContent).not.toContain(internal)
+      const action=view.get('button[aria-label="'+t('oa.previewVersion')+'"]')
+      expect(action.attributes('disabled')).toBeUndefined()
+      await action.trigger('click')
+    }
+    await resize(1920,1080,780)
+    await resize(390,844,320)
+    await resize(1920,1080,780)
+    expect(view.emitted('view')).toEqual([[3],[3],[3]])
+    expect(api).toHaveBeenCalledTimes(1)
+  } finally { view.unmount(); vi.unstubAllGlobals() }
+})
+
+it('uses task, instance and unread dictionaries in the correct approval tabs including false', async()=>{
+  const session=useSessionStore()
+  session.dicts={
+    oa_task_state:[{value:'AFTER',label:'Waiting for a signer'}],
+    oa_instance_state:[{value:'RETURNED',label:'Changes requested'}],
+    oa_cc_unread:[{value:'false',label:'Seen'},{value:'true',label:'New'}],
+  }
+  api.mockResolvedValue({items:[],page:1,pageSize:10,total:0})
+  const view=mount(ApprovalCenter,{props:{section:'tasks'},global})
+  await flushPromises()
+  await button(view,'oa.allTasks').trigger('click')
+  await flushPromises()
+  const filters=()=>view.findAllComponents(AdaptiveSelect).find(c=>c.props('ariaLabel')===t('common.status'))!
+  expect(selectOptions(filters())).toMatchObject([{value:'AFTER',label:'Waiting for a signer'}])
+  await button(view,'oa.copies').trigger('click')
+  await flushPromises()
+  const read=view.findAllComponents(AdaptiveSelect).find(c=>c.props('ariaLabel')===t('oa.readState'))!
+  expect(selectOptions(read)).toMatchObject([{value:false,label:'Seen'},{value:true,label:'New'}])
+  expect(read.props('modelValue')).toBeUndefined()
+  await view.setProps({section:'instances'})
+  await button(view,'menu.oa.instances').trigger('click')
+  await flushPromises()
+  expect(selectOptions(filters())).toMatchObject([{value:'RETURNED',label:'Changes requested'}])
+})
+
+it('does not leak actor identifiers, stale options or unrecognized action codes in the timeline',()=>{
+  const id='885239092219973'
+  const view=mount(ApprovalProgress,{props:{detail:{
+    records:[{id:'2',action:'UNMAPPED_OA_ACTION',operatorId:id,operatorName:id,targetUserId:id,targetUserName:id}],
+    tasks:[{id:'3',nodeName:'Review',assigneeId:id,assigneeName:id,status:'PENDING'}],
+  }}})
+  expect(view.get('.participant').text().replace(/\s+/g,' ')).toBe('— → —')
+  expect(view.get('.record-head strong').text()).toBe('—')
+  expect(view.text()).not.toMatch(/\d{15}|UNMAPPED_OA_ACTION/)
 })

@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import { Button as TButton } from 'tdesign-vue-next'
 import { computed, ref } from 'vue'
 import FleetView from './FleetView.vue'
-import { ElButton } from 'element-plus'
-import { Grid, Refresh } from '@element-plus/icons-vue'
+import { ViewModuleIcon as Grid, RefreshIcon as Refresh } from 'tdesign-icons-vue-next'
 import { onPageVisit, useSnapshot } from '../collaboration/activity'
 import PageHeader from '../../components/PageHeader.vue'
 import ListQueryError from '../../components/ListQueryError.vue'
@@ -32,12 +32,12 @@ const metrics = computed(() => {
 <template>
   <PageHeader :title="t('monitor.title')">
     <template #actions>
-      <el-button :icon="Grid" @click="$router.push('/ops-schema')">{{ t('operations.structure.title') }}</el-button>
-      <el-button :icon="Refresh" :loading="loading" @click="load(); fleet?.refresh()">{{ t('common.refresh') }}</el-button></template>
+      <t-button theme="default" variant="outline" @click="$router.push('/ops-schema')"><template #icon><Grid /></template>{{ t('operations.structure.title') }}</t-button>
+      <t-button theme="default" variant="outline" :loading="loading" @click="load(); fleet?.refresh()"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button></template>
   </PageHeader>
   <ListQueryError :error="error" retryable @retry="load()" />
   <MonitorStats v-if="data && !error" :items="metrics.slice(0,4)" />
   <MonitorStats v-if="data && !error" :items="metrics.slice(4)" />
   <FleetView ref="fleet" />
 </template>
-<style scoped>.monitor-stats + .monitor-stats { margin-top:10px }</style>
+<style scoped>.monitor-stats + .monitor-stats { margin-top:12px }</style>

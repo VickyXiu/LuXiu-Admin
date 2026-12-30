@@ -33,6 +33,8 @@ public sealed class ReminderSettingsController(Database db, Access access, Param
     public Result<Page<ExpiryDelivery>> Deliveries([FromQuery] Query q)
     {
         q.SortOrder ??= "desc";
-        return Send(q.Read(db.Main.Rows<ExpiryDelivery>().Where(x => x.RecipientTenantId == access.Tenant.Id)));
+        var recipient = access.Tenant.Id;
+        return Send(ExpiryReminders.Deliveries(db.Main, q,
+            x => x.RecipientTenantId == recipient && (recipient == Store.Platform || x.TenantId == recipient)));
     }
 }

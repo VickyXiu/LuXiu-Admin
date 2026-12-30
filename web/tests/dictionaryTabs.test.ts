@@ -1,9 +1,10 @@
+import * as dialogs from '../src/components/confirmAction'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, KeepAlive } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 import { createPinia } from 'pinia'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { MessagePlugin } from 'tdesign-vue-next'
 import { localeState, t } from '../src/modules/localization/locale'
 import { setDictionaryDefault, toggleDictionary } from '../src/modules/directory/dictionaryStatus'
 import TenantDictionaryPage from '../src/modules/configuration/pages/TenantDictionaryPage.vue'
@@ -54,7 +55,7 @@ async function click(selector: string) {
   await host.get(selector).trigger('click')
   await flushPromises()
 }
-const page = (direction: 'next' | 'prev') => click('.directory .btn-' + direction)
+const page = (direction: 'next' | 'prev') => click('.directory .t-pagination__btn-' + direction)
 const choose = (id: number) => click('.choose[data-id="' + id + '"]')
 const switchTab = (id: number) => click('.sheet-name[title$="· ' + id + '"]')
 async function search(term: string) {
@@ -95,7 +96,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   host?.unmount()
-  ElMessage.closeAll()
+  MessagePlugin.closeAll()
   vi.restoreAllMocks()
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -115,8 +116,8 @@ it('仅激活页签内提供刷新，切签与刷新保留后台页且遵守草�
   const second = workspace.current.value!
   const guard = { dirty: () => true, pending: () => false }
   second.state.guards.add(guard)
-  const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValueOnce('cancel')
-    .mockResolvedValueOnce('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  const confirm = vi.spyOn(dialogs, 'confirmAction').mockRejectedValueOnce('cancel')
+    .mockResolvedValueOnce(undefined)
   const bubble = vi.fn()
   host.get('.sheet.chosen').element.addEventListener('click', bubble)
   const button = host.get<HTMLButtonElement>(refresh).element
@@ -193,13 +194,13 @@ it('常规入口自动选择第一条，跨页点选只更新右栏，各类型�
 it('搜索防抖期间禁用旧结果，无匹配时清空明细，清空条件恢复首项', async () => {
   await directory().setValue('类型2')
   expect(host.get<HTMLButtonElement>('[data-id="1"]').element.disabled).toBe(true)
-  expect(host.get<HTMLButtonElement>('.directory .btn-next').element.disabled).toBe(true)
+  expect(host.get('.directory .t-pagination__btn-next').classes().includes('t-is-disabled')).toBe(true)
   await vi.advanceTimersByTimeAsync(230)
   await flushPromises()
   expect([ids()[0], selected()]).toEqual(['20', '20'])
   await search('无此类型')
   expect(ids()).toHaveLength(0)
-  expect(host.find('.items .el-table').exists()).toBe(false)
+  expect(host.find('.items .t-table').exists()).toBe(false)
   await search('')
   expect(selected()).toBe('1')
 })
@@ -226,12 +227,12 @@ it('跨页深链定位目标，独立页签来回保留目录、明细筛选及�
   expect(reads('/dict-types/22')).toBe(1)
   await search('类型2')
   await detail().setValue('明细乙')
-  await click('.page-heading .el-button--primary')
-  await host.get('input[aria-label="显示名称"]').setValue('尚未保存')
+  await click('.page-heading .t-button--theme-primary')
+  const draftName = () => new DOMWrapper(document.body).get<HTMLInputElement>('.t-dialog input[aria-label="显示名称"]')
+  await draftName().setValue('尚未保存')
   const tab = workspace.current.value!
   expect(tabDirty(tab)).toBe(true)
-  const confirm = vi.spyOn(ElMessageBox,'confirm').mockRejectedValueOnce('cancel')
-    .mockResolvedValueOnce('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  const confirm = vi.spyOn(dialogs,'confirmAction').mockRejectedValueOnce('cancel').mockResolvedValueOnce(undefined)
   await switchTab(1)
   expect(workspace.current.value).toBe(tab)
   expect(confirm.mock.calls[0][0]).toBe(t('workspace.keepDraft'))
@@ -240,7 +241,7 @@ it('跨页深链定位目标，独立页签来回保留目录、明细筛选及�
   await switchTab(22)
   expect(workspace.current.value).toBe(tab)
   expect([directory().element.value, selected(), detail().element.value]).toEqual(['类型2', '22', '明细乙'])
-  expect(host.get<HTMLInputElement>('input[aria-label="显示名称"]').element.value).toBe('尚未保存')
+  expect(draftName().element.value).toBe('尚未保存')
   expect(tabDirty(tab)).toBe(true)
 })
 
@@ -255,7 +256,7 @@ it('按查询参数固定跨页类型，点选后刷新仍定位新类型',async
   expect(selected()).toBe('5')
 })
 it('字典类型开关独立于整行选择按钮，更新后保留当前选中项',async () => {
-  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   const session = useSessionStore()
   const reload = vi.spyOn(session,'reloadDictionaries').mockResolvedValue(undefined)
   session.current = { ...session.current!,tenant:{...session.current!.tenant, isPlatform:true} }
@@ -361,8 +362,8 @@ it('全部页签清单可切换、标识未保存、取消批量关闭以及关�
   expect(host.get('.tab-entry.chosen').text()).toContain('· 3')
   await click('.tab-entry:first-child .tab-pick')
   expect(router.currentRoute.value.path).toBe(path(1))
-  const confirm = vi.spyOn(ElMessageBox,'confirm').mockRejectedValueOnce('cancel')
-    .mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  const confirm = vi.spyOn(dialogs, 'confirmAction').mockRejectedValueOnce('cancel')
+    .mockResolvedValue(undefined)
   workspace.tabs[1].state.guards.add({dirty:()=>true,pending:()=>false})
   await click('.tab-more')
   expect(host.find('.tab-entry:nth-child(2) .edit-flag').exists()).toBe(true)
@@ -439,4 +440,29 @@ it('固定页签不随批量关闭而丢失，可还原最大化并取消固定'
   expect(workspace.current.value).toBe(first)
   await workspace.act('pin',first)
   expect(host.find('.sheet-x').exists()).toBe(true)
+})
+
+it('目录只识别正式查询参数，右侧空白可选中而行内操作不会切换字典', async () => {
+  await router.push('/dicts?typeId=3')
+  await flushPromises()
+  expect(selected()).toBe('1')
+  const row = host.findAll('.type-row')[1]
+  const button = row.get<HTMLButtonElement>('button.choose')
+  await button.trigger('mousedown')
+  button.element.style.position = 'relative'
+  await row.trigger('mouseup')
+  await row.trigger('click')
+  await flushPromises()
+  expect(selected()).toBe('2')
+  expect(router.currentRoute.value.query.dictTypeId).toBe('2')
+  const third = host.findAll('.type-row')[2]
+  await third.get('.type-actions').trigger('click')
+  await third.get('.type-status').trigger('click')
+  expect(selected()).toBe('2')
+  const chooseButton = third.get<HTMLButtonElement>('button.choose')
+  chooseButton.element.focus()
+  expect(document.activeElement).toBe(chooseButton.element)
+  chooseButton.element.click()
+  await flushPromises()
+  expect(selected()).toBe('3')
 })

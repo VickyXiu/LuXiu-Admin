@@ -72,7 +72,11 @@ public static class ServiceRegistration
         services.AddScoped<AuthProviders>();
         services.AddScoped<ExternalAccounts>();
         services.AddScoped<ILdapAuthenticator, LdapAuthenticator>();
-        services.AddScoped<IOAuthProviderClient, OAuthProviderClient>();
+        services.AddHttpClient<IOAuthProviderClient, OAuthProviderClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+            client.MaxResponseContentBufferSize = 262144;
+        }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(PublicHttp.Handler);
         services.AddScoped<DictionaryService>();
         services.AddScoped<Organizations>();
         services.AddScoped<Roles>();

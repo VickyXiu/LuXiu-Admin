@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Check, Close, Plus } from '@element-plus/icons-vue'
+import { Button as TButton, Input as TInput, InputNumber as TInputNumber, Option as TOption, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
+import { vNativeField } from '../../components/nativeField'
+import { CheckIcon as Check, CloseIcon as Close, AddIcon as Plus } from 'tdesign-icons-vue-next'
 import { computed, ref, useId } from 'vue'
-import { ElButton, ElInput, ElInputNumber, ElOption, ElMessage, ElTableColumn, ElTag, ElLoadingDirective as vLoading } from 'element-plus'
 import BinaryChoice from '../../components/BinaryChoice.vue'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
-import AdaptiveTable from '../../components/AdaptiveTable'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import { useLocalPagination } from '../../hooks/useLocalPagination'
 import ListPagination from '../../components/ListPagination.vue'
 import RowStatusSwitch from '../../components/RowStatusSwitch.vue'
@@ -17,7 +18,7 @@ import { useRecordAction } from '../../hooks/useRecordAction'
 import { request } from '../../utils/apiClient'
 import { onPageVisit, useSnapshot } from '../collaboration/activity'
 import { initialChoice, useSessionStore } from '../identity/stores/sessionStore'
-import { t } from '../localization/messages'
+import { dictionaryChoices, t } from '../localization/messages'
 import type { AuthProvider, ProviderInput, ProviderCheck } from '../../types/v1.generated'
 
 const session = useSessionStore()
@@ -28,7 +29,7 @@ const {data,load,error,loading} = useSnapshot<AuthProvider[]>(path)
 const draft = ref<Partial<ProviderInput>>()
 const id = ref<string>()
 const config = ref<Record<string,string | number | boolean | undefined>>({})
-const types = ['LDAP','WECOM','DINGTALK','FEISHU','OIDC']
+const types = computed(() => dictionaryChoices(session.dicts.auth_provider_type))
 const fields = computed(()=>!draft.value?.providerType ? [] : draft.value.providerType==='LDAP'
   ? ['host','port','useSsl','baseDn','bindDn','userFilter','accountAttr','nameAttr','emailAttr']
   : ['clientId','authorizeUrl','tokenUrl','userInfoUrl','redirectUri','scope','corpId','agentId'])
@@ -68,8 +69,10 @@ function open(row?:AuthProvider) {
   id.value=row?.id
   const {providerType,name,code,enabled,sortNo,version,icon,remark}=row ?? {}
   draft.value={providerType,name,code,enabled:row ? enabled : initialChoice(session.dicts.common_status,true,false),sortNo,version,icon,remark,secret:''}
-  const parsed=JSON.parse(row?.configJson || '{}')
-  config.value=Object.fromEntries(fields.value.map(k=>[k,parsed[k] ?? parsed[k[0]!.toUpperCase()+k.slice(1)]]))
+  // 认证源配置由服务端原样保存，按 ProviderConfig 的大小写不敏感规则读取当前类型的字段。
+  const parsed: typeof config.value = JSON.parse(row?.configJson || '{}')
+  const values = new Map(Object.entries(parsed).map(([key, value]) => [key.toLowerCase(), value]))
+  config.value = Object.fromEntries(fields.value.map(key => [key, values.get(key.toLowerCase())]))
   original=snapshot()
 }
 function changeProvider(type: string) {
@@ -91,7 +94,7 @@ function save() {
       draft.value=undefined
       await load()
     }
-    ElMessage.success(t('common.saved'))
+    MessagePlugin.success(t('common.saved'))
   })
 }
 async function toggle(row: AuthProvider, enabled: boolean) {
@@ -109,7 +112,7 @@ function remove(row:AuthProvider) {
 function probe(row:AuthProvider) {
   void perform(async()=>{
     const result=await request<ProviderCheck>(path+'/'+row.id+'/test',{method:'POST'})
-    ElMessage({type:result.ok?'success':'error',message:result.message || t('client.failed')})
+    MessagePlugin[result.ok ? 'success' : 'error'](result.message || t('client.failed'))
   })
 }
 const { visible, pagination } = useLocalPagination(() => data.value)
@@ -117,76 +120,76 @@ const { visible, pagination } = useLocalPagination(() => data.value)
 <template>
   <header class="page-heading">
     <h1>{{ t('authx.title') }}</h1>
-    <div v-if="write" class="heading-actions"><el-button :icon="Plus" type="primary" :disabled="busy" @click="open()">{{ t('common.add') }}</el-button></div>
+    <div v-if="write" class="heading-actions"><t-button theme="primary" :disabled="busy" @click="open()"><template #icon><Plus /></template>{{ t('common.add') }}</t-button></div>
   </header>
   <section class="panel">
     <ListQueryError :error="error" retryable @retry="load()" />
-    <AdaptiveTable :data="visible" row-key="id" data-card-below="780" v-loading="loading">
-      <el-table-column prop="name" :label="t('common.name')" min-width="145" />
-      <el-table-column prop="code" :label="t('common.code')" min-width="130" />
-      <el-table-column :label="t('authx.type')" min-width="145"><template #default="{row}"><el-tag>{{ t('authx.'+row.providerType) }}</el-tag></template></el-table-column>
-      <el-table-column :label="t('common.status')" width="110">
+    <AdaptiveTable :data="visible" row-key="id" data-card-below="780" :loading="loading">
+      <RecordColumn col-key="name" :title="t('common.name')" min-width="145" />
+      <RecordColumn col-key="code" :title="t('common.code')" min-width="130" />
+      <RecordColumn :title="t('authx.type')" min-width="145"><template #default="{row}"><t-tag>{{ types.find(item => item.value === row.providerType)?.label ?? '—' }}</t-tag></template></RecordColumn>
+      <RecordColumn :title="t('common.status')" width="110">
         <template #default="{row}">
           <RowStatusSwitch :value="row.enabled" :name="row.name" :writable="write" :disabled="busy || loading || !row.id"
             :text="t(row.enabled?'authx.on':'authx.off')" :toggle="next => toggle(row,next)" />
         </template>
-      </el-table-column>
-      <el-table-column prop="sortNo" :label="t('common.sortOrder')" width="82" />
-      <el-table-column fixed="right" class-name="operation-column" :label="t('common.actions')" :width="write?158:80">
+      </RecordColumn>
+      <RecordColumn col-key="sortNo" :title="t('common.sortOrder')" width="82" />
+      <RecordColumn fixed="right" class-name="operation-column" :title="t('common.actions')" :width="write?158:80">
         <template #default="{row}">
           <TableActionIcon :action="write?'edit':'detail'" :label="t(write?'common.edit':'authx.sources')" :disabled="busy" @click="open(row)" />
           <TableActionIcon v-if="write" action="test" :label="t('authx.test')" :disabled="busy" @click="probe(row)" />
           <TableActionIcon v-if="write" action="delete" :label="t('common.delete')" :disabled="busy" @click="remove(row)" />
         </template>
-      </el-table-column>
+      </RecordColumn>
     </AdaptiveTable>
     <ListPagination jumper v-bind="pagination" />
   </section>
   <PageDialog v-if="draft" :model-value="true" :title="t('authx.sources')" align-center width="min(720px,94vw)" :before-close="close">
     <form v-if="draft" ref="form" :id="formId" class="form-grid" novalidate @input="invalid=''" @submit.prevent="save">
       <label data-field="name">
-        <span class="required">{{ t('common.name') }}</span>
-        <el-input v-model="draft.name" required :disabled="!write || busy" />
+        <span>{{ t('common.name') }}<span class="required" aria-hidden="true"> *</span></span>
+        <t-input v-native-field :model-value="draft.name ?? undefined" @update:model-value="draft.name = String($event)" required :disabled="!write || busy" />
         <Transition name="form-feedback">
           <small v-if="invalid==='name'" role="alert">{{ t('form.required',{label:t('common.name')}) }}</small>
         </Transition>
       </label>
       <label data-field="code">
-        <span class="required">{{ t('common.code') }}</span>
-        <el-input v-model="draft.code" required :disabled="!write || busy" />
+        <span>{{ t('common.code') }}<span class="required" aria-hidden="true"> *</span></span>
+        <t-input v-native-field :model-value="draft.code ?? undefined" @update:model-value="draft.code = String($event)" required :disabled="!write || busy" />
         <Transition name="form-feedback">
           <small v-if="invalid==='code'" role="alert">{{ t('form.required',{label:t('common.code')}) }}</small>
         </Transition>
       </label>
-      <label data-field="providerType"><span class="required">{{ t('authx.type') }}</span><AdaptiveSelect v-model="draft.providerType" :disabled="!write || busy" @change="changeProvider"><el-option v-for="kind in types" :key="kind" :label="t('authx.'+kind)" :value="kind" /></AdaptiveSelect>
+      <label data-field="providerType"><span>{{ t('authx.type') }}<span class="required" aria-hidden="true"> *</span></span><AdaptiveSelect v-model="draft.providerType" :disabled="!write || busy" @change="changeProvider"><t-option v-for="kind in types" :key="kind.value" v-bind="kind" /></AdaptiveSelect>
         <Transition name="form-feedback">
           <small v-if="invalid==='providerType'" role="alert">{{ t('form.required',{label:t('authx.type')}) }}</small>
         </Transition>
       </label>
-      <label data-field="sortNo"><span class="required">{{ t('common.sortOrder') }}</span>
-        <el-input-number v-model="draft.sortNo" :min="0" :precision="0" :disabled="!write || busy" />
+      <label data-field="sortNo"><span>{{ t('common.sortOrder') }}<span class="required" aria-hidden="true"> *</span></span>
+        <t-input-number v-native-field v-model="draft.sortNo" :min="0" :decimal-places="0" :disabled="!write || busy" />
         <Transition name="form-feedback">
           <small v-if="invalid==='sortNo'" role="alert">{{ t('form.required',{label:t('common.sortOrder')}) }}</small>
         </Transition>
       </label>
       <TransitionGroup name="field-row">
         <component v-for="key in fields" :key="key" :is="key === 'useSsl' ? 'div' : 'label'" class="field-label" :data-field="key">
-          <span :class="{required:requiredConfig.includes(key)}">{{ t('authx.'+key) }}</span>
+          <span>{{ t('authx.'+key) }}<span v-if="requiredConfig.includes(key)" class="required" aria-hidden="true"> *</span></span>
+          <BinaryChoice v-if="key==='useSsl'" v-model="config[key]" code="yes_no" :aria-label="t('authx.'+key)" :disabled="!write || busy" />
+          <t-input-number v-native-field v-else-if="key==='port'" :model-value="Number(config[key]) || undefined" @update:model-value="config[key]=$event" :min="1" :max="65535" :disabled="!write || busy" />
+          <t-input v-native-field v-else :required="requiredConfig.includes(key)" :model-value="String(config[key] ?? '')" @update:model-value="config[key]=$event" :disabled="!write || busy" :placeholder="key==='userFilter'?'(uid={account})':key==='redirectUri'?'https://example.com/oauth/callback':''" />
           <Transition name="form-feedback">
             <small v-if="invalid===key" role="alert">{{ t('form.required',{label:t('authx.'+key)}) }}</small>
           </Transition>
-          <BinaryChoice v-if="key==='useSsl'" v-model="config[key]" code="yes_no" :aria-label="t('authx.'+key)" :disabled="!write || busy" />
-          <el-input-number v-else-if="key==='port'" :model-value="Number(config[key]) || undefined" @update:model-value="config[key]=$event" :min="1" :max="65535" :disabled="!write || busy" />
-          <el-input v-else :required="requiredConfig.includes(key)" :model-value="String(config[key] ?? '')" @update:model-value="config[key]=$event" :disabled="!write || busy" :placeholder="key==='userFilter'?'(uid={account})':key==='redirectUri'?'https://example.com/oauth/callback':''" />
         </component>
       </TransitionGroup>
-      <label class="full-line" data-field="secret"><span :class="{required:needsSecret}">{{ t('authx.secret') }}</span><el-input :required="needsSecret" v-model="draft.secret" type="password" autocomplete="new-password" :disabled="!write || busy" :placeholder="id?t('authx.keep'):''" />
+      <label class="full-line" data-field="secret"><span>{{ t('authx.secret') }}<span v-if="needsSecret" class="required" aria-hidden="true"> *</span></span><t-input v-native-field :required="needsSecret" :model-value="draft.secret ?? undefined" @update:model-value="draft.secret = String($event)" type="password" autocomplete="new-password" :disabled="!write || busy" :placeholder="id?t('authx.keep'):''" />
         <Transition name="form-feedback">
           <small v-if="invalid==='secret'" role="alert">{{ t('form.required',{label:t('authx.secret')}) }}</small>
         </Transition>
       </label>
       <div class="field-label" data-field="enabled">
-        <span class="required">{{ t('common.status') }}</span>
+        <span>{{ t('common.status') }}<span class="required" aria-hidden="true"> *</span></span>
         <BinaryChoice v-model="draft.enabled" code="common_status" :aria-label="t('common.status')" :disabled="!write || busy" />
         <Transition name="form-feedback">
           <small v-if="invalid==='enabled'" role="alert">{{ t('form.required',{label:t('common.status')}) }}</small>
@@ -194,12 +197,11 @@ const { visible, pagination } = useLocalPagination(() => data.value)
       </div>
     </form>
     <template #footer>
-      <el-button :icon="Close" :disabled="busy" @click="close">{{ t('common.cancel') }}</el-button>
-      <el-button :icon="Check" v-if="write" type="primary" native-type="submit" :form="formId" :loading="busy">{{ t('common.save') }}</el-button>
+      <t-button theme="default" variant="outline" :disabled="busy" @click="close"><template #icon><Close /></template>{{ t('common.cancel') }}</t-button>
+      <t-button theme="primary" v-if="write" type="submit" :form="formId" :loading="busy"><template #icon><Check /></template>{{ t('common.save') }}</t-button>
     </template>
   </PageDialog>
 </template>
 <style scoped>
-.required::before { content:'*'; color:var(--bad); margin-inline-end:4px }
 .form-grid small[role="alert"] { color:var(--bad) }
 </style>

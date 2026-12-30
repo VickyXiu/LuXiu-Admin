@@ -7,6 +7,15 @@ public sealed class TenantService(Database db, RefreshTickets tickets, IConfigur
 {
     private Store Main => db.Main;
 
+    /// <summary>只为调用方已授权的记录批量查询企业名称。</summary>
+    internal static Dictionary<long, string> Names(Store main, IEnumerable<long> tenantIds)
+    {
+        var ids = tenantIds.Distinct().ToArray();
+        if (ids.Length == 0) return [];
+        return main.Rows<Tenant>().Where(t => ids.Contains(t.Id))
+            .Select(t => new { t.Id, t.Name }).ToList().ToDictionary(t => t.Id, t => t.Name);
+    }
+
     private void Configure(Tenant t, TenantInput input)
     {
         TenantRules.Check(t, input);

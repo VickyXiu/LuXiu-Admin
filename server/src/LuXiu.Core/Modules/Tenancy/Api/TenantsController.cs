@@ -86,5 +86,5 @@ public sealed partial class TenantsController(Database db, TenantExpiry expiry, 
     /// <summary>查询到期提醒入队记录。</summary>
     [HttpGet("{id:long}/expiry-deliveries"), RequirePermission(View, Manage)]
     public Result<Page<ExpiryDelivery>> Deliveries(long id, [FromQuery] Query query) =>
-        Send(query.Read(Main.Rows<ExpiryDelivery>().Where(x => x.TenantId == id)));
+        Send(ExpiryReminders.Deliveries(Main, query, x => x.TenantId == id));
 }

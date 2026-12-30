@@ -29,11 +29,13 @@ export function transitionTheme(event: MouseEvent | undefined, commit: () => voi
   const id = revision
   const fade = root.dataset.themeTransition === 'fade'
   if (!fade) {
-    // 键盘激活时以触发按钮中心为圆心。
-    const bounds = event?.currentTarget instanceof Element ? event.currentTarget.getBoundingClientRect() : undefined
+    // 组件转发的点击事件可能已结束分发。键盘或鼠标均优先从触发按钮中心展开。
+    const trigger = event?.currentTarget instanceof Element ? event.currentTarget
+      : event?.target instanceof Element ? event.target.closest('button') : undefined
+    const bounds = trigger?.getBoundingClientRect()
     const pointer = event && (event.detail || event.clientX || event.clientY)
-    const x = pointer ? event.clientX : bounds ? bounds.left + bounds.width / 2 : innerWidth / 2
-    const y = pointer ? event.clientY : bounds ? bounds.top + bounds.height / 2 : innerHeight / 2
+    const x = bounds?.width ? bounds.left + bounds.width / 2 : pointer ? event.clientX : innerWidth / 2
+    const y = bounds?.height ? bounds.top + bounds.height / 2 : pointer ? event.clientY : innerHeight / 2
     const radius = Math.ceil(Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)))
     root.style.setProperty('--reveal-at', x + 'px ' + y + 'px')
     root.style.setProperty('--reveal-radius', radius + 'px')

@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { Slider as TSlider } from 'tdesign-vue-next'
 import { computed, ref } from 'vue'
-import { DArrowRight, CircleCheckFilled } from '@element-plus/icons-vue'
-import { ElIcon, ElSlider } from 'element-plus'
+import { ChevronRightDoubleIcon as DArrowRight, CheckCircleFilledIcon as CircleCheckFilled } from 'tdesign-icons-vue-next'
 import { useEventListener } from '@vueuse/core'
 import type { CaptchaImage, CaptchaPoint } from '../../../types/v1.generated'
 import { t } from '../../localization/messages'
@@ -20,7 +20,7 @@ let scaleX = 0
 let scaleY = 0
 let points: Required<CaptchaPoint>[] = []
 
-// Element Plus manages the thumb. Capture real pointer movement, including vertical drift, in source pixels.
+// TDesign manages the thumb. Capture real pointer movement, including vertical drift, in source pixels.
 function begin(event: PointerEvent) {
   if (props.state !== 'ready' || start || event.button !== 0) return
   const travel = runway.value?.getBoundingClientRect().width
@@ -73,13 +73,13 @@ useEventListener(window, 'pointercancel', event => {
     </div>
     <div class="slide-track" :class="state" @pointerdown.capture="begin">
       <div ref="runway" class="slide-runway">
-        <el-slider v-model="x" :max="max" :disabled="state !== 'ready'" :show-tooltip="false" :aria-label="t('identity.login.slide')" />
+        <t-slider v-model="x" :max="max" :disabled="state !== 'ready'" :tooltip-props="{ visible:false }" :aria-label="t('identity.login.slide')" />
         <span v-if="state !== 'verified'" class="handle-icon" :style="{ left: x / max * 100 + '%' }" aria-hidden="true">
-          <el-icon><DArrowRight /></el-icon>
+          <span><DArrowRight /></span>
         </span>
       </div>
       <span v-if="state === 'verified'" class="slide-label" role="status">
-        <el-icon><CircleCheckFilled /></el-icon>{{ t('identity.login.verified') }}
+        <span><CircleCheckFilled /></span>{{ t('identity.login.verified') }}
       </span>
       <span v-else-if="!x" class="slide-label" aria-hidden="true">{{ t('identity.login.slide') }}</span>
     </div>
@@ -87,47 +87,42 @@ useEventListener(window, 'pointercancel', event => {
 </template>
 
 <style scoped>
-.puzzle { position:relative; overflow:hidden; border-radius:10px; background:var(--lx-surface-subtle); user-select:none }
+.puzzle { position:relative; overflow:hidden; border-radius:8px; background:var(--lx-surface-subtle); user-select:none }
 .puzzle img { position:absolute; width:100%; height:100%; pointer-events:none }
 .slide-track {
-  --handle:46px;
-  margin-top:14px;
+  --handle:48px;
+  margin-top:16px;
   position:relative;
   padding-inline:calc(var(--handle) / 2);
-  border-radius:9px;
-  background:var(--el-fill-color-light);
-  box-shadow:inset 0 0 0 1px var(--el-border-color);
+  border-radius:8px;
+  background:var(--sub);
+  box-shadow:inset 0 0 0 1px var(--hair);
   user-select:none;
   pointer-events:none;
 }
 .slide-runway { position:relative }
-.slide-track :deep(.el-slider) {
-  --el-slider-height:40px;
-  --el-slider-button-wrapper-offset:0px;
-  --el-slider-button-wrapper-size:40px;
-  --el-slider-runway-bg-color:transparent;
-  --el-slider-main-bg-color:var(--lx-accent-ring);
-  --el-slider-disabled-color:var(--lx-accent-ring);
-  height:40px;
+.slide-track :deep(.t-slider) {
+  height:40px; padding:0; margin:0;
 }
-.slide-track :deep(.el-slider__bar) { border-radius:0 }
+.slide-track :deep(.t-slider__track) { background:var(--lx-accent-ring); height:40px; top:0 }
+.slide-track :deep(.t-slider__rail) { background:transparent }
 .slide-track::before {
   content:'';
   position:absolute;
   inset:0 auto 0 0;
   width:calc(var(--handle) / 2);
-  border-radius:9px 0 0 9px;
+  border-radius:8px 0 0 8px;
   background:var(--lx-accent-ring);
 }
-.slide-track :deep(.el-slider__button-wrapper) { width:var(--handle); touch-action:none }
-.slide-track :deep(.el-slider__button-wrapper::after) { display:none }
-.slide-track.ready :deep(.el-slider__button-wrapper) { pointer-events:auto }
-.slide-track :deep(.el-slider__button) {
+.slide-track :deep(.t-slider__button-wrapper) { width:var(--handle); height:40px; touch-action:none }
+.slide-track :deep(.t-slider__button-wrapper::after) { display:none }
+.slide-track.ready :deep(.t-slider__button-wrapper) { pointer-events:auto }
+.slide-track :deep(.t-slider__button) {
   display:block;
   width:100%;
   height:100%;
   border:none;
-  border-radius:9px;
+  border-radius:8px;
   background:var(--lx-accent);
   transform:none;
 }
@@ -144,12 +139,12 @@ useEventListener(window, 'pointercancel', event => {
 .slide-label { padding-inline:calc(var(--handle) + 8px) 12px; text-align:center; line-height:1.2 }
 .verified .slide-label { padding-inline:12px }
 .handle-icon { z-index:2; width:var(--handle); transform:translateX(-50%); color:var(--lx-accent-ink); font-size:20px }
-.verified :deep(.el-slider),.verified::before { visibility:hidden }
-.verified { background:var(--el-color-success-light-9); box-shadow:inset 0 0 0 1px var(--el-color-success-light-5) }
-.verified .slide-label { color:var(--el-color-success); font-weight:600 }
-.failed :deep(.el-slider__button) { background:var(--el-color-danger) }
+.verified :deep(.t-slider),.verified::before { visibility:hidden }
+.verified { background:var(--td-success-color-1); box-shadow:inset 0 0 0 1px var(--td-success-color-1) }
+.verified .slide-label { color:var(--td-success-color); font-weight:600 }
+.failed :deep(.t-slider__button) { background:var(--td-error-color) }
 @media (prefers-reduced-motion:no-preference) {
   .failed { animation:shake var(--motion-slow) ease-out }
-  @keyframes shake { 25% { transform:translateX(-4px) } 55% { transform:translateX(4px) } 80% { transform:translateX(-2px) } }
+  @keyframes shake { 25% { transform:translateX(-4px) } 55% { transform:translateX(4px) } }
 }
 </style>

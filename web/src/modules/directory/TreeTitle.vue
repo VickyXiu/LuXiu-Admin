@@ -1,6 +1,7 @@
 <script setup lang="ts">
+
 import { computed } from 'vue'
-import { ArrowRight, Lock, Connection, Folder, Key, OfficeBuilding, Link, DataAnalysis } from '@element-plus/icons-vue'
+import { AppIcon, ChevronRightIcon as ArrowRight, LockOnIcon as Lock, TreeRoundDotIcon as Connection, FolderIcon as Folder, KeyIcon as Key, BuildingIcon as OfficeBuilding, LinkIcon as Link, ChartAnalyticsIcon as DataAnalysis } from 'tdesign-icons-vue-next'
 import { menuIcon } from '../menu/iconRegistry'
 import { t } from '../localization/messages'
 
@@ -15,7 +16,7 @@ const icon = computed(() => {
   if (props.kind === 'GROUP') return Folder
   if (props.kind === 'EXTERNAL') return Link
   if (props.kind === 'REPORT') return DataAnalysis
-  return menuIcon()
+  return AppIcon
 })
 </script>
 <template>
@@ -35,16 +36,19 @@ const icon = computed(() => {
 </template>
 <style scoped>
 .tree-title { display:flex; align-items:center; min-width:0; min-height:28px; }
-.guide { flex:0 0 18px; align-self:stretch; position:relative }
-.guide::before { content:''; position:absolute; inset-block:-9px; inset-inline-start:11px; border-inline-start:1px solid var(--hair) }
-.branch { flex:0 0 23px; height:24px; display:grid; place-items:center; border:0; background:none; border-radius:7px; color:var(--muted); padding:0 }
-.branch svg { width:14px; height:14px; transition:transform var(--motion-fold) var(--ease-standard) }
+.guide { flex:0 0 20px; align-self:stretch; position:relative }
+.guide::before { content:''; position:absolute; inset-block:-8px; inset-inline-start:12px; border-inline-start:1px solid var(--hair) }
+.branch { flex:0 0 24px; height:24px; display:grid; place-items:center; border:0; background:none; border-radius:8px; color:var(--muted); padding:0 }
+.branch svg { width:16px; height:16px; transition:transform var(--motion-fold) var(--ease-standard) }
+[dir=rtl] .branch[aria-expanded=false] svg { transform:rotate(180deg) }
 .branch[aria-expanded=true] svg { transform:rotate(90deg) }
 button.branch:is(:hover,:focus-visible) { background:var(--hover); color:var(--accent) }
-.node-icon { flex:none; width:16px; height:16px; margin-inline:4px 7px; color:var(--muted) }
+.node-icon { flex:none; width:16px; height:16px; margin-inline:4px 8px; color:var(--muted) }
 [data-kind="GROUP"] .node-icon, [data-kind="ORG"] .node-icon { color:var(--accent) }
-.tree-name { min-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:550; color:var(--ink) }
-.tree-title :deep(.table-badge) { flex:none; margin-inline-start:6px; gap:3px; padding-inline:5px }
+.tree-name { min-width:0; white-space:normal; text-wrap:pretty; overflow-wrap:anywhere; font-weight:500; color:var(--ink) }
+.tree-title[data-kind="ORG"]:has(.table-badge) { flex-wrap:wrap; row-gap:4px }
+.tree-title[data-kind="ORG"] .tree-name { max-width:calc(100% - 52px) }
+.tree-title :deep(.table-badge) { flex:none; margin-inline-start:8px; gap:4px; padding-inline:4px }
 .table-badge svg { width:12px; height:12px }
 .record-list .tree-title { flex-wrap:wrap }
 </style>

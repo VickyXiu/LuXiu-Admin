@@ -2,13 +2,11 @@ import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { collectPaginatedItems, request, type PageResponse } from '../../utils/apiClient'
 import { queryClient, queryScope } from '../../utils/queryClient'
-import type { OaOption } from '../../types/v1.generated'
+import type { OaDictionaryOption, OaOption } from '../../types/v1.generated'
 import { localeState } from '../localization/messages'
 import { validId } from './formModel'
-
-export function readableOaName(id: string | null | undefined, ...candidates: (string | null | undefined)[]) {
-  return candidates.map(text => text?.trim()).find(text => text && text !== id && !/^\d{15,}$/.test(text))
-}
+import { relationName as readableOaName } from '../../utils/displayFormatters'
+export { readableOaName }
 
 // 流程查看权限本身不授予设计资源的查询权限。
 export function canReadOaOptions(kind: string, allowed: (permission: string) => boolean) {
@@ -27,11 +25,25 @@ export function useOaOptions(kind: () => string, enabledOnly: MaybeRefOrGetter<b
     staleTime: 30_000,
     queryFn: ({ queryKey, signal }) => collectPaginatedItems<OaOption>((page, pageSize) =>
       request<PageResponse<OaOption>>('/oa/definitions/options', { signal, query: { kind: queryKey[3], page, pageSize, ...(queryKey[4] && {status:1}) } })),
-    select: items => items.flatMap(item => validId(item.id)
-      ? [{
-          value: item.id,
-          label: [item.name, item.code].filter(Boolean).join(' · '),
-          name: readableOaName(item.id, item.name, item.code),
-        }] : []),
+    select: items => items.flatMap(item => {
+      if (!validId(item.id)) return []
+      const name = readableOaName(item.id, item.name)
+      return [{ value:item.id, label:name ?? '—', name }]
+    }),
+  }, queryClient)
+}
+
+/** 只用审批设计权限查询字典名称，避免额外请求系统字典管理接口。 */
+export function useConditionDictionaries(enabled: () => boolean) {
+  return useQuery({
+    queryKey: computed(() => ['oa-condition-dictionaries', queryScope.value, localeState.code]),
+    enabled: computed(enabled),
+    gcTime: 0,
+    staleTime: 30_000,
+    queryFn: ({ signal }) => request<OaDictionaryOption[]>('/oa/definitions/dictionary-options', { signal }),
+    select: entries => entries.flatMap(({ value, label }) => {
+      const name = readableOaName(value, label)
+      return value && name ? [{ value, label:name }] : []
+    }),
   }, queryClient)
 }

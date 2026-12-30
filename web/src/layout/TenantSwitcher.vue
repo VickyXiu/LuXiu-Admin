@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import AdaptiveSelect from '../components/AdaptiveSelect'
+import { Button as TButton, Dialog as TDialog, Option as TOption } from 'tdesign-vue-next'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElButton, ElDialog, ElOption } from 'element-plus'
-import { Close, Switch } from '@element-plus/icons-vue'
-import AdaptiveSelect from '../components/AdaptiveSelect'
+import { CloseIcon as Close, SwapIcon as Switch } from 'tdesign-icons-vue-next'
 import { request } from '../utils/apiClient'
 import { useSessionStore, type Tenant } from '../modules/identity/stores/sessionStore'
 import { t } from '../modules/localization/messages'
@@ -43,26 +43,26 @@ async function change() {
 </script>
 
 <template>
-  <el-button text :icon="Switch" v-if="session.current?.canSwitchTenant" class="tenant-chip" :disabled="pending" :title="t('space.switch') + ' · ' + session.tenant?.name"
-    :aria-label="t('space.switch') + ' · ' + session.tenant?.name" @click="show">{{ session.tenant?.name }}</el-button>
+  <t-button variant="text" v-if="session.current?.canSwitchTenant" class="tenant-chip" :disabled="pending" :title="t('space.switch') + ' · ' + session.tenant?.name"
+    :aria-label="t('space.switch') + ' · ' + session.tenant?.name" @click="show"><template #icon><component :is="Switch" /></template>{{ session.tenant?.name }}</t-button>
   <span v-else class="tenant-chip" :title="session.tenant?.name"><span>{{ session.tenant?.name }}</span></span>
-  <el-dialog v-model="open" :title="t('space.switch')" width="min(440px,94vw)" append-to-body
-    :before-close="done => !pending && done()">
+  <t-dialog attach="body" placement="center" dialog-class-name="page-dialog" v-model:visible="open" :header="t('space.switch')" width="min(440px,94vw)"
+    :close-on-overlay-click="!pending" :close-on-esc-keydown="!pending" :close-btn="!pending">
     <AdaptiveSelect v-model="selected" :aria-label="t('space.tenant')" filterable :disabled="pending">
-      <el-option v-for="item in choices" :key="item.id" :value="item.id" :label="item.name + ' · ' + item.code"
+      <t-option v-for="item in choices" :key="item.id" :value="item.id" :label="item.name + ' · ' + item.code"
         :disabled="item.status != null && Number(item.status) !== 1" />
     </AdaptiveSelect>
     <template #footer>
-      <el-button :icon="Close" :disabled="pending" @click="open = false">{{ t('common.cancel') }}</el-button>
-      <el-button :icon="Switch" type="primary" :loading="pending" :disabled="!selected || selected === session.tenant?.id" @click="change">{{ t('space.switch') }}</el-button>
+      <t-button :disabled="pending" @click="open = false" variant="outline" theme="default"><template #icon><component :is="Close" /></template>{{ t('common.cancel') }}</t-button>
+      <t-button theme="primary" :loading="pending" :disabled="!selected || selected === session.tenant?.id" @click="change"><template #icon><component :is="Switch" /></template>{{ t('space.switch') }}</t-button>
     </template>
-  </el-dialog>
+  </t-dialog>
 </template>
 
 <style scoped>
-.tenant-chip { display:flex; align-items:center; gap:4px; max-width:clamp(86px,14vw,220px); font-size:13px; color:var(--text); background:var(--hover); border:0; padding:6px 8px; border-radius:8px }
-.tenant-chip.el-button { flex: 0 1 auto; min-block-size: 0; color: var(--text); }
+.tenant-chip { display:flex; align-items:center; gap:4px; max-width:clamp(86px,14vw,220px); font-size:13px; color:var(--text); background:var(--hover); border:0; padding:8px 8px; border-radius:8px }
+.tenant-chip.t-button { flex: 0 1 auto; min-block-size: 0; color: var(--text); }
 .tenant-chip :deep(> span) { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
-.tenant-chip :deep(.el-icon) { color:var(--accent) }
-@media(max-width:370px) { .tenant-chip { max-width:68px; padding-inline:5px } }
+.tenant-chip :deep(.t-icon) { color:var(--accent) }
+@media(max-width:370px) { .tenant-chip { max-width:68px; padding-inline:4px } }
 </style>

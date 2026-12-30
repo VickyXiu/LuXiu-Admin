@@ -11,8 +11,7 @@ public sealed partial class DevelopmentTools
 
     private CodePreview Render(CodegenInput raw)
     {
-        var (input, child) = Validate(raw);
-        var files = BasePreview(input).Files.ToList();
+        var (input, child, source, detailSource) = Validate(raw);
         var entity = input.EntityName;
         var module = input.ModuleName;
         var ns = "LuXiu.Generated.@" + module.Replace('-', '_');
@@ -25,10 +24,14 @@ public sealed partial class DevelopmentTools
         string JsonProp(string? name) => JsonNamingPolicy.CamelCase.ConvertName(Prop(input, name));
         var childName = child?.EntityName;
         var fk = child == null ? "" : Prop(child, input.SubTableFkName);
+        var detailFields = detailSource?.Fields.Where(f => f.InForm && f.Prop != JsonNamingPolicy.CamelCase.ConvertName(fk)).ToArray();
+        var page = VuePage(input, source.Fields, tree ? JsonProp(input.TreeCodeColumn) : null,
+            tree ? JsonProp(input.TreeParentCodeColumn) : null, detailFields);
+        var files = new List<CodeFile> { source.Model, source.Service, source.Controller, page };
 
         (CodeFile Model, string Assignments) Model(CodegenInput cfg, string to, string from)
         {
-            var file = BasePreview(cfg with { ModuleName = module }).Files[0];
+            var file = cfg == input ? source.Model : detailSource!.Model;
             var lines = file.Content.Split('\n');
             var properties = new List<string>();
             var assignments = new List<string>();
@@ -241,47 +244,6 @@ public sealed partial class DevelopmentTools
             }
             """ };
 
-        var page = files[3].Content;
-        if (tree)
-        {
-            var parent = JsonProp(input.TreeParentCodeColumn);
-            page = page.Replace(":data=\"rows\"", ":data=\"rows\" row-key=\"value." + JsonProp(input.TreeCodeColumn) + "\"")
-                .Replace(":prop=\"f.prop\"", ":prop=\"'value.' + f.prop\"")
-                .Replace("<component :is=", $"<el-tree-select v-if=\"f.prop === '{parent}'\" v-model=\"draft[f.prop]\" :data=\"rows\" :props=\"{{ label: 'label', value: (node: any) => node.value.{JsonProp(input.TreeCodeColumn)} }}\" check-strictly />\n      <component v-else :is=");
-        }
-        if (child != null)
-        {
-            var fields = child.Columns.Where(c => Present(c.InForm) && !Reserved(c.ColumnName) && c.ColumnName != input.SubTableFkName &&
-                !files.Last().Content.Split('\n').Any(s => s.Contains("JsonIgnore") && s.Contains("\"" + c.ColumnName + "\"")))
-                .Select(c => JsonNamingPolicy.CamelCase.ConvertName(c.PropertyName));
-            page = page.Replace("</script>", "const columns = " + JsonSerializer.Serialize(fields) + " as string[]\n" + """
-                const details = reactive<Record<string, string>[]>([])
-                </script>
-                """).Replace("</el-form>", """
-                  <el-button @click="details.push({})">+</el-button>
-                  <el-table :data="details">
-                    <el-table-column v-for="key in columns" :key="key" :label="key">
-                      <template #default="{ row }"><el-input v-model="row[key]" /></template>
-                    </el-table-column>
-                    <el-table-column><template #default="{ $index }"><el-button @click="details.splice($index,1)">−</el-button></template></el-table-column>
-                  </el-table>
-                </el-form>
-                """);
-        }
-        page = page.Replace("</script>", "const emit = defineEmits<{ save: [command: object] }>()\n</script>")
-            .Replace("</el-form>", "<el-button @click=\"emit('save',{ value: draft" + (child == null ? "" : ", details") + " })\">Save</el-button>\n  </el-form>");
-        page = page.Replace("defineProps<{ rows: Record<string, unknown>[] }>()",
-            "const props = defineProps<{ rows: Record<string, unknown>[]; command?: { value: Record<string, string>; details?: Record<string, string>[] } }>()")
-            .Replace("import { reactive }", "import { reactive, watch }")
-            .Replace("</script>", $$"""
-                watch(() => props.command, command => {
-                  for (const key of Object.keys(draft)) delete draft[key]
-                  Object.assign(draft, command?.value ?? {})
-                  {{(child == null ? "" : "details.splice(0, details.length, ...(command?.details ?? []).map(row => ({ ...row })))")}}
-                }, { immediate: true })
-                </script>
-                """);
-        files[3] = files[3] with { Content = page };
         var path = $"server/{module}/{entity}";
         files.Add(new(path + "Repository.cs", "csharp", $$"""
             using LuXiu.Core;

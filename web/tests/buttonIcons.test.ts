@@ -1,24 +1,89 @@
 import { expect, it } from 'vitest'
 import { parse } from 'vue/compiler-sfc'
-import { CircleCheck, CircleClose, Connection, Delete, DocumentChecked,
-  Download, EditPen, Key, Promotion, Refresh, RefreshRight, Search, Tickets, User, View } from '@element-plus/icons-vue'
+import buttonCss from 'tdesign-vue-next/es/button/style/index.css?raw'
+import loginCss from '../src/assets/styles/login.css?raw'
+import workspaceCss from '../src/layout/workspace.css?raw'
+import { CheckCircleIcon, CloseCircleIcon, ApiIcon, DeleteIcon, CheckDoubleIcon, DownloadIcon, EditIcon, KeyIcon, SendIcon, RefreshIcon, SearchIcon, TaskIcon, UserIcon, BrowseIcon } from 'tdesign-icons-vue-next'
 import { tableIcons } from '../src/components/tableActions'
 import { vueSnippet } from '../src/modules/devtools/formSchema'
 
 const views = import.meta.glob<string>('../src/**/*.vue', { query: '?raw', import: 'default', eager: true })
 
+it('keeps all business modules, components and boot code on the offline TDesign stack', () => {
+  const modules = import.meta.glob<string>('../src/**/*.{vue,ts}', {
+    query: '?raw', import: 'default', eager: true,
+  })
+  expect(Object.keys(modules).length).toBeGreaterThan(200)
+  for (const [path, source] of Object.entries(modules)) {
+    // 页面和代码生成器的基础控件统一使用 TDesign，保留 Vue 内置标签与专业编辑器。
+    for (const [, prefix] of source.matchAll(/<([a-z][\w]*)-(?:button|table|dialog|drawer|pagination|input|form|select|checkbox|radio|switch|tag|tabs|date-picker)\b/g)) {
+      expect(prefix, path).toBe('t')
+    }
+    if (!path.endsWith('/AdaptiveSelect.ts')) {
+      expect(source, path).not.toMatch(/<(?:t-select|TSelect)(?=[\s/>])|import\s*\{[^}]*\bSelect\b[^}]*\}\s*from\s*['"]tdesign-vue-next['"]/)
+    }
+    for (const [node] of source.matchAll(/<t-dropdown(?=\s)[^>]+/g)) {
+      expect(node, path).toContain('max-column-width="var(--lx-dropdown-width)"')
+    }
+    expect(source, path).not.toMatch(/from ['"]@iconify\/vue['"]/)
+    if (!path.endsWith('/AccountLoginPage.vue')) expect(source, path).not.toMatch(/<svg\b/)
+  }
+})
+
+it('keeps workbench tab feedback on the underline and leaves room around text-button highlights', () => {
+  const scoped = (file:string) => parse(views['../src/modules/' + file + '.vue']).descriptor.styles[0].content
+  const style = document.createElement('style')
+  // 在 jsdom 中使悬停、键盘聚焦和按下态都能与 TDesign 的选择器一起参与级联。
+  style.textContent = [
+    buttonCss, loginCss, workspaceCss, scoped('directory/HomePage'), scoped('collaboration/InboxLink'),
+    scoped('collaboration/PendingBar'), scoped('devtools/pages/FormBuilderPage'),
+  ].join('\n').replace(/:(hover|focus-visible|active)\b/g, '[data-state="$1"]')
+  const sample = document.createElement('div')
+  sample.style.cssText = '--accent:#b82030;--ink:#101010;--border:#cccccc;--td-bg-color-container-hover:#ededed'
+  sample.innerHTML = `
+    <div class="workbench"><a class="metric"></a><button role="tab" aria-selected="false"><b>0</b></button></div>
+    <div class="workspace-tools"><span class="account-separator"></span><button class="account-toggle"></button></div>
+    <div class="login-form"><button class="login-forgot"></button></div>
+    <div class="inbox-preview"><button class="mark-all"></button><button class="all-messages"></button></div>
+    <div class="pending-bar"><button></button></div><div class="field-actions"><button></button></div>`
+  for (const button of sample.querySelectorAll('button')) button.classList.add('t-button','t-button--variant-text')
+  document.head.append(style)
+  document.body.append(sample)
+  try {
+    const tab = sample.querySelector('button')!
+    for (const state of ['hover','focus-visible','active']) {
+      tab.dataset.state = state
+      tab.setAttribute('aria-selected','false')
+      expect(getComputedStyle(tab).height).toBe('auto')
+      expect(getComputedStyle(tab).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+      expect(getComputedStyle(tab).borderBottomColor).toBe('rgb(204, 204, 204)')
+      tab.setAttribute('aria-selected','true')
+      expect(getComputedStyle(tab).borderBottomColor).toBe('rgb(184, 32, 48)')
+    }
+    const metric = getComputedStyle(sample.querySelector('.metric')!)
+    expect(metric.padding).toBe('8px 12px')
+    expect(metric.borderRadius).toBe('8px')
+    expect(metric.borderLeftColor).toBe('rgba(0, 0, 0, 0)')
+    for (const control of sample.querySelectorAll('button:not([role=tab])')) {
+      const css = getComputedStyle(control)
+      expect(css.padding, control.className).toBe('4px 8px')
+      expect(css.borderRadius, control.className).toBe('8px')
+    }
+  } finally { sample.remove(); style.remove() }
+})
+
 it('pins operation columns to the right on wide tables', () => {
   const operations = Object.entries(views).flatMap(([path, source]) =>
-    [...source.matchAll(/<el-table-column\b[^>]*class-name="operation-column"[^>]*>/g)].map(match => [path, match[0]]))
+    [...source.matchAll(/<RecordColumn\b[^>]*class-name="operation-column"[^>]*>/g)].map(match => [path, match[0]]))
   expect(operations.length).toBeGreaterThanOrEqual(19)
   for (const [path, tag] of operations) expect(tag, path).toContain('fixed="right"')
 })
 
 // Native controls are limited to compound navigation, embedded inputs and interactive surfaces.
 const nativeLimits: Record<string, number> = {
-  AppearanceControls: 1, ClearableInput: 1, FacetNavigation: 3, MenuTree: 1,
+  AppearanceControls: 1, FacetNavigation: 3, MenuTree: 1,
   PageFinder: 1, WorkspaceSidebar: 4, WorkspaceTabs: 4, MenuChoices: 1,
-  TreeTitle: 1, RegionsPage: 1, TenantDictionaryPage: 1, FormBuilderPage: 2,
+  TreeTitle: 1, RegionsPage: 1, TenantDictionaryPage: 1, FormBuilderPage: 1,
   AccountLoginPage: 1, CacheCharts: 1,
 }
 
@@ -35,9 +100,9 @@ it('keeps text and leading icons on business actions across all Vue templates', 
       const { tag, children, loc, props } = node
       const content = children.map(child => child.loc.source).join('').trim()
       const location = file + '#' + loc.start.line
-      if (['el-button', 'ElButton', 'el-dropdown-item', 'ElDropdownItem'].includes(tag)) {
+      if (['t-button', 'TButton'].includes(tag)) {
         checked++
-        const icon = props.find(prop => prop.name === 'icon' ||
+        const icon = children.some(child => /<template\b[^>]*#icon\b/.test(child.loc.source)) || props.find(prop => prop.name === 'icon' ||
           (prop.name === 'bind' && 'arg' in prop && prop.arg?.loc.source === 'icon'))
         const compact = props.some(prop => prop.name === 'bind' && 'arg' in prop && prop.arg?.loc.source === 'aria-label')
         const customIcon = /<(?:svg|AccountAvatar|Link)\b/.test(content)
@@ -47,7 +112,7 @@ it('keeps text and leading icons on business actions across all Vue templates', 
       if (tag === 'button' && ++nativeCount > (nativeLimits[component] ?? 0)) violations.push(location)
       if (['button', 'router-link', 'RouterLink'].includes(tag) && content) {
         // 壳层与图表还会使用头像、色块、动态菜单图标和图例。
-        const visual = /<(?:[A-Z]\w*|svg|img|el-icon|component|i)\b|class="theme-swatch"/
+        const visual = /<(?:[A-Z]\w*|svg|img|component|i)\b|class="theme-swatch"/
         if (!visual.test(content)) violations.push(location)
       }
       children.forEach(visit)
@@ -60,14 +125,27 @@ it('keeps text and leading icons on business actions across all Vue templates', 
 
 it('uses consistent icons for common commands, including row menus and exports', () => {
   expect(tableIcons).toMatchObject({
-    edit: EditPen, delete: Delete, detail: View, preview: View, download: Download,
-    search: Search, enable: CircleCheck, disable: CircleClose, publish: Promotion,
-    keys: Key, assign: User, sync: Refresh, test: Connection, send: Promotion,
-    read: DocumentChecked, receipts: Tickets, rotate: RefreshRight,
+    edit: EditIcon, delete: DeleteIcon, detail: BrowseIcon, preview: BrowseIcon, download: DownloadIcon,
+    search: SearchIcon, enable: CheckCircleIcon, disable: CloseCircleIcon, publish: SendIcon,
+    keys: KeyIcon, assign: UserIcon, sync: RefreshIcon, test: ApiIcon, send: SendIcon,
+    read: CheckDoubleIcon, receipts: TaskIcon, rotate: RefreshIcon,
   })
   const dropdown = views['../src/components/ExportDropdown.vue']
-  expect(dropdown).toContain('<el-button :icon="Download"')
-  expect(dropdown).toContain('command="xlsx" :icon="Download"')
-  expect(dropdown).toContain('command="csv" :icon="Document"')
-  expect(views['../src/modules/devtools/components/CodePreviewDialog.vue']).toContain(':icon="CopyDocument"')
+  expect(dropdown).toContain('<template #icon><DownloadIcon />')
+  expect(dropdown).toContain('h(FileExcelIcon)')
+  expect(dropdown).toContain('h(FileCsvIcon)')
+  expect(views['../src/modules/devtools/components/CodePreviewDialog.vue']).toContain('<template #icon><CopyDocument />')
+})
+
+it('uses compact adaptive tables for structured log, history, grant and delivery records', () => {
+  for (const [name,count] of Object.entries({
+    TaskExecutionHistory:2, AuditTrace:2, LogDetail:1, FleetView:3, NotificationRulesPage:2, EndpointGrants:1,
+    MessagesPage:1, HistoryDialog:1, ReceiptList:1, CallTimeline:1, PrintRecordPicker:1,
+  })) {
+    const source=Object.entries(views).find(([file])=>file.endsWith('/'+name+'.vue'))?.[1]
+    expect(source,name).toBeDefined()
+    expect(source,name).not.toMatch(/<article\b[^>]*v-for=/)
+    expect(source?.match(/<AdaptiveTable\b/g)?.length,name).toBeGreaterThanOrEqual(count)
+    expect(source?.match(/<ListPagination\b/g)?.length,name).toBeGreaterThanOrEqual(count)
+  }
 })

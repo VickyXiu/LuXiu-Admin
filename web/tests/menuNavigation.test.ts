@@ -1,9 +1,8 @@
 import { mount } from '@vue/test-utils'
-import { Document, Grid } from '@element-plus/icons-vue'
+import { FileIcon as Document, ViewModuleIcon as Grid } from 'tdesign-icons-vue-next'
 import { computed, defineComponent, h, nextTick, ref, shallowRef } from 'vue'
 import { createPinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { RouteLocationNormalized } from 'vue-router'
 import WorkspaceSidebar from '../src/layout/WorkspaceSidebar.vue'
 import MenuTree from '../src/layout/MenuTree.vue'
 import PageFinder from '../src/layout/PageFinder.vue'
@@ -13,7 +12,6 @@ import { useSessionStore, type Identity, type Menu } from '../src/modules/identi
 import { useRecentPages } from '../src/layout/useRecentPages'
 import { menuIcon } from '../src/modules/menu/iconRegistry'
 import { externalTarget } from '../src/modules/menu/targets'
-import { legacyLink } from '../src/router/legacyLinks'
 
 function entry(id:string, title:string, menuType:Menu['menuType'], fields:Partial<Menu>):Menu {
   return { id, code:title, title, menuType, sortNo:5, visible:true, scope:'COMMON', ...fields }
@@ -43,7 +41,7 @@ it('Ctrl+K 按最近访问顺序展示最多六项，支持上下循环、回车
     },
   })
   const view = mount(Host,{ global:{ plugins:[pinia], stubs:{
-    ElDialog: { props:['modelValue'], template:'<div v-if="modelValue"><slot/></div>' },
+    TDialog: { props:['visible'], template:'<div v-if="visible"><slot/></div>' },
   } } })
   const open = async () => {
     window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}))
@@ -96,22 +94,18 @@ it('Ctrl+K 按最近访问顺序展示最多六项，支持上下循环、回车
 })
 
 it.each([
-  ['p','tenants'], ['t','roles'], ['t','notices'],
-])('/%s/%s 新建深链定位列表操作，侧栏与搜索不额外展示新建页', (realm,resource) => {
+  ['PLATFORM','tenants'], ['COMMON','roles'], ['COMMON','notices'],
+] as const)('%s/%s 仅在侧栏与搜索注册列表入口', (scope,resource) => {
   const list = '/' + resource
-  const path = '/' + realm + list + '/new'
-  expect(legacyLink({path,query:{},hash:''} as RouteLocationNormalized)).toMatchObject({
-    path:list,query:{action:'new'},replace:true,
-  })
-  const platform = realm === 'p'
-  const scope = platform ? 'PLATFORM' : 'COMMON'
+  const path = list + '/new'
+  const platform = scope === 'PLATFORM'
   const runtime = contextMenu([
     entry('1',resource,'ROUTE',{scope,routePath:list}),
     entry('2','create','ROUTE',{scope,routePath:path}),
   ],platform,() => true)
   for (const tree of [fallbackMenu(platform,() => true),runtime]) {
     const leaves = destinations(tree)
-    expect(leaves.some(item => item.path === path || item.path === list + '/new')).toBe(false)
+    expect(leaves.some(item => item.path === path)).toBe(false)
     expect(leaves.filter(item => currentItem(item,list)).map(item => item.path)).toEqual([list])
   }
 })
@@ -149,7 +143,7 @@ it('四种类型按服务端顺序和名称渲染，搜索与树菜单复用同�
   view.unmount()
 
   const finder = mount(PageFinder, { props: { menu: nodes }, global: { stubs: {
-    ElDialog: { props: ['modelValue'], template: '<div v-if="modelValue"><slot/></div>' },
+    TDialog: { props:['visible'], template:'<div v-if="visible"><slot/></div>' },
   } } })
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))
   await nextTick()

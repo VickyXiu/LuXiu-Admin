@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import AdaptiveSelect from '../components/AdaptiveSelect'
+import { Drawer as TDrawer, RadioGroup as TRadioGroup, RadioButton as TRadioButton, Switch as TSwitch, Button as TButton } from 'tdesign-vue-next'
 import { computed } from 'vue'
-import { ElButton, ElDrawer, ElSegmented, ElSelect, ElSwitch } from 'element-plus'
-import { RefreshLeft } from '@element-plus/icons-vue'
+import { RollbackIcon as RefreshLeft } from 'tdesign-icons-vue-next'
 import AppearanceControls from '../components/AppearanceControls.vue'
 import { t } from '../modules/localization/locale'
 import { motionOptions, options, type WorkspaceOptions } from './useWorkspaceOptions'
@@ -17,23 +18,24 @@ const motionFields = computed(() => (Object.keys(motionOptions) as (keyof typeof
 </script>
 
 <template>
-  <el-drawer v-model="open" append-to-body destroy-on-close size="min(380px,100vw)" :title="t('workspace.preferences')">
+  <t-drawer v-model:visible="open" destroy-on-close size="min(380px,100vw)" :header="t('workspace.preferences')">
     <AppearanceControls inline />
     <template v-for="(values,field) in options" :key="field">
-      <section class="preference-section">
+      <section class="preference-section grid gap-3">
         <strong>{{ t('workspace.'+field) }}</strong>
-        <el-segmented block :aria-label="t('workspace.'+field)" :model-value="preferences[field]"
-          :options="values.map(value => ({ value, label:t('workspace.'+value) }))"
-          @change="emit('change',{[field]:$event})" />
+        <t-radio-group theme="button" variant="default-filled" :aria-label="t('workspace.'+field)" :value="preferences[field]"
+          @change="emit('change',{[field]:$event})">
+          <t-radio-button v-for="value in values" :key="value" :value="value">{{ t('workspace.'+value) }}</t-radio-button>
+        </t-radio-group>
       </section>
       <div v-if="field==='layoutMode'" class="preference-toggle">
         {{ t('workspace.darkSidebar') }}
-        <el-switch :aria-label="t('workspace.darkSidebar')" :model-value="preferences.darkSidebar"
+        <t-switch :aria-label="t('workspace.darkSidebar')" :value="preferences.darkSidebar"
           @change="emit('change',{darkSidebar:$event===true})" />
       </div>
       <div v-if="field==='tableDensity'" class="preference-toggle">
         {{ t('workspace.tableStripe') }}
-        <el-switch :aria-label="t('workspace.tableStripe')" :model-value="preferences.tableStripe"
+        <t-switch :aria-label="t('workspace.tableStripe')" :value="preferences.tableStripe"
           @change="emit('change',{tableStripe:$event===true})" />
       </div>
     </template>
@@ -41,23 +43,30 @@ const motionFields = computed(() => (Object.keys(motionOptions) as (keyof typeof
       <strong>{{ t('motion.title') }}</strong>
       <div class="preference-toggle">
         {{ t('motion.enabled') }}
-        <el-switch :aria-label="t('motion.enabled')" :model-value="preferences.motionEnabled"
+        <t-switch :aria-label="t('motion.enabled')" :value="preferences.motionEnabled"
           @change="emit('change', { motionEnabled: $event === true })" />
       </div>
       <div v-for="{ field, label, items } in motionFields" :key="field" class="motion-option">
         <span>{{ label }}</span>
-        <el-select :aria-label="label" :disabled="!preferences.motionEnabled" :options="items"
+        <AdaptiveSelect :aria-label="label" :disabled="!preferences.motionEnabled" :options="items"
           :model-value="preferences[field]" @change="emit('change', { [field]: $event })" />
       </div>
     </section>
     <template #footer>
-      <el-button :icon="RefreshLeft" @click="emit('reset')">{{ t('workspace.reset') }}</el-button>
+      <t-button @click="emit('reset')" variant="outline" theme="default"><template #icon><component :is="RefreshLeft" /></template>{{ t('workspace.reset') }}</t-button>
     </template>
-  </el-drawer>
+  </t-drawer>
 </template>
 <style scoped>
-.preference-section { display:grid; gap:var(--gap); margin-top:var(--panel-inset); padding-top:var(--panel-inset); border-top:1px solid var(--hair); font-size:14px }
-.preference-section :deep(.el-segmented__item) { min-height:calc(34px + 2 * var(--density-step)); font-size:13px }
+.preference-section { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--gap); margin-top:var(--panel-inset); padding-top:var(--panel-inset); border-top:1px solid var(--hair); font-size:14px }
+.preference-section :deep(.t-radio-group.t-radio-group--filled) {
+  display:flex; flex-wrap:nowrap; align-items:stretch; width:100%; min-width:0; padding:4px; border-radius:12px;
+}
+.preference-section :deep(.t-radio-group--filled .t-radio-button) {
+  flex:1 1 0; min-width:0; height:auto; min-height:28px; padding:4px; justify-content:center;
+  text-align:center; white-space:normal; overflow-wrap:anywhere; line-height:20px; border-radius:8px;
+}
+.preference-section :deep(.t-radio-group__bg-block) { border-radius:8px; box-shadow:0 1px 4px var(--border) }
 .preference-toggle { display:flex; align-items:center; justify-content:space-between; margin-top:var(--gap); font-size:14px }
 .motion-preferences .preference-toggle { margin:0 }
 .motion-option { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); align-items:center; gap:var(--gap) }

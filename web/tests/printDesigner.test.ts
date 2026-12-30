@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { t } from '../src/modules/localization/messages'
+import { createEngine } from '../src/modules/printing/hiprint'
 import HiprintFrame from '../src/modules/printing/components/HiprintFrame.vue'
 import { bindingKey, dimensions, emptyLayout, readLayout, saveLayout, toolsFor } from '../src/modules/printing/layout'
 
@@ -8,11 +10,37 @@ const fake = vi.hoisted(() => {
   const template = { getJson:vi.fn(), clear:vi.fn(), zoom:vi.fn(), setPaper:vi.fn(), update:vi.fn() }
   return { template, design:vi.fn(() => template), bindTools:vi.fn(), preview:vi.fn(), local:(data:object) => data }
 })
-vi.mock('../src/modules/printing/hiprint', () => ({ createEngine:async () => fake }))
+vi.mock('../src/modules/printing/hiprint', () => ({ createEngine:vi.fn(async () => fake) }))
 beforeEach(() => vi.clearAllMocks())
 
+it.each(['dependency', 'json', 'renderer'])('distinguishes a %s failure during preview', async failure => {
+  if (failure === 'dependency') vi.mocked(createEngine).mockRejectedValueOnce(new TypeError('Failed to fetch dynamically imported module'))
+  if (failure === 'renderer') fake.preview.mockImplementationOnce(() => { throw new Error('Invalid layout') })
+  const layoutJson = failure === 'json' ? '{' : JSON.stringify(emptyLayout('A4','PORTRAIT'))
+  const view = mount(HiprintFrame, {attachTo:document.body, props:{layoutJson,printData:{}}})
+  await view.get('iframe').trigger('load')
+  await vi.dynamicImportSettled()
+  expect(createEngine).toHaveBeenCalledTimes(failure === 'json' ? 0 : 1)
+  expect(view.emitted('ready')).toBeUndefined()
+  expect(view.emitted('error')).toEqual([[t(failure === 'dependency' ? 'printing.loadFailed' : 'printing.unsupported')]])
+})
+
+it('catches a rejected lazy import before the printing engine can be created', async () => {
+  vi.doMock('../src/modules/printing/hiprint', () => { throw new TypeError('Outdated Optimize Dep') })
+  try {
+    const view=mount(HiprintFrame,{attachTo:document.body,props:{layoutJson:JSON.stringify(emptyLayout('A4','PORTRAIT'))}})
+    await view.get('iframe').trigger('load')
+    await vi.dynamicImportSettled()
+    expect(createEngine).not.toHaveBeenCalled()
+    expect(view.emitted('error')).toEqual([[t('printing.loadFailed')]])
+    expect(view.emitted('ready')).toBeUndefined()
+  } finally {
+    vi.doMock('../src/modules/printing/hiprint', () => ({createEngine}))
+  }
+})
+
 it('loads the isolated designer, follows paper and zoom changes and serializes the current getJson document', async () => {
-  const layout = emptyLayout()
+  const layout = emptyLayout('A4','PORTRAIT')
   const view = mount(HiprintFrame, { attachTo:document.body, props:{
     layoutJson:JSON.stringify(layout), paperSize:'A4', orientation:'PORTRAIT', scale:1,
   } })
@@ -41,13 +69,34 @@ it('loads the isolated designer, follows paper and zoom changes and serializes t
 })
 
 it('uses the server printData without flattening record fields, variables or report rows',async()=>{
-  const layout = emptyLayout()
+  const layout = emptyLayout('A4','PORTRAIT')
   const printData = { tenant:{name:'Office'}, name:'Recipient', rows:[{qty:0}] }
   const view = mount(HiprintFrame,{ attachTo: document.body,props:{ layoutJson:JSON.stringify(layout), printData } })
   await view.get('iframe').trigger('load')
   await vi.dynamicImportSettled()
   expect(fake.preview).toHaveBeenCalledWith(layout,printData)
   expect(fake.design).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['PORTRAIT',794,1123], ['LANDSCAPE',1123,794],
+] as const)('fits the %s sheet to the mobile preview without changing the print dimensions',async(orientation,width,height)=>{
+  const layout=emptyLayout('A4',orientation)
+  const view=mount(HiprintFrame,{attachTo:document.body,props:{layoutJson:JSON.stringify(layout), printData:{}}})
+  const frame=view.get<HTMLIFrameElement>('iframe')
+  const doc=frame.element.contentDocument!
+  doc.body.innerHTML='<div id="paper"><div class="hiprint-printPaper"></div></div>'
+  const paper=doc.getElementById('paper')!
+  const page=paper.firstElementChild as HTMLElement
+  Object.defineProperties(doc.documentElement,{clientWidth:{value:320},clientHeight:{value:396}})
+  Object.defineProperties(page,{offsetWidth:{value:width},offsetHeight:{value:height}})
+  await frame.trigger('load')
+  await vi.dynamicImportSettled()
+  const scale=Number(paper.style.getPropertyValue('--preview-scale'))
+  expect(scale).toBeGreaterThan(.25)
+  expect(page.offsetWidth*scale).toBeLessThanOrEqual(320)
+  expect(page.offsetHeight*scale).toBeLessThanOrEqual(396)
+  expect(fake.preview).toHaveBeenCalledWith(layout,{})
 })
 
 it('builds the draggable types from the active source and server variable list',()=>{
@@ -78,7 +127,7 @@ it('uses the visible OA source fields and maps records to a table with a signatu
 
 it('rejects legacy and executable layouts and observes the tenant budget',()=>{
   expect(() => readLayout('{"elements":[]}')).toThrow()
-  const doc = emptyLayout()
+  const doc = emptyLayout('A4','PORTRAIT')
   doc.panels[0].printElements.push({printElementType:{type:'text'},options:{field:'actor.name'}})
   expect(() => saveLayout(doc,{maxElements:0})).toThrow()
   expect(() => saveLayout(doc,{maxWidth:200})).toThrow()

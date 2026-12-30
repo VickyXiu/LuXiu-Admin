@@ -1,9 +1,10 @@
+import { selectOptions } from './controlQueries'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
+import { setupOaSession } from './oaSession'
 import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
-import { ElButton, ElFormItem, ElMessage, ElSwitch, ElInputNumber, ElUpload, ElCheckbox, ElSelectV2 } from 'element-plus'
-import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
+import { Button as TButton, FormItem as TFormItem, MessagePlugin, Switch as TSwitch, InputNumber as TInputNumber, Upload as TUpload, Checkbox as TCheckbox } from 'tdesign-vue-next'
+import { useSessionStore } from '../src/modules/identity/stores/sessionStore'
 import { t } from '../src/modules/localization/messages'
 import { resetQueries } from '../src/utils/queryClient'
 import { request } from '../src/utils/apiClient'
@@ -11,6 +12,7 @@ import type { OaNodeInput } from '../src/types/v1.generated'
 import SysDict from '../src/components/SysDict.vue'
 import AdaptiveSelect from '../src/components/AdaptiveSelect'
 import Designer from '../src/modules/oa/Designer.vue'
+import BranchSettings from '../src/modules/oa/BranchSettings.vue'
 import StepSettings from '../src/modules/oa/StepSettings.vue'
 import ConditionEditor from '../src/modules/oa/ConditionEditor.vue'
 import PolicySettings from '../src/modules/oa/PolicySettings.vue'
@@ -31,18 +33,16 @@ const global={stubs:{PageDialog:{template:'<section><slot/><slot name="footer"/>
 const source={id:'40',name:'Expense',category:'FIN',version:5,code:'EXP',status:1,bindingMode:'CUSTOM_ROUTE',
   businessType:'ERP',detailRoute:'/orders/{businessKey}'}
 const nodes=[{key:'a',name:'Start',type:'START'},{key:'b',name:'End',type:'END'}]
-const button=(view:ReturnType<typeof mount>,key:string)=>view.findAllComponents(ElButton).find(item=>item.text()===t(key))!
+const button=(view:ReturnType<typeof mount>,key:string)=>view.findAllComponents(TButton).find(item=>item.text()===t(key))!
 enableAutoUnmount(afterEach)
 beforeEach(()=>{
   resetQueries()
   vi.clearAllMocks()
   api.mockReset()
-  setActivePinia(createPinia())
-  const session=useSessionStore()
-  session.current={userId:'10',originTenantId:'8',tenant:{id:'8'}} as Identity
-  session.allowed=()=>true
-  session.dicts={common_status:[{value:'1',label:'On'},{value:'2',label:'Off'}],oa_process_category:[{value:'FIN',label:'Finance'}]}
-  vi.spyOn(ElMessage,'success').mockImplementation(()=>({close:vi.fn()}))
+  const session = setupOaSession()
+  session.dicts={oa_step_action:[{value:'CLAIM',label:t('oa.claim')},{value:'APPROVE',label:t('oa.approve')}],
+    common_status:[{value:'1',label:'On'},{value:'2',label:'Off'}],oa_process_category:[{value:'FIN',label:'Finance'}]}
+  vi.spyOn(MessagePlugin, 'success')
 })
 afterEach(()=>vi.restoreAllMocks())
 
@@ -54,7 +54,7 @@ it('resolves selections in their original order without echoing missing ids or r
   expect(view.text()).toBe('—')
   await flushPromises()
   expect(view.text()).toBe('Jordan / — / Alex')
-  expect(view.findComponent(ElSelectV2).exists()).toBe(false)
+  expect(view.findComponent(AdaptiveSelect).exists()).toBe(false)
   expect(view.html()).not.toMatch(/\d{15}/)
   await view.setProps({modelValue:[]})
   expect(view.text()).toBe('—')
@@ -102,8 +102,8 @@ it.each([
   api.mockResolvedValue({version:{...source,printTemplateVersionId:id},printTemplateName:name,fields:[],nodes})
   const view=mount(Designer,{global,props:{id:'40',version:3}})
   await flushPromises()
-  const template=view.findAllComponents(ElFormItem).find(item=>item.props('label')===t('oa.template'))!
-  expect(template.get('.el-form-item__content').text()).toBe(expected)
+  const template=view.findAllComponents(TFormItem).find(item=>item.props('label')===t('oa.template'))!
+  expect(template.get('.t-form__controls-content').text()).toBe(expected)
   expect(view.text()).not.toMatch(/\d{15}/)
   expect(api.mock.calls.map(([url])=>url)).toEqual(['/oa/definitions/40/versions/3'])
 })
@@ -154,7 +154,7 @@ it.each([false,true])('saves a custom route without form data or echoed secrets,
   await vi.waitFor(()=>expect(view.text()).toContain(t('error.OA_BINDING_INVALID')))
   expect(api.mock.calls.some(([,options])=>options?.method==='PUT')).toBe(false)
   await input('oa.detailRoute').setValue('/orders/{businessKey}')
-  if (remove) view.getComponent(WebhookSettings).getComponent(ElSwitch).vm.$emit('update:modelValue',false)
+  if (remove) view.getComponent(WebhookSettings).getComponent(TSwitch).vm.$emit('update:modelValue',false)
   await nextTick()
   await button(view,'oa.draft').trigger('click')
   await flushPromises()
@@ -171,20 +171,20 @@ it('does not implicitly choose a manager endpoint, a resubmission strategy or an
   api.mockResolvedValue({items:[],total:0})
   const step=reactive<OaNodeInput>({type:'APPROVAL',key:'k',name:'Initial',mode:'OR'})
   const view=mount(StepSettings,{global,props:{step,fields:[],tree:[step],readonly:false}})
-  const choice=(group:string)=>view.findAllComponents(ProtocolChoice).find(c=>c.props('group')===group)!
-  const toggle=(label:string)=>view.findAllComponents(ElSwitch).find(s=>s.props('ariaLabel')===t(label))!
-  choice('selector').vm.$emit('update:modelValue','MANAGER_CHAIN')
+  const choice=(code:string)=>view.findAllComponents(ProtocolChoice).find(c=>c.props('code')===code)!
+  const toggle=(label:string)=>view.findAllComponents(TSwitch).find(s=>s.attributes('aria-label')===t(label))!
+  choice('oa_selector_type').vm.$emit('update:modelValue','MANAGER_CHAIN')
   await nextTick()
   expect(step.selector).toEqual({type:'MANAGER_CHAIN'})
-  choice('until').vm.$emit('update:modelValue','ROLE')
+  choice('oa_chain_end').vm.$emit('update:modelValue','ROLE')
   await nextTick()
   view.getComponent(OaPicker).vm.$emit('update:modelValue','101')
   expect(step.selector?.untilRoleId).toBe('101')
-  choice('until').vm.$emit('update:modelValue','POSITION')
+  choice('oa_chain_end').vm.$emit('update:modelValue','POSITION')
   await nextTick()
   expect(step.selector).toEqual({type:'MANAGER_CHAIN'})
   expect(step.resubmitMode).toBeUndefined()
-  choice('resubmit').vm.$emit('update:modelValue','DIRECT_BACK')
+  choice('oa_resubmit_mode').vm.$emit('update:modelValue','DIRECT_BACK')
   toggle('oa.candidatePool').vm.$emit('update:modelValue',true)
   toggle('oa.allowedActions').vm.$emit('update:modelValue',true)
   await nextTick()
@@ -193,17 +193,17 @@ it('does not implicitly choose a manager endpoint, a resubmission strategy or an
   toggle('oa.approve').vm.$emit('update:modelValue',true)
   toggle('oa.signatureRequired').vm.$emit('update:modelValue',true)
   expect(step).toMatchObject({allowedActions:['CLAIM','APPROVE'],candidatePool:true,signatureRequired:true,resubmitMode:'DIRECT_BACK'})
-  choice('mode').vm.$emit('update:modelValue','SEQ')
+  choice('oa_approval_mode').vm.$emit('update:modelValue','SEQ')
   expect(step.candidatePool).toBeUndefined()
   expect(step.allowedActions).toEqual(['APPROVE'])
-  view.getComponent(PolicySettings).getComponent(ElInputNumber).vm.$emit('update:modelValue',3.5)
+  view.getComponent(PolicySettings).getComponent(TInputNumber).vm.$emit('update:modelValue',3.5)
   await nextTick()
   expect(step.sla).toEqual({hours:3.5,action:''})
-  choice('timeout').vm.$emit('update:modelValue','ESCALATE')
+  choice('oa_timeout_action').vm.$emit('update:modelValue','ESCALATE')
   await nextTick()
-  choice('escalate').vm.$emit('update:modelValue','MANAGER')
+  choice('oa_escalate_to').vm.$emit('update:modelValue','MANAGER')
   expect(step.sla).toMatchObject({hours:3.5,action:'ESCALATE',escalateTo:'MANAGER'})
-  choice('timeout').vm.$emit('update:modelValue','REMIND')
+  choice('oa_timeout_action').vm.$emit('update:modelValue','REMIND')
   expect(step.sla).toEqual({hours:3.5,action:'REMIND'})
 })
 it('offers only active published subprocesses, omits self and reads field permissions from the published version',async()=>{
@@ -214,7 +214,7 @@ it('offers only active published subprocesses, omits self and reads field permis
   const view=mount(SubProcessSettings,{global,props:{link,definitionId:'40',fields:[{key:'from',kind:'text',label:'From'}],readonly:false}})
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/oa/definitions/options',expect.objectContaining({query:expect.objectContaining({kind:'PROCESS',status:1})}))
-  expect(view.getComponent(ElSelectV2).props('options')).toEqual([{value:'41',label:'Child',name:'Child'}])
+  expect(view.getComponent(AdaptiveSelect).props('options')).toEqual([{value:'41',label:'Child',name:'Child'}])
   view.getComponent(OaPicker).vm.$emit('update:modelValue','41')
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/oa/definitions/41/versions/3',expect.anything())
@@ -229,7 +229,7 @@ it('keeps a people field empty until explicitly chosen and avoids loading tenant
   const view=mount(UserField,{props:{field}})
   await flushPromises()
   expect(view.emitted('update:modelValue')).toBeUndefined()
-  expect(view.getComponent(ElSelectV2).props('options')).toEqual([{value:'19',label:'Rose',name:'Rose'}])
+  expect(view.getComponent(AdaptiveSelect).props('options')).toEqual([{value:'19',label:'Rose',name:'Rose'}])
   view.unmount()
   api.mockClear()
   useSessionStore().allowed=permission=>permission==='oa.monitor'
@@ -243,14 +243,15 @@ it('does not allow repeated codes on import and can detach the original print bi
   const view=mount(TransferDialog,{global})
   const file={code:'ERPX',name:'Expense',category:'FIN',status:1,nodes,formId:'7',printTemplateId:'8',bindingMode:'FORM_SCHEMA'}
   const raw=new File([JSON.stringify(file)],'flow.json')
-  await view.getComponent(ElUpload).props('onChange')!({name:raw.name,raw} as any,[])
+  view.getComponent(TUpload).vm.$emit('select-change',[raw])
+  await flushPromises()
   await nextTick()
   const code=view.get('input[aria-label="'+t('oa.processCode')+'"]')
   await code.setValue(file.code)
   await button(view,'form.confirm').trigger('click')
   expect(api).not.toHaveBeenCalled()
   await code.setValue('ERP_NEW')
-  view.getComponent(ElCheckbox).vm.$emit('update:modelValue',true)
+  view.getComponent(TCheckbox).vm.$emit('update:modelValue',true)
   await button(view,'form.confirm').trigger('click')
   const {printTemplateId,...rest}=file
   expect(api).toHaveBeenCalledWith('/oa/definitions/import',{method:'POST',body:{...rest,code:'ERP_NEW'}})
@@ -267,4 +268,108 @@ it('clones only an explicit code, name, status and source revision',async()=>{
   view.getComponent(SysDict).vm.$emit('update:modelValue',2)
   await button(view,'form.confirm').trigger('click')
   expect(api).toHaveBeenCalledWith('/oa/definitions/40/clone',{method:'POST',body:{code:'EXP_2',name:'Secondary',status:2,version:5}})
+})
+
+it('takes OA choice order and labels only from enabled tenant dictionary entries without choosing a default',async()=>{
+  const session = useSessionStore()
+  const view = mount(ProtocolChoice,{props:{label:'Method',code:'oa_approval_mode'}})
+  expect(selectOptions(view)).toEqual([])
+  session.dicts={oa_approval_mode:[
+    {value:'SEQ',label:'Review in turn'},{value:'AND',label:'All reviewers'},
+    {value:'OR',label:'Disabled option',status:2},{value:'RATIO',label:' '},
+  ]}
+  await nextTick()
+  expect(selectOptions(view)).toEqual([{value:'SEQ',label:'Review in turn'},{value:'AND',label:'All reviewers'}])
+  expect(view.emitted('update:modelValue')).toBeUndefined()
+  await view.setProps({modelValue:'LEGACY_MODE'})
+  expect(selectOptions(view).at(-1)).toEqual({value:'LEGACY_MODE',label:'—'})
+  expect(view.text()).not.toContain('LEGACY_MODE')
+  session.dicts={oa_approval_mode:[{value:'SEQ',label:'逐人审批'}]}
+  await nextTick()
+  expect(selectOptions(view)[0].label).toBe('逐人审批')
+  expect(view.emitted('update:modelValue')).toBeUndefined()
+})
+
+it('loads only readable compatible dictionary names with OA design permission and restricts relational operators',async()=>{
+  const session=useSessionStore()
+  session.allowed=code=>code==='oa.definition.manage'
+  session.dicts={
+    oa_condition_source:[{value:'DICT',label:'Lookup'}],
+    oa_condition_operator:[{value:'EQ',label:'Same'},{value:'GT',label:'Above'}],
+    project_kind:[{value:'IN',label:'Internal'}],
+    unrelated:[{value:'OUT',label:'External'}],
+  }
+  api.mockResolvedValue([{value:'unrelated',label:'Other types'},{value:'project_kind',label:'Project type'}])
+  const view=mount(ConditionEditor,{props:{
+    rule:{source:'DICT',operator:'EQ',value:'IN',field:'project',dictCode:'project_kind'},
+    fields:[{kind:'select',key:'project',label:'Project',options:[{value:'IN',label:'Internal'}]}],
+    readonly:false,
+  }})
+  await flushPromises()
+  expect(api).toHaveBeenCalledTimes(1)
+  expect(api).toHaveBeenCalledWith('/oa/definitions/dictionary-options',{signal:expect.any(AbortSignal)})
+  const select=(key:string)=>view.findAllComponents(AdaptiveSelect).find(c=>c.props('ariaLabel')===t(key))!
+  expect(selectOptions(select('oa.dictionary'))).toEqual([{value:'project_kind',label:'Project type'}])
+  expect(selectOptions(select('oa.operator'))).toEqual([{value:'EQ',label:'Same'}])
+  expect(selectOptions(select('oa.value'))[0]).toMatchObject({value:'IN',label:'Internal'})
+  expect(view.text()).not.toContain('project_kind')
+})
+
+it('explains a missing dropdown field instead of offering impossible dictionary choices',async()=>{
+  const session=useSessionStore()
+  session.allowed=()=>true
+  session.dicts.oa_condition_source=[{value:'DICT',label:'Lookup'}]
+  const view=mount(ConditionEditor,{props:{rule:{source:'DICT',operator:'',value:''},readonly:false,
+    fields:[{kind:'select',key:'project',label:'Project',options:[{value:'A',label:'Inactive',disabled:true}]}]}})
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toBe(t('oa.noDictionaryField'))
+  expect(view.findAllComponents(AdaptiveSelect).map(select=>select.props('ariaLabel'))).toEqual([t('oa.condition')])
+  expect(api).not.toHaveBeenCalled()
+})
+
+it('retains the association but conceals the dictionary code without design permission',async()=>{
+  const session=useSessionStore()
+  session.allowed=()=>false
+  session.dicts.project_kind=[{value:'IN',label:'Internal'}]
+  const rule={source:'DICT',operator:'EQ',value:'IN',field:'project',dictCode:'project_kind'}
+  const view=mount(ConditionEditor,{props:{rule,readonly:true,
+    fields:[{kind:'select',key:'project',label:'Project',options:[{value:'IN',label:'Internal'}]}]}})
+  await flushPromises()
+  expect(api).not.toHaveBeenCalled()
+  const select=view.findAllComponents(AdaptiveSelect).find(c=>c.props('ariaLabel')===t('oa.dictionary'))!
+  expect(selectOptions(select)).toEqual([{value:'project_kind',label:'—'}])
+  expect(view.text()).not.toContain('project_kind')
+  expect(rule.dictCode).toBe('project_kind')
+})
+
+it('keeps unknown actor IDs for edits without offering a raw identifier as a display label',async()=>{
+  api.mockResolvedValue({items:[{id:keyA,name:keyA,code:'INTERNAL_REF'}, {id:keyB,name:'  Jordan  ',code:keyB}],total:2})
+  const view=mount(OaPicker,{props:{kind:'APPROVER',label:'Approver',modelValue:[keyA,keyB,absent],multiple:true}})
+  await flushPromises()
+  expect(selectOptions(view).map(({value,label})=>[value,label])).toEqual([[keyA,'—'],[keyB,'Jordan'],[absent,'—']])
+  expect(view.text()).not.toMatch(/\d{15}|INTERNAL_REF/)
+  expect(view.emitted('update:modelValue')).toBeUndefined()
+})
+
+it('keeps branch conditions keyed to their own row when a preceding condition is removed',async()=>{
+  const step=reactive({key:'branch',name:'Branch',type:'CONDITION',branches:[{
+    nodes:[], conditions:['one','two'].map(value=>({source:'',operator:'',value})),
+  }]})
+  const view=mount(BranchSettings,{global:{stubs:{ConditionEditor:true}},props:{step,fields:[],index:0,readonly:false}})
+  const [first,second]=view.findAll('.rule')
+  await first.get('.rule-title button').trigger('click')
+  expect(view.findAll('.rule')).toHaveLength(1)
+  expect(view.get('.rule').element).toBe(second.element)
+  expect(step.branches[0].conditions).toEqual([{source:'',operator:'',value:'two'}])
+})
+
+it('renders dictionary-backed field access choices in a single filled segment',async()=>{
+  useSessionStore().dicts.oa_field_access=[{value:'READONLY',label:'Read'},{value:'EDIT',label:'Edit'}]
+  const step=reactive({key:'start',name:'Start',type:'START',fieldPermissions:{subject:'READONLY'}})
+  const view=mount(StepSettings,{global,props:{step,tree:[step],fields:[{key:'subject',label:'Subject',kind:'text'}],readonly:false}})
+  const group=view.get('.access-row .t-radio-group--filled')
+  expect(group.findAll('.t-radio-button')).toHaveLength(2)
+  expect(group.find('.t-radio-group__bg-block').exists()).toBe(true)
+  await group.findAll('.t-radio-button')[1].trigger('click')
+  expect(step.fieldPermissions.subject).toBe('EDIT')
 })

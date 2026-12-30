@@ -1,4 +1,4 @@
-/* Element Plus 从根节点继承持续时间。浮层即使传送到 body 也使用同一节奏。 */
+/* 页面、页签和弹层共用时长与缓动。弹层挂载到 body 后仍继承当前偏好。 */
 :root {
   --motion-fast: 150ms;
   --motion-base: 200ms;
@@ -6,10 +6,6 @@
   --motion-field: 160ms;
   --motion-fold: 220ms;
   --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
-  --el-transition-duration: var(--motion-base);
-  --el-transition-duration-fast: var(--motion-fast);
-  --el-transition-function-ease-in-out-bezier: var(--ease-standard);
-  --el-transition-function-fast-bezier: var(--ease-standard);
 }
 
 /* 各页签的缓存彼此独立，离开的内容立即退出文档流，不挤动新页和滚动位置。 */
@@ -20,13 +16,22 @@
   transition: opacity var(--motion-base) var(--ease-standard), transform var(--motion-base) var(--ease-standard);
 }
 .workspace-page:is(.fade-slide-enter-from,.fade-enter-from,.fade-up-enter-from,.fade-scale-enter-from) { opacity: 0; }
-.workspace-page.fade-slide-enter-from { transform: translate3d(10px,0,0); }
+.workspace-page.fade-slide-enter-from { transform: translate3d(12px,0,0); }
 .workspace-page.fade-up-enter-from { transform: translate3d(0,8px,0); }
 .workspace-page.fade-scale-enter-from { transform: scale(.985); }
 .workspace-page.slide-left-enter-from { transform: translate3d(12px,0,0); }
 /* 挂载在页面内的 fixed 浮层不能跟随父元素建立临时定位上下文。 */
-.workspace-page:has(.el-overlay:not([style*="display: none"]),.table-maximized) { transform: none; }
+.workspace-page:has(.table-maximized) { transform: none; }
 
+.workspace-popup-enter-active, .workspace-popup-leave-active {
+  transform-origin: top center;
+  transition: opacity var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
+}
+.workspace-popup-enter-from, .workspace-popup-leave-to { opacity: 0; transform: translateY(-4px) scale(.96); }
+.group-fly:is(.workspace-popup-enter-active,.workspace-popup-leave-active) { transform-origin: left top; }
+.group-fly:is(.workspace-popup-enter-from,.workspace-popup-leave-to) { transform: translateX(-4px) scale(.98); }
+[dir=rtl] .group-fly:is(.workspace-popup-enter-active,.workspace-popup-leave-active) { transform-origin: right top; }
+[dir=rtl] .group-fly:is(.workspace-popup-enter-from,.workspace-popup-leave-to) { transform: translateX(4px) scale(.98); }
 .sheet:is(.workspace-tab-enter-active,.workspace-tab-leave-active,.workspace-tab-move) {
   transition: transform var(--motion-base) var(--ease-standard), opacity var(--motion-fast);
 }
@@ -38,39 +43,41 @@
   transition: inline-size var(--motion-base) var(--ease-standard), padding-inline-end var(--motion-base), opacity var(--motion-fast);
 }
 .sheet.workspace-tab-leave-to { inline-size: 0; padding-inline-end: 0; }
-.sheet, .nav-row, .theme-choice, .mode-options .el-button, .search-results button, .tab-entry {
+.sheet, .nav-row, .theme-choice, .mode-options .t-button, .search-results button, .tab-entry {
   transition: color var(--motion-fast), background-color var(--motion-fast), border-color var(--motion-fast);
 }
-.el-collapse-transition-enter-active, .el-collapse-transition-leave-active, .collapse-transition {
-  transition-duration: var(--motion-fold);
-  transition-timing-function: var(--ease-standard);
-}
-.el-button .filter-chevron { margin-inline-start: 4px; transition: transform var(--motion-fold) var(--ease-standard); }
-.el-button[aria-expanded=true] .filter-chevron { transform: rotate(180deg); }
-.workspace-tab-leave-active, .el-zoom-in-top-leave-active, .el-collapse-transition-leave-active,
+.t-button .filter-chevron { transition: transform var(--motion-fold) var(--ease-standard); }
+.t-button[aria-expanded=true] .filter-chevron { transform: rotate(180deg); }
+.workspace-tab-leave-active,
 .form-feedback-leave-active, .tree-row-leave-active, .field-row-leave-active {
   pointer-events: none;
   interactivity: inert;
 }
 
-/* 默认保留 dialog-fade、msgbox-fade 和 drawer 的原生方向及遮罩。 */
-:root[data-dialog-transition=scale] :is(.dialog-fade-enter-active .el-overlay-dialog, .fade-in-linear-enter-active .el-overlay-message-box) {
-  animation: dialog-scale-in var(--motion-base) var(--ease-standard);
+/* 原生模式使用组件自己的入场与退场。缩放和弹簧只作用于面板，遮罩保持独立。 */
+/* 保留组件入场前的 paused，进入 enter-to / leave-to 再由组件启动，避免首帧跳变。 */
+:root[data-dialog-transition=scale] .t-dialog-zoom__vue-enter-active .t-dialog {
+  animation-name: dialog-scale-in;
+  animation-duration: var(--motion-base);
+  animation-timing-function: var(--ease-standard);
+  animation-fill-mode: both;
 }
-:root[data-dialog-transition=spring] :is(.dialog-fade-enter-active .el-overlay-dialog, .fade-in-linear-enter-active .el-overlay-message-box) {
-  animation: dialog-spring-in var(--motion-slow) ease-out;
+:root[data-dialog-transition=spring] .t-dialog-zoom__vue-enter-active .t-dialog {
+  animation-name: dialog-spring-in;
+  animation-duration: var(--motion-slow);
+  animation-timing-function: ease-out;
+  animation-fill-mode: both;
 }
-/* 外层遮罩决定 Vue 清理入场类的时间，不能比内部弹簧更早结束。 */
-:root[data-dialog-transition=spring] :is(.dialog-fade-enter-active,.is-message-box.fade-in-linear-enter-active) {
-  --el-transition-duration: var(--motion-slow);
+:root:is([data-dialog-transition=scale],[data-dialog-transition=spring]) .t-dialog-zoom__vue-leave-active .t-dialog {
+  animation-name: dialog-scale-in;
+  animation-duration: var(--motion-fast);
+  animation-timing-function: ease-in;
+  animation-direction: reverse;
+  animation-fill-mode: both;
 }
-:root:is([data-dialog-transition=scale],[data-dialog-transition=spring]) :is(.dialog-fade-leave-active .el-overlay-dialog, .fade-in-linear-leave-active .el-overlay-message-box) {
-  animation: dialog-scale-in var(--motion-fast) ease-in reverse;
-}
-:root[data-dialog-transition=none] :is(.dialog-fade-enter-active,.dialog-fade-leave-active,
-  .el-overlay-dialog,.el-overlay-message-box,.el-overlay.is-message-box) {
-  animation-duration: 0s;
-  transition-duration: 0s;
+:root:is([data-dialog-transition=none],.motion-off) :is(.t-dialog,.t-dialog__mask) {
+  animation: none !important;
+  transition: none !important;
 }
 @keyframes dialog-scale-in {
   from { transform: scale(.96); opacity: 0; }
@@ -85,21 +92,6 @@
 .screen-lock-leave-active { transition: opacity var(--motion-base); }
 .screen-lock-leave-to { opacity: 0; }
 
-/* 系统弹层的方向、位移和缩放交给组件本身，仅统一反馈节奏。 */
-.el-message, .el-notification, .el-loading-mask, .el-tabs__active-bar, .el-drawer, .el-switch__action,
-.el-switch__core, .el-radio__inner, .el-radio__inner::after, .el-checkbox__inner, .el-tag,
-.el-table .el-table__body tr > td.el-table__cell, .el-tree-node__expand-icon {
-  transition-duration: var(--motion-base);
-  transition-timing-function: var(--ease-standard);
-}
-.el-input__wrapper, .el-textarea__inner, .el-select__wrapper, .el-input-number__decrease,
-.el-input-number__increase, .el-date-editor.el-range-editor, .el-form-item__error {
-  transition-duration: var(--motion-field);
-  transition-timing-function: var(--ease-standard);
-}
-.el-input__wrapper, .el-textarea__inner, .el-select__wrapper, .el-date-editor.el-range-editor {
-  transition-property: box-shadow, border-color, background-color;
-}
 .form-feedback-enter-active, .form-feedback-leave-active,
 .tree-row-enter-active, .tree-row-leave-active, .field-row-enter-active, .field-row-leave-active {
   interpolate-size: allow-keywords;
@@ -131,38 +123,45 @@
   from { opacity: 0; translate: 0 4px; }
   to { opacity: 1; translate: 0 0; }
 }
-[role=tabpanel], .el-tab-pane, .el-table__expanded-cell > *,
-.el-table__row:has(.tree-title,.region),
+[role=tabpanel], .t-tab-panel:not(.t-is-hidden), .t-table__expanded-cell > *,
+.t-table tbody tr:has(.tree-title,.region),
 .page-heading:has(.page-section-tabs) ~ :is(.panel,.toolbar,.bundle-panel),
 .code-preview pre, .library .icon-grid, .request-grid, .workflow-group,
-.step-editor > :is(.el-form,section), .step-editor .rule, .inspector .properties,
-.login-fields > :is(.login-method,.other-login,.login-field,.el-select),
+.step-editor > :is(.t-form,section), .step-editor .rule, .builder .inspector, .designer-workspace .properties,
 .slide-challenge .puzzle, .slide-track .slide-label,
 .workbench :is(.activity-grid,.metrics,.analytics), .jump-dialog .search-results {
   animation: content-in var(--motion-base) var(--ease-standard);
 }
-.workbench .panel, .workbench .activity-line, .action-pill, .step-editor .insert .el-button,
-.step.interactive, .builder .field, .branch-links .el-button, .page-section-tabs .el-button,
-.slide-track, .slide-track .el-slider__button, .el-table__expand-icon {
+.workbench .panel, .workbench .activity-line, .action-pill, .step-editor .insert .t-button,
+.step.interactive, .builder .field, .branch-links .t-button, .page-section-tabs .t-button,
+.slide-track, .slide-track .t-slider__button, .t-table__expand-box {
   transition-property: border-color, background-color, box-shadow, color, transform;
   transition-duration: var(--motion-field);
   transition-timing-function: var(--ease-standard);
 }
-.el-form-item__error:is(.el-zoom-in-top-enter-active,.el-zoom-in-top-leave-active) {
-  interpolate-size: allow-keywords;
-  overflow: clip;
-  transition: height var(--motion-field) var(--ease-standard), padding var(--motion-field),
-    opacity var(--motion-field), transform var(--motion-field) var(--ease-standard);
-}
-.el-form-item__error:is(.el-zoom-in-top-enter-from,.el-zoom-in-top-leave-to) {
-  height: 0;
-  padding-block: 0;
-}
 @starting-style {
-  .el-alert, [role=alert], .el-tag, .el-form-item, .form-grid > label, .form-grid > [data-field] { opacity: 0; }
+  .t-alert, [role=alert], .t-form__item, .form-grid > label, .form-grid > [data-field] { opacity: 0; }
 }
-:where(.el-alert,[role=alert],.el-form-item,.form-grid > label,.form-grid > [data-field]) {
+:where(.t-alert,[role=alert],.t-form__item,.form-grid > label,.form-grid > [data-field]) {
   transition: opacity var(--motion-field) var(--ease-standard);
+}
+
+/* 保留控件各自的几何变化，输入和表格悬停只过渡颜色，不拖慢尺寸重排。 */
+.t-input, .t-textarea__inner, .t-select-input, .t-switch, .t-radio__input, .t-checkbox__input,
+.t-tag, .t-table tbody tr > td {
+  transition-property: background-color, color, border-color, box-shadow;
+  transition-duration: var(--motion-field);
+  transition-timing-function: var(--ease-standard);
+}
+.t-switch__handle, .t-checkbox__input::after, .t-radio__input::after, .t-tree__icon {
+  transition-property: transform, inset-inline-start, left, width, opacity, background-color, border-color;
+  transition-duration: var(--motion-field);
+  transition-timing-function: var(--ease-standard);
+}
+.t-drawer__content-wrapper, .t-drawer__mask, .t-message,
+.t-radio-group.t-radio-group--filled .t-radio-group__bg-block {
+  transition-duration: var(--motion-base);
+  transition-timing-function: var(--ease-standard);
 }
 
 /* 点击时的原点和最远角距离仅对这一次明暗切换有效。 */
@@ -181,7 +180,7 @@
 }
 :root[data-theme-reveal=fade]::view-transition-old(root),
 :root[data-theme-reveal=fade]::view-transition-new(root) { animation-duration: var(--motion-base); }
-:where(:root:not([data-theme-reveal])) :where(body,.workspace-main,.workspace-header,.panel,.login-page,.el-dialog) {
+:where(:root:not([data-theme-reveal])) :where(body,.workspace-main,.workspace-header,.panel,.login-screen,.t-dialog) {
   transition: background-color var(--motion-base), color var(--motion-base), border-color var(--motion-base);
 }
 
@@ -195,6 +194,7 @@
 }
 :root.motion-off details::details-content { transition-duration: 0s !important; }
 @media (prefers-reduced-motion: reduce) {
+  .t-dialog, .t-dialog__mask { animation: none !important; transition: none !important; }
   details::details-content { transition-duration: 0s !important; }
   *, *::before, *::after {
     transition-duration: 0s !important;

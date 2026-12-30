@@ -1,106 +1,150 @@
-import { defineComponent, h, inject, mergeProps, nextTick, ref, shallowRef, type Component } from 'vue'
-import { ElTable, type TableInstance } from 'element-plus'
+import {
+  defineComponent, h, inject, mergeProps, nextTick, ref, shallowRef, watch,
+  type Component, type PropType, type Slots, type SlotsType, type VNode,
+} from 'vue'
+import { Table, type PrimaryTableCol, type TdPrimaryTableProps, type TableRowData } from 'tdesign-vue-next'
+import type { Row } from '../utils/apiClient'
 import TableEmpty from './TableEmpty.vue'
-import { mainListHeight, useViewportRoom } from '../hooks/useViewportRoom'
+import { slotEntries } from './slotEntries'
+import { isMobilePageList, mainListHeight, useViewportRoom } from '../hooks/useViewportRoom'
 import { tableStripeKey } from '../hooks/workspaceState'
 import { t } from '../modules/localization/locale'
 
 /** 视口很短或表格在第二屏时，给页内滚动留出读完一条记录的空间。 */
 export function tableRoom(room: number, capacity: number, header: number, row: number) {
   const readable = header + Math.max(82, row)
-  // 超长明细（如整份授权变更）单行本就超过一屏。此时保留分页，在表体中滚动阅读。
   if (readable > capacity && room >= header + 160) return Math.floor(room)
   return Math.floor(room >= readable ? room : Math.max(readable, capacity * .56))
 }
 
-/** 窄容器将固定字段列表转成逐条阅读，矩阵和动态报表仍可完整横滚。 */
-function labelRecords(el: HTMLElement) {
-  const titles = Array.from(el.querySelectorAll<HTMLElement>('.el-table__header th'))
-    .map(th => th.classList.contains('el-table-column--selection') ? t('table.select') : th.innerText.trim())
-  for (const tr of el.querySelectorAll<HTMLTableRowElement>('.el-table__body tr')) {
-    for (const cell of Array.from(tr.cells)) {
-      const label = titles[cell.cellIndex] ?? ''
-      if (cell.dataset.label !== label) cell.dataset.label = label
+/** 业务页以 Vue 模板声明列与单元格，TDesign 负责表格渲染和选择。 */
+export const RecordColumn = defineComponent({
+  name: 'RecordColumn',
+  props: {
+    title: String, colKey: String, className: String, type: String,
+    width: [String, Number], minWidth: [String, Number], align: String, fixed: String,
+    ellipsis: Boolean, selectable: Function,
+  },
+  slots: Object as SlotsType<{ default: { row: Row; rowIndex: number }; header: {} }>,
+  render: () => null,
+})
+
+function column(node: VNode, index: number, cards: boolean): PrimaryTableCol {
+  const props = node.props!
+  const slots = node.children as Slots | null
+  const selection = props.type === 'multiple'
+  const label = selection ? t('table.select') : props.title ?? ''
+  const name = props.className ?? props['class-name']
+  const base: PrimaryTableCol = {
+    colKey: selection ? 'row-select' : props.colKey ?? props['col-key'] ?? String(node.key ?? 'column-' + index),
+    width: cards ? undefined : props.width,
+    minWidth: cards ? undefined : props.minWidth ?? props['min-width'],
+    fixed: cards ? undefined : props.fixed,
+    align: props.align,
+    className: selection ? 'selection-column' : name,
+    attrs: { 'data-label': label, ...(selection ? { 'data-select-all': t('table.selectAll') } : {}) },
+  }
+  if (selection) {
+    return {
+      ...base, type: 'multiple',
+      disabled: ({ row, rowIndex }) => props.selectable ? !props.selectable(row, rowIndex) : false,
     }
+  }
+  const ellipsis = !cards && name !== 'operation-column' && props.ellipsis !== false
+  return {
+    ...base, ellipsis, ellipsisTitle: !cards,
+    title: slots?.header ? () => slots.header!() : label,
+    cell: slots?.default ? (_, context) => h('div', { class: 'record-cell' }, slots.default!(context)) : undefined,
   }
 }
 
-const AdaptiveTable = defineComponent({
+export default defineComponent({
   name: 'AdaptiveTable',
   inheritAttrs: false,
-  setup(_, { attrs, slots, expose }) {
+  props: {
+    data: { type: Array as PropType<TableRowData[]>, required: true },
+    rowKey: { type: String, default: 'id' },
+    loading: Boolean,
+    emptyText: String,
+    maxHeight: [String, Number],
+    height: [String, Number],
+  },
+  emits: ['selection-change'],
+  setup(props, { attrs, slots, expose, emit }) {
     const stripe = inject(tableStripeKey, null)
-    const table = shallowRef<TableInstance>()
+    const table = shallowRef<InstanceType<typeof Table>>()
     const limit = ref<number>()
     const height = ref<number>()
     const cards = ref(false)
-    let width = 0
-    const schedule = useViewportRoom(() => table.value?.$el, (el, space) => {
-      // 含多组行内操作或编辑控件的宽表可提前切到卡片，矩阵始终保留横向滚动。
-      const cardBelow = Number(el.dataset.cardBelow) || 680
-      const compact = space.width > 0 && space.width < cardBelow && !el.classList.contains('matrix-table')
-      // 主表直接位于 panel，纵向堆叠的辅助表可明确保留自然高度。
-      const fill = el.parentElement?.classList.contains('panel') && !el.hasAttribute('data-auto-height')
-        ? mainListHeight(el, space.room) : undefined
-      // 卡片表头隐藏后，直接约束滚动容器，避免 Element 重复扣除表头。空间不足时保留整页滚动。
-      if (!fill && compact && space.capacity >= 240) {
-        const height = Math.floor(Math.max(space.room, Math.max(240, space.capacity * .6)))
-        el.style.setProperty('--card-room', height + 'px')
+    const keys = shallowRef<Array<string | number>>([])
+    function clearSelection() {
+      if (!keys.value.length) return
+      keys.value = []
+      emit('selection-change', [])
+    }
+    watch(() => props.data, clearSelection)
+    const root = () => table.value?.$el as HTMLElement | undefined
+    const scrollBox = () => root()?.querySelector<HTMLElement>('.t-table__content')
+    const schedule = useViewportRoom(root, (el, space) => {
+      const threshold = Number(el.dataset.cardBelow) || 680
+      const compact = space.width > 0 && space.width < threshold && !el.classList.contains('matrix-table')
+      // 嵌入监控页的多段表格跟随外层工作区滚动，不分配独立表体高度。
+      const automatic = el.hasAttribute('data-auto-height') && !el.closest('.page-dialog,.t-drawer')
+      const primary = el.parentElement?.classList.contains('panel') && !automatic
+      const pageFlow = automatic || isMobilePageList(el)
+      el.toggleAttribute('data-page-flow', pageFlow)
+      const fill = primary ? mainListHeight(el, space.room) : undefined
+      // 仅为短表保留底部分页所需空间。长表自然展开，不叠加第二条纵向滚动条。
+      el.style.minHeight = primary && pageFlow ? Math.max(0, Math.floor(space.room)) + 'px' : ''
+      // 弹窗先为筛选、分页与操作底栏留位，不能再按整页容量扩张卡片。
+      const dialogLimit = el.closest('.page-dialog') ? Math.max(112, Math.floor(space.room)) : undefined
+      if (compact && dialogLimit) {
+        el.style.setProperty('--card-room', dialogLimit + 'px')
+      } else if (!pageFlow && !fill && compact && space.capacity >= 240) {
+        const available = Math.floor(Math.max(space.room, Math.max(240, space.capacity * .6)))
+        el.style.setProperty('--card-room', available + 'px')
       } else el.style.removeProperty('--card-room')
-      // 从卡片切回宽表时，下一帧再按还原后的真实表头和行高计算。
-      const next = fill ?? (compact || cards.value ? undefined : tableRoom(
-        space.room,
-        space.capacity,
-        el.querySelector<HTMLElement>('.el-table__header-wrapper')?.offsetHeight ?? 0,
-        el.querySelector<HTMLElement>('.el-table__body tr')?.offsetHeight ?? 160,
-      ))
-      const changed = Math.abs(width - space.width) > .5 || limit.value !== next || compact !== cards.value || height.value !== fill
-      // Element 收到 undefined 不会移除之前设置的行内高度。
-      if (height.value && !fill) el.style.removeProperty('height')
+      limit.value = pageFlow || fill || compact ? undefined : dialogLimit ?? tableRoom(
+        space.room, space.capacity,
+        el.querySelector<HTMLElement>('thead')?.offsetHeight ?? 0,
+        el.querySelector<HTMLElement>('tbody tr')?.offsetHeight ?? 160,
+      )
       height.value = fill
-      width = space.width
-      limit.value = next
       cards.value = compact
       void nextTick(() => {
-        if (!el.isConnected || compact !== cards.value) return
-        if (changed) table.value?.doLayout?.()
-        const wrap = el.querySelector<HTMLElement>('.el-table__body-wrapper .el-scrollbar__wrap')
-        if (wrap) {
-          const overflow = wrap.scrollHeight > wrap.clientHeight || wrap.scrollWidth > wrap.clientWidth
-          wrap.tabIndex = overflow ? 0 : -1
-          if (overflow) wrap.setAttribute('aria-label', t('table.scroll'))
-          else wrap.removeAttribute('aria-label')
-        }
-        if (compact) labelRecords(el)
-        else {
-          // Element 的溢出提示只处理数据行，截断表头保留完整的原始名称。
-          for (const label of el.querySelectorAll<HTMLElement>('.el-table__header th .cell, .operation-column .cell button > span, .operation-column .cell a')) {
-            if (label.scrollWidth > label.clientWidth) label.title = label.textContent?.trim() ?? ''
-            else label.removeAttribute('title')
-          }
+        const wrap = scrollBox()
+        if (!wrap?.isConnected) return
+        const overflow = wrap.scrollHeight > wrap.clientHeight || wrap.scrollWidth > wrap.clientWidth
+        wrap.tabIndex = overflow ? 0 : -1
+        if (overflow) wrap.setAttribute('aria-label', t('table.scroll'))
+        else wrap.removeAttribute('aria-label')
+        for (const input of wrap.querySelectorAll<HTMLInputElement>('.selection-column input')) {
+          input.setAttribute('aria-label', t(input.closest('thead') ? 'table.selectAll' : 'table.select'))
         }
       })
     })
-    // 页面仍通过组件 ref 操作原生 Element 表格的勾选和滚动。
     expose({
-      clearSelection: () => table.value?.clearSelection?.(),
-      doLayout: schedule,
-      scrollTo: (options: ScrollToOptions) => table.value?.scrollTo?.(options),
-      setScrollTop: (value: number) => table.value?.setScrollTop?.(value),
+      clearSelection, doLayout: schedule,
+      scrollTo: (options: ScrollToOptions) => scrollBox()?.scrollTo(options),
+      setScrollTop: (value: number) => { const wrap = scrollBox(); if (wrap) wrap.scrollTop = value },
     })
-    return () => h(ElTable as Component, mergeProps({ showOverflowTooltip: !cards.value }, attrs, {
-      ref: table,
-      stripe: stripe?.value ?? false,
-      class: ['responsive-table', { 'record-list': cards.value, 'fill-list': !!height.value }],
-      height: height.value ?? attrs.height,
-      maxHeight: limit.value,
-      'data-select-all': t('table.selectAll'),
-    }), {
-      ...slots,
-      empty: slots.empty ?? (() => h(TableEmpty, { text: (attrs.emptyText ?? attrs['empty-text']) as string | undefined })),
-    })
+    return () => {
+      const columns = slotEntries(slots.default?.()).map((node, index) => column(node, index, cards.value))
+      const config: TdPrimaryTableProps = {
+        columns, cellEmptyContent: '—', data: props.data, rowKey: props.rowKey, hover: true, stripe: stripe?.value ?? false,
+        loading: props.loading, height: height.value ?? props.height, maxHeight: props.maxHeight ?? limit.value,
+        selectedRowKeys: keys.value,
+        onSelectChange: (selected, { selectedRowData }) => {
+          keys.value = selected
+          emit('selection-change', selectedRowData)
+        },
+      }
+      return h(Table as Component, mergeProps(attrs, { ...config }, {
+        ref: table,
+        class: ['responsive-table', { 'record-list': cards.value, 'fill-list': !!height.value }],
+      }), {
+        empty: slots.empty ?? (() => h(TableEmpty, { text: props.emptyText })),
+      })
+    }
   },
 })
-
-// 沿用 Element 的行、字段及选择事件泛型，保留各业务页面已有的类型检查。
-export default AdaptiveTable as unknown as typeof ElTable

@@ -1,5 +1,6 @@
 using LuXiu.Core;
 using Microsoft.Extensions.DependencyInjection;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
@@ -10,16 +11,41 @@ public partial class ApiTests
     {
         public Task<bool> TestAsync(ProviderConfig config, string secret, CancellationToken ct) => Task.FromResult(secret == key);
         public Task<ExternalProfile?> AuthenticateAsync(ProviderConfig config, string secret, string account, string password, CancellationToken ct)
-            => Task.FromResult<ExternalProfile?>(secret == key && password == key ? new("guid-" + account, account, account) : null);
+            => Task.FromResult<ExternalProfile?>(secret == key && password == key ? new("guid-" + account, account, "guid-" + account) : null);
     }
 
-    private sealed class StubOAuth : IOAuthProviderClient
-    {
-        public string Authorize(string type, ProviderConfig config, string state, string verifier) =>
-            new OAuthProviderClient().Authorize(type, config, state, verifier);
+    private const string ExternalSubject = "8172394506135294042";
 
-        public Task<ExternalProfile> ExchangeAsync(string type, ProviderConfig config, string secret, string code, string verifier, CancellationToken ct)
-            => Task.FromResult(new ExternalProfile("sub-" + code, code, code));
+    private sealed class OAuthEndpoints(object profile) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = request.RequestUri!.AbsolutePath switch
+                {
+                    "/token" => JsonContent.Create(new { access_token = "test" }),
+                    "/user" => JsonContent.Create(profile),
+                    _ => throw new InvalidOperationException()
+                }
+            });
+    }
+
+    [Theory]
+    [InlineData(null, null, "")]
+    [InlineData("", "  ", "")]
+    [InlineData(ExternalSubject, null, "")]
+    [InlineData(null, ExternalSubject, "")]
+    [InlineData("  ", "小林", "小林")]
+    [InlineData(ExternalSubject, "小林", "小林")]
+    [InlineData(" 林青 ", "小林", "林青")]
+    public async Task OAuthNamesOnlyUseNonEmptyNameOrNickname(string? name, string? nick, string expected)
+    {
+        using var http = new HttpClient(new OAuthEndpoints(new { sub = ExternalSubject, name, nick }));
+        var config = new ProviderConfig { TokenUrl = "https://id.example.org/token", UserInfoUrl = "https://id.example.org/user" };
+        var profile = await new OAuthProviderClient(http).ExchangeAsync("OIDC", config, "test", "code", "verifier", default);
+        Assert.Equal(ExternalSubject, profile.ExternalId);
+        Assert.Empty(profile.Account);
+        Assert.Equal(expected, profile.Name);
     }
 
     [Fact]
@@ -63,7 +89,10 @@ public partial class ApiTests
         var member = new ApiTests(isolated);
         member.Token(await member.Call("auth/login", new { account = "bound", password = isolated.Password, tenantId = Id(tenant) }));
         await member.Call("auth-providers", status: 403);
-        await member.Call("account/bindings/ldap", login, 201);
+        var directoryBinding = await member.Call("account/bindings/ldap", login, 201);
+        Assert.Equal("", directoryBinding["externalName"]!.ToString());
+        Assert.Equal(login.Account, directoryBinding["externalAccount"]!.ToString());
+        Assert.Equal("", store.Get<UserIdentity>(long.Parse(Id(directoryBinding))).ExternalName);
         var signed = await p.Call("auth/ldap", login);
         Assert.Equal("bound", signed["user"]!["account"]!.ToString());
         Assert.NotNull(signed["refreshToken"]);
@@ -93,7 +122,8 @@ public partial class ApiTests
     [Fact]
     public async Task ExternalAuthOAuthReplayAndBinding()
     {
-        using var isolated = new Host { TestServices = s => s.AddSingleton<IOAuthProviderClient>(new StubOAuth()) };
+        using var isolated = new Host { TestServices = s => s.AddHttpClient<IOAuthProviderClient, OAuthProviderClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new OAuthEndpoints(new { sub = ExternalSubject })) };
         var p = new ApiTests(isolated);
         var tenant = await p.NewOwner();
         var tenantCode = tenant["code"]!.ToString();
@@ -122,7 +152,27 @@ public partial class ApiTests
         await p.Call(action, stolen, 400);
         var linked = await p.Call(action, await Callback("ownerlink", true));
         Assert.True(linked["bound"]!.GetValue<bool>());
-        var binding = Id((await p.Call("account/bindings"))[0]!);
+        Assert.Equal("", linked["binding"]!["externalName"]!.ToString());
+        Assert.Equal("", linked["binding"]!["externalAccount"]!.ToString());
+        var item = Assert.Single((await p.Call("account/bindings")).AsArray())!;
+        Assert.Equal("", item["externalName"]!.ToString());
+        Assert.Equal(ExternalSubject, item["externalId"]!.ToString());
+        var binding = Id(item);
+        using (var scope = isolated.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Database>();
+            var store = db.For(db.Main.Get<Tenant>(long.Parse(Id(tenant))));
+            var bindingId = long.Parse(binding);
+            Assert.Equal("", store.Get<UserIdentity>(bindingId).ExternalName);
+            Assert.Equal(1, store.Db.Updateable<UserIdentity>().SetColumns(x => x.ExternalName == ExternalSubject)
+                .Where(x => x.Id == bindingId && x.TenantId == store.Owner).ExecuteCommand());
+            var existing = Assert.Single((await p.Call("account/bindings")).AsArray())!;
+            Assert.Equal("", existing["externalName"]!.ToString());
+            Assert.Equal(ExternalSubject, existing["externalId"]!.ToString());
+            Assert.Equal(1, store.Db.Updateable<UserIdentity>().SetColumns(x => x.ExternalName == "林青")
+                .Where(x => x.Id == bindingId && x.TenantId == store.Owner).ExecuteCommand());
+            Assert.Equal("林青", Assert.Single((await p.Call("account/bindings")).AsArray())!["externalName"]!.ToString());
+        }
         var ownerLogin = await p.Call(action, await Callback("ownerlink"));
         Assert.Equal("owner", ownerLogin["user"]!["account"]!.ToString());
         p.Token(ownerLogin);

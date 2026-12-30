@@ -1,12 +1,12 @@
 <script setup lang="ts">
+import { Button as TButton, Tag as TTag } from 'tdesign-vue-next'
 import { clientLabels, clientWidths } from '../operations/logPresentation'
 import ClientValue from '../operations/ClientValue.vue'
-import { Close, Refresh, Search } from '@element-plus/icons-vue'
+import { CloseIcon as Close, RefreshIcon as Refresh, SearchIcon as Search } from 'tdesign-icons-vue-next'
 import TableActionIcon from '../../components/TableActionIcon.vue'
 import { onMounted, ref } from 'vue'
-import { ElButton, ElTableColumn, ElTag } from 'element-plus'
 import { PageDialog } from '../../components/PageOverlays'
-import AdaptiveTable from '../../components/AdaptiveTable'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import { useLocalPagination } from '../../hooks/useLocalPagination'
 import ClearableInput from '../../components/ClearableInput.vue'
 import ListPagination from '../../components/ListPagination.vue'
@@ -25,7 +25,7 @@ const session = useSessionStore()
 const keyword = ref(props.keyword ?? '')
 const { busy,perform } = useRecordAction()
 const { rows, total, page, size, error, loading, load, retry, changeSize } = usePaginatedQuery<OnlineUser>(
-  null, () => '/users/sessions', () => ({ keyword:keyword.value,orgId:props.orgId }),undefined,
+  () => '/users/sessions', () => ({ keyword:keyword.value,orgId:props.orgId }),undefined,
   props.employee ? {readTree:()=>request<OnlineUser[]>('/users/'+props.employee!.id+'/sessions')} : undefined)
 const canEnd = (item:OnlineUser) => item.sid && !item.isCurrent && (props.employee?.id ?? item.userId) !== session.current?.userId
 function end(item:OnlineUser) {
@@ -41,34 +41,34 @@ onMounted(()=>load())
 const { visible, pagination } = useLocalPagination(() => rows.value)
 </script>
 <template>
-  <PageDialog :model-value="true" append-to-body :title="employee ? t('accounts.sessionsFor',{name:employee.account}) : t('accounts.sessions')"
+  <PageDialog :model-value="true" :title="employee ? t('accounts.sessionsFor',{name:employee.account}) : t('accounts.sessions')"
     width="min(760px,94vw)" :before-close="done => !busy && done()" @close="emit('close')">
-    <form class="inline-actions" @submit.prevent="load(1)">
+    <form class="toolbar" @submit.prevent="load(1)">
       <ClearableInput v-if="!employee" v-model="keyword" :placeholder="t('space.search')" :aria-label="t('space.search')" />
-      <el-button :icon="employee ? Refresh : Search" native-type="submit" :loading="loading" :disabled="busy">{{ t(employee ? 'common.refresh' : 'common.search') }}</el-button>
+      <t-button theme="default" variant="outline" type="submit" :loading="loading" :disabled="busy"><template #icon><component :is="employee ? Refresh : Search" /></template>{{ t(employee ? 'common.refresh' : 'common.search') }}</t-button>
     </form>
     <ListQueryError :error="error" retryable @retry="retry" />
     <AdaptiveTable :data="employee ? visible : rows" row-key="sid" data-card-below="700">
-      <el-table-column prop="account" :label="t('identity.login.username')" min-width="166">
+      <RecordColumn col-key="account" :title="t('identity.login.username')" min-width="166">
         <template #default="{row}">
           <div class="session-account">
             <span>{{ row.account }}</span>
-            <el-tag v-if="row.isCurrent === true" size="small">{{ t('operations.onlineUsers.current') }}</el-tag>
+            <t-tag v-if="row.isCurrent === true" size="small">{{ t('operations.onlineUsers.current') }}</t-tag>
           </div>
         </template>
-      </el-table-column>
-      <el-table-column :label="t('operations.onlineUsers.issuedAt')"><template #default="{row}">{{ dateTime(row.loginAt) }}</template></el-table-column>
-      <el-table-column :label="t('space.expireTime')"><template #default="{row}">{{ dateTime(row.expiresAt) }}</template></el-table-column>
-      <el-table-column v-for="(label, field) in clientLabels" :key="field" :label="t(label)" :min-width="clientWidths[field]" show-overflow-tooltip>
+      </RecordColumn>
+      <RecordColumn :title="t('operations.onlineUsers.issuedAt')"><template #default="{row}">{{ dateTime(row.loginAt) }}</template></RecordColumn>
+      <RecordColumn :title="t('space.expireTime')"><template #default="{row}">{{ dateTime(row.expiresAt) }}</template></RecordColumn>
+      <RecordColumn v-for="(label, field) in clientLabels" :key="field" :title="t(label)" :min-width="clientWidths[field]" ellipsis>
         <template #default="{row}"><ClientValue :client="row" :field="field" /></template>
-      </el-table-column>
-      <el-table-column width="78" fixed="right" class-name="operation-column" :show-overflow-tooltip="false" :label="t('common.actions')"><template #default="{row}">
+      </RecordColumn>
+      <RecordColumn width="78" fixed="right" class-name="operation-column" :ellipsis="false" :title="t('common.actions')"><template #default="{row}">
         <TableActionIcon action="end" :label="t('operations.onlineUsers.end')" v-if="canEnd(row)" :disabled="busy || loading" @click="end(row)" />
-      </template></el-table-column>
+      </template></RecordColumn>
     </AdaptiveTable>
     <ListPagination v-if="employee" jumper v-bind="pagination" />
     <ListPagination v-else :total="total" :page="page" :size="size" @change="load" @size="changeSize" />
-    <template #footer><el-button :icon="Close" :disabled="busy" @click="emit('close')">{{ t('common.close') }}</el-button></template>
+    <template #footer><t-button theme="default" variant="outline" :disabled="busy" @click="emit('close')"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
   </PageDialog>
 </template>
 <style scoped>

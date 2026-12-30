@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { Button as TButton, Tag as TTag } from 'tdesign-vue-next'
 import { computed, defineAsyncComponent, ref } from 'vue'
-import { ElButton, ElTag } from 'element-plus'
-import { Plus, Upload } from '@element-plus/icons-vue'
+import { AddIcon as Plus, UploadIcon as Upload } from 'tdesign-icons-vue-next'
 import PagedRecords from '../../components/PagedRecords.vue'
 import RowStatusSwitch from '../../components/RowStatusSwitch.vue'
 import SysDict from '../../components/SysDict.vue'
@@ -55,8 +55,8 @@ function remove(row:Row) {
   <PagedRecords ref="list" title="menu.oa.definitions" :path="path" :labels="labels"
     :actions-width="128" :widths="{name:175,code:128,category:100,publishedVersion:116}">
     <template #header>
-      <el-button type="primary" v-if="manage" :icon="Plus" :disabled="busy" @click="editor={}">{{ t('oa.new') }}</el-button>
-      <el-button v-if="manage" :icon="Upload" :disabled="busy" @click="transfer={}">{{ t('oa.import') }}</el-button>
+      <t-button theme="primary" v-if="manage" :disabled="busy" @click="editor={}"><template #icon><Plus /></template>{{ t('oa.new') }}</t-button>
+      <t-button theme="default" variant="outline" v-if="manage" :disabled="busy" @click="transfer={}"><template #icon><Upload /></template>{{ t('oa.import') }}</t-button>
     </template>
     <template #filters="{filters}">
       <SysDict mode="select" code="oa_process_category" v-model="filters.category" clearable
@@ -66,7 +66,7 @@ function remove(row:Row) {
     </template>
     <template #category="{row}"><SysDict code="oa_process_category" :model-value="row.category" /></template>
     <template #publishedVersion="{row}">
-      <el-tag :type="row.publishedVersion ? 'success' : 'info'">{{ row.publishedVersion || t('oa.unpublished') }}</el-tag>
+      <t-tag :theme="row.publishedVersion ? 'success' : 'default'">{{ row.publishedVersion || t('oa.unpublished') }}</t-tag>
     </template>
     <template #status="{row}">
       <RowStatusSwitch :value="row.status" :name="row.name" :writable="manage" :disabled="busy"

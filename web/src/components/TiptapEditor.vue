@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
-import { ElButton, ElMessageBox } from 'element-plus'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { Button as TButton, Input as TInput } from 'tdesign-vue-next'
+import { CloseIcon, LinkIcon } from 'tdesign-icons-vue-next'
+import { PageDialog } from './PageOverlays'
+import { vNativeField } from './nativeField'
 import { EditorContent, useEditor, type Editor } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import Underline from '@tiptap/extension-underline'
@@ -58,22 +61,29 @@ watch(content, value => {
   lastOutput = undefined
 })
 
-async function addLink(current: Editor) {
+const linkUrl = ref('')
+const invalidLink = ref(false)
+const applyLink = shallowRef<(href: string) => void>()
+function addLink(current: Editor) {
   const previous = current.getAttributes('link').href
   const selection = current.state.selection
-  try {
-    const result = await ElMessageBox.prompt(t('notice.enterUrl'), t('notice.addLink'), {
-      inputValue: previous, inputValidator: input => validLink(input?.trim() ?? '') || t('notice.urlHint'),
-    })
-    const href = result.value.trim()
-    if (current.isDestroyed || props.disabled || !validLink(href) || selection.$from.doc !== current.state.doc) return
+  invalidLink.value = false
+  linkUrl.value = previous ?? ''
+  applyLink.value = href => {
+    if (current.isDestroyed || props.disabled || selection.$from.doc !== current.state.doc) return
     const chain = current.chain().focus().setTextSelection({ from: selection.from, to: selection.to })
     if (selection.empty && !previous) {
       chain.insertContent({ type: 'text', text: href, marks: [{ type: 'link', attrs: { href } }] }).run()
     } else {
       chain.extendMarkRange('link').setLink({ href }).run()
     }
-  } catch { /* prompt dismissed */ }
+  }
+}
+function insertLink() {
+  const href = linkUrl.value.trim()
+  if (!validLink(href)) { invalidLink.value = true; return }
+  applyLink.value?.(href)
+  applyLink.value = undefined
 }
 
 const tools = computed(() => {
@@ -110,15 +120,31 @@ const tools = computed(() => {
 </script>
 
 <template>
-  <div class="full-line copy-editor" :class="{ 'is-disabled': disabled }">
+  <div class="full-line copy-editor" :class="{ 't-is-disabled': disabled }">
     <div class="editor-toolbar" role="group" :aria-label="t('notice.format')">
-      <el-button v-for="tool in tools" :key="tool.id" text
+      <t-button theme="default" variant="text" v-for="tool in tools" :key="tool.id"
         :data-command="tool.id" :disabled="tool.disabled" :aria-pressed="tool.active"
         @mousedown.prevent @click="tool.run()">
         <OfflineIcon :name="'ri:' + tool.icon" aria-hidden="true" />{{ tool.label }}
-      </el-button>
+      </t-button>
     </div>
     <EditorContent :editor="editor" />
+    <PageDialog v-if="applyLink" :model-value="true" :title="t('notice.addLink')" width="440px" @close="applyLink = undefined">
+      <label class="grid gap-2">
+        {{ t('notice.enterUrl') }}
+        <t-input v-native-field v-model="linkUrl" type="url" :aria-label="t('notice.enterUrl')"
+          :status="invalidLink ? 'error' : undefined" autofocus @enter="insertLink" />
+        <small v-if="invalidLink" class="field-error" role="alert">{{ t('notice.urlHint') }}</small>
+      </label>
+      <template #footer>
+        <t-button theme="default" variant="outline" @click="applyLink = undefined">
+          <template #icon><CloseIcon /></template>{{ t('common.cancel') }}
+        </t-button>
+        <t-button theme="primary" :disabled="disabled" @click="insertLink">
+          <template #icon><LinkIcon /></template>{{ t('form.confirm') }}
+        </t-button>
+      </template>
+    </PageDialog>
   </div>
 </template>
 
@@ -126,16 +152,17 @@ const tools = computed(() => {
 .copy-editor { min-width: 0; }
 .copy-editor:focus-within { border-color: var(--accent); }
 .copy-editor .editor-toolbar { gap: 4px; padding: 8px; }
-.editor-toolbar .el-button { margin: 0; min-height: calc(30px + 2 * var(--density-step)); padding: 4px 6px; color: var(--text); }
-.editor-toolbar .el-button[aria-pressed=true] { background: var(--tint); color: var(--accent); }
-.editor-toolbar .el-button.is-disabled { color: var(--el-text-color-disabled); }
-.editor-toolbar :deep(.el-button > span) { gap: 4px; }
+.editor-toolbar .t-button { margin: 0; min-height: var(--td-comp-size-m); padding: 4px 8px; color: var(--text); }
+.editor-toolbar .t-button[aria-pressed=true] { background: var(--tint); color: var(--accent); }
+.editor-toolbar .t-button.t-is-disabled { color: var(--td-text-color-disabled); }
+.editor-toolbar :deep(.t-button > span) { gap: 4px; }
 .editor-toolbar :deep(svg) { width: 16px; height: 16px; }
 .copy-editor :deep(.editor-content) { border-radius: 0; max-height: 48dvh; overflow-y: auto; }
+.page-dialog .copy-editor :deep(.editor-content) { max-height: none; overflow-y: visible; }
 .copy-editor :deep(.editor-content pre) { white-space: pre-wrap; }
 .copy-editor :deep(.editor-content a) { color: var(--accent); text-decoration: underline; }
 .copy-editor :deep(.is-editor-empty:first-child::before) {
   content: attr(data-placeholder); color: var(--muted); float: left; height: 0; pointer-events: none;
 }
-.is-disabled :deep(.editor-content) { background: var(--sub); color: var(--muted); }
+.t-is-disabled :deep(.editor-content) { background: var(--sub); color: var(--muted); }
 </style>

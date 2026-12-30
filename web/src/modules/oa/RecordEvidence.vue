@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import { Button as TButton, Image as TImage, ImageViewer as TImageViewer, MessagePlugin } from 'tdesign-vue-next'
 import { shallowRef, ref } from 'vue'
 import { useObjectUrl } from '@vueuse/core'
-import { ElButton, ElImage, ElMessage } from 'element-plus'
-import { Download, View } from '@element-plus/icons-vue'
+import { DownloadIcon as Download, BrowseIcon as View } from 'tdesign-icons-vue-next'
 import type { OaRecord } from '../../types/v1.generated'
 import { displayError, request, saveBlob } from '../../utils/apiClient'
 import { t } from '../localization/messages'
@@ -21,21 +21,23 @@ async function get(id:string,signature=false) {
     })
     if (signature) image.value=file
     else saveBlob(file,filename)
-  } catch(e) { ElMessage.error(displayError(e as Error)) }
+  } catch(e) { MessagePlugin.error(displayError(e as Error)) }
   finally { busy.value='' }
 }
 </script>
 <template>
-  <div class="evidence">
-    <el-button v-for="(id,i) in record.attachmentIds" :key="id" :icon="Download" link type="primary"
-      :loading="busy===id" :disabled="!!busy" @click="get(id)">{{ t('notice.attachments') }} {{ i+1 }}</el-button>
-    <el-button v-if="record.signatureFileId && !src" :icon="View" link type="primary" :loading="busy===record.signatureFileId"
-      :disabled="!!busy" @click="get(record.signatureFileId,true)">{{ t('oa.signature') }}</el-button>
-    <el-image v-if="src" :src="src" :alt="t('oa.signature')" fit="contain" :preview-src-list="[src]" preview-teleported />
+  <div class="mt-2 flex min-w-0 flex-wrap items-center gap-2">
+    <t-button theme="primary" variant="text" v-for="(id,i) in record.attachmentIds" :key="id"
+      :loading="busy===id" :disabled="!!busy" @click="get(id)"><template #icon><Download /></template>{{ t('notice.attachments') }} {{ i+1 }}</t-button>
+    <t-button theme="primary" variant="text" v-if="record.signatureFileId && !src" :loading="busy===record.signatureFileId"
+      :disabled="!!busy" @click="get(record.signatureFileId,true)"><template #icon><View /></template>{{ t('oa.signature') }}</t-button>
+    <template v-if="src">
+      <t-image :src="src" :alt="t('oa.signature')" fit="contain" class="h-16 w-36 max-w-full rounded-md bg-white" />
+      <t-image-viewer :images="[src]" :title="t('oa.signature')">
+        <template #trigger="{open}">
+          <t-button theme="primary" variant="text" @click="open()"><template #icon><View /></template>{{ t('oa.signature') }}</t-button>
+        </template>
+      </t-image-viewer>
+    </template>
   </div>
 </template>
-<style scoped>
-.evidence { display:flex; gap:6px 10px; flex-wrap:wrap; align-items:center; margin-top:6px }
-.evidence .el-button { margin:0 }
-.evidence .el-image { width:142px; max-width:100%; height:58px; background:#fff; border-radius:6px }
-</style>

@@ -6,7 +6,8 @@ internal static class ReportFields
     {
         ["organization"] = ("组织与账号", "Organization and accounts"),
         ["notices"] = ("公告与阅读", "Notices and readership"),
-        ["files"] = ("文件与存储", "Files and storage")
+        ["files"] = ("文件与存储", "Files and storage"),
+        [ReportDatasetSeed.Staff] = ("组织人员汇总", "Organization staffing summary")
     };
 
     internal static string Source(ReportDataset d) => d.BuiltIn ? d.Code : d.SourceType.ToLowerInvariant();
@@ -32,6 +33,39 @@ internal static class ReportFields
         _ => throw new Fault(ErrorCodes.DatasetSourceUnsupported)
     };
 
+    internal static IEnumerable<string> FilterKeys(string source)
+    {
+        yield return "keyword";
+        foreach (var key in Keys(source)) yield return key;
+        if (source == ReportDatasetSeed.Staff) yield return "status";
+    }
+
+    internal static string? FilterDictionary(string source, string key) => key switch
+    {
+        "state" => "file_state",
+        "status" when source is "notices" or "notice" => "notice_status",
+        "status" => "common_status",
+        "employeeStatus" => "employee_status",
+        "noticeType" => "notice_type",
+        "priority" => "notice_priority",
+        _ => null
+    };
+
+    internal static ReportFilter[] Filters(string source, bool english, Dictionary<string, DictItem[]> catalog) =>
+        FilterKeys(source).Select(key =>
+        {
+            var code = FilterDictionary(source, key);
+            var options = code == null ? null : catalog.GetValueOrDefault(code, [])
+                .Select(item => new ReportFilterOption(code == "common_status" ? AccountStatus(item.Value) : item.Value, item.Label))
+                .ToArray();
+            return new ReportFilter(key, Describe(key, english).Label, options);
+        }).ToArray();
+
+    internal static string AccountStatus(string value) => value switch
+    {
+        "1" => "ENABLED", "2" => "DISABLED", _ => value
+    };
+
     internal static string[] Metrics(string source) => source switch
     {
         "notices" => ["count", "readCount", "recipientCount", "readRate"],
@@ -47,8 +81,9 @@ internal static class ReportFields
     {
         var label = key switch
         {
+            "keyword" => ("关键词", "Keyword"),
             "id" => ("ID", "ID"), "account" => ("账号", "Account"), "realName" => ("姓名", "Full name"),
-            "department" => ("所属组织", "Organization"), "orgId" => ("组织 ID", "Organization ID"),
+            "department" => ("组织名称（文本）", "Organization name (text)"), "orgId" => ("所属组织", "Organization"),
             "orgCode" => ("组织编码", "Organization code"), "orgName" => ("组织名称", "Organization name"),
             "role" => ("角色", "Role"), "status" => ("状态", "Status"), "employeeStatus" => ("在职状态", "Employment"),
             "noticeType" => ("公告类型", "Notice type"), "title" => ("标题", "Title"), "content" => ("正文", "Body"),

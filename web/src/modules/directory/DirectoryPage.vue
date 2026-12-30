@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { Button as TButton, DatePicker as TDatePicker, Option as TOption, MessagePlugin } from 'tdesign-vue-next'
+import { confirmAction } from '../../components/confirmAction'
+import { vNativeField } from '../../components/nativeField'
+import FilterToolbar from '../../components/FilterToolbar.vue'
 import AccountAvatar from '../../components/AccountAvatar.vue'
 import RowStatusSwitch from '../../components/RowStatusSwitch.vue'
 import RowDefaultRadio from '../../components/RowDefaultRadio.vue'
@@ -17,20 +21,18 @@ import FeatureGrants from './FeatureGrants.vue'
 import MenuTypeBadge from './MenuTypeBadge.vue'
 import RecordDetails from './RecordDetails.vue'
 import { routeLocationKey } from 'vue-router'
-import { buckets, isBucket } from '../collaboration/model'
+import { isBucket } from '../collaboration/model'
 import { useActivity } from '../collaboration/activity'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
-import { ElMessage, ElOption } from 'element-plus'
-import { ElButton, ElCollapseTransition, ElLoadingDirective as vLoading, ElMessageBox, ElDatePicker, ElTableColumn } from 'element-plus'
-import { Check, Close, Lock, Monitor, Plus, RefreshRight, Search, Switch, Upload } from '@element-plus/icons-vue'
-import { PageDialog as ElDialog } from '../../components/PageOverlays'
+import { CheckIcon as Check, CloseIcon as Close, LockOnIcon as Lock, DesktopIcon as Monitor, AddIcon as Plus, RefreshIcon as RefreshRight, SearchIcon as Search, SwapIcon as Switch, UploadIcon as Upload } from 'tdesign-icons-vue-next'
+import { PageDialog } from '../../components/PageOverlays'
 import ListPagination from '../../components/ListPagination.vue'
 import ListQueryError from '../../components/ListQueryError.vue'
 import TableRightToolbar from '../../components/TableRightToolbar.vue'
 import RowActions from '../../components/RowActions'
 import { expandRows } from './useMenuRows'
 import TreeTitle from './TreeTitle.vue'
-import AdaptiveTable from '../../components/AdaptiveTable'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import FacetNavigation from '../../components/FacetNavigation.vue'
 import TreeExpansionActions from '../../components/TreeExpansionActions.vue'
 import { branchKeys, filterBranches, toggleBranch, useTreeExpansion, type FacetNode } from '../../components/facetTree'
@@ -44,7 +46,7 @@ import { usePageGuard, pageStateKey } from '../../hooks/workspaceState'
 import { collectPaginatedItems, request, type Row } from '../../utils/apiClient'
 import { dateTime } from '../../utils/displayFormatters'
 import { useSessionStore } from '../identity/stores/sessionStore'
-import { t } from '../localization/messages'
+import { dictionaryChoices, t } from '../localization/messages'
 import RecordEditor from './RecordEditor.vue'
 import ChangeRecord from './ChangeRecord.vue'
 import { employeeAvatar, flatten, builtin, dictionaries, isEnumDictionary, labelKey, menuHierarchy, payload, platformTenant, resources, writable, type Resource } from './resources'
@@ -78,9 +80,11 @@ function columnLabel(key: string) {
   if (key === 'posNames') return t('table.positions')
   return secondary[key] ? t(labelKey(key)) + ' / ' + t(labelKey(secondary[key])) : t(labelKey(key))
 }
-const tools = useTableTools(null, path, Object.fromEntries(cols.slice(1).map(key => [key, labelKey(key)])))
+const tools = useTableTools(path, Object.fromEntries(cols.slice(1).map(key => [key, labelKey(key)])))
 const compactLabels = localeState.code.startsWith('zh')
 const fixedWidths: Record<string, number> = {
+  ...(resource === 'orgs' && { name: 360 }),
+  ...(resource === 'users' && { orgName: 212 }),
   updatedAt: resource === 'users' ? 154 : 158, expireTime: 158,
   status: compactLabels ? 74 : 104, gender: compactLabels ? 70 : 104,
   employeeStatus: compactLabels ? 88 : 128, scope: compactLabels ? 74 : 108,
@@ -88,8 +92,8 @@ const fixedWidths: Record<string, number> = {
   sortNo: 60, orderNo: 60, isDefault: compactLabels ? 68 : 86, menuIds: 114,
 }
 const flexibleWidths: Record<string, number> = {
-  name: resource === 'orgs' ? 198 : 135, title: 208, code: resource === 'menus' ? 150 : 110, email: 112, phone: 100, orgType: 74, leaderName: 112,
-  realName: 142, jobNum: compactLabels ? 100 : 120, orgName: compactLabels ? 138 : 210, posNames: 100, permissionCode: 210, routePath: 150,
+  name: 136, title: 208, code: resource === 'menus' ? 150 : 110, email: 112, phone: 100, orgType: 74, leaderName: 112,
+  realName: 142, jobNum: compactLabels ? 100 : 120, posNames: 100, permissionCode: 210, routePath: 150,
 }
 const columns = computed(() => [cols[0], ...tools.visibleIds])
 const statusCode = resource === 'tenants' ? 'tenant_status' : 'common_status'
@@ -113,7 +117,7 @@ async function readTree(signal: AbortSignal) {
 }
 const applied = ref<Row>({ ...filters })
 const { rows, total, page, size, load, changeSize, error, retry, retryable, loading, emptyText } =
-  usePaginatedQuery(null, () => path, () => ({ ...applied.value, dictTypeId: props.dictionary?.id }), savedSearch,
+  usePaginatedQuery(() => path, () => ({ ...applied.value, dictTypeId: props.dictionary?.id }), savedSearch,
     tree ? { readTree } : undefined)
 const treeSearch = computed(() => applied.value.keyword?.trim().toLowerCase() || '')
 const treeQuery = computed(() => [treeSearch.value, applied.value.status, applied.value.orgType].filter(Boolean).join('|'))
@@ -133,7 +137,7 @@ function search() {
 const departments = ref<FacetNode[]>([])
 const userOptions = ref<Record<string,Row[]>>({})
 const renewal = ref<Row>()
-const expiry = ref('')
+const expiry = ref<string | Date>()
 const editor = ref<{ target?: Row; parentId?: string }>()
 const history = ref<Row>()
 const grantTenant = ref<Row>()
@@ -160,7 +164,7 @@ async function renew() {
   finally { pending.value = false }
 }
 const title = computed(() => props.dictionary ? props.dictionary.name + ' · ' + props.dictionary.code : t(config.title))
-const label = (row: Row) => row.name || row.realName || row.label || row.title
+const label = (row: Row) => row.name?.trim() || row.realName?.trim() || row.label?.trim() || row.title?.trim() || '—'
 const isRoot = (row: Row) => resource === 'orgs' && (!row.parentId || row.parentId === '0')
 const protectedRow = (row: Row) => isRoot(row) || (resource === 'tenants' && platformTenant(row)) ||
   (resource === 'users' && (session.current?.userId === row.id || row.accountType !== 777)) || (resource === 'menus' && builtin(row))
@@ -240,8 +244,8 @@ async function act(row: Row, action: 'resetAdmin' | 'sync' | 'delete' | 'status'
     const hint = resource === 'positions' ? 'wave.positionHint' : resource === 'dict-items' ? 'wave.referenced' : ''
     const message = action === 'default' ? t('storage.setDefault') + ' · ' + label(row)
       : t(prompt, { name: label(row), action: t(row.status === 1 ? 'common.disable' : 'common.enable') })
-    await ElMessageBox.confirm(removing && hint ? t(hint) + ' ' + message : message,
-      t('form.confirm'), { confirmButtonText: t('form.confirm'), cancelButtonText: t('common.cancel'), type: 'warning' })
+    await confirmAction(removing && hint ? t(hint) + ' ' + message : message,
+      t('form.confirm'), t('form.confirm'))
     if (session.epoch !== epoch) return
     const url = path + '/' + row.id
     if (action === 'resetAdmin') {
@@ -250,7 +254,7 @@ async function act(row: Row, action: 'resetAdmin' | 'sync' | 'delete' | 'status'
     }
     if (action === 'sync' && session.allowed('platform.tenants.manage')) {
       const result = await request(url + '/sync', {method:'POST',body:{version:row.version}})
-      ElMessage.success(t('wave.synced',{count:result.updatedCount}))
+      MessagePlugin.success(t('wave.synced',{count:result.updatedCount}))
     }
     if (action === 'unlock') await request(url + '/unlock', { method:'POST' })
     if (action === 'delete') await request(url, { method: 'DELETE' })
@@ -261,7 +265,7 @@ async function act(row: Row, action: 'resetAdmin' | 'sync' | 'delete' | 'status'
         await setDictionaryDefault(session, row, props.dictionary)
       }
       if (session.epoch !== epoch) return
-      ElMessage.success(t('common.saved'))
+      MessagePlugin.success(t('common.saved'))
     }
     if (action === 'reset') {
       const result = await request(url + '/reset-password', { method: 'POST', body: {} })
@@ -292,13 +296,13 @@ onMounted(async () => {
   <header class="page-heading" :class="{'accounts-heading':resource==='users'}">
     <h1>{{ title }}<span v-if="isEnumDictionary(dictionary)" class="token enum-badge">{{ t('dictionary.enumReadOnly') }}</span></h1>
     <div class="heading-actions">
-      <el-button v-if="canWrite()" type="primary" :icon="Plus" :disabled="pending" @click="editor = {}">
+      <t-button theme="primary" v-if="canWrite()" :disabled="pending" @click="editor = {}"><template #icon><Plus /></template>
         {{ t(dictionary ? 'dictionary.addItem' : 'common.add') }}
-      </el-button>
-      <el-button :icon="Lock" v-if="userAction('unlock')" @click="locksOpen=true">{{ t('wave.lockHistory') }}</el-button>
-      <el-button :icon="Monitor" v-if="canListSessions" @click="sessionsOpen = true">{{ t('accounts.sessions') }}</el-button>
-      <el-button :icon="Switch" v-if="resource === 'users' && canWrite()" :disabled="!selected.length || loading" @click="beginMove()">{{ t('wave.transfer') }}</el-button>
-      <el-button :icon="Upload" v-if="canWrite() && (resource === 'users' || resource === 'orgs')" @click="importing = true">{{ t('settings.import') }}</el-button>
+      </t-button>
+      <t-button theme="default" variant="outline" v-if="userAction('unlock')" @click="locksOpen=true"><template #icon><Lock /></template>{{ t('wave.lockHistory') }}</t-button>
+      <t-button theme="default" variant="outline" v-if="canListSessions" @click="sessionsOpen = true"><template #icon><Monitor /></template>{{ t('accounts.sessions') }}</t-button>
+      <t-button theme="default" variant="outline" v-if="resource === 'users' && canWrite()" :disabled="!selected.length || loading" @click="beginMove()"><template #icon><Switch /></template>{{ t('wave.transfer') }}</t-button>
+      <t-button theme="default" variant="outline" v-if="canWrite() && (resource === 'users' || resource === 'orgs')" @click="importing = true"><template #icon><Upload /></template>{{ t('settings.import') }}</t-button>
       <RecordExport v-if="exportable" :path="'/exports/' + resource" :name="resource" :filters="dictionary ? {...applied,dictTypeId:dictionary.id} : applied" :disabled="loading" />
       <TreeExpansionActions v-if="tree" v-model="active" :branches="branches" :disabled="loading" />
       <TableRightToolbar :tools="tools" :loading="loading" @refresh="load()" />
@@ -308,44 +312,45 @@ onMounted(async () => {
     <FacetNavigation v-if="showDeptTree" :nodes="departments" :title="t('facet.dept')" :placeholder="t('facet.findDepartment')"
       :all="t('facet.allDepartments')" :model-value="filters.orgId || ''" @choose="filters.orgId = $event || undefined; search()" />
     <div class="facet-content">
-      <el-collapse-transition>
-        <form v-show="tools.showFilters" :aria-hidden="!tools.showFilters" class="toolbar" @submit.prevent="search">
-          <ClearableInput v-model="filters.keyword" :prefix-icon="Search" :placeholder="t('space.search')" :aria-label="t('space.search')" />
-          <SysDict v-model="filters.status" :code="statusCode" numeric mode="select" clearable
-            :aria-label="t('common.status')" :placeholder="t('records.allStatus')" />
-          <SysDict v-if="resource === 'orgs'" v-model="filters.orgType" code="org_type" mode="select" clearable
-            :aria-label="t('space.orgType')" :placeholder="t('space.orgType')" @change="search" />
-          <template v-if="resource === 'users'">
-            <AdaptiveSelect v-for="(items,key) in userOptions" :key="key" v-model="filters[key]" filterable clearable
-              :aria-label="t(key === 'posId' ? 'space.posId' : 'space.roleId')" :placeholder="t(key === 'posId' ? 'space.posId' : 'space.roleId')">
-              <el-option v-for="item in items" :key="item.id" :value="item.id" :label="item.name" />
-            </AdaptiveSelect>
-            <SysDict v-model="filters.employeeStatus" code="employee_status" mode="select" clearable :aria-label="t('space.employeeStatus')" :placeholder="t('space.employeeStatus')" />
-          </template>
-          <AdaptiveSelect v-if="resource === 'tenants'" v-model="filters.expiryBucket" clearable
-            :aria-label="t('workbench.expiry')" :placeholder="t('workbench.expiry')" @change="search">
-            <el-option v-for="key in buckets" :key="key" :value="key" :label="t('expiry.' + key)" />
+      <FilterToolbar :expanded="tools.showFilters" @search="search">
+        <ClearableInput v-model="filters.keyword" :prefix-icon="Search" :placeholder="t('space.search')" :aria-label="t('space.search')" />
+        <SysDict v-model="filters.status" :code="statusCode" numeric mode="select" clearable
+          :aria-label="t('common.status')" :placeholder="t('records.allStatus')" />
+        <SysDict v-if="resource === 'orgs'" v-model="filters.orgType" code="org_type" mode="select" clearable
+          :aria-label="t('space.orgType')" :placeholder="t('space.orgType')" @change="search" />
+        <template v-if="resource === 'users'">
+          <AdaptiveSelect v-for="(items,key) in userOptions" :key="key" v-model="filters[key]" filterable clearable
+            :aria-label="t(key === 'posId' ? 'space.posId' : 'space.roleId')" :placeholder="t(key === 'posId' ? 'space.posId' : 'space.roleId')">
+            <t-option v-for="item in items" :key="item.id" :value="item.id" :label="item.name" />
           </AdaptiveSelect>
-          <div class="inline-actions filter-actions">
-            <el-button :icon="Search" type="primary" native-type="submit">{{ t('common.search') }}</el-button>
-            <el-button :icon="RefreshRight" @click="reset">{{ t('common.reset') }}</el-button>
-          </div>
-        </form>
-      </el-collapse-transition>
+          <SysDict v-model="filters.employeeStatus" code="employee_status" mode="select" clearable :aria-label="t('space.employeeStatus')" :placeholder="t('space.employeeStatus')" />
+        </template>
+        <AdaptiveSelect v-if="resource === 'tenants'" v-model="filters.expiryBucket" clearable
+          :aria-label="t('workbench.expiry')" :placeholder="t('workbench.expiry')" @change="search">
+          <t-option v-for="item in dictionaryChoices(session.dicts.tenant_expiry_bucket)" :key="item.value" v-bind="item" />
+        </AdaptiveSelect>
+        <div class="inline-actions filter-actions">
+          <t-button theme="primary" type="submit"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
+          <t-button theme="default" variant="outline" @click="reset"><template #icon><RefreshRight /></template>{{ t('common.reset') }}</t-button>
+        </div>
+      </FilterToolbar>
       <ListQueryError :error="error" :retryable="retryable" @retry="retry" />
       <section class="panel">
-        <AdaptiveTable v-loading="loading" :data="visible" @selection-change="selected = $event" row-key="id" :empty-text="emptyText" data-card-below="780">
-          <el-table-column v-if="resource === 'users' && canWrite()" type="selection" :selectable="(row:Row) => !protectedRow(row)" width="44" />
-          <el-table-column v-for="key in columns" :key="key" :prop="key" :label="columnLabel(key)"
-            :show-overflow-tooltip="key !== 'status' && key !== 'isDefault'" :align="key === 'isDefault' ? 'center' : undefined"
+        <AdaptiveTable :loading="loading" :data="visible" @selection-change="selected = $event" row-key="id" :empty-text="emptyText" data-card-below="780">
+          <RecordColumn v-if="resource === 'users' && canWrite()" type="multiple" :selectable="(row:Row) => !protectedRow(row)" width="44" />
+          <RecordColumn v-for="key in columns" :key="key" :col-key="key" :title="columnLabel(key)"
+            :ellipsis="!['status','isDefault','orgName'].includes(key) && !(tree && (key === 'name' || key === 'title'))" :align="key === 'isDefault' ? 'center' : undefined"
             :width="fixedWidths[key]" :min-width="flexibleWidths[key] ?? 96"
             :class-name="['code','routePath','permissionCode','email','host'].includes(key) ? 'mono' : ''">
             <template #header><span :title="columnLabel(key)">{{ columnLabel(key) }}</span></template>
             <template #default="{ row }">
               <TreeTitle v-if="tree && (key === 'name' || key === 'title')" :depth="row.depth"
-                :title="resource === 'menus' ? menuTitle(row) : row.name" :kind="resource === 'orgs' ? 'ORG' : row.menuType"
+                :title="(resource === 'menus' ? menuTitle(row) : row.name)?.trim() || '—'" :kind="resource === 'orgs' ? 'ORG' : row.menuType"
                 :icon="row.icon" :root="isRoot(row)" :branch="row.branch" :expanded="active.has(row.id)"
                 @toggle="toggleBranch(active, row.id)" />
+              <template v-else-if="key === 'sysFlag' || key === 'isTenant'">
+                {{ row[key] === 'Y' ? t('common.yes') : row[key] === 'N' ? t('common.no') : '—' }}
+              </template>
               <template v-else-if="key === 'menuIds'">{{ row.menuIds?.length ?? 0 }}</template>
               <RowDefaultRadio v-else-if="key === 'isDefault'" :selected="row.isDefault === true" :name="label(row)"
                 :disabled="!canSetDefault(row)" @select="act(row, 'default')" />
@@ -353,14 +358,14 @@ onMounted(async () => {
                 :name="label(row)" :writable="canWrite(row)" :disabled="pending || loading || protectedStatus(row)"
                 :hint="isRoot(row) ? t('error.ORG_ROOT_PROTECTED') : undefined" :toggle="() => act(row, 'status')" />
               <SysDict v-else-if="dictionaries[key]" :code="key === 'status' ? statusCode : dictionaries[key]" :model-value="row[key]" />
-              <div v-else-if="key === 'realName' && resource === 'users'" class="employee-name">
+              <div v-else-if="key === 'realName' && resource === 'users'" class="employee-name flex items-center gap-2">
                 <AccountAvatar class="employee-avatar" :name="row.realName || row.account" :url="employeeAvatar(row,session.allowed('user.view'))" unified />
                 <div>{{ row.realName || '—' }}<small class="secondary">{{ row.account || '—' }}</small>
                   <small v-if="locked(row)" class="status" data-state="DISABLED">{{ t('entry.lockedUntil', { time:dateTime(row.lockedUntil) }) }}</small>
                 </div>
               </div>
               <template v-else-if="secondary[key]">
-                {{ row[key] || '—' }}
+                <span class="whitespace-normal wrap-anywhere">{{ row[key] || '—' }}</span>
                 <small class="secondary">{{ row[secondary[key]] || '—' }}</small>
               </template>
               <template v-else-if="key === 'label'">
@@ -368,12 +373,12 @@ onMounted(async () => {
               </template>
               <template v-else-if="['updatedAt','expireTime'].includes(key)">{{ dateTime(row[key]) }}</template>
               <MenuTypeBadge v-else-if="key === 'menuType' && row.menuType" :type="row.menuType" />
-              <template v-else-if="['ownerScope','scope'].includes(key)"><span v-if="row[key]" class="table-badge" :data-tone="row[key]">{{ t('space.' + row[key], {}, row[key]) }}</span><template v-else>—</template></template>
+              <template v-else-if="['ownerScope','scope'].includes(key)"><span v-if="row[key]" class="table-badge" :data-tone="row[key]">{{ t('space.' + row[key], {}, '—') }}</span><template v-else>—</template></template>
               <template v-else-if="key === 'posNames'">{{ row.posNames?.join(' / ') || row.posName || '—' }}</template>
               <template v-else>{{ row[key] === '' ? '—' : row[key] ?? '—' }}</template>
             </template>
-          </el-table-column>
-          <el-table-column fixed="right" class-name="operation-column" :show-overflow-tooltip="false" :label="t('common.actions')"
+          </RecordColumn>
+          <RecordColumn fixed="right" class-name="operation-column" :ellipsis="false" :title="t('common.actions')"
             :width="canWrite() || hasDetails || userDetails || resource === 'users' ? 120 : 78">
             <template #default="{ row }">
               <RowActions>
@@ -398,41 +403,41 @@ onMounted(async () => {
                 </template>
               </RowActions>
             </template>
-          </el-table-column>
+          </RecordColumn>
         </AdaptiveTable>
       </section>
       <ListPagination v-if="!tree" :total="total" :page="page" :size="size" @change="load" @size="changeSize" />
     </div>
   </div>
-  <el-dialog :model-value="!!renewal" :title="t('space.renew') + ' · ' + (renewal?.name || '')" width="min(440px,94vw)"
+  <PageDialog :model-value="!!renewal" :title="t('space.renew') + ' · ' + (renewal?.name?.trim() || '—')" width="min(440px,94vw)"
     :before-close="cancelRenewal">
-    <el-date-picker v-model="expiry" type="datetime" :aria-label="t('space.expireTime')" />
+    <t-date-picker class="w-full" v-native-field :popup-props="{ overlayClassName: 'form-date-options' }" v-model="expiry" enable-time-picker value-type="Date" :aria-label="t('space.expireTime')" />
     <template #footer>
-      <el-button :icon="Close" :disabled="pending" @click="cancelRenewal">{{ t('common.cancel') }}</el-button>
-      <el-button :icon="Check" type="primary" :disabled="!expiry" :loading="pending" @click="renew">{{ t('common.save') }}</el-button>
+      <t-button theme="default" variant="outline" :disabled="pending" @click="cancelRenewal"><template #icon><Close /></template>{{ t('common.cancel') }}</t-button>
+      <t-button theme="primary" :disabled="!expiry" :loading="pending" @click="renew"><template #icon><Check /></template>{{ t('common.save') }}</t-button>
     </template>
-  </el-dialog>
-  <el-dialog v-if="move" :model-value="true" :title="t(move.org ? 'wave.merge' : 'wave.transfer')" width="min(460px,94vw)" :before-close="() => { if (!pending) move = undefined }">
-    <p>{{ move.org ? move.org.name + ' · ' + t('wave.mergeWarn') : t('wave.selected',{count:move.ids.length}) }}</p>
+  </PageDialog>
+  <PageDialog v-if="move" :model-value="true" :title="t(move.org ? 'wave.merge' : 'wave.transfer')" width="min(460px,94vw)" :before-close="() => { if (!pending) move = undefined }">
+    <p class="mb-3">{{ move.org ? [move.org.name, t('wave.mergeWarn')].filter(Boolean).join(' · ') : t('wave.selected',{count:move.ids.length}) }}</p>
     <AdaptiveSelect v-model="target" filterable :disabled="pending" :placeholder="t('wave.target')" :aria-label="t('wave.target')">
-      <el-option v-for="org in targets" :key="org.id" :value="org.id" :label="org.name + (org.code ? ' · ' + org.code : '')" />
+      <t-option v-for="org in targets" :key="org.id" :value="org.id" :label="org.name?.trim() || '—'" />
     </AdaptiveSelect>
     <template #footer>
-      <el-button :icon="Close" :disabled="pending" @click="move = undefined">{{ t('common.cancel') }}</el-button>
-      <el-button :icon="Check" type="primary" :loading="pending" :disabled="!target" @click="transfer">{{ t('form.confirm') }}</el-button>
+      <t-button theme="default" variant="outline" :disabled="pending" @click="move = undefined"><template #icon><Close /></template>{{ t('common.cancel') }}</t-button>
+      <t-button theme="primary" :loading="pending" :disabled="!target" @click="transfer"><template #icon><Check /></template>{{ t('form.confirm') }}</t-button>
     </template>
-  </el-dialog>
+  </PageDialog>
   <EmployeeSessions v-if="sessionsOpen && canListSessions" :org-id="applied.orgId" :keyword="applied.keyword" @changed="refresh" @close="sessionsOpen = false" />
   <EmployeeActions v-if="assigning" assign-only :row="assigning" @changed="refresh" @close="assigning = undefined" />
   <RoleMembers v-if="members" :role="members" @close="members = undefined" @changed="refresh" />
   <HistoryDialog v-if="locksOpen" locks @close="locksOpen=false" />
-  <FeatureGrants v-if="grantTenant" :id="grantTenant.id" :name="grantTenant.name || grantTenant.id" @saved="refresh" @close="grantTenant = undefined" />
+  <FeatureGrants v-if="grantTenant" :id="grantTenant.id" :name="grantTenant.name?.trim() || '—'" @saved="refresh" @close="grantTenant = undefined" />
   <RecordDetails v-if="detailId" :resource="resource" :id="detailId" @changed="refresh" @close="detailId = ''" />
   <RecordEditor v-if="editor" v-bind="editor" @avatar-changed="refresh" :resource="resource" :dictionary="dictionary" @saved="saved" @close="editor = undefined" />
-  <el-dialog :model-value="!!history" :title="history && label(history)" width="min(540px,94vw)" @close="history = undefined">
+  <PageDialog :model-value="!!history" :title="history && label(history)" width="min(540px,94vw)" @close="history = undefined">
     <ChangeRecord v-if="history" :row="history" />
-    <template #footer><el-button :icon="Close" @click="history = undefined">{{ t('common.close') }}</el-button></template>
-  </el-dialog>
+    <template #footer><t-button theme="default" variant="outline" @click="history = undefined"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
+  </PageDialog>
   <ImportCsvDialog v-if="importing && canWrite() && (resource === 'users' || resource === 'orgs')" :kind="resource" @close="importing = false" @saved="refresh" />
   <TemporaryPasswordPanel :platform="platform && resource === 'users'" :credential="credential" @close="credential = null" />
 </template>
@@ -440,19 +445,16 @@ onMounted(async () => {
 <style scoped>
 .enum-badge { vertical-align: middle; margin: 0; margin-inline-start: 8px; font-weight: 600; letter-spacing: normal; white-space: nowrap; }
 .secondary { display:block; color:var(--muted); overflow-wrap:anywhere }
-.page-heading h1 { overflow-wrap:anywhere; min-width:0; font-size:21px }
-</style>
-<style scoped>
+.page-heading h1 { overflow-wrap:anywhere; min-width:0; font-size:20px }
 @media(min-width: 721px) {
-  .accounts-heading .heading-actions { gap:6px }
-  .accounts-heading .heading-actions :deep(.el-button) { padding-inline:9px }
+  .accounts-heading .heading-actions { gap:8px }
+  .accounts-heading .heading-actions :deep(.t-button) { padding-inline:8px }
 }
 @media(max-width:720px) {
-  .accounts-heading .heading-actions { gap:5px }
-  .accounts-heading .heading-actions :deep(.el-button) { padding-inline:6px; font-size:12px; min-height:36px }
-  .toolbar > .filter-actions { grid-column:1/-1; justify-content:flex-end }
-  .toolbar > .filter-actions .el-button { flex: 1 0 auto; margin:0 }
+  .accounts-heading .heading-actions { gap:4px }
+  .accounts-heading .heading-actions :deep(.t-button) { padding-inline:8px; font-size:12px; min-height:36px }
+  .toolbar > .filter-actions { justify-content:flex-end }
+  .toolbar > .filter-actions .t-button { flex: 1 0 auto; margin:0 }
 }
-.employee-name { display:flex; gap:7px; align-items:center }
 .employee-name > div { min-width:0; overflow:hidden; text-overflow:ellipsis }
 </style>

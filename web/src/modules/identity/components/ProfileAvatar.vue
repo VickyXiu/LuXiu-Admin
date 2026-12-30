@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { Close, Delete, Upload } from '@element-plus/icons-vue'
+import { Button as TButton, Dialog as TDialog, MessagePlugin } from 'tdesign-vue-next'
+import { CloseIcon as Close, DeleteIcon as Delete, UploadIcon as Upload } from 'tdesign-icons-vue-next'
 import { onBeforeUnmount, reactive, ref, shallowRef, watchPostEffect } from 'vue'
-import { ElButton, ElMessage } from 'element-plus'
 import AccountAvatar from '../../../components/AccountAvatar.vue'
-import { PageDialog } from '../../../components/PageOverlays'
 import { useRecordAction } from '../../../hooks/useRecordAction'
 import type { AvatarResult } from '../../../types/v1.generated'
 import { request } from '../../../utils/apiClient'
@@ -28,7 +27,7 @@ function choose() {
   if (!selected) return
   file.value!.value = ''
   if (!['image/jpeg','image/png','image/webp'].includes(selected.type) || !selected.size || selected.size > 2 * 1024 ** 2) {
-    return ElMessage.error(t('profile.avatarHint'))
+    return MessagePlugin.error(t('profile.avatarHint'))
   }
   void perform(async () => {
     Object.assign(crop, { zoom:1, x:50, y:50 })
@@ -51,7 +50,7 @@ function clearAvatar() {
   void perform(async () => {
     await request(path,{method:'DELETE'})
     emit('saved','')
-    ElMessage.success(t('profile.avatarCleared'))
+    MessagePlugin.success(t('profile.avatarCleared'))
   },t('profile.confirmClear',{name:props.name}))
 }
 function upload() {
@@ -66,7 +65,7 @@ function upload() {
     if (!avatarUrl) throw new Error(t('client.uploadFailed'))
     emit('saved',avatarUrl)
     close()
-    ElMessage.success(t('profile.avatarSaved'))
+    MessagePlugin.success(t('profile.avatarSaved'))
   })
 }
 </script>
@@ -74,26 +73,26 @@ function upload() {
   <div class="photo" v-bind="$attrs">
     <AccountAvatar :name="name" :url="url" unified />
     <input ref="file" type="file" :disabled="disabled || busy" hidden accept="image/png,image/jpeg,image/webp" @change="choose" />
-    <el-button :icon="Upload" :disabled="disabled || busy" @click="file?.click()">{{ t(url ? 'profile.replace' : 'profile.upload') }}</el-button>
-    <el-button :icon="Delete" v-if="url" :disabled="disabled || busy" @click="clearAvatar">{{ t('profile.clear') }}</el-button>
+    <t-button :disabled="disabled || busy" @click="file?.click()" variant="outline" theme="default"><template #icon><component :is="Upload" /></template>{{ t(url ? 'profile.replace' : 'profile.upload') }}</t-button>
+    <t-button v-if="url" :disabled="disabled || busy" @click="clearAvatar" variant="outline" theme="default"><template #icon><component :is="Delete" /></template>{{ t('profile.clear') }}</t-button>
     <small>{{ t('profile.avatarHint') }}</small>
   </div>
-  <PageDialog v-if="image" :append-to-body="!!userId" :model-value="true" :title="t('profile.crop')" width="min(450px,94vw)" :before-close="done => !busy && done()" @close="close">
+  <t-dialog attach="body" placement="center" dialog-class-name="page-dialog" v-if="image" :visible="true" :header="t('profile.crop')" width="min(452px,94vw)" @close="!busy && close()">
     <canvas ref="canvas" width="384" height="384" :aria-label="t('common.preview')" />
     <label v-for="key in (['zoom','x','y'] as const)" :key="key">{{ t('profile.' + key) }}
       <input v-model.number="crop[key]" type="range" :min="key === 'zoom' ? 1 : 0" :max="key === 'zoom' ? 4 : 100" :step="key === 'zoom' ? 0.01 : 1" :disabled="busy" />
     </label>
     <template #footer>
-      <el-button :icon="Close" :disabled="busy" @click="close">{{ t('common.cancel') }}</el-button>
-      <el-button :icon="Upload" type="primary" :loading="busy" @click="upload">{{ t('profile.upload') }}</el-button>
+      <t-button :disabled="busy" @click="close" variant="outline" theme="default"><template #icon><component :is="Close" /></template>{{ t('common.cancel') }}</t-button>
+      <t-button theme="primary" :loading="busy" @click="upload"><template #icon><component :is="Upload" /></template>{{ t('profile.upload') }}</t-button>
     </template>
-  </PageDialog>
+  </t-dialog>
 </template>
 <style scoped>
 .photo { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
 .photo .avatar { display:grid; place-items:center; width:64px; height:64px; border-radius:50%; background:var(--tint); font-size:24px }
 small { color:var(--muted) }
 canvas { display:block; margin:0 auto 16px; width:min(216px,100%); border-radius:50%; background:var(--tint) }
-label { display:flex; gap:12px; align-items:center; margin-top:10px }
-input { flex:1; min-width:0; accent-color:var(--el-color-primary) }
+label { display:flex; gap:12px; align-items:center; margin-top:12px }
+input { flex:1; min-width:0; accent-color:var(--td-brand-color) }
 </style>

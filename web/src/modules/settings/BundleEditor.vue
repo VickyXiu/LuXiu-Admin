@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Close } from '@element-plus/icons-vue'
+import { Button as TButton } from 'tdesign-vue-next'
+import { CloseIcon as Close } from 'tdesign-icons-vue-next'
 import { ref } from 'vue'
-import { ElButton } from 'element-plus'
 import { PageDialog } from '../../components/PageOverlays'
 import { t } from '../localization/messages'
 import type { BundleLanguage } from './bundleTerms'
@@ -18,6 +18,6 @@ async function close() {
 <template>
   <PageDialog :model-value="true" :title="t('wave.bundle') + ' · ' + code" :before-close="close" width="min(1060px,96vw)">
     <BundlePanel ref="panel" :code="code" :languages="languages" :language-name="languageName" @changed="emit('changed')" />
-    <template #footer><el-button :icon="Close" @click="close">{{ t('common.close') }}</el-button></template>
+    <template #footer><t-button theme="default" variant="outline" @click="close"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
   </PageDialog>
 </template>

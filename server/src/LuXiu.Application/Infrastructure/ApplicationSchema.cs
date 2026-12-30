@@ -150,6 +150,11 @@ internal sealed class ApplicationSchema : ISchemaPlan
                             p.UpdatedBy == p.CreatedBy && p.UpdatedByType == p.CreatedByType)))
                     .ExecuteCommand();
             }));
+        steps.Add(new Step("20261229_001", "Independent approval serial numbers",
+            "oa_process_instance.serial_no:OA-id to Shanghai date and random suffix;sys_notification:OA summary prefix",
+            ApprovalSerialUpgrade.Apply));
+        steps.Add(new Step("20261229_002", "Built-in interface text baseline",
+            "sys_interface_pack.seed_snapshot:nullable longtext", db => db.InitializeModels([typeof(InterfacePack)])));
         return new(steps);
     }
 }

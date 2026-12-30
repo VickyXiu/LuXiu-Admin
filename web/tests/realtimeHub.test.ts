@@ -1,14 +1,15 @@
+import { MessagePlugin } from 'tdesign-vue-next'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
-import { ElMessage } from 'element-plus'
 import { createRoutes } from '../src/router'
 import { getAccessToken, getRefreshToken, request, setAccessToken, type Row } from '../src/utils/apiClient'
 import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
 import { provideActivity } from '../src/modules/collaboration/activity'
 import { buildConnection, useRealtimeHub } from '../src/modules/collaboration/useRealtimeHub'
+import { t } from '../src/modules/localization/messages'
 import InboxLink from '../src/modules/collaboration/InboxLink.vue'
 import PendingBar from '../src/modules/collaboration/PendingBar.vue'
 import MessagesPage from '../src/modules/collaboration/MessagesPage.vue'
@@ -60,7 +61,7 @@ beforeEach(() => {
   connections.length = 0
   api.mockReset()
 })
-afterEach(() => { useSessionStore().clear(); vi.useRealTimers(); ElMessage.closeAll() })
+afterEach(() => { useSessionStore().clear(); vi.useRealTimers(); MessagePlugin.closeAll() })
 
 it('updates both inbox views and pending views independently and rejects a previous tenant', async () => {
   let count = 1
@@ -134,7 +135,7 @@ it('backs off on start and disconnect, cancels scheduled retries when signed out
 
 it('replaces connections on token and tenant changes, clears both tokens and redirects only for the live connection', async () => {
   await router.replace('/home')
-  const warn = vi.spyOn(ElMessage,'warning')
+  const warn = vi.spyOn(MessagePlugin,'warning')
   mount(App)
   await flushPromises()
   setAccessToken('second','new-refresh')
@@ -148,7 +149,7 @@ it('replaces connections on token and tenant changes, clears both tokens and red
   expect(getAccessToken()).toBe('second')
   connections[2].callbacks.forceLogout({ reason:'Ended by operator' })
   await flushPromises()
-  expect(warn).toHaveBeenCalledWith(expect.stringContaining('Ended by operator'))
+  expect(warn).toHaveBeenCalledWith(t('realtime.logout'))
   expect(getAccessToken()).toBe('')
   expect(getRefreshToken()).toBe('')
   expect(useSessionStore().current).toBeNull()
@@ -165,7 +166,7 @@ it('avoids restricted sessions and disconnects before explicit logout', async ()
   expect(start).not.toHaveBeenCalled()
   store.current = identity('10')
   await flushPromises()
-  const warn = vi.spyOn(ElMessage,'warning')
+  const warn = vi.spyOn(MessagePlugin,'warning')
   api.mockImplementation(async () => {
     expect(connections[0].stop).toHaveBeenCalledOnce()
     connections[0].callbacks.forceLogout({ reason:'REVOKED' })

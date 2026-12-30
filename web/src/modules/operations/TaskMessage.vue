@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import { Tooltip as TTooltip } from 'tdesign-vue-next'
 import { computed } from 'vue'
-import { ElTooltip } from 'element-plus'
 import { t } from '../localization/messages'
-import { logDisplayValue } from './logPresentation'
+import { logDateTime, logDisplayValue, taskOutcome } from './logPresentation'
 import TaskResult from './TaskResult.vue'
 
-const props = defineProps<{ message?: string | null; detailed?: boolean }>()
+const props = defineProps<{ message?: string | null; status?: string | null; detailed?: boolean }>()
 const labels: Record<string, string> = {
   tenantId: 'space.tenant', tenantName: 'space.tenant', traceId: 'audit.traceId',
   enabledCount: 'status.ENABLED', disabledCount: 'status.DISABLED', expiring30DaysCount: 'expiry.EXPIRING_30D',
@@ -13,6 +13,10 @@ const labels: Record<string, string> = {
   asOfTime: 'insights.time', timeZone: 'common.timeZone', auditCount: 'task.auditCount', runtimeCount: 'task.runtimeCount',
   archivedAt: 'task.archivedAt', openApiCount: 'task.openApiCount', taskCount: 'task.taskCount',
 }
+const redundant = computed(() => {
+  const status = taskOutcome(props.status)
+  return status && taskOutcome(props.message?.trim())?.label === status.label
+})
 const result = computed(() => {
   const text = props.message?.trim()
   if (!text?.startsWith('{')) return
@@ -20,23 +24,26 @@ const result = computed(() => {
   try { data = JSON.parse(text, logDisplayValue) } catch { return }
   const entries = Object.entries(data)
   if (!entries.length) return
-  const summary = entries.slice(0, 2).map(([key, value]) => {
-    const label = Object.hasOwn(labels, key) ? t(labels[key]) : key
+  const lines = entries.map(([key, value]) => {
+    const label = Object.hasOwn(labels, key) ? t(labels[key]) : t('common.message')
     const display = typeof value === 'boolean' ? t(value ? 'common.yes' : 'common.no')
-      : value && typeof value === 'object' ? '…' : value ?? '—'
+      : value && typeof value === 'object' ? '…' : logDateTime(value) ?? value ?? '—'
     return label + ' ' + display
-  }).join(' · ')
-  return { summary: summary + (entries.length > 2 ? ' …' : ''), full: JSON.stringify(data, null, 2) }
+  })
+  return {
+    summary:lines.slice(0,2).join(' · ') + (lines.length > 2 ? ' …' : ''),
+    description:lines.join('\n'), full:JSON.stringify(data, null, 2),
+  }
 })
 </script>
 
 <template>
-  <TaskResult v-if="!result" :status="message" />
+  <template v-if="!result"><TaskResult v-if="!redundant" :status="message" /></template>
   <pre v-else-if="detailed" class="task-json">{{ result.full }}</pre>
-  <el-tooltip v-else placement="top" transition="el-zoom-in-bottom" :show-after="150" :enterable="true">
-    <template #content><pre class="task-json">{{ result.full }}</pre></template>
+  <t-tooltip v-else placement="top" :delay="150" destroy-on-close>
+    <template #content><span class="whitespace-pre-line wrap-anywhere">{{ result.description }}</span></template>
     <span class="task-summary" tabindex="0">{{ result.summary }}</span>
-  </el-tooltip>
+  </t-tooltip>
 </template>
 
 <style scoped>

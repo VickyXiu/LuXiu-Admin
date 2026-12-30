@@ -5,6 +5,26 @@ public sealed class OaReader(Access access)
 {
     private Store Db => access.Current;
     private long Uid => access.User.Id;
+    private bool CanReadOwn => access.Permissions.Overlaps(["oa.instance.view", "oa.start"]);
+    private bool CanReadTasks => access.Permissions.Contains("oa.task.view");
+
+    // 与 Detail 的本人视角一致。监控权限不会扩大打印范围，未激活的候选任务不授予访问权。
+    internal ISugarQueryable<OaInstance> Printable(long? definitionId)
+    {
+        access.Require("oa.instance.print");
+        var own = CanReadOwn;
+        var assigned = CanReadTasks;
+        var copied = access.Permissions.Contains("oa.cc.view");
+        if (!own && !assigned && !copied) throw Fault.Denied();
+        var uid = Uid;
+        var tenant = Db.Owner;
+        return Db.Rows<OaInstance>().WhereIF(definitionId.HasValue, i => i.DefinitionId == definitionId)
+            .Where(i => (own && i.InitiatorId == uid) ||
+                (assigned && SqlFunc.Subqueryable<OaTask>().Where(t => t.TenantId == tenant && !t.IsDeleted &&
+                    t.InstanceId == i.Id && t.AssigneeId == uid && t.ActivatedAt != null).Any()) ||
+                (copied && SqlFunc.Subqueryable<OaCc>().Where(c => c.TenantId == tenant && !c.IsDeleted &&
+                    c.InstanceId == i.Id && c.RecipientId == uid).Any()));
+    }
 
     internal bool Monitoring(string? scope)
     {
@@ -20,7 +40,7 @@ public sealed class OaReader(Access access)
         if (monitor && (taskId != null || ccId != null)) throw new Fault(ErrorCodes.FieldFormatInvalid, ("field", "scope"));
         if (ccId != null && taskId != null) throw Fault.Denied();
         var row = Db.Get<OaInstance>(id);
-        var owner = !monitor && row.InitiatorId == Uid && access.Permissions.Overlaps(["oa.instance.view", "oa.start"]);
+        var owner = !monitor && row.InitiatorId == Uid && CanReadOwn;
         var tasks = Db.Rows<OaTask>().Where(t => t.InstanceId == id).OrderBy(t => t.Id).ToArray();
         var copies = Db.Rows<OaCc>().Where(c => c.InstanceId == id).OrderBy(c => c.Id).ToArray();
         var version = Db.Get<OaVersion>(row.ProcessVersionId);
@@ -47,7 +67,7 @@ public sealed class OaReader(Access access)
         var uid = Uid;
         var node = tree[0];
         var editable = false;
-        var mine = tasks.Where(t => t.AssigneeId == uid && t.ActivatedAt.HasValue && access.Permissions.Contains("oa.task.view"));
+        var mine = tasks.Where(t => t.AssigneeId == uid && t.ActivatedAt.HasValue && CanReadTasks);
         var task = taskId.HasValue ? mine.SingleOrDefault(t => t.Id == taskId) :
             mine.OrderBy(t => t.Status == "PENDING").ThenBy(t => t.Id).LastOrDefault();
         if (ccId.HasValue || !owner && task == null && taskId == null)

@@ -1,20 +1,21 @@
 <script setup lang="ts">
-import { House, Right } from '@element-plus/icons-vue'
+import { HomeIcon, ArrowRightIcon } from 'tdesign-icons-vue-next'
+import { Button as TButton } from 'tdesign-vue-next'
 import { t } from '../modules/localization/messages'
 import { hasAccessToken } from '../utils/apiClient'
 const signedIn = hasAccessToken()
 </script>
 <template>
-  <main class="missing-page">
-    <section class="panel">
-      <h1>404 · {{ t('workspace.notFound') }}</h1>
+  <main class="grid min-h-dvh place-items-center p-4">
+    <section class="panel max-w-full p-6 text-center [overflow-wrap:anywhere]">
+      <h1 class="text-[22px]">404 · {{ t('workspace.notFound') }}</h1>
       <p>{{ t('workspace.missingLink') }}</p>
-      <router-link :to="signedIn ? '/home' : '/login'"><component :is="signedIn ? House : Right" class="action-glyph" aria-hidden="true" />{{ t(signedIn ? 'workbench.home.title' : 'identity.login.submit') }}</router-link>
+      <router-link :to="signedIn ? '/home' : '/login'" custom v-slot="{ href, navigate }">
+        <t-button theme="primary" :href="href" @click="navigate">
+          <template #icon><component :is="signedIn ? HomeIcon : ArrowRightIcon" /></template>
+          {{ t(signedIn ? 'workbench.home.title' : 'identity.login.submit') }}
+        </t-button>
+      </router-link>
     </section>
   </main>
 </template>
-<style scoped>
-.missing-page { display:grid; place-items:center; min-height:100dvh; padding:16px }
-.panel { padding:24px; text-align:center; overflow-wrap:anywhere }
-h1 { font-size:22px }
-</style>

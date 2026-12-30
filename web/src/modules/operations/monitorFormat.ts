@@ -3,7 +3,7 @@ import { fileSize } from '../../utils/displayFormatters'
 
 type Measure = number | null | undefined
 export function cacheGroupLabel(code: string, name?: string) {
-  return t('monitor.' + code, {}, name || code)
+  return t('monitor.' + code, {}, name?.trim() && name.trim() !== code ? name.trim() : '—')
 }
 const cacheTypes: Record<string, string> = {
   LOCAL:'operations.cache.local', STRING:'operations.cache.string', LIST:'operations.cache.list',

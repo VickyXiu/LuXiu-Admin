@@ -1,30 +1,42 @@
+import * as dialogs from '../src/components/confirmAction'
 /** 测试 --> 表单弹窗保留未保存的编辑，直至用户明确同意丢弃。 */
 import { flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
-import ElementPlus, { ElMessageBox } from 'element-plus'
 import { expect, it, vi } from 'vitest'
 import DynamicFormDialog from '../src/components/DynamicFormDialog.vue'
 import { ApiError } from '../src/utils/apiClient'
 
+it.each(['cancel', 'confirm'])('公共确认框的 %s 按钮保留图标、文字与操作结果', async action => {
+  const decision = dialogs.confirmAction('草稿尚未保存', '确认关闭', '丢弃', '继续编辑')
+  const result = decision.then(() => 'confirm', reason => reason)
+  await flushPromises()
+  const button = document.querySelector<HTMLButtonElement>('.t-dialog__' + action)!
+  expect(button.textContent).toContain(action === 'confirm' ? '丢弃' : '继续编辑')
+  expect(button.querySelector('svg')).toBeTruthy()
+  button.click()
+  await expect(result).resolves.toBe(action)
+  await vi.waitFor(() => expect(button.isConnected).toBe(false))
+})
+
 it('关闭图标、遮罩、Esc 和重载均保护草稿，复原或保存关闭时不再打扰', async () => {
-  const confirm = vi.spyOn(ElMessageBox,'confirm').mockRejectedValue('cancel')
+  const confirm = vi.spyOn(dialogs, 'confirmAction').mockRejectedValue('cancel')
   const view = mount(DynamicFormDialog, {
     attachTo:document.body,
     props:{ open:true, title:'编辑', fields:[{ key:'name', label:'名称' }], modelValue:reactive({name:'原值'}) },
-    global:{ plugins:[ElementPlus], stubs:{ teleport:true } },
+    global:{ stubs:{ teleport:true } },
   })
   const blocked = () => !window.dispatchEvent(new Event('beforeunload',{cancelable:true}))
   try {
     await flushPromises()
     const input = view.get<HTMLInputElement>('input[aria-label="名称"]')
-    const close = () => view.get('.el-dialog__headerbtn').trigger('click')
+    const close = () => view.get('.page-dialog-close').trigger('click')
     expect(blocked()).toBe(false)
     await input.setValue('草稿')
     expect(blocked()).toBe(true)
     await close()
     await flushPromises()
     expect(confirm).toHaveBeenCalledTimes(1)
-    const backdrop = view.get('.el-overlay-dialog')
+    const backdrop = view.get('.t-dialog__position')
     for (const event of ['mousedown','mouseup','click']) await backdrop.trigger(event)
     await flushPromises()
     expect(confirm).toHaveBeenCalledTimes(2)
@@ -63,21 +75,21 @@ it('开关仅由本体或键盘切换，字段标题、留白和帮助文字不�
       { key: 'name', label: '名称' },
       { key: 'enabled', kind: 'switch', label: '启用', help: '启用说明' },
     ] },
-    global: { plugins: [ElementPlus], stubs: { teleport: true, 'transition-group': false } },
+    global: { stubs: { teleport: true, 'transition-group': false } },
   })
   try {
     await flushPromises()
     expect(view.find('label input[aria-label="名称"]').exists()).toBe(true)
-    const input = view.get<HTMLInputElement>('input[role="switch"]')
+    const input = view.get<HTMLElement>('[role="switch"]')
     expect(input.attributes('aria-label')).toBe('启用')
-    expect(input.element.labels).toHaveLength(0)
+    expect(input.element.closest('label')).toBeNull()
     const field = input.element.closest<HTMLElement>('.form-grid > div')!
     for (const target of [field, field.querySelector('span')!, field.querySelector('small')!]) {
       target.click()
       await flushPromises()
       expect(modelValue.enabled).toBe(false)
     }
-    await view.get('.el-switch__core').trigger('click')
+    await input.trigger('click')
     expect(modelValue.enabled).toBe(true)
     const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
     input.element.dispatchEvent(enter)
@@ -86,18 +98,18 @@ it('开关仅由本体或键盘切换，字段标题、留白和帮助文字不�
     expect(modelValue.enabled).toBe(false)
     expect(view.emitted('submit')).toBeUndefined()
     await view.setProps({ pending: true })
-    await view.get('.el-switch__core').trigger('click')
+    await input.trigger('click')
     expect(modelValue.enabled).toBe(false)
   } finally { view.unmount() }
 })
 
 /** 取消丢弃可继续填写，再次关闭并确认后才通知页面释放表单。 */
 it('关闭有改动的表单前等待确认', async () => {
-  const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValueOnce('cancel')
-    .mockResolvedValueOnce('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  const confirm = vi.spyOn(dialogs, 'confirmAction').mockRejectedValueOnce('cancel')
+    .mockResolvedValueOnce(undefined)
   const view = mount(DynamicFormDialog, {
     props: { open: true, title: '租户配置', fields: [{ key: 'name', label: '名称' }], modelValue: { name: '原值' } },
-    global: { plugins: [ElementPlus], stubs: { teleport: true } },
+    global: { stubs: { teleport: true } },
   })
   await flushPromises()
   await view.get('input[aria-label="名称"]').setValue('尚未保存')
@@ -118,7 +130,7 @@ it('拒绝缺少必填值的提交并定位服务端错误', async () => {
   const view = mount(DynamicFormDialog, {
     props: { open: true, title: '编辑员工', fields: [{ key: 'name', label: '姓名', required: true }],
       modelValue: { name: '' } },
-    global: { plugins: [ElementPlus], stubs: { teleport: true } },
+    global: { stubs: { teleport: true } },
   })
   await flushPromises()
   await view.get('form').trigger('submit')

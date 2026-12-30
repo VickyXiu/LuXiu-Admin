@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { Refresh, Setting } from '@element-plus/icons-vue'
+import CodeSegments from '../../components/CodeSegments.vue'
+import { Button as TButton, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
+import SysDict from '../../components/SysDict.vue'
+import { RefreshIcon as Refresh, SettingIcon as Setting } from 'tdesign-icons-vue-next'
 import RowStatusSwitch from '../../components/RowStatusSwitch.vue'
 import TableActionIcon from '../../components/TableActionIcon.vue'
 import { computed, ref, shallowRef } from 'vue'
-import { ElButton, ElMessage, ElOption, ElTableColumn, ElTag } from 'element-plus'
-import AdaptiveSelect from '../../components/AdaptiveSelect'
-import AdaptiveTable from '../../components/AdaptiveTable'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import { useLocalPagination } from '../../hooks/useLocalPagination'
 import ListPagination from '../../components/ListPagination.vue'
 import ClearableInput from '../../components/ClearableInput.vue'
@@ -62,6 +63,7 @@ async function toggle(policy: EndpointPolicy, enabled: boolean) {
     () => request('/open-api/settings/' + encodeURIComponent(code), { method:'PUT', body }), refresh)
 }
 const code = ref('')
+const policyName = computed(() => directory.data.value?.find(item => item.code === code.value)?.description?.trim())
 const draft = ref<Row>()
 const error = shallowRef<Error>()
 const recordModes = localizedLabels({ SUMMARY:'wave.summaryMode', METADATA:'wave.metadataMode' })
@@ -74,7 +76,7 @@ const fields = computed<FormField[]>(() => code.value ? [
   { key:'maintenance', label:t('wave.maintenance'),kind:'switch' },
   { key:'rateLimitPerMin',label:t('openapi.extraQuota'),kind:'integer',min:1,precision:0,help:t('openapi.quotaHint') },
   { key:'recordMode',label:t('openapi.logMode'),kind:'select',required:true,
-    options:Object.entries(recordModes).map(([value,label]) => ({value,label})) },
+    options:session.dicts.open_record_mode?.map(({value,label}) => ({value,label})) },
 ] : [
   {key:'rateLimitPerMin',label:t('openapi.requestRate'),kind:'integer',min:1,required:true},
   {key:'keyLifetimeDays',label:t('wave.lifetime'),kind:'integer',min:1,max:3650,required:true},
@@ -110,7 +112,7 @@ function save() {
     try {
       await request(path,{method:'PUT',body})
       draft.value = undefined
-      ElMessage.success(t('openapi.saved'))
+      MessagePlugin.success(t('openapi.saved'))
       if (code.value) refresh()
     } catch (e) { error.value = e as Error }
   })
@@ -120,55 +122,56 @@ const { visible, pagination } = useLocalPagination(() => rows.value, [keyword, r
 <template>
   <PageHeader v-if="!catalog" :title="t('openapi.settings.title')">
     <template #actions>
-      <el-button :icon="Setting" v-if="manage" type="primary" :disabled="busy" @click="edit()">{{ t('wave.apiDefaults') }}</el-button>
-      <el-button :icon="Refresh" :loading="loading" @click="refresh">{{ t('common.refresh') }}</el-button>
+      <t-button theme="primary" v-if="manage" :disabled="busy" @click="edit()"><template #icon><Setting /></template>{{ t('wave.apiDefaults') }}</t-button>
+      <t-button theme="default" variant="outline" :loading="loading" @click="refresh"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>
     </template>
   </PageHeader>
+  <p class="muted mb-3">{{ t('wave.idempotent') }}</p>
+  <ListQueryError :error="policies.error.value || directory.error.value" retryable @retry="refresh" />
   <div class="toolbar">
     <ClearableInput v-model="keyword" :placeholder="t('openapi.searchEndpoint')" :aria-label="t('openapi.searchEndpoint')" />
-    <AdaptiveSelect v-if="platform && view" v-model="realm" clearable :placeholder="t('openapi.allRealms')" :aria-label="t('openapi.realm')">
-      <el-option v-for="item in ['PLATFORM','TENANT']" :key="item" :value="item" :label="t('space.'+item)" />
-    </AdaptiveSelect>
-    <el-tag>{{ t('openapi.itemCount',{count:rows.length}) }}</el-tag>
+    <SysDict mode="select" code="access_realm" v-if="platform && view" v-model="realm" clearable :placeholder="t('openapi.allRealms')" :aria-label="t('openapi.realm')" />
+    <t-tag>{{ t('openapi.itemCount',{count:rows.length}) }}</t-tag>
   </div>
-  <ListQueryError :error="policies.error.value || directory.error.value" retryable @retry="refresh" />
-  <p class="muted">{{ t('wave.idempotent') }}</p>
   <section class="panel">
-    <AdaptiveTable :data="visible" row-key="code" data-card-below="780" :empty-text="t(loading ? 'common.loading' : 'common.noRecords')">
-      <el-table-column prop="code" :label="t('openapi.endpointCode')" min-width="210">
-        <template #default="{row}"><b>{{ row.code }}</b><small>{{ row.description }}</small></template>
-      </el-table-column>
-      <el-table-column v-if="view" :label="t('openapi.methodPath')" min-width="235">
+    <AdaptiveTable :data="visible" row-key="code" :data-card-below="view ? 1040 : 780" :empty-text="t(loading ? 'common.loading' : 'common.noRecords')">
+      <RecordColumn col-key="code" :title="t('openapi.endpointCode')" width="260" :ellipsis="false">
+        <template #default="{row}"><b class="wrap-anywhere">{{ row.code }}</b><small v-if="row.description">{{ row.description }}</small></template>
+      </RecordColumn>
+      <RecordColumn v-if="view" :title="t('openapi.methodPath')" :ellipsis="false">
         <template #default="{row}">
-          {{ row.method }} {{ row.path }}
+          <span class="whitespace-normal">{{ row.method }} <CodeSegments :value="row.path" /></span>
           <small>
-            <template v-if="row.realm">{{ t('space.'+row.realm) }} · </template>
-            {{ t('wave.payload') }} <span :title="row.payload">{{ payloads[row.payload] ?? '—' }}</span>
-            <template v-if="row.permission"> · {{ row.permission }}</template>
+            <template v-if="row.realm">{{ t('space.'+row.realm,{},'—') }} · </template>
+            {{ t('wave.payload') }} <span>{{ payloads[row.payload] ?? '—' }}</span>
           </small>
         </template>
-      </el-table-column>
-      <el-table-column :label="t('openapi.openStatus')" min-width="166">
+      </RecordColumn>
+      <RecordColumn :title="t('openapi.openStatus')" width="156">
         <template #default="{row}">
           <RowStatusSwitch v-if="manage && row.policy" :value="row.policy.enabled" :name="row.code" :writable="manage"
             :disabled="busy || loading || !!policies.error.value || !row.policy.code || typeof row.policy.maintenance !== 'boolean'"
             :toggle="next => toggle(row.policy, next)" />
-          <el-tag v-if="!manage || !row.policy || row.policy.maintenance" :type="row.policy?.maintenance ? 'warning' : row.policy?.enabled ? 'success' : 'info'">
+          <t-tag v-if="!manage || !row.policy || row.policy.maintenance" :theme="row.policy?.maintenance ? 'warning' : row.policy?.enabled ? 'success' : 'default'">
             {{ manage && row.policy?.maintenance ? t('wave.maintenance') : policyLabel(row.policy) }}
-          </el-tag>
+          </t-tag>
         </template>
-      </el-table-column>
-      <el-table-column :label="t('openapi.extraQuota')" min-width="132"><template #default="{row}">{{ row.policy?.rateLimitPerMin ?? '—' }}</template></el-table-column>
-      <el-table-column :label="t('openapi.logMode')" min-width="172">
-        <template #default="{row}">{{ recordModes[row.policy?.recordMode] ?? '—' }}</template>
-      </el-table-column>
-      <el-table-column v-if="manage" fixed="right" class-name="operation-column" :show-overflow-tooltip="false" :label="t('common.actions')" width="78">
+      </RecordColumn>
+      <RecordColumn :title="t('openapi.extraQuota')" width="152"><template #default="{row}">{{ row.policy?.rateLimitPerMin ?? '—' }}</template></RecordColumn>
+      <RecordColumn :title="t('openapi.logMode')" width="152">
+        <template #default="{row}">{{ session.dicts.open_record_mode?.find(item=>item.value === row.policy?.recordMode)?.label?.trim() || recordModes[row.policy?.recordMode] || '—' }}</template>
+      </RecordColumn>
+      <RecordColumn v-if="manage" fixed="right" class-name="operation-column" :ellipsis="false" :title="t('common.actions')" width="78">
         <template #default="{row}"><TableActionIcon action="edit" :label="t('common.edit')" :disabled="busy || loading || !row.policy || !!policies.error.value" @click="edit(row.policy)" /></template>
-      </el-table-column>
+      </RecordColumn>
     </AdaptiveTable>
     <ListPagination jumper v-bind="pagination" />
   </section>
-  <DynamicFormDialog v-if="draft" v-model="draft" open :title="code ? t('wave.policy') + ' · ' + code : t('wave.apiDefaults')"
-    :fields="fields" :pending="busy" :error="error" :confirm-label="t('common.save')" @submit="save" @close="draft = undefined" />
+  <DynamicFormDialog v-if="draft" v-model="draft" open :title="code ? t('wave.policy') + ' · ' + (policyName || code) : t('wave.apiDefaults')"
+    :fields="fields" :pending="busy" :error="error" :confirm-label="t('common.save')" @submit="save" @close="draft = undefined">
+    <template v-if="code && policyName" #before-fields>
+      <p class="full-line muted wrap-anywhere">{{ t('openapi.endpointCode') }} · {{ code }}</p>
+    </template>
+  </DynamicFormDialog>
 </template>
 <style scoped>small { display:block; color:var(--muted); white-space:normal; overflow-wrap:anywhere }</style>

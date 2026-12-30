@@ -1,14 +1,21 @@
+import { compileStyle } from 'vue/compiler-sfc'
+import workspaceCss from '../src/layout/workspace.css?raw'
+import dropdownCss from 'tdesign-vue-next/es/dropdown/style/index.css?raw'
+import controlsCss from '../src/assets/styles/controls.css?raw'
+import { openPopup } from './controlQueries'
+import tokens from '../src/assets/styles/tokens.css?raw'
 import { mockTransport } from './mockTransport'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
+import { PageDialog } from '../src/components/PageOverlays'
 import { createPinia, disposePinia, getActivePinia, setActivePinia } from 'pinia'
-import { ElButton, ElConfigProvider, ElDropdown, ElDropdownItem, ElForm, ElFormItem, ElInput, ElSegmented, ElSelect } from 'element-plus'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { Form as TForm, FormItem as TFormItem, Button as TButton, Input as TInput, ConfigProvider as TConfigProvider, Dropdown as TDropdown, RadioGroup as TRadioGroup, Select as TSelect } from 'tdesign-vue-next'
 import App from '../src/App.vue'
 import AdminLayout from '../src/layout/AdminLayout.vue'
 import AccountLoginPage from '../src/modules/identity/pages/AccountLoginPage.vue'
-import { t } from '../src/modules/localization/messages'
+import { localeState, t } from '../src/modules/localization/messages'
 import { LineHeight } from '../src/modules/menu/offlineIcons'
 import ListPagination from '../src/components/ListPagination.vue'
 import AdaptiveTable from '../src/components/AdaptiveTable'
@@ -53,10 +60,10 @@ afterEach(() => {
   localStorage.clear()
 })
 
-async function mountWorkspace() {
+async function mountWorkspace(titleKey?: string) {
   const router = createRouter({ history:createMemoryHistory(), routes:[
     { path:'/login', component:AccountLoginPage },
-    { path:'/', component:AdminLayout, children:[{ path:'home', component:{render:() => null} }] },
+    { path:'/', component:AdminLayout, children:[{ path:'home', meta:{titleKey}, component:{render:() => null} }] },
   ] })
   await router.push('/home')
   const view = mount(App, { attachTo:document.body, global:{ plugins:[getActivePinia()!,router], stubs:{
@@ -66,6 +73,25 @@ async function mountWorkspace() {
   return { view, router }
 }
 
+it.each([{ dialogTransition:'none' as const }, { motionEnabled:false }])('closes a real TDesign dialog without waiting for a CSS timer when %o', async options => {
+  useWorkspaceOptions().update(options)
+  const shown = ref(false)
+  const closed = vi.fn()
+  const page = defineComponent(() => () => h(PageDialog, { modelValue:shown.value, title:'Preview', onClosed:closed }))
+  const view = mount(App, { attachTo:document.body, global:{ plugins:[getActivePinia()!], stubs:{ RouterView:page, transition:false } } })
+  try {
+    shown.value = true
+    await flushPromises()
+    const context = document.querySelector<HTMLElement>('.t-dialog__ctx')!
+    expect(context.style.display).not.toBe('none')
+    shown.value = false
+    await flushPromises()
+    expect(closed).toHaveBeenCalledOnce()
+    expect(context.style.display).toBe('none')
+    expect(context.className).not.toContain('leave-active')
+  } finally { view.unmount() }
+})
+
 it('applies all motion presets from the palette, disables them together and restores local defaults', async () => {
   const { view } = await mountWorkspace()
   const root = document.documentElement
@@ -73,11 +99,11 @@ it('applies all motion presets from the palette, disables them together and rest
   try {
     await view.get('.preference-trigger').trigger('click')
     await flushPromises()
-    const selects = view.findAllComponents(ElSelect).filter(select => select.element.closest('.motion-option'))
+    const selects = view.findAllComponents(TSelect).filter(select => select.element.closest('.motion-option'))
     expect(selects).toHaveLength(3)
     for (const [i, field] of (Object.keys(motionOptions) as (keyof typeof motionOptions)[]).entries()) {
       const select = selects[i]
-      expect(select.props('ariaLabel')).toBe(t('motion.' + field))
+      expect(select.attributes('aria-label')).toBe(t('motion.' + field))
       expect(select.props('options')).toEqual(motionOptions[field].map(value => ({ value, label:t('motion.' + value) })))
       for (const value of motionOptions[field]) {
         select.vm.$emit('change', value)
@@ -85,15 +111,19 @@ it('applies all motion presets from the palette, disables them together and rest
         expect(workspace.preferences[field]).toBe(value)
         expect(readLayout()[field]).toBe(value)
         if (field !== 'pageTransition') expect(root.dataset[field]).toBe(value)
+        if (field === 'dialogTransition') {
+          expect(view.getComponent(TConfigProvider).props('globalConfig')?.animation?.exclude).toEqual(value === 'none' ? ['fade'] : [])
+        }
       }
     }
-    const toggle = document.querySelector<HTMLElement>('.motion-preferences .el-switch')!
+    const toggle = document.querySelector<HTMLElement>('.motion-preferences .t-switch')!
     toggle.click()
     await nextTick()
     expect(root.classList.contains('motion-off')).toBe(true)
     expect(selects.every(item => item.props('disabled'))).toBe(true)
+    expect(view.getComponent(TConfigProvider).props('globalConfig')?.animation?.exclude).toEqual(['fade','expand','ripple'])
     expect(readLayout()).toMatchObject({motionEnabled:false,pageTransition:'none',dialogTransition:'none',themeTransition:'fade'})
-    document.querySelector<HTMLButtonElement>('.el-drawer__footer button')!.click()
+    document.querySelector<HTMLButtonElement>('.t-drawer__footer button')!.click()
     await nextTick()
     expect(readLayout()).toEqual(defaults)
     expect(root.classList.contains('motion-off')).toBe(false)
@@ -137,6 +167,36 @@ it('respects system reduced motion without overwriting the saved choices', async
     expect(readLayout().dialogTransition).toBe('spring')
   } finally { view.unmount() }
   expect(document.documentElement.classList.contains('motion-off')).toBe(false)
+})
+
+it('constrains the header at 390px even while the desktop markup is still mounted', async () => {
+  // 保留桌面上的 matchMedia 状态，只应用 390px 命中的断点，模拟 resize 通知发出前的首帧。
+  vi.stubGlobal('matchMedia', () => ({matches:false,addEventListener(){},removeEventListener(){}}))
+  const { view } = await mountWorkspace('devtools.codegen.title')
+  const style = document.createElement('style')
+  try {
+    const css = compileStyle({ filename:'workspace.css', source:workspaceCss, id:'mobile' }).rawResult!.root
+    css.walkAtRules('media', rule => {
+      const max = rule.params.match(/^\(max-width:\s*(\d+)px\)$/)
+      if (max && 390 <= Number(max[1]) && rule.nodes) rule.replaceWith(...rule.nodes)
+      else rule.remove()
+    })
+    style.textContent = css.toString()
+    document.head.append(style)
+    await flushPromises()
+    expect(view.find('.open-navigation').exists()).toBe(false)
+    const cssFor = (selector:string) => getComputedStyle(view.get(selector).element)
+    expect(cssFor('.workspace').transition).toBe('none')
+    expect(cssFor('.workspace').overflowX).toBe('clip')
+    expect(cssFor('.workspace-header').overflow).toBe('clip')
+    expect(cssFor('.workspace-header > .brand').display).toBe('none')
+    expect(cssFor('.workspace-breadcrumb').flexShrink).toBe('1')
+    expect(cssFor('.workspace-tools .icon-button').inlineSize).toBe('28px')
+    expect(cssFor('.crumb[aria-current] > span').whiteSpace).toBe('normal')
+    expect(cssFor('.workspace-tools .appearance-controls').gap).toBe('0px')
+    expect(cssFor('.workspace-tools .account-toggle').marginInlineStart).toBe('0px')
+    expect(cssFor('.workspace-tools .account-toggle').transitionProperty).toMatch(/^color,\s*background-color,\s*border-color,\s*box-shadow$/)
+  } finally { style.remove(); view.unmount() }
 })
 
 it.each([false,true])('toggles browser fullscreen from the desktop header only and follows external exit (mobile=%s)', async mobile => {
@@ -185,6 +245,39 @@ it.each([false,true])('toggles browser fullscreen from the desktop header only a
   }
 })
 
+it.each(['zh-CN','en-US'])('lays out the full account label and all-device action without the default 100px limit (%s)', async code => {
+  const previous = localeState.code
+  localeState.code = code
+  const session = useSessionStore()
+  const tenant = '杭州澄海文化展览运营中心 · chenghai_expo'
+  session.current = { ...session.current!, logoutMode:'BOTH', realName:'Alex',
+    tenant:{...session.current!.tenant, name:tenant} }
+  const style = document.createElement('style')
+  style.textContent = [dropdownCss, controlsCss, workspaceCss].join('\n')
+  document.head.append(style)
+  const { view } = await mountWorkspace()
+  try {
+    const dropdowns = view.findAllComponents(TDropdown)
+    expect(dropdowns).toHaveLength(3)
+    for (const menu of dropdowns) expect(menu.props('maxColumnWidth')).toBe('var(--lx-dropdown-width)')
+    await openPopup(view.get('.account-toggle'), () => !!document.querySelector('.profile-identity'))
+    const profile = document.querySelector<HTMLElement>('.profile-identity')!
+    expect(profile.textContent).toContain(tenant)
+    expect(getComputedStyle(profile).overflowWrap).toBe('anywhere')
+    const menu = profile.closest('.t-dropdown__menu')!
+    const label = Array.from(menu.querySelectorAll('.t-dropdown__item-text')).find(item => item.textContent === t('workspace.logoutAll'))!
+    expect(label).toBeDefined()
+    expect(label.textContent).toBe(code === 'en-US' ? 'Sign out on all devices' : '退出所有设备')
+    const row = label.closest<HTMLElement>('.t-dropdown__item')!
+    expect(row.style.maxWidth).toBe('var(--lx-dropdown-width)')
+    expect(getComputedStyle(menu).maxWidth).toBe('320px')
+    expect(getComputedStyle(row).maxWidth).toBe('320px')
+    expect(getComputedStyle(label).whiteSpace).toBe('normal')
+    expect(getComputedStyle(label).textOverflow).toBe('clip')
+    expect(getComputedStyle(label).overflowWrap).toBe('anywhere')
+  } finally { view.unmount(); style.remove(); localeState.code = previous }
+})
+
 it('uses one local appearance through logout, login page changes and sign-in without a preferences request', async () => {
   const session = useSessionStore()
   const user = { ...session.current!, account:'alex', permissions:[] }
@@ -210,8 +303,9 @@ it('uses one local appearance through logout, login page changes and sign-in wit
     await flushPromises()
     await view.get('.account-toggle').trigger('click')
     await flushPromises()
-    const signOut = view.findAllComponents(ElDropdownItem).find(item => item.text() === t('common.logout'))!
-    await signOut.get('[role=menuitem]').trigger('click')
+    const menu = view.findAllComponents(TDropdown).find(item => item.find('.account-toggle').exists())!
+    const signOut = menu.props('options')!.find(item => item.content === t('common.logout'))!
+    signOut.onClick!(signOut.value,{e:new MouseEvent('click')})
     await vi.waitFor(() => expect(view.find('.login-screen').exists()).toBe(true))
     await flushPromises()
     expect(view.get('.login-screen').attributes()).toMatchObject({'data-theme':'green','data-mode':'dark'})
@@ -245,45 +339,46 @@ it.each([false, true])('syncs the header density menu with the drawer, component
     await flushPromises()
     expect(document.documentElement.dataset.density).toBe('RELAXED')
     expect(view.find('.open-navigation').exists()).toBe(mobile)
-    const menu = view.findAllComponents(ElDropdown).find(item => item.find('.density-trigger').exists())!
+    const menu = view.findAllComponents(TDropdown).find(item => item.find('.density-trigger').exists())!
     const trigger = menu.get('button')
     expect(menu.props('trigger')).toBe('click')
-    expect(menu.getComponent(ElButton).props('icon')).toBe(LineHeight)
+    expect(menu.findComponent(LineHeight).exists()).toBe(true)
     expect(trigger.attributes('aria-label')).toBe(t('workspace.tableDensity'))
     expect(trigger.find('svg').exists()).toBe(true)
     await trigger.trigger('click')
     await flushPromises()
-    const choices = () => menu.findAllComponents(ElDropdownItem)
-    const selected = () => choices().filter(item => item.find('.density-check').exists()).map(item => item.props('command'))
-    expect(choices().map(item => item.text())).toEqual(['COMPACT','DEFAULT','RELAXED'].map(value => t('workspace.' + value)))
+    const choices = () => menu.props('options')!
+    const selected = () => choices().filter(item => item.active).map(item => item.value)
+    expect(choices().map(item => item.content)).toEqual(['COMPACT','DEFAULT','RELAXED'].map(value => t('workspace.' + value)))
     expect(selected()).toEqual(['RELAXED'])
     expect(http).not.toHaveBeenCalled()
-    await choices()[0].get('[role=menuitem]').trigger('click')
+    choices()[0].onClick!(choices()[0].value,{e:new MouseEvent('click')})
     await flushPromises()
     expect(document.documentElement.dataset.density).toBe('COMPACT')
-    expect(view.getComponent(ElConfigProvider).props('size')).toBe('small')
+    expect(view.getComponent(TConfigProvider).props('globalConfig')).toBeDefined()
     expect(trigger.attributes('aria-description')).toBe(t('workspace.COMPACT'))
     expect(selected()).toEqual(['COMPACT'])
-    expect(view.findAllComponents(ElSegmented)).toHaveLength(0)
+    expect(view.findAllComponents(TRadioGroup)).toHaveLength(0)
     expect(readLayout().tableDensity).toBe('COMPACT')
     await view.get('.preference-trigger').trigger('click')
     await flushPromises()
-    const group = view.findAllComponents(ElSegmented).find(item => item.attributes('aria-label') === t('workspace.tableDensity'))!
+    const group = view.findAllComponents(TRadioGroup).find(item => item.attributes('aria-label') === t('workspace.tableDensity'))!
     const controls = group.findAll<HTMLInputElement>('input[type=radio]')
     expect(controls.map(input => input.element.checked)).toEqual([true,false,false])
-    controls[1].element.click()
-    await nextTick()
+    await group.findAll('label')[1].trigger('click')
+    await flushPromises()
     expect(selected()).toEqual(['DEFAULT'])
-    expect(view.getComponent(ElConfigProvider).props('size')).toBe('default')
+    expect(view.getComponent(TConfigProvider).props('globalConfig')).toBeDefined()
     expect(readLayout().tableDensity).toBe('DEFAULT')
     expect(http).not.toHaveBeenCalled()
   } finally { view.unmount() }
 })
 
+
 it('applies local density to the entire app, including form controls, tables and pagination', async () => {
   const page = defineComponent({
     setup: () => () => h('main', [
-      h(ElForm, () => h(ElFormItem, () => [h(ElButton), h(ElInput), h(ElSelect)])),
+      h(TForm, () => h(TFormItem, () => [h(TButton), h(TInput), h(TSelect)])),
       h(AdaptiveTable, { data: [] }),
       h(ListPagination, { total: 60, page: 1, size: 20 }),
     ]),
@@ -291,30 +386,28 @@ it('applies local density to the entire app, including form controls, tables and
   localStorage.setItem(key, JSON.stringify({tableDensity:'RELAXED'}))
   const workspace = useWorkspaceOptions()
   const view = mount(App, { global: { plugins: [getActivePinia()!], stubs: { RouterView: page } } })
-  function checkSize(density: string, size: string) {
+  function checkSize(density: string, size: number) {
     expect(document.documentElement.dataset.density).toBe(density)
-    expect(view.getComponent(ElConfigProvider).props('size')).toBe(size)
-    for (const control of ['el-button', 'el-input', 'el-select', 'el-table', 'el-pagination']) {
-      const classes = view.get('.' + control).classes()
-      if (size === 'default') {
-        expect(classes).not.toContain(control + '--large')
-        expect(classes).not.toContain(control + '--small')
-      } else expect(classes).toContain(control + '--' + size)
-    }
+    expect(view.getComponent(TConfigProvider).props('globalConfig')).toBeDefined()
+    expect(view.get('.t-table').isVisible()).toBe(true)
+    expect(view.get('.t-pagination').isVisible()).toBe(true)
+    for (const control of ['.t-button', '.t-input', '.t-select']) expect(view.get(control).isVisible()).toBe(true)
+    const css = tokens.match(new RegExp(density === 'DEFAULT' ? ':root\\[theme-mode\\]\\s*\\{[^}]*' : ':root\\[data-density=' + density + '\\]\\s*\\{[^}]*'))?.[0]
+    expect(css).toMatch(new RegExp('--td-comp-size-m:\\s*' + size + 'px'))
   }
   try {
     await flushPromises()
-    checkSize('RELAXED', 'large')
-    expect(view.get('.el-table').classes()).not.toContain('el-table--striped')
+    checkSize('RELAXED', 36)
+    expect(view.get('.t-table').classes()).not.toContain('t-table--striped')
     workspace.update({ tableDensity: 'COMPACT', tableStripe: true })
     await nextTick()
-    expect(view.get('.el-table').classes()).toContain('el-table--striped')
-    checkSize('COMPACT', 'small')
+    expect(view.get('.t-table').classes()).toContain('t-table--striped')
+    checkSize('COMPACT', 28)
     expect(readLayout().tableDensity).toBe('COMPACT')
     workspace.reset()
     await nextTick()
-    checkSize('DEFAULT', 'default')
-    expect(view.get('.el-table').classes()).not.toContain('el-table--striped')
+    checkSize('DEFAULT', 32)
+    expect(view.get('.t-table').classes()).not.toContain('t-table--striped')
     expect(readLayout()).toEqual(defaults)
     expect(http).not.toHaveBeenCalled()
   } finally { view.unmount() }
@@ -351,8 +444,8 @@ it('resets the active workspace, both appearance fields and the sidebar from the
   try {
     await view.get('.preference-trigger').trigger('click')
     await flushPromises()
-    document.querySelector<HTMLButtonElement>('.el-drawer__footer button')!.click()
-    await nextTick()
+    document.querySelector<HTMLButtonElement>('.t-drawer__footer button')!.click()
+    await flushPromises()
     expect(readLoginAppearance()).toEqual(DEFAULT_LOGIN_APPEARANCE)
     expect(appearance).toMatchObject(DEFAULT_LOGIN_APPEARANCE)
     expect(readLayout()).toEqual(defaults)

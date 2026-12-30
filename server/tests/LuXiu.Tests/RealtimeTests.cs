@@ -17,6 +17,7 @@ public partial class ApiTests
         var admin = api.DefaultRequestHeaders.Authorization;
         var login = await Call("auth/login", new { account = "owner", tenantId, password = host.Password });
         Token(login);
+        await ConfigureInbox("NOTICE_APPROVAL");
         using var peer = Environment.GetEnvironmentVariable("LUXIU_TEST_REDIS_PORT") != null
             // 两个 TestServer 共用进程级发号器，保留同一 SignalR 命名空间，分别持有测试租约。
             ? host.WithWebHostBuilder(b => b.UseSetting("SnowId:WorkerPrefix", "peer")) : null;

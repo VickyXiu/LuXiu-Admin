@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ElButton } from 'element-plus'
+import { Button as TButton } from 'tdesign-vue-next'
 import TableEmpty from './TableEmpty.vue'
 import ClearableInput from './ClearableInput.vue'
-import { PageDialog as ElDialog } from './PageOverlays'
+import { PageDialog } from './PageOverlays'
 import { computed, nextTick, onActivated, onDeactivated, ref, watch } from 'vue'
-import { ArrowRight, Close, Files, Folder, FolderOpened, List, Search } from '@element-plus/icons-vue'
+import { ChevronRightIcon as ArrowRight, CloseIcon as Close, LayersIcon as AllItems, FolderIcon as Folder, FolderOpenIcon as FolderOpened, ViewListIcon as List, SearchIcon as Search } from 'tdesign-icons-vue-next'
 import { localeState, t } from '../modules/localization/locale'
 import { useMediaQuery } from '@vueuse/core'
 import { useViewportRoom, viewportRoom } from '../hooks/useViewportRoom'
@@ -38,6 +38,14 @@ const filtered = computed(() => query.value
   : props.nodes)
 const parents = computed(() => branchKeys(filtered.value, node => node.id))
 const { expanded, active } = useTreeExpansion(query, parents)
+// 仅对主动折展应用高度过渡。接口整批装入、切换分组和检索时直接呈现稳定行高。
+const animateRows = ref(false)
+function expandBranches(next:Set<string> | string) {
+  animateRows.value = true
+  if (typeof next === 'string') toggleBranch(active.value,next)
+  else active.value = next
+  void nextTick(() => { animateRows.value = false })
+}
 const path = computed(() => facetPath(props.nodes, props.modelValue))
 const label = computed(() => [props.scope, path.value.at(-1)?.name ?? props.selectedName ?? (props.scope ? '' : props.all ?? props.title)].filter(Boolean).join(' · '))
 const rows = computed(() => flattenFacets(filtered.value, active.value))
@@ -87,7 +95,7 @@ function choose(id: string) {
   if (!id && !props.remote) search.value = ''
   emit('choose', id)
   if (props.scope !== undefined && (!id || props.nodes.some(node => node.id === id && node.children?.length))) {
-    if (id) active.value.add(id)
+    if (id && !active.value.has(id)) expandBranches(id)
   } else showing.value = false
 }
 function keydown(event: KeyboardEvent) {
@@ -99,11 +107,11 @@ function keydown(event: KeyboardEvent) {
   if (entry && event.key === (rtl ? 'ArrowLeft' : 'ArrowRight')) {
     event.preventDefault()
     if (!entry.node.children?.length) return
-    if (!entry.open) active.value.add(entry.node.id)
+    if (!entry.open) expandBranches(entry.node.id)
     else target.parentElement?.nextElementSibling?.querySelector<HTMLButtonElement>('[role=treeitem]')?.focus()
   } else if (entry && event.key === (rtl ? 'ArrowRight' : 'ArrowLeft')) {
     event.preventDefault()
-    if (entry.open && entry.node.children?.length) active.value.delete(entry.node.id)
+    if (entry.open && entry.node.children?.length) expandBranches(entry.node.id)
     else if (entry.parent) Array.from(scroller.value.querySelectorAll<HTMLElement>('[role=treeitem]'))
       .find(el => el.dataset.id === entry.parent)?.focus()
   } else focusRow(event, scroller.value, '[role=treeitem]:not(:disabled)')
@@ -111,11 +119,11 @@ function keydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <el-button :icon="List" v-if="mobile" class="facet-open" :aria-expanded="showing"
-    :aria-label="t('facet.choose',{title}) + ' · ' + label" @click="showing = true">
+  <t-button theme="default" variant="outline" v-if="mobile" class="facet-open" :aria-expanded="showing"
+    :aria-label="t('facet.choose',{title}) + ' · ' + label" @click="showing = true"><template #icon><List /></template>
     <span>{{ title }}</span><b>{{ label }}</b><ArrowRight aria-hidden="true" />
-  </el-button>
-  <component :is="mobile ? ElDialog : 'aside'" :class="mobile ? 'facet-dialog' : 'facet-aside'"
+  </t-button>
+  <component :is="mobile ? PageDialog : 'aside'" :class="mobile ? 'facet-dialog' : 'facet-aside'"
     v-bind="mobile ? {
       modelValue: showing, showClose: false, appendToBody: true, title, width: 'min(460px, 94vw)',
       'onUpdate:modelValue': (v: boolean) => showing = v, onOpened: reveal,
@@ -123,30 +131,30 @@ function keydown(event: KeyboardEvent) {
     <section ref="box" class="facet-box" :class="{ 'facet-paged': paginated }" :style="boxStyle">
       <header>
         <h2>{{ title }}</h2>
-        <TreeExpansionActions v-model="active" :branches="parents" />
-        <el-button text :icon="Close" v-if="mobile" class="icon-button" :aria-label="t('common.close')" @click="showing = false" />
+        <TreeExpansionActions :model-value="active" @update:model-value="expandBranches" :branches="parents" />
+        <t-button theme="default" variant="text" v-if="mobile" class="icon-button" :aria-label="t('common.close')" @click="showing = false"><template #icon><Close /></template></t-button>
       </header>
       <div v-if="!hideSearch" class="facet-search">
         <ClearableInput v-model="search" :prefix-icon="Search" :aria-label="placeholder || t('facet.search',{title})"
           :placeholder="placeholder || t('facet.search',{title})" />
       </div>
-      <el-button :icon="Files" v-if="scope !== undefined" class="facet-scope" :disabled="!scope"
-        :aria-label="scope ? t('facet.clearScope', {scope, all}) : all" @click="choose('')">
+      <t-button theme="default" variant="outline" v-if="scope !== undefined" class="facet-scope" :disabled="!scope"
+        :aria-label="scope ? t('facet.clearScope', {scope, all}) : all" @click="choose('')"><template #icon><AllItems /></template>
         <span>{{ scope || all }}</span>
         <span v-if="scope" class="facet-reset">{{ all }} <Close aria-hidden="true" /></span>
-      </el-button>
+      </t-button>
       <div ref="scroller" class="facet-scroll" role="tree" :aria-label="title" :aria-busy="loading" @keydown="keydown">
         <div v-if="all && scope === undefined" class="facet-line" :class="{ current: !modelValue }">
           <button type="button" data-id="" role="treeitem" :aria-level="1" :aria-selected="!modelValue" @click="choose('')">
-            <Files aria-hidden="true" />{{ all }}
+            <AllItems aria-hidden="true" />{{ all }}
           </button>
         </div>
-        <TransitionGroup name="tree-row">
+        <TransitionGroup name="tree-row" :css="animateRows">
           <div class="facet-line" v-for="row in rows" :key="row.node.id"
             :style="{ '--level': row.level - 1 }"
             :class="{ current: modelValue === row.node.id, ancestor: ancestors.has(row.node.id) }">
             <button v-if="row.node.children?.length" type="button" class="facet-disclose" :aria-expanded="row.open"
-              :aria-label="t('facet.toggle',{name:row.node.name})" @click="toggleBranch(active, row.node.id)">
+              :aria-label="t('facet.toggle',{name:row.node.name})" @click="expandBranches(row.node.id)">
               <ArrowRight aria-hidden="true" />
             </button>
             <button type="button" role="treeitem" :aria-level="row.level" :data-id="row.node.id"
@@ -174,55 +182,55 @@ function keydown(event: KeyboardEvent) {
   min-width: 0;
   display: flex;
 }
-.facet-box { flex-direction: column; padding: 0 11px 11px; }
-.facet-box header { padding: 9px 5px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
+.facet-box { flex-direction: column; padding: 0 12px 12px; }
+.facet-box header { padding: 8px 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
 .facet-box h2 { font-size: 16px; margin-inline-end: auto; }
 .facet-box header .tree-expansion { order: 1; }
-.facet-open :deep(> span), .facet-scope :deep(> span) { flex: 1; gap: 6px; }
+.facet-open, .facet-scope { height: auto; }
+.facet-open :deep(.t-button__text), .facet-scope :deep(.t-button__text) { flex: 1; min-width: 0; gap: 4px; white-space: normal; }
 .facet-dialog .facet-box header .tree-expansion { order: 0; }
-.facet-scope { display: flex; align-items: center; text-align: start; font-size: 13px; padding: 9px 7px;
-  border-radius: 9px; background: var(--tint); color: var(--accent); margin-block-end: 4px; overflow-wrap: anywhere; }
+.facet-scope { display: flex; align-items: center; text-align: start; font-size: 13px; padding: 8px;
+  border-radius: 8px; background: var(--tint); color: var(--accent); margin-block-end: 4px; overflow-wrap: anywhere; }
 .facet-scope:disabled { background: var(--sub); color: var(--muted); cursor: default; }
-.facet-scope svg { flex: none; width: 15px; height: 15px; }
+.facet-scope svg { flex: none; width: 16px; height: 16px; }
 .facet-reset { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; margin-inline-start: auto; flex-shrink: 0; }
 .facet-scope:hover:enabled .facet-reset { text-decoration: underline; }
-.facet-search { padding: 0 2px 8px; }
+.facet-search { padding: 0 0 8px; }
 .facet-scroll { overflow: auto; min-height: 0; scroll-padding-block: 8px; }
 .facet-paged .facet-scroll { flex: 1 1 0; }
 .facet-paged :deep(.pager.compact) { padding-inline: 4px; }
-.facet-paged :deep(.pager.compact .el-pagination) { margin-inline: auto 0; }
-.facet-paged :deep(.page-index) { min-inline-size: 5ch; font-variant-numeric: tabular-nums; }
-.facet-scroll p { padding: 12px 6px; font-size: 13px; }
+.facet-paged :deep(.pager.compact .t-pagination) { margin-inline: auto 0; }
+.facet-scroll p { padding: 12px 8px; font-size: 13px; }
 .facet-line {
-  border-radius: 9px;
+  border-radius: 8px;
   display: flex;
   align-items: center;
-  padding-inline-start: min(36%, calc(6px + 14px * var(--level,0)));
+  padding-inline-start: min(36%, calc(4px + 16px * var(--level,0)));
   margin-block-start: 4px;
 }
 .facet-line:hover { background: var(--hover); }
 .facet-line:is(:hover,.current) small { color: var(--muted); }
-.facet-line.current { background: var(--tint); color: var(--accent); font-weight: 640; }
+.facet-line.current { background: var(--tint); color: var(--accent); font-weight: 600; }
 .facet-line.ancestor { color: var(--accent); }
-.facet-line button { min-height: 34px; line-height: 1.38; display: flex; align-items: center; gap: 7px; font-size: 13.5px; text-align: start; overflow-wrap: anywhere; border-radius: 8px; }
+.facet-line button { min-height: 36px; line-height: 1.38; display: flex; align-items: center; gap: 4px; font-size: 14px; text-align: start; overflow-wrap: anywhere; border-radius: 8px; }
 .facet-line button:focus-visible { outline-offset: -2px; }
-.facet-line [role=treeitem] { padding: 5px 7px 5px 3px; min-width: 0; flex: 1; }
+.facet-line [role=treeitem] { padding: 4px 8px 4px 4px; min-width: 0; flex: 1; }
 .facet-line button span { min-width: 0; }
 .facet-line small { display: block; line-height: 1.35; color: var(--quiet); font-weight: 400; font-size: 11px; }
 .facet-count { flex: none; margin-inline-start: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .facet-line svg, .facet-open svg { flex: none; width: 16px; height: 16px; }
-.facet-line .facet-disclose { flex: none; width: 23px; justify-content: center; }
+.facet-line .facet-disclose { flex: none; width: 24px; justify-content: center; }
 .facet-disclose svg { width: 13px; height: 13px; }
 [dir='rtl'] .facet-disclose svg { transform: rotate(180deg); }
 .facet-disclose svg { transition:transform var(--motion-fold) var(--ease-standard) }
 .facet-disclose[aria-expanded=true] svg { transform: rotate(90deg); }
-.facet-box footer { flex: none; margin-top: 9px; border-top: 1px solid var(--hair); }
-.facet-open { width: 100%; align-items: center; min-height: 44px; padding: 9px 12px; }
+.facet-box footer { flex: none; margin-top: 8px; border-top: 1px solid var(--hair); }
+.facet-open { width: 100%; align-items: center; min-height: 44px; padding: 8px 12px; }
 .facet-open b { color: var(--accent); margin-inline-start: auto; overflow-wrap: anywhere; }
-:global(.facet-dialog .el-dialog__header) { display: none; }
-:global(.facet-dialog .el-dialog__body) { padding: 0; }
+:global(.facet-dialog .t-dialog__header) { display: none; }
+:global(.facet-dialog .t-dialog__body) { padding: 0; }
 .facet-dialog .facet-box { max-height: min(72dvh, 660px); border: none; background: transparent; }
 .facet-dialog .facet-paged { height: min(72dvh, 660px); }
-.facet-dialog .facet-line button { min-height: 45px; }
+.facet-dialog .facet-line button { min-height: 44px; }
 .facet-dialog .facet-line .facet-disclose { min-width: 36px; }
 </style>

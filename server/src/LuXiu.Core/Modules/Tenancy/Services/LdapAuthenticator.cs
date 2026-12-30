@@ -68,7 +68,7 @@ public sealed class LdapAuthenticator(IConfiguration cfg) : ILdapAuthenticator
         try
         {
             using var verified = Open(config, entry.DistinguishedName, password);
-            return new ExternalProfile(id, login, Text(config.NameAttr) ?? login, Text(config.EmailAttr));
+            return new ExternalProfile(id, login, Text(config.NameAttr) ?? "", Text(config.EmailAttr));
         }
         catch (LdapException error) when (error.ErrorCode == 49) { return null; }
     }, ct);

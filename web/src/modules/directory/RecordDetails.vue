@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Close } from '@element-plus/icons-vue'
+import { Button as TButton } from 'tdesign-vue-next'
+import { CloseIcon as Close } from 'tdesign-icons-vue-next'
 import { computed, onMounted, ref } from 'vue'
-import { ElButton } from 'element-plus'
 import { PageDialog } from '../../components/PageOverlays'
 import ListQueryError from '../../components/ListQueryError.vue'
 import SysDict from '../../components/SysDict.vue'
@@ -24,8 +24,11 @@ const menus = ref<Menu[]>([])
 const organizations = ref(new Map<string,string>())
 const permissions = computed(() => new Map(flatten(menus.value).filter(m => m.permissionCode)
   .map(m => [m.permissionCode, menuTitle(m as Menu)])))
+function names(values?:string[]) {
+  return values?.map(name => name?.trim() || '—').join(listSeparator()) || '—'
+}
 function orgNames(ids?:string[]) {
-  return ids?.map(id => organizations.value.get(id) || id).join(listSeparator()) || '—'
+  return ids?.map(id => organizations.value.get(id)?.trim() || '—').join(listSeparator()) || '—'
 }
 const error = ref('')
 const resource = props.resource
@@ -34,19 +37,20 @@ const fields = computed(() => visibleFields(resource,record.value!,true).filter(
 function value(key:string) {
   const row = record.value!
   if (typeof row[key] === 'boolean') return t(row[key] ? 'common.yes' : 'common.no')
+  if (key === 'leaderUserId') return row.leaderName?.trim() || '—'
   if (key === 'managerUserId') return row.managerName?.trim() || '—'
-  if (key === 'languageCode') return activeLanguages.value.find(lang => lang.code === row.languageCode)?.name || row.languageCode?.trim() || '—'
+  if (key === 'languageCode') return activeLanguages.value.find(lang => lang.code === row.languageCode)?.name?.trim() || '—'
   if (resource === 'users' && ['jobNum','joinDate','remark'].includes(key)) return row[key]?.trim() || '—'
-  if (key === 'roleIds') return row.roleNames?.join(listSeparator()) || '—'
+  if (key === 'roleIds') return names(row.roleNames)
   if (key === 'customOrgIds') return orgNames(row.customOrgIds)
   if (key === 'expireTime') return dateTime(row[key])
   if (key === 'connection' || key === 'slaveConnections') {
     return t((key === 'connection' ? row.hasConnection : row.hasSlaveConnections) ? 'parameters.configured' : 'parameters.unconfigured')
   }
-  if (key === 'extraOrgIds' && row.extraOrgNames?.length) return row.extraOrgNames.join(listSeparator())
-  if (key === 'orgId') return row.orgName || '—'
-  if (key === 'posIds' && row.posNames?.length) return row.posNames.join(listSeparator())
-  if (key === 'posId') return hasDirectoryId(row.posId) ? row.posName || row.posId : '—'
+  if (key === 'extraOrgIds') return names(row.extraOrgNames)
+  if (key === 'orgId') return row.orgName?.trim() || '—'
+  if (key === 'posIds') return names(row.posNames)
+  if (key === 'posId') return hasDirectoryId(row.posId) ? row.posName?.trim() || '—' : '—'
   if (Array.isArray(row[key])) return row[key].join(listSeparator()) || '—'
   return row[key] || row[key] === 0 ? row[key] : '—'
 }
@@ -72,33 +76,34 @@ onMounted(load)
 </script>
 <template>
   <PageDialog :model-value="true" :title="title"
-    append-to-body align-center :width="resource === 'roles' || resource === 'tenant-packages' ? 'min(1040px,94vw)' : 'min(780px,94vw)'"
+    align-center :width="resource === 'roles' || resource === 'tenant-packages' ? 'min(1040px,94vw)' : 'min(780px,94vw)'"
     :before-close="() => emit('close')">
-    <ListQueryError v-if="error" :error="error" retryable @retry="load" />
-    <template v-else-if="record">
-      <EmployeeActions v-if="resource === 'users'" :key="record.version" :row="record" @changed="load(); emit('changed')" />
-      <dl class="detail-grid">
-        <template v-for="key in fields" :key="key">
-          <dt>{{ t(labelKey(key)) }}</dt>
-          <dd>
-            <SysDict v-if="dictionaries[key]" :code="resource === 'tenants' && key === 'status' ? 'tenant_status' : dictionaries[key]" :model-value="record[key]" />
-            <template v-else>{{ value(key) }}</template>
-          </dd>
-        </template>
-      </dl>
-      <section v-if="resource === 'roles' || resource === 'tenant-packages'">
-        <h3>{{ t('space.menuIds') }}</h3>
-        <p v-if="!record.menuIds?.length">{{ t('roles.empty') }}</p>
-        <MenuChoices :model-value="record.menuIds ?? []" :menus="menus" disabled />
-      </section>
-      <div v-for="scope in record.permissionScopes" :key="scope.permissionCode" class="inline-actions">
-        <strong v-if="permissions.get(scope.permissionCode)">{{ permissions.get(scope.permissionCode) }}</strong>
-        <small class="mono">{{ scope.permissionCode }}</small>
-        <SysDict code="data_scope" :model-value="scope.dataScope" /> <span v-if="scope.customOrgIds?.length">{{ orgNames(scope.customOrgIds) }}</span>
-      </div>
-      <ChangeRecord :row="record" />
-    </template>
-    <p v-else>{{ t('common.loading') }}</p>
-    <template #footer><el-button :icon="Close" @click="$emit('close')">{{ t('common.close') }}</el-button></template>
+    <div class="grid grid-cols-1 gap-4">
+      <ListQueryError v-if="error" :error="error" retryable @retry="load" />
+      <template v-else-if="record">
+        <EmployeeActions v-if="resource === 'users'" :key="record.version" :row="record" @changed="load(); emit('changed')" />
+        <dl class="detail-grid">
+          <template v-for="key in fields" :key="key">
+            <dt>{{ t(labelKey(key)) }}</dt>
+            <dd>
+              <SysDict v-if="dictionaries[key]" :code="resource === 'tenants' && key === 'status' ? 'tenant_status' : dictionaries[key]" :model-value="record[key]" />
+              <template v-else>{{ value(key) }}</template>
+            </dd>
+          </template>
+        </dl>
+        <section v-if="resource === 'roles' || resource === 'tenant-packages'">
+          <h3>{{ t('space.menuIds') }}</h3>
+          <p v-if="!record.menuIds?.length">{{ t('roles.empty') }}</p>
+          <MenuChoices :model-value="record.menuIds ?? []" :menus="menus" disabled />
+        </section>
+        <div v-for="scope in record.permissionScopes" :key="scope.permissionCode" class="inline-actions">
+          <strong>{{ permissions.get(scope.permissionCode)?.trim() || '—' }}</strong>
+          <SysDict code="data_scope" :model-value="scope.dataScope" /> <span v-if="scope.customOrgIds?.length">{{ orgNames(scope.customOrgIds) }}</span>
+        </div>
+        <ChangeRecord :row="record" />
+      </template>
+      <p v-else>{{ t('common.loading') }}</p>
+    </div>
+    <template #footer><t-button theme="default" variant="outline" @click="$emit('close')"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
   </PageDialog>
 </template>

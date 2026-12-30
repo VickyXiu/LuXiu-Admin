@@ -5,8 +5,10 @@ import { htmlToText, isRichText, sanitizeHtml, textToHtml, validLink } from '../
 import NoticeContent from '../src/modules/notice/components/NoticeContent.vue'
 import RichTextEditor from '../src/components/RichTextEditor.vue'
 import { EditorContent } from '@tiptap/vue-3'
-import { ElMessageBox } from 'element-plus'
-import ElSelect from '../src/components/AdaptiveSelect'
+import { createPinia, setActivePinia } from 'pinia'
+import { useSessionStore } from '../src/modules/identity/stores/sessionStore'
+import { Button as TButton } from 'tdesign-vue-next'
+import SysDict from '../src/components/SysDict.vue'
 
 it('rebuilds allowed notice formatting, removing foreign subtrees and all supplied styling and handlers', () => {
   const input = '<div class="note"><b style="color:red" onclick="ignored()">Memo</b><strike>old</strike>' +
@@ -56,7 +58,9 @@ it('recognizes only HTML as rich content and keeps plain text literal on read an
 enableAutoUnmount(afterEach)
 
 async function openEditor(modelValue = '') {
-  const view = mount(RichTextEditor, { attachTo: document.body, props: { modelValue, format: 'HTML' } })
+  setActivePinia(createPinia())
+  useSessionStore().dicts = { notice_content_format: [{ value: 'HTML', label: 'Rich' }, { value: 'PLAIN', label: 'Plain' }] }
+  const view = mount(RichTextEditor, { attachTo: document.body, global:{stubs:{teleport:true}}, props: { modelValue, format: 'HTML' } })
   await vi.dynamicImportSettled()
   await nextTick()
   const editor = view.getComponent(EditorContent).props('editor')!
@@ -83,7 +87,7 @@ it('hydrates safe HTML, edits via TipTap and switches formats without interpreti
   expect(output()).not.toContain('text-align')
   expect(editor.commands.redo()).toBe(true)
   expect(output()).toContain('text-align: center')
-  view.getComponent(ElSelect).vm.$emit('change', 'PLAIN')
+  view.getComponent(SysDict).vm.$emit('change', 'PLAIN')
   expect(view.emitted('update:format')?.[0]).toEqual(['PLAIN'])
   expect(output()).toBe('Second')
   await view.setProps({ format: 'PLAIN', modelValue: 'Second' })
@@ -92,7 +96,7 @@ it('hydrates safe HTML, edits via TipTap and switches formats without interpreti
   await view.get('textarea').setValue('<team>')
   expect(output()).toBe('<team>')
   await view.setProps({ modelValue: '<team>' })
-  view.getComponent(ElSelect).vm.$emit('change', 'HTML')
+  view.getComponent(SysDict).vm.$emit('change', 'HTML')
   expect(output()).toBe('&lt;team&gt;')
 })
 
@@ -111,7 +115,7 @@ it('updates externally supplied content, preserves tables and locks all controls
   expect(editor.isEditable).toBe(false)
   expect(editor.getText()).not.toContain('bad')
   expect(view.findAll('.editor-toolbar button').every(item => item.attributes('disabled') != null)).toBe(true)
-  view.getComponent(ElSelect).vm.$emit('change', 'PLAIN')
+  view.getComponent(SysDict).vm.$emit('change', 'PLAIN')
   expect(view.emitted('update:format')).toBeUndefined()
   expect(output()).toBeUndefined()
   await view.setProps({ disabled: false })
@@ -119,13 +123,18 @@ it('updates externally supplied content, preserves tables and locks all controls
 })
 
 it('filters pasted markup and retains only approved paragraph and heading alignment', async () => {
-  const { editor, click, output } = await openEditor('More')
+  const { view, editor, click, output } = await openEditor('More')
   const html = '<p style="text-align: right; color: red" onclick="bad()">Safe</p><a href="javascript:x">text</a>'
   expect(editor.view.props.transformPastedHTML?.(html, editor.view)).toBe('<p style="text-align: right;">Safe</p>text')
   expect(sanitizeHtml('<h3 style="text-align: justify">x</h3>')).toBe('<h3>x</h3>')
   editor.commands.selectAll()
-  const prompt: { prompt: (message: string) => Promise<{ value: string }> } = ElMessageBox
-  vi.spyOn(prompt, 'prompt').mockResolvedValue({ value: 'https://example.test' })
   await click('addLink')
+  const input = view.get('input[type=url]')
+  const confirm = view.findAllComponents(TButton).find(btn => btn.props('theme') === 'primary')!
+  await input.setValue('javascript:bad()')
+  await confirm.trigger('click')
+  expect(view.get('[role=alert]').text()).toBeTruthy()
+  await input.setValue('https://example.test')
+  await confirm.trigger('click')
   expect(output()).toContain('<a href="https://example.test" target="_blank" rel="noopener noreferrer">More</a>')
 })

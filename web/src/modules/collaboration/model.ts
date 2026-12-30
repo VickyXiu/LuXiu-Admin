@@ -4,15 +4,8 @@ export const buckets = ['EXPIRING_7D', 'EXPIRING_30D', 'EXPIRED', 'UPDATED_TODAY
 export type Bucket = typeof buckets[number]
 export const isBucket = (s: unknown): s is Bucket => buckets.some(bucket => bucket === s)
 
-export const categories = ['NOTICE','APPROVAL','TENANT_EXPIRY','SECURITY','SYSTEM']
 export const noticeInbox = '/messages?category=NOTICE'
-// 消息中心同时接受通知策略类型与审批收件箱类型。
-export const businesses = [
-  'NOTICE_APPROVAL', 'NOTICE_PUBLISH', 'NOTICE_RECEIPT', 'TENANT_EXPIRY', 'SYSTEM_ALERT',
-  'OA_APPROVAL', 'OA_CC', 'OA_RETURN', 'OA_FINISHED', 'OA_REMINDER',
-] as const
-export const deliveries = ['PENDING', 'SENT', 'READ', 'CLOSED', 'ATTENTION'] as const
-export type Business = typeof businesses[number]
+export type Business = keyof typeof handlers
 // OpenAPI 将响应属性标为可选，只收紧契约保证返回的字段。
 type Fields<T, K extends keyof T = keyof T> = { [P in K]-?: NonNullable<T[P]> }
 export type Pending = Fields<V1.PendingSummary,'total'> & {
@@ -30,8 +23,7 @@ export interface Summary extends Pick<V1.WorkSummary,
   recentNotices: (Fields<V1.RecentNotice, 'id'|'title'|'priority'|'confirmed'|'receiptMode'> & { publishedAt?: string })[]
 }
 export type Notification = Fields<V1.Notification, 'id'|'title'|'createdAt'|'businessType'|'businessClosed'> &
-  Pick<V1.Notification,'summary'|'readAt'|'targetPath'|'category'> & { deliveryState: typeof deliveries[number] }
-export const statuses = ['DRAFT','APPROVED','SCHEDULED','PUBLISHED','RECONFIRM','WITHDRAWN'] as const
+  Pick<V1.Notification,'summary'|'readAt'|'targetPath'|'category'> & { deliveryState: NonNullable<V1.Notification['deliveryState']> }
 export type Attachment = Fields<V1.FileObject | V1.NoticeAttachment,'id'|'originalName'|'sizeBytes'> &
   Pick<V1.NoticeAttachment,'canPreview'|'contentType'|'sortNo'> & Pick<V1.FileObject,'bizType'|'createdBy'>
 export type Draft = Fields<Omit<V1.NoticeInput, 'version'|'contentVersion'|'contentFormat'|'attachmentFileIds'>> & Pick<V1.NoticeInput,'attachmentFileIds'>
@@ -44,7 +36,7 @@ export type Action = keyof typeof actionLabels
 export type Counts = Fields<V1.ReceiptPage,'confirmedCount'> & Pick<V1.ReceiptPage, 'expectedReceiptCount'>
 export type Notice = Draft & Fields<V1.Notice,'contentFormat'|'publishMode'|'receiptMode'> & Counts & Pick<V1.Notice,'read'|'readAt'|'readCount'|'unreadCount'> & Fields<V1.Notice, 'id'|'version'|'contentVersion'|'confirmed'|'updatedAt'> & {
   attachments?: Attachment[]
-  status: typeof statuses[number]; availableActions: Action[]
+  status: NonNullable<V1.Notice['status']>; availableActions: Action[]
   confirmedAt?: string; publishedAt?: string; scheduledAt?: string; approvedByName?: string; approvedAt?: string; createdByName?: string; createdByType?: string
 }
 export interface Audience {
@@ -68,10 +60,10 @@ export function noticeId(value: unknown): value is string {
 
 export function extractNoticeId(path: unknown) {
   if (typeof path !== 'string') return
-  const legacy = /^\/notices\/(?:(?:manage|mine)\/)?(\d+)$/.exec(path)
+  const direct = /^\/notices\/(\d+)$/.exec(path)
   const linked = /^\/notices(?:\/mine)?\?detail=(\d+)$/.exec(path)
   const message = /^\/messages\?category=NOTICE&detail=(\d+)$/.exec(path)
-  const id = legacy?.[1] ?? linked?.[1] ?? message?.[1]
+  const id = direct?.[1] ?? linked?.[1] ?? message?.[1]
   return noticeId(id) ? id : undefined
 }
 
@@ -81,8 +73,8 @@ export function safeTarget(path: unknown): string | undefined {
   if (['/home','/messages','/notices','/notices/mine','/tenants','/users','/oa/tasks','/oa/instances'].includes(path)) return path
   const approval = /^\/oa\/(?:tasks\?(?:taskId|ccId)|instances\?detail)=(\d+)$/.exec(path)
   if (approval && noticeId(approval[1])) return path
-  const message = /^\/messages\?category=([A-Z_]+)(?:&detail=(\d+))?$/.exec(path)
-  if (message && categories.includes(message[1]) && (!message[2] || noticeId(message[2]))) return path
+  const message = /^\/messages\?category=(NOTICE|APPROVAL|TENANT_EXPIRY|SECURITY|SYSTEM)(?:&detail=(\d+))?$/.exec(path)
+  if (message && (!message[2] || noticeId(message[2]))) return path
   const detail = /^\/(?:users|tenants)\?detail=([1-9]\d{0,18})$/.exec(path)
   if (detail && BigInt(detail[1]) <= 9223372036854775807n) return path
   if (extractNoticeId(path)) return path
@@ -105,7 +97,7 @@ export function resolveNotificationAction(row: Pick<Notification, 'businessType'
   return { kind:'route', path } as const
 }
 
-export const handlers: Record<Business, string> = {
+export const handlers = {
   NOTICE_APPROVAL: '/notices', NOTICE_PUBLISH: '/notices', NOTICE_RECEIPT: noticeInbox,
   TENANT_EXPIRY: '/tenants', SYSTEM_ALERT: '/messages',
   OA_APPROVAL: '/oa/tasks', OA_CC: '/oa/tasks', OA_RETURN: '/oa/instances', OA_FINISHED: '/oa/instances', OA_REMINDER: '/oa/tasks',

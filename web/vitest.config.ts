@@ -13,8 +13,8 @@ export default defineConfig({
   test: {
     // 供挂载组件和模拟浏览器交互的测试使用。
     environment: 'jsdom',
-    // 配色、整体密度和卡片选择列回归需要读取实际样式。
-    css: { include: [/(?:palettes|base|records|el-table)\.css(?:\?|$)/] },
+    // 读取全局样式、工作区和由组件库提供的真实规则，避免样式守卫拿到空模块。
+    css: { include: [/(?:src\/[^?]+|(?:table|button|dialog|select|input|form|radio|dropdown)\/style\/index)\.css(?:\?|$)/] },
     // 只收集 tests 目录内的测试文件。新增用例示例 tests/apiClientConfig.test.ts。
     include: ['tests/**/*.test.ts'],
     // 建议开启。还原 vi.spyOn 替换的方法，避免一个用例影响其他用例。

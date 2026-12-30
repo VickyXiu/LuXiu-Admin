@@ -1,7 +1,6 @@
 /** 状态 --> 一次读取服务端已合并的公开资源，未发布的界面键由本地文案兜底。 */
 import { getLocaleMeta, getLocaleResource, type LocaleResource } from './localization.api'
 import { normalizeMeta, publicMeta, readOptionalLimits } from '../../config/runtimeLimits'
-import { defaultTexts } from './localeTexts'
 import { englishFallbacks } from './englishFallbacks'
 import { isEnglish, localeState } from './messages'
 
@@ -38,11 +37,8 @@ export async function activateBrowserLocale(available?: string[]) {
 function bundleTexts(code: string, resource: LocaleResource) {
   if (!isEnglish(code)) return resource.texts
   const texts = { ...resource.texts }
-  const inherited = resource.fallbackKeys && new Set(resource.fallbackKeys)
-  for (const [key, value] of Object.entries(texts)) {
-    // 旧包只能识别空值和与内置中文完全相同的值。新包以来源为准，允许刻意发布同名文案。
-    const missing = inherited ? inherited.has(key) : !value?.trim() || value === defaultTexts[key]
-    if (missing && Object.hasOwn(englishFallbacks, key)) delete texts[key]
+  for (const key of new Set(resource.fallbackKeys)) {
+    if (Object.hasOwn(englishFallbacks, key)) delete texts[key]
   }
   return texts
 }

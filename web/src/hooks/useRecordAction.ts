@@ -1,5 +1,6 @@
 import { ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { confirmAction } from '../components/confirmAction'
 import { useRequestError } from './useRequestError'
 import { t } from '../modules/localization/messages'
 import { usePageGuard } from './workspaceState'
@@ -25,9 +26,7 @@ export function useRecordAction() {
     try {
       if (confirmation) {
         try {
-          await ElMessageBox.confirm(confirmation, t('form.confirm'), {
-            type: 'warning', confirmButtonText: t('form.confirm'), cancelButtonText: t('common.cancel'),
-          })
+          await confirmAction(confirmation, t('form.confirm'), t('form.confirm'))
         } catch { return }
       }
       await action()
@@ -41,7 +40,7 @@ export function useRecordAction() {
       if (epoch !== session.epoch) return
       await update()
       if (epoch !== session.epoch) return
-      ElMessage.success(t('common.saved'))
+      MessagePlugin.success(t('common.saved'))
       await reload()
     }, confirmation)
   }

@@ -1,5 +1,5 @@
 import { watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { MessagePlugin } from 'tdesign-vue-next'
 import { getAccessToken, readApiConfiguration } from '../../utils/apiClient'
 import { useSessionStore } from '../identity/stores/sessionStore'
 import { t } from '../localization/messages'
@@ -65,7 +65,7 @@ export function useRealtimeHub(activity: ReturnType<typeof provideActivity>,
           if (!current()) return
           const reason = typeof payload?.reason === 'string' ? payload.reason.trim() : ''
           window.dispatchEvent(new Event('luxiu:expired'))
-          ElMessage.warning(reason ? t('realtime.' + reason, {}, t('realtime.reason', { reason })) : t('realtime.logout'))
+          MessagePlugin.warning(reason ? t('realtime.' + reason, {}, t('realtime.logout')) : t('realtime.logout'))
         })
         hub.on('notificationChanged', payload => {
           if (!current()) return

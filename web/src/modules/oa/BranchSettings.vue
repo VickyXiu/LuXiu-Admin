@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { Button as TButton, Form as TForm, FormItem as TFormItem, InputNumber as TInputNumber, Tag as TTag } from 'tdesign-vue-next'
+import { confirmAction } from '../../components/confirmAction'
+import { vNativeField } from '../../components/nativeField'
 import { computed } from 'vue'
-import { ElButton, ElForm, ElFormItem, ElInputNumber, ElMessageBox, ElTag } from 'element-plus'
-import { Delete, Plus, Share } from '@element-plus/icons-vue'
+import { editorRowKey } from '../../utils/editorRowKey'
+import { DeleteIcon as Delete, AddIcon as Plus, ShareIcon as Share } from 'tdesign-icons-vue-next'
 import type { BuilderField } from '../devtools/formSchema'
 import { t } from '../localization/messages'
 import { isFallback, type Step } from './flow'
@@ -19,7 +22,7 @@ async function remove() {
   const rows = props.step.branches
   const index = props.index
   if (!rows || rows.length<=2 || index==null) return
-  try { await ElMessageBox.confirm(t('oa.removeLane'),t('form.confirm'),{type:'warning'}) } catch { return }
+  try { await confirmAction(t('oa.removeLane'),t('form.confirm'),t('form.confirm')) } catch { return }
   rows.splice(index,1)
   emit('select')
 }
@@ -33,43 +36,44 @@ function addRule() {
   <section>
     <p class="rule-hint">{{ t(step.type==='PARALLEL' ? 'oa.parallelHint' : step.type==='INCLUSIVE' ? 'oa.inclusiveHint' : 'oa.branchRules') }}</p>
     <div class="branch-links">
-      <el-button v-for="(lane,i) in step.branches" :key="i" :icon="Share" text bg
-        :type="i===index ? 'primary' : undefined" @click="emit('select',i)">
+      <t-button :theme="i===index ? 'primary' : 'default'" :variant="i===index ? 'base' : 'outline'" v-for="(lane,i) in step.branches" :key="editorRowKey(lane)" @click="emit('select',i)"><template #icon><Share /></template>
         {{ t('oa.lane',{n:i+1}) }} · {{ lane.nodes.length }}
-      </el-button>
-      <el-button v-if="!readonly" :icon="Plus" :disabled="(step.branches?.length ?? 0)>=20" @click="add">
+      </t-button>
+      <t-button theme="default" variant="outline" v-if="!readonly" :disabled="(step.branches?.length ?? 0)>=20" @click="add"><template #icon><Plus /></template>
         {{ t('oa.addLane') }}
-      </el-button>
+      </t-button>
     </div>
     <template v-if="branch">
-      <el-form v-if="step.type!=='PARALLEL'" label-position="top" :disabled="readonly" @submit.prevent>
-        <el-form-item required :label="t('oa.priority')">
-          <el-input-number v-model="branch.priority" :aria-label="t('oa.priority')" :min="0" :max="2147483647" :precision="0" :disabled="readonly" />
-        </el-form-item>
-        <el-tag v-if="isFallback(step,branch)">{{ t('oa.fallback') }}</el-tag>
+      <t-form v-if="step.type!=='PARALLEL'" label-align="top" :disabled="readonly">
+        <t-form-item required-mark :label="t('oa.priority')">
+          <t-input-number v-native-field :model-value="branch.priority ?? undefined" @update:model-value="branch!.priority=$event" :aria-label="t('oa.priority')" :min="0" :max="2147483647" :decimal-places="0" :disabled="readonly" />
+        </t-form-item>
+        <t-tag v-if="isFallback(step,branch)">{{ t('oa.fallback') }}</t-tag>
         <small v-else-if="branch.conditions?.length">{{ t('oa.and') }}</small>
-        <section v-for="(rule,i) in branch.conditions" :key="i" class="rule">
-          <div class="rule-title">
-            <strong>{{ t('oa.rule',{n:i+1}) }}</strong>
-            <el-button v-if="!readonly" :icon="Delete" link type="danger" @click="branch!.conditions!.splice(i,1)">{{ t('common.remove') }}</el-button>
-          </div>
-          <ConditionEditor :rule="rule" :fields="fields" :readonly="readonly" />
-        </section>
-        <el-button v-if="!readonly && !isFallback(step,branch)" :icon="Plus" :disabled="(branch.conditions?.length ?? 0)>=20" @click="addRule">
+        <TransitionGroup name="field-row">
+          <section v-for="(rule,i) in branch.conditions" :key="editorRowKey(rule)" class="rule">
+            <div class="rule-title">
+              <strong>{{ t('oa.rule',{n:i+1}) }}</strong>
+              <t-button theme="danger" variant="text" v-if="!readonly" @click="branch!.conditions!.splice(i,1)"><template #icon><Delete /></template>{{ t('common.remove') }}</t-button>
+            </div>
+            <ConditionEditor :rule="rule" :fields="fields" :readonly="readonly" />
+          </section>
+        </TransitionGroup>
+        <t-button theme="default" variant="outline" v-if="!readonly && !isFallback(step,branch)" :disabled="(branch.conditions?.length ?? 0)>=20" @click="addRule"><template #icon><Plus /></template>
           {{ t('oa.addRule') }}
-        </el-button>
-      </el-form>
-      <el-button v-if="!readonly && (step.branches?.length ?? 0)>2" class="remove" :icon="Delete" type="danger" link @click="remove">
+        </t-button>
+      </t-form>
+      <t-button theme="danger" variant="text" v-if="!readonly" :disabled="(step.branches?.length ?? 0)<=2" class="remove" @click="remove"><template #icon><Delete /></template>
         {{ t('oa.removeBranch') }}
-      </el-button>
+      </t-button>
     </template>
   </section>
 </template>
 <style scoped>
-.rule-hint { color:var(--el-text-color-secondary); font-size:13px; line-height:1.6 }
-.branch-links,.rule-title { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:12px }
-.branch-links .el-button { margin:0; padding-inline:9px }
-.rule { border:1px solid var(--el-border-color-light); border-radius:10px; padding:12px; margin:12px 0 }
+.rule-hint { color:var(--td-text-color-secondary); font-size:13px; line-height:1.6 }
+.branch-links,.rule-title { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px }
+.branch-links .t-button { margin:0; padding-inline:8px }
+.rule { border:1px solid var(--td-component-stroke); border-radius:8px; padding:12px; margin:12px 0 }
 .rule-title { justify-content:space-between }
-.remove { margin:14px 0 }
+.remove { margin:16px 0 }
 </style>

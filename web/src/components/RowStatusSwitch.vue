@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ElSwitch, ElTag } from 'element-plus'
+import { Switch as TSwitch, Tag as TTag } from 'tdesign-vue-next'
 import { computed, ref } from 'vue'
-import { dictionaryLabel, t } from '../modules/localization/messages'
+import { t } from '../modules/localization/messages'
 import { useSessionStore } from '../modules/identity/stores/sessionStore'
 
 const props = defineProps<{
@@ -24,7 +24,7 @@ const status = computed(() => {
   if (typeof props.value === 'number') {
     const code = props.dictionary ?? 'common_status'
     const item = session.dicts[code]?.find(option => String(option.value) === String(props.value))
-    if (item) return dictionaryLabel(code, item)
+    if (item) return item.label?.trim() || '—'
   }
   return t(enabled.value ? 'status.ENABLED' : 'status.DISABLED')
 })
@@ -40,18 +40,12 @@ async function beforeChange() {
 </script>
 
 <template>
-  <el-switch v-if="writable && known" class="row-status-switch" :model-value="enabled"
+  <t-switch v-if="writable && known" class="row-status-switch max-w-full align-middle" :model-value="enabled"
     :aria-label="label" :title="hint || status" :disabled="disabled" :loading="pending"
-    :before-change="beforeChange" @click.stop />
-  <el-tag v-else-if="known" :type="enabled ? 'success' : 'info'">
+    :before-change="beforeChange" role="switch" :aria-checked="enabled" :aria-disabled="!!disabled || pending"
+    :tabindex="disabled ? -1 : 0" @keydown.enter.space.prevent.stop="beforeChange" @click.stop />
+  <t-tag v-else-if="known" :theme="enabled ? 'success' : 'default'" variant="light">
     {{ status }}
-  </el-tag>
+  </t-tag>
   <span v-else>{{ text || '—' }}</span>
 </template>
-
-<style scoped>
-.el-switch.row-status-switch { margin: 0; vertical-align: middle; max-width: 100%; }
-@media (max-width: 860px) {
-  .el-switch.row-status-switch { min-height: 36px; }
-}
-</style>

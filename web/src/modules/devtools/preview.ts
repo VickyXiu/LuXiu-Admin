@@ -1,9 +1,19 @@
+import { computed } from 'vue'
+import { dictionaryChoices } from '../localization/messages'
+import { useSessionStore } from '../identity/stores/sessionStore'
 import type { CodeFile, CodegenInput, ColumnInput, ColumnMetadata, TableMetadata } from '../../types/v1.generated'
 
 type Present<T> = { [K in keyof T]-?: NonNullable<T[K]> }
 export type PreviewFile = Present<CodeFile>
 export type SourceTable = Present<Omit<TableMetadata,'columns'>> & { columns:Present<ColumnMetadata>[] }
 export type Column = Present<ColumnInput>
+// 导入与快速预览仅支持单表。树表与子表的关联配置由已导入的模板编辑器维护。
+export function useTemplateCategories() {
+  const session = useSessionStore()
+  const categories = computed(() => dictionaryChoices(session.dicts.codegen_template_category))
+  const standalone = computed(() => categories.value.filter(item => item.value === 'CRUD'))
+  return { categories, standalone }
+}
 export const identifier = /^[a-zA-Z_][a-zA-Z0-9_]{0,99}$/
 export function pascal(name:string) {
   return name.replace(/(?:^|_+)([A-Za-z])/g, (_, first:string) => first.toUpperCase())

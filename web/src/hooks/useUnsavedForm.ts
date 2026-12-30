@@ -2,7 +2,7 @@
 import { inject } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { matchedRouteKey, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import { ElMessageBox } from 'element-plus'
+import { confirmAction } from '../components/confirmAction'
 import { t } from '../modules/localization/locale'
 import { usePageGuard } from './workspaceState'
 
@@ -16,11 +16,7 @@ export async function confirmFormClose(dirty: boolean, pending: boolean) {
   if (pending) return false
   if (!dirty) return true
   try {
-    await ElMessageBox.confirm(t('workspace.unsavedHint'), t('workspace.unsaved'), {
-      confirmButtonClass: 'box-delete', confirmButtonText: t('workspace.discard'),
-      cancelButtonClass: 'box-edit', cancelButtonText: t('workspace.edit'),
-      type: 'warning',
-    })
+    await confirmAction(t('workspace.unsavedHint'), t('workspace.unsaved'), t('workspace.discard'), t('workspace.edit'))
     return true
   } catch {
     return false

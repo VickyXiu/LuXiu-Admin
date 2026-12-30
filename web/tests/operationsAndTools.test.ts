@@ -1,9 +1,13 @@
+import dayjs from 'dayjs'
+import { MessagePlugin, InputNumber as TInputNumber, DatePicker as TDatePicker, Table as TTable } from 'tdesign-vue-next'
+import { selectOptions, tableColumn } from './controlQueries'
+import AdaptiveSelect from '../src/components/AdaptiveSelect'
+import * as dialogs from '../src/components/confirmAction'
 import { queryClient } from '../src/utils/queryClient'
 import { chooseFormat, actionName, clickAction } from './rowActions'
 import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
-import { ElDatePicker, ElSelect, ElInputNumber, ElMessage, ElMessageBox } from 'element-plus'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import ListPagination from '../src/components/ListPagination.vue'
 import PagedRecords from '../src/components/PagedRecords.vue'
 import { ApiError, request, saveBlob, type Row } from '../src/utils/apiClient'
@@ -13,8 +17,13 @@ import { adminRoutes, canOpenRoute } from '../src/router/adminRouteRegistry'
 import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
 import { localeState, t } from '../src/modules/localization/messages'
 import BusinessPrint from '../src/modules/reporting/BusinessPrint.vue'
-import { output, planOf, validPlan } from '../src/modules/reporting/reportPlan'
+import TemplateDesigner from '../src/modules/reporting/TemplateDesigner.vue'
+import TaskExecutionHistory from '../src/modules/operations/TaskExecutionHistory.vue'
+import SysDict from '../src/components/SysDict.vue'
+import { keys as reportKeys, label as reportLabel, output, planOf, validPlan } from '../src/modules/reporting/reportPlan'
+import ReportCriteria from '../src/modules/reporting/ReportCriteria.vue'
 import ReportResults from '../src/modules/reporting/ReportResults.vue'
+import ReportDesigner from '../src/modules/reporting/ReportDesigner.vue'
 import DefinitionPage from '../src/modules/reporting/DefinitionPage.vue'
 import PrintSnapshot from '../src/modules/reporting/PrintSnapshot.vue'
 import EventLogPage from '../src/modules/operations/EventLogPage.vue'
@@ -27,8 +36,10 @@ import AppCatalog from '../src/modules/openapi/AppCatalog.vue'
 import DatabasePreviewPage from '../src/modules/devtools/pages/DatabasePreviewPage.vue'
 import FormBuilderPage from '../src/modules/devtools/pages/FormBuilderPage.vue'
 import { retryCandidate, validCron, canRun, scheduleInput } from '../src/modules/operations/taskSchedule'
+import AdaptiveTable from '../src/components/AdaptiveTable'
+import { dateTime } from '../src/utils/displayFormatters'
 import TaskMessage from '../src/modules/operations/TaskMessage.vue'
-import logDetailSource from '../src/modules/operations/LogDetail.vue?raw'
+import recordsCss from '../src/assets/styles/records.css?raw'
 import LogDetail from '../src/modules/operations/LogDetail.vue'
 import { actionLabel, changes, changeLabel, changeValue, resourceLabel, taskLabel } from '../src/modules/operations/logPresentation'
 import InterfaceDocs from '../src/modules/operations/InterfaceDocs.vue'
@@ -85,16 +96,21 @@ beforeEach(() => {
   store.current = { userId:'1', tenant:{ id, isPlatform:true }, permissions:[
     ...Object.values(routes),'ops.manage','report.manage','print.manage','openapi.manage',
   ] } as Identity
-  store.dicts = { common_status:[{ value:'1',label:'Enabled' }], codegen_control_type:[{ value:'Input',label:'Text',isDefault:true }],
-    codegen_query_type:[{ value:'EQ',label:'Equals',isDefault:true }] }
   localeState.code = 'en-US'
+  store.dicts = {
+    form_field_kind:[{value:'text',label:t('devtools.formBuilder.text')}],
+    codegen_template_category:[{value:'CRUD',label:'Single table'}, {value:'TREE',label:'Tree'}, {value:'SUB',label:'Master and detail'}],
+    task_schedule_mode:[{value:'CRON',label:'Cron'},{value:'INTERVAL',label:'Interval'}],task_misfire_policy:[{value:'SKIP',label:'Skip'}],
+    print_paper_size:[{value:'A4',label:'A4'}],print_orientation:[{value:'PORTRAIT',label:'Portrait'}],
+    common_status:[{ value:'1',label:'Enabled' }], codegen_control_type:[{ value:'Input',label:'Text',isDefault:true }],
+    codegen_query_type:[{ value:'EQ',label:'Equals',isDefault:true }] }
   api.mockReset()
   vi.stubGlobal('matchMedia', () => ({ matches:false, addEventListener() {}, removeEventListener() {} }))
-  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
 })
 afterEach(() => {
   localeState.code = 'zh-CN'
-  ElMessage.closeAll()
+  MessagePlugin.closeAll()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -120,15 +136,64 @@ it('uses local English titles for built-ins without overriding custom translatio
   item.title = '审计日志'
   expect(label()).toBe('审计日志')
 })
-it('uses account status dictionary labels while keeping the report wire values', async () => {
+const searchDataset = {sourceType:'organization',filters:[{key:'keyword',label:'Search',options:null}]}
+it('only shows authorized report criteria and never renders unresolved organization IDs', () => {
+  const dataset = {sourceType:'org_staff_summary',filters:[{key:'orgId',label:'Organization'}]}
+  const view = mount(ReportCriteria,{global,props:{dataset,orgs:[{id}],modelValue:{orgId:id,status:'ENABLED'}}})
+  expect(view.findAll('.criteria label')).toHaveLength(1)
+  expect(selectOptions(view.getComponent(AdaptiveSelect))[0].label).toBe('—')
+  expect(view.text()).not.toContain(id)
+  view.unmount()
+})
+it('keeps the server labels for the organization selector and department text filter distinct',()=>{
+  const dataset={sourceType:'notices',filters:[{key:'orgId',label:'Organization'},{key:'department',label:'Organization name (text)'}]}
+  const view=mount(ReportCriteria,{global,props:{dataset,modelValue:{}}})
+  expect(view.findAll('label').map(field=>field.text())).toEqual([expect.stringContaining('Organization'),'Organization name (text)'])
+  expect(view.find('input[aria-label="Organization name (text)"]').exists()).toBe(true)
+})
+it.each([
+  ['zh-CN','所属组织','组织名称（文本）'],
+  ['en-US','Organization','Organization name (text)'],
+])('uses distinct report organization labels and keeps the entire selected name available in %s', (language,organization,text) => {
+  localeState.code = language
+  const fields = [{key:'id',label:'ID'},{key:'orgId',label:organization},{key:'department',label:text}]
+  const name = '杭州澄海文化展览运营中心'
+  const dataset = { fields,filters:fields }
+  expect(reportKeys(dataset).map(k=>reportLabel(k,fields))).toEqual([organization,text])
+  expect(reportLabel('orgId')).toBe(organization)
+  expect(reportLabel('department')).toBe(text)
+  expect(reportLabel('department',[{key:'department',label:organization}])).toBe(text)
+  expect(reportLabel('orgId',[{key:'orgId',label:'Custom organization'}])).toBe('Custom organization')
+  const view = mount(ReportCriteria,{global,props:{dataset,orgs:[{id,name}],modelValue:{orgId:id}}})
+  expect(view.findAll('label').map(field=>field.text())).toEqual([expect.stringContaining(organization),text])
+  expect(view.getComponent(AdaptiveSelect).attributes('title')).toBe(name)
+  expect(view.text()).not.toContain(id)
+  const designer=mount(ReportDesigner,{global,props:{dataset,pending:false}})
+  const lists=designer.findAllComponents(AdaptiveSelect).filter(s=>s.props('multiple') && selectOptions(s).length)
+  expect(lists.map(list=>selectOptions(list).map(o=>o.label))).toEqual([[organization,text],[organization,text]])
+})
+it('uses server filter choices in order while keeping the report wire values', async () => {
   useSessionStore().dicts = {common_status:[{value:'2',label:'Paused'},{value:'1',label:'Available'}]}
-  const dataset = {sourceType:'organization',fields:[{key:'status'}]}
+  const dataset = {sourceType:'organization',fields:[{key:'status'}], filters:[{key:'status',label:'Account state',options:[{value:'DISABLED',label:'Paused here'},{value:'ENABLED',label:'Available here'}]}]}
   api.mockResolvedValueOnce({rows:[{status:'ENABLED'}],columns:[{key:'status'}],page:1,pageSize:20,total:1})
   const view = mount(ReportResults,{global,props:{report:{id,name:'Team'},orgs:[],dataset}})
   await flushPromises()
-  const options = view.getComponent(ElSelect).findAllComponents({name:'ElOption'})
-  expect(options.map(o=>[o.props('value'),o.props('label')])).toEqual([['DISABLED','Paused'],['ENABLED','Available']])
+  const options = selectOptions(view.getComponent(AdaptiveSelect))
+  expect(options.map(o=>[o.value,o.label])).toEqual([['DISABLED','Paused here'],['ENABLED','Available here']])
   expect(view.text()).toContain('Available')
+  view.unmount()
+})
+it('labels report enums using the dataset and masks unknown codes without changing ordinary text',async()=>{
+  const rows=[{status:'PUBLISHED',noticeType:'BULLETIN',priority:'URGENT',employeeStatus:'OLD',title:'PUBLISHED'}]
+  const dataset={sourceType:'notices',filters:[
+    {key:'status',label:'Status',options:[{value:'PUBLISHED',label:'Released'}]},
+    {key:'noticeType',label:'Type',options:[{value:'BULLETIN',label:'Public notice'}]},
+    {key:'priority',label:'Priority',options:[]},
+  ]}
+  api.mockResolvedValueOnce({rows,columns:Object.keys(rows[0]).map(key=>({key})),page:1,pageSize:20,total:1})
+  const view=mount(ReportResults,{global,props:{report:{id,name:'Team'},orgs:[],dataset}})
+  await flushPromises()
+  expect(view.findAll('.t-table tbody td').map(cell=>cell.text())).toEqual(['Released','Public notice','—','—','PUBLISHED'])
   view.unmount()
 })
 it('localizes report statuses without changing returned codes or unrelated columns', async () => {
@@ -145,7 +210,7 @@ it('renders empty role and employment cells as dashes and preserves actual zero 
   api.mockResolvedValueOnce({rows,columns:['roles','employeeStatus','count'].map(key=>({key})),page:1,pageSize:20,total:2})
   const view=mount(ReportResults,{global,props:{report:{id,name:'Team'},orgs:[]}})
   await flushPromises()
-  expect(view.findAll('.el-table__body td').map(cell => cell.text())).toEqual(['—','—','0','—','—','1'])
+  expect(view.findAll('.t-table tbody td').map(cell => cell.text())).toEqual(['—','—','0','—','—','1'])
   expect(rows[0]).toEqual({roles:' ',employeeStatus:'',count:0})
 })
 it('lets the server size reports and retains an explicit choice across filters and retries', async () => {
@@ -154,7 +219,7 @@ it('lets the server size reports and retains an explicit choice across filters a
     .mockResolvedValueOnce({ ...data, pageSize:50, page:2 })
     .mockRejectedValueOnce(new Error(t('error.REPORT_BUDGET_EXCEEDED')))
     .mockResolvedValueOnce({ ...data, pageSize:50 })
-  const view = mount(ReportResults,{ global, props:{ report:{id,name:'Team'}, orgs:[] } })
+  const view = mount(ReportResults,{ global, props:{ report:{id,name:'Team'}, orgs:[], dataset:searchDataset } })
   await flushPromises()
   expect(api.mock.calls[0][1]?.body).not.toHaveProperty('pageSize')
   const pager = view.getComponent(ListPagination)
@@ -181,7 +246,7 @@ it('shows server-wide totals and prevents exporting a stale filter snapshot', as
     rows:[{ orgName:'QA', totalAccounts:1 }], total:60, page:1, pageSize:20 }
   const blob = new Blob(['test'])
   api.mockResolvedValueOnce(data).mockResolvedValueOnce(data).mockResolvedValueOnce(blob)
-  const view = mount(ReportResults,{ global, props:{ report:{id,code:'team',name:'Team'}, orgs:[] } })
+  const view = mount(ReportResults,{ global, props:{ report:{id,code:'team',name:'Team'}, orgs:[], dataset:searchDataset } })
   expect(button(view,'common.export').attributes('disabled')).toBeDefined()
   await flushPromises()
   expect(view.text()).toContain('721')
@@ -197,7 +262,7 @@ it('shows server-wide totals and prevents exporting a stale filter snapshot', as
   let finish!: (file: Blob) => void
   api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
   await chooseFormat(view,t('sheets.excel'))
-  expect(button(view,'common.export').classes()).toContain('is-loading')
+  expect(button(view,'common.export').classes()).toContain('t-is-loading')
   expect(button(view,'common.export').attributes('disabled')).toBeDefined()
   expect(api).toHaveBeenLastCalledWith('/reports/'+id+'/export',{method:'POST',body:{filters:{keyword:'QA'},format:'xlsx'},blob:true})
   finish(blob)
@@ -207,12 +272,12 @@ it('shows server-wide totals and prevents exporting a stale filter snapshot', as
 })
 it.each([
   ['report-datasets',{sourceType:'organization',columnsJson:'[]',description:'fields'}],
-  ['reports',{datasetId:'103',configJson:'{"dimensions":["name"]}'}],
+  ['reports',{datasetId:'103',configJson:'{"groupBy":["name"]}'}],
   ['print-templates',{layoutJson:printDoc,category:'SALE',orientation:'PORTRAIT',paperSize:'A4'}],
 ] as const)('keeps the source definition when toggling %s',async (resource, fields) => {
   const path = '/' + resource
   const row = { id, name:'Sales', code:'sales', status:1, version:8 }
-  api.mockImplementation(async url => url===path ? page(row) : url===path+'/'+id
+  api.mockImplementation(async url => url.endsWith('/source-options') ? [] : url===path ? page(row) : url===path+'/'+id
     ? {...row,...fields,grantedTenantIds:['101'],binding:{type:'ORDER'}} : {})
   const view = mount(DefinitionPage,{global,props:{resource}})
   await flushPromises()
@@ -234,7 +299,7 @@ it.each(['en-US','zh-CN'])('limits the dataset access description to the current
   const store = useSessionStore()
   store.current = {...store.current!,tenant:{...store.tenant!,isPlatform:false}}
   const row = {id, name:'Local',code:'local',grantConfigured:false,grantedTenantIds:[],status:1}
-  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce(row).mockResolvedValueOnce([{id,name:'Studio',code:'studio'}])
+  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce([]).mockResolvedValueOnce(row).mockResolvedValueOnce([{id,name:'Studio',code:'studio'}])
   const view = mount(DefinitionPage,{global,props:{resource:'report-datasets'}})
   await flushPromises()
   expect(view.text()).toContain(language==='en-US' ? 'Current tenant only' : '仅当前租户可用')
@@ -245,7 +310,7 @@ it.each(['en-US','zh-CN'])('limits the dataset access description to the current
 })
 it('restores the exact tenant IDs before replacing grants without extra fields', async () => {
   const row = { id, name:'People', code:'staff', grantedTenantIds:['15'], status:1 }
-  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce(row).mockResolvedValueOnce([{id:'15',name:'Buyer',code:'buyer'}])
+  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce([]).mockResolvedValueOnce(row).mockResolvedValueOnce([{id:'15',name:'Buyer',code:'buyer'}])
     .mockResolvedValueOnce(row).mockResolvedValueOnce(page(row))
   const view = mount(DefinitionPage,{ global, props:{resource:'report-datasets'} })
   await flushPromises()
@@ -283,6 +348,7 @@ it('saves visual edits with the original version before publishing a snapshot', 
   expect(blocked()).toBe(false)
   expect(api).toHaveBeenCalledWith('/print-templates/'+id,{ method:'PUT', body:expect.objectContaining({version:7,layoutJson}) })
   expect(serialize).toHaveBeenCalled()
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValueOnce(undefined)
   await view.findAll('.print-actions > button')[2].trigger('click')
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/print-templates/'+id+'/publish',{method:'POST'})
@@ -293,7 +359,13 @@ it('renders canonical previews and prints immutable version layouts', async () =
   api.mockResolvedValueOnce({ layoutJson:printDoc, printData:{name:'Avery'}, orientation:'PORTRAIT' })
   const view = mount(PrintSnapshot,{global,props:{row,history:false}})
   await flushPromises()
-  expect(api).toHaveBeenCalledWith('/print-templates/'+id+'/preview',{ method:'POST',body:{ sampleData:{}, layoutJson:row.layoutJson } })
+  expect(api).not.toHaveBeenCalled()
+  expect(view.get<HTMLTextAreaElement>('textarea').element.value).toBe('')
+  expect(view.get('textarea').attributes('placeholder')).toBe('{"title": "..."}')
+  expect(view.get('[role="status"]').text()).toContain(t('wave.render'))
+  expect(view.find('.hip-stub').exists()).toBe(false)
+  await click(view,'common.preview')
+  expect(api).toHaveBeenCalledWith('/print-templates/'+id+'/preview',{ method:'POST',body:{ sampleData:undefined, layoutJson:row.layoutJson } })
   expect(view.getComponent({name:'HiprintFrame'}).props('printData')).toEqual({name:'Avery'})
   await click(view,'printing.print')
   expect(printNow).toHaveBeenCalledOnce()
@@ -301,11 +373,39 @@ it('renders canonical previews and prints immutable version layouts', async () =
   const history = mount(PrintSnapshot,{global,props:{row,history:true}})
   await flushPromises()
   expect(history.text()).toContain('Publisher')
-  expect(history.text()).toContain(printDoc)
-  await history.get('.el-table__body button').trigger('click')
+  expect(history.findComponent(ListPagination).exists()).toBe(true)
+  expect(history.text()).not.toContain(printDoc)
+  await history.get('.t-table tbody button').trigger('click')
   expect(history.getComponent({name:'HiprintFrame'}).props('layoutJson')).toBe(printDoc)
+  expect(history.findComponent(ListPagination).exists()).toBe(false)
+  expect(history.find('.t-table').exists()).toBe(false)
   await click(history,'printing.print')
   expect(printNow).toHaveBeenCalledTimes(2)
+  const loaded = api.mock.calls.length
+  await click(history,'insights.history')
+  expect(history.get('.t-table').text()).toContain('Publisher')
+  expect(history.findComponent(ListPagination).exists()).toBe(true)
+  expect(history.findComponent({ name:'HiprintFrame' }).exists()).toBe(false)
+  expect(api).toHaveBeenCalledTimes(loaded)
+})
+it('renders only on demand and rejects non-object JSON without sending a request',async()=>{
+  const row = { id, name:'Ticket', layoutJson:printDoc }
+  api.mockResolvedValue({layoutJson:printDoc,printData:{title:'Test'}})
+  const view=mount(PrintSnapshot,{global,props:{row,history:false}})
+  const input=view.get('textarea')
+  for(const invalid of ['null','[1,2]','3','false','"text"','{bad']) {
+    await input.setValue(invalid)
+    await click(view,'common.preview')
+    expect(view.text()).toContain(t('insights.json'))
+    expect(api).not.toHaveBeenCalled()
+  }
+  for(const [raw,expected] of [['   ',undefined],['{}',{}],[' {"title":"Test"} ',{title:'Test'}]] as const) {
+    await input.setValue(raw)
+    await click(view,'common.preview')
+    expect(api.mock.calls.at(-1)?.[1]?.body.sampleData).toEqual(expected)
+    expect(view.find('.hip-stub').exists()).toBe(true)
+  }
+  expect(api).toHaveBeenCalledTimes(3)
 })
 it('requires confirmation, blocks the current session and hides write controls from viewers', async () => {
   const rows = page({sid:'a', account:'Me', isCurrent:true},{sid:'b',account:'Member',isCurrent:false})
@@ -316,7 +416,7 @@ it('requires confirmation, blocks the current session and hides write controls f
   expect(buttons[0].attributes('disabled')).toBeDefined()
   await buttons[1].trigger('click')
   await flushPromises()
-  expect(ElMessageBox.confirm).toHaveBeenCalledOnce()
+  expect(dialogs.confirmAction).toHaveBeenCalledOnce()
   expect(api).toHaveBeenCalledWith('/ops/online-users/b/kick',{method:'POST'})
   const store = useSessionStore()
   store.current = { ...store.current!, permissions:['ops.view'] }
@@ -324,11 +424,36 @@ it('requires confirmation, blocks the current session and hides write controls f
   await flushPromises()
   expect(readonly.findAll('button').some(b => actionName(b) === t('operations.onlineUsers.end'))).toBe(false)
 })
+it.each(['zh-CN','en-US'])('定时任务耗时与执行范围完整显示，默认列不超过桌面内容宽度（%s）', async language => {
+  localeState.code=language
+  api.mockResolvedValueOnce(page(
+    {id:'41',name:'Scheduled notice publication',lastDurationMs:35,instanceLocal:false,status:1},
+    {id:'42',name:'Scheduler heartbeat',lastDurationMs:1,instanceLocal:true,status:1},
+  ))
+  const view=mount(OperationsPage,{global})
+  await flushPromises()
+  const duration=tableColumn(view,'lastDurationMs')
+  const scope=tableColumn(view,'instanceLocal')
+  expect(duration.title).toBe(t('monitor.duration'))
+  expect(scope.title).toBe(t('wave.scope'))
+  expect(Number(duration.width)).toBeGreaterThanOrEqual(116)
+  expect(Number(scope.width)).toBeGreaterThanOrEqual(148)
+  expect(scope.ellipsis).toBe(false)
+  for(const label of [t('wave.local'),t('wave.cluster')]) {
+    const cell=view.findAll('tbody td').find(item=>item.text()===label)
+    expect(cell).toBeDefined()
+    expect(cell!.find('.t-text-ellipsis').exists()).toBe(false)
+  }
+  const columns=view.getComponent(TTable).props('columns')!
+  expect(columns.some(col=>col.colKey==='code')).toBe(false)
+  const required=columns.reduce((sum,col)=>sum+Math.max(Number(col.width ?? 0),Number(col.minWidth ?? 0)),0)
+  expect(required).toBeLessThanOrEqual(1634)
+})
 it.each([[1,3],[2,1],[3,1]])('toggles schedule status %i to %i independently of pause',async (status,next) => {
   api.mockResolvedValue(page({id,name:'Scan',status,version:8}))
   const view = mount(OperationsPage,{global})
   await flushPromises()
-  expect(view.get('.row-status-switch').classes().includes('is-checked')).toBe(status===1)
+  expect(view.get('.row-status-switch').classes().includes('t-is-checked')).toBe(status===1)
   if (status===2) expect(view.text()).toContain(t('wave.paused'))
   await view.get('.row-status-switch').trigger('click')
   await flushPromises()
@@ -353,11 +478,13 @@ it('displays UTC log timestamps locally and keeps explicit offsets when filterin
   const local = new Date(createdAt)
   const clock = [local.getHours(), local.getMinutes(), local.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':')
   expect(view.text()).toContain(clock)
-  const [from,to] = view.findAllComponents(ElDatePicker)
-  expect(from.props('valueFormat')).toBe('YYYY-MM-DDTHH:mm:ssZ')
-  const range = { from:'2026-10-04T07:15:00+08:00', to:'2026-10-04T08:15:00+08:00' }
-  from.vm.$emit('update:modelValue', range.from)
-  to.vm.$emit('update:modelValue', range.to)
+  const [from,to] = view.findAllComponents(TDatePicker)
+  expect(from.props('valueType')).toBe('Date')
+  const dates = [new Date(2026,9,4,7,15),new Date(2026,9,4,8,15)]
+  const [start,end] = dates.map(date=>dayjs(date).format('YYYY-MM-DDTHH:mm:ssZ'))
+  const range = {from:start,to:end}
+  from.vm.$emit('update:modelValue', dates[0])
+  to.vm.$emit('update:modelValue', dates[1])
   await view.get('form.toolbar').trigger('submit')
   await flushPromises()
   expect(api.mock.calls.at(-1)?.[1]?.query).toMatchObject(range)
@@ -375,14 +502,14 @@ it.each([
     logType:runtime?'RUNTIME':'OPERATION',level:'INFO',source:'LIVE',action:'UPDATE',resource:'Users',
     httpMethod:'PUT',requestPath:'/api/v1/users/'+actor,detail:'updated '+target,
     changesJson:JSON.stringify([{entity:'User',id:actor,entityLabel:'Alex',field:'orgId',before:target,after:tenantId,afterLabel:'Sales'}])}
-  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce(row).mockResolvedValueOnce({groups:{[row.logType]:[row]}})
+  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce(row).mockResolvedValueOnce({logs:[row]})
   const view=mount(EventLogPage,{global,props:{runtime}})
   await flushPromises()
   expect(view.get('thead').text()).toContain(t('space.tenant'))
   expect(view.get('thead').text()).not.toContain(t('monitor.tenantId'))
   await click(view,'common.detail')
   expect(api).toHaveBeenCalledWith('/audit/logs/'+id)
-  const detail=view.get('.detail')
+  const detail=view.get('.modal')
   expect(detail.text()).toContain(t('space.tenant')+' · '+(tenantName?.trim()||'—'))
   expect(detail.text()).toContain('Alex')
   expect(detail.text()).toContain('Sales')
@@ -413,14 +540,15 @@ it.each(['zh-CN','en-US'])('uses matching labels throughout audit lists, details
   expect(view.get('tbody').text()).toContain(t('monitor.intranet'))
   await click(view,'logs.correlate')
   const related = view.get('.modal')
-  expect(related.get('.log-subject').text()).toBe(['—', t('audit.updateFeatures'), t('platform.tenants.title')].join(' · '))
-  expect(related.get('article strong').text()).toBe('200')
-  expect(related.get('article p').text()).toContain('0 ms · '+t('audit.online'))
-  expect(related.text()).toContain(t('audit.updateFeatures'))
-  expect(related.text()).toContain(t('status.SUCCESS'))
+  const cells = related.get('.related-logs tbody tr').findAll('td').map(cell=>cell.text())
+  expect(cells.slice(2,4)).toEqual(['—','200'])
+  expect(cells).toEqual(expect.arrayContaining(['200','0 ms',t('audit.online'),'—',t('audit.updateFeatures'),t('platform.tenants.title'),t('status.SUCCESS')]))
   expect(related.text()).not.toMatch(/·\s*·|\bOK\b|UPDATEFEATURES/)
+  await related.findAll('.t-tabs__nav-item')[1].trigger('click')
+  expect(related.get('.related-tasks').text()).toContain(t('status.SUCCESS'))
+  expect(related.get('.related-tasks').text()).not.toMatch(/notice_publish|\bOK\b/)
   await click(view,'common.detail')
-  const detail = view.get('.detail')
+  const detail = view.findAll('.modal').find(m=>m.find('.audit-changes').exists())!
   expect(detail.text()).toContain(t('audit.updateFeatures'))
   expect(detail.text()).toContain(t('platform.grantHistory.title'))
   expect(detail.text()).not.toContain('TenantFeatureGrantHistory')
@@ -451,7 +579,7 @@ it.each(['zh-CN','en-US'])('localizes audit actions across lists, details and re
     expect(view.findAll('tbody .log-action')[index].text()).toBe(actionText)
     expect(changeValue('action',action)).toBe(actionText)
     await detail.setProps({log:logs[index]})
-    for (const entry of [view.get('.modal').findAll('article')[index],detail.get('.detail')]) {
+    for (const entry of [view.get('.modal').findAll('.related-logs tbody tr')[index],detail.get('.detail')]) {
       expect(entry.get('.log-action').text()).toBe(actionText)
       expect(entry.get('.log-resource').text()).toBe(resourceText)
       expect(entry.find(`[title="${action}"], [title="${resource}"]`).exists()).toBe(false)
@@ -482,21 +610,62 @@ it.each([
     changesJson:JSON.stringify([{entity:'GeneratorTable',id:'84',field:'isDeleted',after:false}]),
   }
   const detail = mount(LogDetail,{global,props:{log,base:'/audit',allowIp:false}})
-  expect(detail.get('article b span').text()).toBe(table)
-  expect(detail.get('article b').text()).not.toContain('84')
+  expect(detail.get('.audit-changes tbody td:first-child').text()).toBe(table)
+  expect(detail.get('.audit-changes tbody tr').text()).not.toContain('84')
   expect(detail.text()).not.toContain('GeneratorTable')
   await detail.setProps({log:{
     action:'UPDATE', resource:'FormSchemas',
     changesJson:JSON.stringify([{entity:'FormSchema',field:'name',entityLabel:'QA'}]),
   }})
   expect(detail.get('.log-resource').text()).toBe(form)
-  expect(detail.get('article b span').text()).toBe(form+' QA')
+  expect(detail.get('.audit-changes tbody td:first-child').text()).toBe(form+' QA')
   await detail.setProps({log:{action:'UPDATE',resource:'Profiles'}})
   expect(detail.get('.log-resource').text()).toBe(profile)
   expect(changeLabel('FormSchemas',true)).toBe(form)
   expect(changeLabel('Profiles',true)).toBe(profile)
   expect(changeLabel('Profiles')).toBe('Profiles')
 })
+it('keeps eight audit changes and the pager in separate rows below a scrollable summary on a phone', async () => {
+  vi.stubGlobal('innerWidth',390)
+  vi.stubGlobal('innerHeight',844)
+  const changesJson=JSON.stringify(Array.from({length:8},(_,i)=>({entity:'FormSchema',field:'name',after:String(i)})))
+  const log={changesJson,detail:'long log message '.repeat(120)}
+  const style=document.createElement('style')
+  style.textContent=recordsCss
+  document.head.append(style)
+  const view=mount(LogDetail,{attachTo:document.body,props:{log,base:'/audit',allowIp:false},global:{plugins:[getActivePinia()!],stubs:{
+    PageDialog:{template:'<div class="page-dialog"><div class="t-dialog__body"><slot/></div></div>'},
+  }}})
+  try {
+    const summary=view.get('.audit-summary').element
+    const changes=view.get('.audit-changes').element
+    const pager=view.get('.pager').element
+    expect(changes.querySelectorAll('tbody tr')).toHaveLength(8)
+    expect(changes.nextElementSibling).toBe(pager)
+    // jsdom 的 CSS 视口与 window.innerHeight 可以不同，按同一 CSS 视口换算。
+    const viewport=document.createElement('div')
+    viewport.style.height='100dvh'
+    view.element.append(viewport)
+    const cssHeight=parseFloat(getComputedStyle(viewport).height)
+    const maxSummary=parseFloat(getComputedStyle(summary).maxBlockSize)
+    expect(maxSummary).toBeCloseTo(Math.min(cssHeight*.32,280))
+    expect(maxSummary).toBeLessThan(window.innerHeight*.4)
+    expect(getComputedStyle(summary).overflow).toBe('auto')
+    expect(getComputedStyle(pager).position).toBe('static')
+    expect(summary.getAttribute('tabindex')).toBe('0')
+    await view.setProps({log:{detail:'No changes'}})
+    expect(view.find('.pager').exists()).toBe(false)
+    expect(view.find('.audit-summary').exists()).toBe(false)
+  } finally { style.remove() }
+})
+
+const runtimeHealth = {
+  '/health/live':{status:'Alive'},
+  '/health/ready':{status:'Degraded',database:true,redis:false},
+  '/ops/overview':{ machineName:'Node42',dotnetVersion:'.NET 10',uptimeSeconds:50,workingSetBytes:1024,
+    managedMemoryBytes:1024, databaseHealthy:true,cacheMode:'Redis',cacheHealthy:true,redisLatencyMs:3.75 },
+}
+
 it('correlates both log sources by trace and displays actual health readings',async () => {
   api.mockResolvedValueOnce(page({id,traceId:'trace42',logType:'LOGIN'}))
     .mockResolvedValueOnce({ logs:[{id,detail:'Audit result'}],calls:[{id,endpoint:'/catalog'}] })
@@ -504,9 +673,7 @@ it('correlates both log sources by trace and displays actual health readings',as
       '/ops/instances/node-b':{nodeId:'node-b',tasks:[{taskId:'8912345678901234',taskName:'Scheduled notices'}]},
       '/ops/instances':[{nodeId:'node-b',online:true,lastSeenAt:'2026-01-01T00:00:00Z',taskIds:[]}],
       '/ops/performance':{cpuCount:3,slowQueries:[{operation:'masked-sample'}]},
-      '/health/live':{status:'Alive'},'/health/ready':{status:'Degraded',database:true,redis:false},
-      '/ops/overview':{ machineName:'Node42',dotnetVersion:'.NET 10',uptimeSeconds:50,workingSetBytes:1024,
-      managedMemoryBytes:1024, databaseHealthy:true,cacheMode:'Redis',cacheHealthy:true,redisLatencyMs:3.75 },
+      ...runtimeHealth,
     } as Row)[path])
   const view = mount(EventLogPage,{global})
   await flushPromises()
@@ -517,7 +684,11 @@ it('correlates both log sources by trace and displays actual health readings',as
   expect(view.text()).toContain('/catalog')
   const overview = mount(RuntimeOverview,{global})
   await flushPromises()
-  for (const word of ['Node42','node-b','masked-sample','Alive','Degraded']) expect(overview.text()).toContain(word)
+  for (const word of ['Node42','node-b','masked-sample',t('wave.live')+' · '+t('monitor.healthy'),
+    t('wave.ready')+' · '+t('monitor.unhealthy'),t('monitor.database')+' · '+t('monitor.healthy')]) {
+    expect(overview.text()).toContain(word)
+  }
+  expect(overview.text()).not.toMatch(/Alive|Degraded|\bDB\b/)
   expect(overview.text()).toContain('3.75 ms')
   await click(overview,'common.detail')
   expect(overview.text()).toContain('Scheduled notices')
@@ -530,11 +701,11 @@ it.each([null,135])('edits app limits (%s) and preserves the selected local expi
   const view = mount(AppCatalog,{global})
   await flushPromises()
   await click(view,'common.edit')
-  const rate = view.getComponent(ElInputNumber)
+  const rate = view.getComponent(TInputNumber)
   expect(rate.props('modelValue')).toBe(90)
   rate.vm.$emit('update:modelValue',limit)
-  const picker = view.getComponent(ElDatePicker)
-  expect(picker.props('type')).toBe('datetime')
+  const picker = view.getComponent(TDatePicker)
+  expect(picker.props('enableTimePicker')).toBe(true)
   expect(picker.props('modelValue')).toBe(app.expireTime)
   const local = new Date(2026,9,4,0,15,10)
   if (limit) picker.vm.$emit('update:modelValue',local)
@@ -555,8 +726,8 @@ it('shows an app secret exactly once after create or rotation and never in the l
   const view = mount(AppCatalog,{global})
   await flushPromises()
   await click(view,'openapi.newApp')
-  view.findAllComponents(ElSelect).find(s=>s.element.closest('.modal form'))!.vm.$emit('update:modelValue',1)
-  view.getComponent(ElInputNumber).vm.$emit('update:modelValue',115)
+  view.findAllComponents(AdaptiveSelect).find(s=>s.element.closest('.modal form'))!.vm.$emit('update:modelValue',1)
+  view.getComponent(TInputNumber).vm.$emit('update:modelValue',115)
   await view.get('.modal form input').setValue('Demo')
   await view.get('.modal form').trigger('submit')
   await flushPromises()
@@ -566,6 +737,11 @@ it('shows an app secret exactly once after create or rotation and never in the l
   expect(view.text()).not.toContain('sample-one')
   await click(view,'integrations.rotate')
   expect(api).not.toHaveBeenCalledWith('/open-api/apps/'+id+'/rotate-secret',expect.anything())
+  await view.get('.modal form').trigger('submit')
+  await flushPromises()
+  expect(api).not.toHaveBeenCalledWith('/open-api/apps/'+id+'/rotate-secret',expect.anything())
+  view.getComponent(TInputNumber).vm.$emit('update:modelValue',0)
+  await flushPromises()
   await view.get('.modal form').trigger('submit')
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/open-api/apps/'+id+'/rotate-secret',{ method:'POST', query:{graceMinutes:0} })
@@ -664,6 +840,52 @@ it('validates channels, URL, hour ordering and numeric reminder limits', () => {
   expect(field('dailyReminderLimit')).toMatchObject({min:1,max:10})
   expect(field('reminderIntervalMinutes')).toMatchObject({min:30,max:1440})
 })
+it('leaves unsaved rule fields blank and blocks incomplete submissions', async () => {
+  const store = useSessionStore()
+  store.current = {...store.current!,permissions:['settings.manage']}
+  store.dicts = { yes_no:[{value:'1',label:'Yes'},{value:'2',label:'No'}] }
+  api.mockResolvedValueOnce([{businessType:rule.businessType,hasWebhookUrl:false,enabled:null,workdayStartHour:null}])
+  const view = mount(NotificationRulesPage,{global})
+  await flushPromises()
+  expect(view.find('.row-status-switch').exists()).toBe(false)
+  expect(view.text()).not.toMatch(/null:00|undefined:00/)
+  await click(view,'common.edit')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(view.findAll('.field-error')).toHaveLength(10)
+  expect(api).toHaveBeenCalledTimes(1)
+  view.unmount()
+})
+it('saves a disabled webhook without a login field or an implicit address change',async()=>{
+  const store = useSessionStore()
+  store.current = {...store.current!,permissions:['settings.manage']}
+  const saved = {...rule,webhookEnabled:false,hasWebhookUrl:false,webhookUrl:undefined}
+  api.mockResolvedValueOnce([saved]).mockResolvedValueOnce(saved).mockResolvedValueOnce([saved])
+  const view = mount(NotificationRulesPage,{global})
+  await flushPromises()
+  await click(view,'common.edit')
+  expect(view.find('input[type=password]').exists()).toBe(false)
+  expect(view.get('input[type=url]').attributes('autocomplete')).toBe('off')
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(api.mock.calls[1][1]?.method).toBe('PUT')
+  expect(api.mock.calls[1][1]?.body.webhookUrl).toBeUndefined()
+})
+it('clears a configured webhook only after explicit selection with the channel disabled', async () => {
+  const store = useSessionStore()
+  store.current = {...store.current!,permissions:['settings.manage']}
+  store.dicts = { yes_no:[{value:'1',label:'Yes'},{value:'2',label:'No'}] }
+  api.mockResolvedValueOnce([{...rule,webhookEnabled:false}]).mockResolvedValueOnce({}).mockResolvedValueOnce([])
+  const view = mount(NotificationRulesPage,{global})
+  await flushPromises()
+  await click(view,'common.edit')
+  await view.get('form input[type=checkbox]').setValue(true)
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  expect(api.mock.calls[1][1]?.body).toMatchObject({webhookEnabled:false,webhookUrl:null})
+  expect(api.mock.calls[1][1]?.body).not.toHaveProperty('clearSavedUrl')
+  view.unmount()
+})
 it('toggles only the rule enablement while preserving channels, work hours and webhook credentials',async () => {
   const store = useSessionStore()
   store.current = {...store.current!,permissions:['settings.manage']}
@@ -693,7 +915,10 @@ it('edits a saved rule without echoing a masked URL, reads it back and tests eac
   store.current = {...store.current!,permissions:['settings.view','settings.manage']}
   await flushPromises()
   await click(view,'common.edit')
-  expect((view.get('input[type="password"]').element as HTMLInputElement).value).toBe('')
+  expect(view.find('input[type="password"]').exists()).toBe(false)
+  expect((view.get('input[type="url"]').element as HTMLInputElement).value).toBe('')
+  expect(view.get('input[type="url"]').attributes('autocomplete')).toBe('off')
+  expect(view.get('form input[type=checkbox]').attributes('disabled')).toBeDefined()
   await view.get('form').trigger('submit')
   await flushPromises()
   expect(api.mock.calls[1][0]).toBe('/notification-rules/NOTICE_APPROVAL')
@@ -706,16 +931,17 @@ it('edits a saved rule without echoing a masked URL, reads it back and tests eac
 })
 
 const budget = {maxSourceRows:700,maxExportRows:230,defaultPageSize:14,maxPageSize:38,maxDimensions:2,queryTimeoutMs:3500}
-const library = {id:'17',name:'Library',sourceType:'files',metrics:['count','storageBytes'],fields:[
+const library = {id:'17',name:'Library',sourceType:'files',filters:[...searchDataset.filters,{key:'state',label:'File state',options:[{value:'READY',label:'Ready'}]}],metrics:['count','storageBytes'],fields:[
   {key:'state',label:'File state'},{key:'department',label:'Department'},{key:'storageBytes',label:'Size',numeric:true},
 ]}
 const plan = {groupBy:['department'],columns:['department','bytes'],filters:{state:'READY'},aggregates:[{function:'sum',field:'storageBytes',alias:'bytes'}]}
 const report = {id,name:'Volume',code:'volume',status:1,datasetId:library.id,configJson:JSON.stringify(plan),version:4}
 const table = {columns:[{key:'department',label:'Department'},{key:'bytes',label:'Bytes used',numeric:true}],
   rows:[{department:'Quality',bytes:0}],summary:{bytes:9876,sourceCount:451},total:56,page:1,pageSize:14}
-it('matches grouped metrics, aliases, dimension limits and legacy dimensions without SQL or field guessing',()=>{
+it('matches grouped metrics, aliases, and grouping limits without SQL or field guessing',()=>{
   expect(validPlan(plan,library,budget)).toBe(true)
-  expect(output({dimensions:['state']},library)).toEqual(['state','count'])
+  expect(output({groupBy:['state']},library)).toEqual(['state','count'])
+  expect(planOf('{"dimensions":["state"]}')).toBeUndefined()
   expect(output({metrics:['storageBytes']},library)).toEqual(['storageBytes'])
   expect(validPlan({groupBy:['state','department']},library,{maxDimensions:1})).toBe(false)
   expect(validPlan({groupBy:['unknown']},library,budget)).toBe(false)
@@ -727,6 +953,66 @@ it('matches grouped metrics, aliases, dimension limits and legacy dimensions wit
   expect(planOf('not-json')).toBeUndefined()
   expect(planOf('{"sort":{"key":"state","direction":1}}')).toBeUndefined()
 })
+it('keeps private filter values out of DOM fields and prunes all stale choices on dataset change',async()=>{
+  const org = {key:'orgId',label:'Organization ID'}
+  const files = {...library,fields:[{key:'id',label:'ID'},org,...library.fields],filters:[org,...library.filters]}
+  const notices = {id:'18',name:'Bulletins',fields:[org,{key:'title',label:'Title'}],metrics:['count'],
+    filters:[org,{key:'status',label:'Status',options:[{value:'PUBLISHED',label:'Published'}]}]}
+  const row = {...report,configJson:JSON.stringify({...plan,groupBy:['state'],metrics:['storageBytes'],
+    columns:['state','storageBytes','bytes'],sort:{key:'bytes',direction:'DESC'},filters:{orgId:id,state:'READY'}})}
+  api.mockImplementation(async url => url==='/reports/options' ? {datasets:[files,notices],orgs:[{id,name:'Our team'}]}
+    : url==='/reports/limits' ? budget : url==='/reports' ? page(row) : row)
+  const view=mount(DefinitionPage,{global,props:{resource:'reports'}})
+  await flushPromises()
+  await click(view,'common.edit')
+  const modal=view.get('.modal')
+  expect(modal.find('textarea').exists()).toBe(false)
+  expect(modal.text()).toContain(t('reports.countHint'))
+  expect(modal.text()).not.toContain(t('wave.planHint'))
+  const groups = view.findAllComponents(AdaptiveSelect).find(s=>s.props('multiple'))!
+  expect(selectOptions(groups).map(o=>o.label)).toContain(t('common.organization'))
+  expect(selectOptions(groups).map(o=>o.value)).not.toContain('id')
+  const values=()=>modal.findAll<HTMLInputElement>('input').map(input=>input.element.value).join(' ')
+  expect(values()).not.toMatch(/READY|PUBLISHED|\d{15,}/)
+  const binding=view.findAllComponents(AdaptiveSelect).find(s=>s.props('modelValue')===files.id)!
+  binding.vm.$emit('update:modelValue',notices.id)
+  await flushPromises()
+  const designer=view.getComponent(ReportDesigner)
+  expect(designer.props('modelValue')).toEqual({filters:{orgId:id}})
+  const status=designer.findAllComponents(AdaptiveSelect).find(s=>s.props('ariaLabel')==='Status')!
+  status.vm.$emit('update:modelValue','PUBLISHED')
+  await flushPromises()
+  expect(designer.get('summary').text()).toContain('2')
+  expect(values()).not.toMatch(/READY|PUBLISHED|\d{15,}/)
+  await modal.get('form').trigger('submit')
+  await flushPromises()
+  expect(JSON.parse(api.mock.calls.find(([,o])=>o?.method==='PUT')![1]!.body.configJson))
+    .toEqual({filters:{orgId:id,status:'PUBLISHED'}})
+})
+it('requires an explicit visual plan and dataset columns instead of blank JSON defaults',async()=>{
+  expect(validPlan({},library)).toBe(false)
+  expect(planOf()).toBeUndefined()
+  const row={id,code:'data',name:'Dataset',status:1,sourceType:'files',columnsJson:'[]'}
+  const sources=[{value:'files',label:'Files',fields:[{key:'id',label:'ID'},...library.fields]}]
+  api.mockImplementation(async url => url.endsWith('/source-options') ? sources : url.endsWith('/'+id) ? row : page(row))
+  const view=mount(DefinitionPage,{global,props:{resource:'report-datasets'}})
+  await flushPromises()
+  await click(view,'common.edit')
+  const modal=view.get('.modal')
+  expect(modal.find('textarea').exists()).toBe(false)
+  await modal.get('form').trigger('submit')
+  expect(modal.get('.field-error').text()).toContain(t('table.columns'))
+  expect(api.mock.calls.some(([,o])=>o?.method==='PUT')).toBe(false)
+  const columns=view.findAllComponents(AdaptiveSelect).find(s=>s.props('multiple'))!
+  expect(selectOptions(columns).map(o=>o.value)).toEqual(['state','department','storageBytes'])
+  columns.vm.$emit('update:modelValue',['department'])
+  await flushPromises()
+  await modal.get('form').trigger('submit')
+  await flushPromises()
+  const body=api.mock.calls.find(([,o])=>o?.method==='PUT')![1]!.body
+  expect(body.columnsJson).toBe('["department"]')
+  expect(body).not.toHaveProperty('columns')
+})
 it('saves a visual report plan with group, metric, filters and server-supplied columns',async()=>{
   api.mockImplementation(async url=>{
     if(url==='/reports/options') return {datasets:[library],orgs:[]}
@@ -736,9 +1022,10 @@ it('saves a visual report plan with group, metric, filters and server-supplied c
   })
   const view=mount(DefinitionPage,{global,props:{resource:'reports'}})
   await flushPromises()
-  expect(view.text()).toContain('3500')
+  expect(view.get('.page-heading p').text()).toContain('3500')
+  expect(view.get('.page-heading h1').element.compareDocumentPosition(view.get('.page-heading p').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   await click(view,'common.edit')
-  const selects=view.findAllComponents(ElSelect).filter(s=>s.props('multiple'))
+  const selects=view.findAllComponents(AdaptiveSelect).filter(s=>s.props('multiple'))
   selects[0].vm.$emit('update:modelValue',['state'])
   await flushPromises()
   selects[1].vm.$emit('update:modelValue',['count'])
@@ -759,7 +1046,7 @@ it('renders dynamic keys and exports the exact submitted filters including clear
   for(const value of ['Quality','Bytes used','9876','451']) expect(view.text()).toContain(value)
   expect(view.getComponent(ListPagination).props('pagination')).toMatchObject({maxSize:38,defaultSize:14})
   expect(api.mock.calls[0][1]?.body).toEqual({page:1,filters:{state:'READY'}})
-  view.getComponent(ElSelect).vm.$emit('update:modelValue',undefined)
+  view.getComponent(AdaptiveSelect).vm.$emit('update:modelValue',undefined)
   await flushPromises()
   expect(button(view,'common.export').attributes('disabled')).toBeDefined()
   await view.get('form').trigger('submit')
@@ -767,11 +1054,28 @@ it('renders dynamic keys and exports the exact submitted filters including clear
   await chooseFormat(view,t('sheets.excel'))
   expect(api.mock.calls[2][1]?.body).toEqual({filters:{state:''},format:'xlsx'})
 })
+it('loads catalog sources by name and keeps built-in codes out of the editor',async()=>{
+  const row = {id,code:'org_staff_summary',name:'Staffing',builtIn:true,status:1,sourceType:'org_staff_summary',columnsJson:'[]'}
+  const choices = [{value:'org_staff_summary',label:'Staff totals'},{value:'custom_source',label:'Partner totals'}]
+  api.mockImplementation(async url=>url.endsWith('/source-options') ? choices : url.endsWith('/'+id) ? row : page(row))
+  const view=mount(DefinitionPage,{global,props:{resource:'report-datasets'}})
+  await flushPromises()
+  expect(view.text()).toContain('Staff totals')
+  expect(view.text()).not.toContain(row.code)
+  await click(view,'common.edit')
+  expect(view.get('.modal').text()).toContain('Staff totals')
+  expect(view.get('.modal').html()).not.toContain(row.code)
+  await click(view,'common.cancel')
+  await click(view,'common.add')
+  const labels=view.findAllComponents(AdaptiveSelect).flatMap(select=>selectOptions(select).map(item => item.label))
+  expect(labels).toEqual(expect.arrayContaining(['Staff totals','Partner totals']))
+  expect(labels.join(' ')).not.toContain('custom_source')
+})
 it('distinguishes legacy public datasets from explicit empty grants and unavailable sources',async()=>{
   api.mockResolvedValueOnce(page(
     {id:'1',code:'org_staff_summary',builtIn:true,grantConfigured:false,grantedTenantIds:[]},
     {id:'2',code:'files',builtIn:true,grantConfigured:false,grantedTenantIds:[]},
-    {id:'3',code:'org_staff_summary',builtIn:true,grantConfigured:true,grantedTenantIds:[]}))
+    {id:'3',code:'org_staff_summary',builtIn:true,grantConfigured:true,grantedTenantIds:[]})).mockResolvedValueOnce([])
   const catalog=mount(DefinitionPage,{global,props:{resource:'report-datasets'}})
   await flushPromises()
   expect(catalog.text().split(t('insights.public'))).toHaveLength(3)
@@ -797,7 +1101,7 @@ it('retains a report binding when saving visual field edits and respects the ele
   await click(view,'common.edit')
   expect(view.getComponent({name:'HiprintFrame'}).props('limits')).toEqual(canvasLimits)
   expect(view.getComponent({name:'HiprintFrame'}).props('source').fields).toEqual(table.columns)
-  const name = view.get('.modal form input[maxlength="100"]')
+  const name = view.get('.modal form input[aria-label="'+t('common.name')+'"]')
   await name.setValue('  ')
   await view.get('.modal form').trigger('submit')
   expect(view.text()).toContain(t('form.required',{label:t('common.name')}))
@@ -812,16 +1116,20 @@ it('retains a report binding when saving visual field edits and respects the ele
 it('uses the published object binding even if a later draft changed it, and prints only the isolated hiprint frame',async()=>{
   const version = {id:'51',versionNo:3,binding:{type:'user'}}
   printNow.mockClear()
-  api.mockResolvedValueOnce(page(version)).mockResolvedValueOnce({templateId:id,versionId:'51',layoutJson:printDoc,printData:{name:'Avery'}})
+  api.mockResolvedValueOnce(page(version)).mockResolvedValueOnce(page({value:'987654321012345678',label:'Avery'})).mockResolvedValueOnce({templateId:id,versionId:'51',layoutJson:printDoc,printData:{name:'Avery'}})
   const view=mount(BusinessPrint,{global,props:{row:template}})
   await flushPromises()
-  await view.get('input').setValue('987654321012345678')
+  await click(view,'form.pick')
+  expect(api.mock.calls[1][0]).toBe('/print-templates/'+id+'/record-options')
+  expect(api.mock.calls[1][1]?.query).toMatchObject({versionId:'51',page:1})
+  expect(view.text()).not.toContain('987654321012345678')
+  await click(view,'form.confirm')
   await click(view,'wave.render')
-  expect(api.mock.calls[1]).toEqual(['/print-templates/'+id+'/render',{method:'POST',body:{recordId:'987654321012345678',versionId:'51'}}])
+  expect(api.mock.calls[2]).toEqual(['/print-templates/'+id+'/render',{method:'POST',body:{recordId:'987654321012345678',versionId:'51'}}])
   expect(view.getComponent({name:'HiprintFrame'}).props('printData')).toEqual({name:'Avery'})
   await click(view,'printing.print')
   expect(printNow).toHaveBeenCalledOnce()
-  await view.get('input').setValue('45')
+  await click(view,'appearance.clear')
   expect(view.find('.hip-stub').exists()).toBe(false)
 })
 it('renders a selected historical report snapshot with its own paging and authorized filters',async()=>{
@@ -841,7 +1149,7 @@ it('retires templates after confirmation, preserving history and sample access o
   const view=mount(DefinitionPage,{global,props:{resource:'print-templates'}})
   await flushPromises()
   await click(view,'wave.retire')
-  expect(ElMessageBox.confirm).toHaveBeenCalled()
+  expect(dialogs.confirmAction).toHaveBeenCalled()
   expect(api.mock.calls[2]).toEqual(['/print-templates/'+id+'/retire',{method:'POST'}])
   expect(view.text()).toContain(t('wave.RETIRED'))
   for(const key of ['wave.retire','wave.businessPrint','common.edit','common.publish','common.delete']) {
@@ -868,7 +1176,7 @@ it('uses the shared audit endpoint for tenant sessions, masks by default and con
       {entity:'Contact',field:'name',before:'old',after:'updated',extra:'ignore'},{entity:'User',id:'19',entityLabel:'Walker',field:'orgId',beforeLabel:'Marketing',afterLabel:'Research'}])}
   api.mockImplementation(async path => {
     if (path.endsWith('/ip')) return {ip:'192.0.2.1'}
-    if (path.endsWith('/tid')) return {groups:{OPERATION:[{id,detail:'joined'}]},tasks:[]}
+    if (path.endsWith('/tid')) return {logs:[{id,logType:'OPERATION',detail:'joined'}],tasks:[]}
     if (path.endsWith('/logs')) return page(entry)
     return entry
   })
@@ -888,7 +1196,7 @@ it('uses the shared audit endpoint for tenant sessions, masks by default and con
   expect(view.text()).toContain('192.0.2.1')
   expect(view.text()).not.toContain(t('audit.revealIp'))
   expect(api).toHaveBeenCalledWith('/audit/logs/'+id+'/ip',{method:'POST'})
-  expect(ElMessageBox.confirm).toHaveBeenCalledOnce()
+  expect(dialogs.confirmAction).toHaveBeenCalledOnce()
   await click(view,'logs.correlate')
   expect(view.text()).toContain('joined')
   expect(api.mock.calls.every(([url])=>url.startsWith('/audit/'))).toBe(true)
@@ -899,7 +1207,7 @@ it('retains submitted historical audit filters on confirmed full IP export', asy
   api.mockResolvedValue(page())
   const view = mount(EventLogPage,{global})
   await flushPromises()
-  const selects = view.findAllComponents(ElSelect)
+  const selects = view.findAllComponents(AdaptiveSelect)
   selects.find(s => s.props('placeholder') === t('audit.source'))!.vm.$emit('update:modelValue','ARCHIVE')
   selects.find(s => s.props('placeholder') === t('wave.outcome'))!.vm.$emit('update:modelValue',false)
   await view.get('form').trigger('submit')
@@ -907,7 +1215,7 @@ it('retains submitted historical audit filters on confirmed full IP export', asy
   await view.get('input[type=checkbox]').setValue(true)
   await chooseFormat(view,t('sheets.excel'))
   expect(api).toHaveBeenLastCalledWith('/audit/logs/export',{method:'POST',blob:true,body:{source:'ARCHIVE',success:false,format:'xlsx',fullIp:true}})
-  expect(ElMessageBox.confirm).toHaveBeenCalledOnce()
+  expect(dialogs.confirmAction).toHaveBeenCalledOnce()
 })
 it('limits numeric cron to the six server ranges and sends only one scheduling method', () => {
   expect(validCron('0 */15 7-20 ? 1,3 1-5')).toBe(true)
@@ -962,14 +1270,14 @@ it.each([
   const view=mount(OperationsPage,{global})
   await flushPromises()
   await click(view,'operations.history.title')
-  const filters = view.findAll('.modal form.toolbar .el-select [role=combobox]')
+  const filters = view.findAll('.modal form.toolbar .t-select input')
   expect(filters.map(field=>field.attributes('aria-label'))).toEqual(['audit.source','wave.trigger','wave.outcome'].map(key=>t(key)))
   await click(view,'common.detail')
-  const timeline=view.findAll('.modal').at(-1)!.findAll('h3 ~ article p').map(node=>node.text())
+  const timeline = view.get('.replay-events').findAll('tbody tr').map(row=>row.findAll('td').slice(3).map(cell=>cell.text()))
   expect(timeline).toEqual([
-    [t(trigger),name,t('status.SUCCESS')].join(' · '),
-    [t(trigger),name,t('status.FAILURE')].join(' · '),
-    'other · worker · timeline sample',
+    [t(trigger),name,t('status.SUCCESS')],
+    [t(trigger),name,t('status.FAILURE')],
+    ['—','—','timeline sample'],
   ])
 })
 it.each([
@@ -991,7 +1299,7 @@ it.each([
   await flushPromises()
   await click(view,'operations.history.title')
   await click(view,'common.detail')
-  const detail = view.findAll('.modal').at(-1)!.get('article')
+  const detail = view.findAll('.modal').at(-1)!.get('.run-detail')
   expect(detail.findAll('p').map(p=>p.text())).toContain(t('space.tenant')+' · '+(tenantName?.trim()||'—'))
   expect(detail.text()).not.toContain(tenantId)
   expect(detail.text()).not.toContain('Another tenant')
@@ -1015,6 +1323,9 @@ it('routes an eligible one-time retry through the original execution and reloads
   expect(detail).toContain(t('operations.triggerScheduled'))
   expect(detail).not.toContain(log.id)
   expect(detail).not.toMatch(/log_replay|SCHEDULED/)
+  const retry = view.get('.run-detail .t-button')
+  expect(retry.text()).toBe(t('wave.retry'))
+  expect(retry.find('svg').exists()).toBe(true)
   await click(view,'wave.retry')
   expect(api).toHaveBeenCalledWith(root+'/'+log.id+'/retry',{method:'POST'})
   expect(api.mock.calls.filter(([url]) => url === root)).toHaveLength(2)
@@ -1034,7 +1345,7 @@ it.each(['zh-CN','en-US'])('labels the cache key group and type in the list and 
   expect(cacheTypeLabel('extension')).toBe('extension')
 })
 it('refreshes the current cache category after a key expires',async () => {
-  const info=vi.spyOn(ElMessage,'info')
+  const info=vi.spyOn(MessagePlugin,'info')
   api.mockResolvedValueOnce(page({id:'abc',name:'expired'})).mockRejectedValueOnce(new ApiError(404,{})).mockResolvedValueOnce(page())
   const view=mount(CacheKeys,{global,props:{group:'language'}})
   await flushPromises()
@@ -1074,6 +1385,7 @@ it('fails closed on generator status without querying physical or imported table
   const view = mount(DatabasePreviewPage,{global})
   await flushPromises()
   expect(api).toHaveBeenCalledExactlyOnceWith('/devtools/codegen/status',{signal:expect.any(AbortSignal),query:undefined})
+  expect(view.get('h1').text()).toBe(t('devtools.codegen.title'))
   expect(view.text()).toContain(t('devtools.codegen.disabled'))
   expect(view.text()).not.toContain(t('devtools.codegen.import'))
 })
@@ -1090,10 +1402,10 @@ it('uses stored templates for versioned sync, multiple preview files and ZIP dow
   })
   const view = mount(DatabasePreviewPage,{global})
   await flushPromises()
-  expect(view.text()).toContain(t('devtools.codegen.SUB'))
+  expect(view.text()).toContain('Master and detail')
   await click(view,'devtools.codegen.import')
-  view.getComponent(ElSelect).vm.$emit('update:modelValue','lines')
-  view.findAllComponents(ElSelect)[1].vm.$emit('update:modelValue','CRUD')
+  view.getComponent(AdaptiveSelect).vm.$emit('update:modelValue','lines')
+  view.findAllComponents(AdaptiveSelect)[1].vm.$emit('update:modelValue','CRUD')
   await view.get('form.form-grid input[aria-label="'+t('schemas.module')+'"]').setValue('demo')
   await flushPromises()
   await view.get('form.form-grid').trigger('submit')
@@ -1178,7 +1490,11 @@ it('pages the filtered API catalog locally and resets on group, search and capac
   const view = mount(InterfaceDocs, { global })
   await flushPromises()
   const pager = view.getComponent(ListPagination)
-  const paths = () => view.findAll('.el-table__body tr').map(row => row.findAll('td')[1].text())
+  const table = view.getComponent(AdaptiveTable)
+  expect(table.props('rowKey')).toBe('key')
+  expect(table.props('data').map(item=>item.key)).toEqual(['GET /alpha/0','GET /alpha/1','GET /alpha/2'])
+  expect(view.findAll('.t-table__row--hover')).toHaveLength(0)
+  const paths = () => view.findAll('.t-table tbody tr:has(td:nth-child(2))').map(row => row.findAll('td')[1].text())
   expect(pager.props()).toMatchObject({ total: 16, size: 3, page: 1, jumper: true })
   pager.vm.$emit('change', 6)
   await flushPromises()
@@ -1226,7 +1542,7 @@ it('keeps the instance and slow query pagers independent', async () => {
   const nodes = Array.from({ length: 21 }, (_, i) => ({ nodeId: 'node-' + i }))
   const slowQueries = Array.from({ length: 22 }, (_, i) => ({ operation: 'query-' + i }))
   api.mockImplementation(async path => path === '/ops/instances' ? nodes :
-    path === '/ops/performance' ? { slowQueries } : undefined)
+    path === '/ops/performance' ? { slowQueries } : (runtimeHealth as Row)[path])
   const view = mount(RuntimeOverview, { global })
   await flushPromises()
   const [instances, queries] = view.findAllComponents(ListPagination)
@@ -1263,9 +1579,9 @@ it('marks only the current session among sessions for the same account', async (
   ])
   const view = mount(EmployeeSessions, { global, props: { employee: { id: '1', account: 'admin' } } })
   await flushPromises()
-  const [other, current] = view.findAll('.el-table__body tr')
-  expect(other.find('.el-tag').exists()).toBe(false)
-  expect(current.get('.el-tag').text()).toBe('当前会话')
+  const [other, current] = view.findAll('.t-table tbody tr')
+  expect(other.find('.t-tag').exists()).toBe(false)
+  expect(current.get('.t-tag').text()).toBe('当前会话')
   expect(view.find('.table-action').exists()).toBe(false)
 })
 it('protects the current session while allowing another account to be signed out', async () => {
@@ -1275,10 +1591,10 @@ it('protects the current session while allowing another account to be signed out
   ))
   const view = mount(EmployeeSessions, { global })
   await flushPromises()
-  const [current, other] = view.findAll('.el-table__body tr')
-  expect(current.get('.el-tag').text()).toBe(t('operations.onlineUsers.current'))
+  const [current, other] = view.findAll('.t-table tbody tr')
+  expect(current.get('.t-tag').text()).toBe(t('operations.onlineUsers.current'))
   expect(current.find('.table-action').exists()).toBe(false)
-  expect(other.find('.el-tag').exists()).toBe(false)
+  expect(other.find('.t-tag').exists()).toBe(false)
   expect(other.get('.table-action').attributes('aria-label')).toBe(t('operations.onlineUsers.end'))
 })
 it('pages a single account’s sessions without requesting a second server page', async () => {
@@ -1289,7 +1605,7 @@ it('pages a single account’s sessions without requesting a second server page'
   expect(pager.props()).toMatchObject({ total: 21, page: 1, size: 20 })
   pager.vm.$emit('change', 2)
   await flushPromises()
-  expect(view.findAll('.el-table__body tr')).toHaveLength(1)
+  expect(view.findAll('.t-table tbody tr')).toHaveLength(1)
   expect(api).toHaveBeenCalledTimes(1)
 })
 it('exports the API catalog using the metadata download endpoint',async () => {
@@ -1303,22 +1619,29 @@ it('exports the API catalog using the metadata download endpoint',async () => {
 })
 it('queries session detail separately and applies tenant and user limits to the list', async () => {
   const row = {sid:'session-test',account:'demo',browser:'Firefox',operatingSystem:'Windows',ipRegion:'QA Region',isIntranet:false,userId:'885239092219974',tenantId:id,tenantName:'Northwind',isCurrent:true}
-  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce(page(row)).mockResolvedValueOnce(row)
+  const store = useSessionStore()
+  store.current = {...store.current!,permissions:[...store.current!.permissions,'platform.tenants.view','user.view']}
+  api.mockImplementation(async path=>path==='/tenants'?page({id,name:'Northwind'}):path==='/users/options'?[{id:'32',name:'Alex'}]:path.endsWith('/session-test')?row:page(row))
   const view = mount(OperationsPage,{global,props:{online:true}})
   await flushPromises()
-  const fields = view.findAll('form.toolbar input')
-  await fields[1].setValue(id)
-  await fields[2].setValue('32')
+  const [tenant, user] = view.findAllComponents(AdaptiveSelect)
+  tenant.vm.$emit('visible-change',true)
+  user.vm.$emit('visible-change',true)
+  await flushPromises()
+  expect(selectOptions(tenant)[0]).toMatchObject({value:id,label:'Northwind'})
+  expect(selectOptions(user)[0]).toMatchObject({value:'32',label:'Alex'})
+  tenant.vm.$emit('update:modelValue',id)
+  user.vm.$emit('update:modelValue','32')
   await view.get('form.toolbar').trigger('submit')
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/ops/online-users',{signal:expect.any(AbortSignal),query:{page:1,userId:'32',tenantId:id}})
   await click(view,'common.detail')
   expect(api).toHaveBeenLastCalledWith('/ops/online-users/session-test')
-  expect(view.get('.modal .client-details .el-tag').classes()).toContain('el-tag--success')
-  expect(view.get('.el-table .el-tag--success').text()).toBe(t('common.no'))
+  expect(view.get('.modal .client-details .t-tag').classes()).toContain('t-tag--success')
+  expect(view.get('.t-table .t-tag--success').text()).toBe(t('common.no'))
   for (const value of ['Northwind','Firefox','Windows','QA Region',t('common.no')]) {
     expect(view.get('.modal').text()).toContain(value)
-    expect(view.get('.el-table').text()).toContain(value)
+    expect(view.get('.t-table').text()).toContain(value)
   }
   expect(view.get('.modal').text()).not.toMatch(/\d{15}/)
   expect(view.get('tbody').text()).not.toMatch(/\d{15}/)
@@ -1344,6 +1667,10 @@ it('localizes audit entities, relation fields, status changes and booleans witho
   expect(changeValue('traceId','885239092219978')).toBe('885239092219978')
   expect(changeValue('roleIds',['885239092219979'])).toBe('—')
   expect(changeValue('sortNo',2)).toBe('2')
+  for (const timestamp of ['2027-03-28T09:38:58.339392Z','2027-03-28T17:38:58+08:00']) {
+    expect(changeValue('expireTime',timestamp)).toBe(dateTime(timestamp))
+    expect(changeValue('expireTime',timestamp)).not.toContain('T')
+  }
 })
 
 it('masks internal keys in task summaries, expanded JSON and plain messages without dropping the diagnostic trace', async () => {
@@ -1358,6 +1685,23 @@ it('masks internal keys in task summaries, expanded JSON and plain messages with
   expect(JSON.parse(view.get('pre').text())).toEqual({tenantId:'—',traceId,nested:{logId:'—'},count:0})
   await view.setProps({message:'task '+tenantId})
   expect(view.text()).toBe('task —')
+})
+
+it.each(['zh-CN','en-US'])('localizes task hover times and avoids repeating successful outcomes in %s',async language=>{
+  localeState.code=language
+  const data={enabledCount:8,disabledCount:1,expiring30DaysCount:6,asOfTime:'2026-12-29T01:02:03.1234567Z'}
+  const view=mount(TaskMessage,{props:{message:JSON.stringify(data)},global:{stubs:{
+    TTooltip:{template:'<div><slot/><aside><slot name="content"/></aside></div>'},
+  }}})
+  expect(view.get('aside').text()).toContain(t('expiry.EXPIRING_30D')+' 6')
+  expect(view.get('aside').text()).toContain(dateTime(data.asOfTime))
+  expect(view.get('aside').text()).not.toContain(data.asOfTime)
+  expect(view.text()).not.toMatch(/enabledCount|expiring30DaysCount/)
+  await view.setProps({message:'OK',status:'SUCCESS',detailed:true})
+  expect(view.find('.t-tag').exists()).toBe(false)
+  expect(view.text()).toBe('')
+  await view.setProps({message:'extra diagnostic'})
+  expect(view.text()).toBe('extra diagnostic')
 })
 
 it('summarizes structured task messages, shows complete JSON in details and preserves plain messages', async () => {
@@ -1382,7 +1726,7 @@ it.each([
   const id = '882619291902021'
   const changesJson = JSON.stringify([{ ...change, id, entityLabel:'研发部' }, { ...change, id }, change])
   const view = mount(LogDetail, { global, props:{ log:{changesJson}, base:'/audit', allowIp:false } })
-  expect(view.findAll('article b').map(el => el.element.textContent)).toEqual([named, unnamed, unnamed])
+  expect(view.findAll('.audit-changes tbody tr').map(row => row.findAll('td').slice(0,2).map(td=>td.text()).join(' · '))).toEqual([named, unnamed, unnamed])
   expect(view.text()).not.toContain(id)
 })
 
@@ -1441,8 +1785,8 @@ it('uses localized audit entities and actions, retaining custom names and unknow
     expect(taskLabel('tenant_expiry','tenant_expiry')).toBe('Updated reminder')
     expect(taskLabel('tenant_expiry','Named task')).toBe('Named task')
   } finally { localeState.texts = previous }
-  expect(resourceLabel('other_job')).toBe('other_job')
-  expect(actionLabel('UNKNOWN')).toBe('UNKNOWN')
+  expect(taskLabel('other_job')).toBe('—')
+  expect(actionLabel('UNKNOWN')).toBe('—')
 })
 it.each([
   ['zh-CN','定时调度','成功','失败','信息'],
@@ -1456,14 +1800,175 @@ it.each([
   expect(view.get('.log-level').text()).toBe(info)
   const details = view.get('.client-details')
   expect(details.findAll('dd').map(node => node.text())).toEqual(['Edge','Linux',t('monitor.intranet'),t('common.yes')])
-  expect(details.get('.el-tag').classes()).toContain('el-tag--info')
+  expect(details.get('.t-tag').classes()).toContain('t-tag--default')
   await view.setProps({log:{...log,isIntranet:null}})
-  expect(details.find('.el-tag').exists()).toBe(false)
+  expect(details.find('.t-tag').exists()).toBe(false)
   expect(details.findAll('dd').at(-1)?.text()).toBe('—')
-  expect(view.get('.detail h3').element.previousElementSibling?.textContent).toContain(t('audit.revealIp'))
-  expect(logDetailSource).toMatch(/\.detail h3\s*\{\s*margin-block-start:\s*16px/)
+  expect(view.get('.detail + h3').element.previousElementSibling?.textContent).toContain(t('audit.revealIp'))
+  expect(view.get('.detail + h3').text()).toBe(t('audit.changeDetails'))
+  expect(view.get('.detail + h3 + p').text()).toBe(t('common.noRecords'))
+  expect(view.findComponent(AdaptiveTable).exists()).toBe(false)
+  expect(view.findComponent(ListPagination).exists()).toBe(false)
   await view.setProps({log:{ ...log,detail:'FAILED' }})
   expect(view.get('.log-message').text()).toBe(failure)
   await view.setProps({log:{ ...log,detail:'custom message' }})
   expect(view.text()).toContain('custom message')
+})
+
+it('keeps the nine execution columns and grouped history actions while paging filtered server results',async()=>{
+  const session = useSessionStore()
+  Object.assign(session.dicts,{
+    log_source:[{value:'LIVE',label:'Live data'}],
+    task_trigger_type:[{value:'MANUAL_RETRY',label:'On demand retry'}],
+    task_result:[{value:'SKIPPED_LOCKED',label:'Already running'}],
+  })
+  const row = {id,triggerType:'MANUAL_RETRY',status:'SKIPPED_LOCKED',source:'LIVE',durationMs:0,message:'Batch completed',nodeId:'cluster-a',traceId:'trace-x'}
+  api.mockResolvedValue({...page(row),total:57})
+  const view=mount(TaskExecutionHistory,{global,props:{id,name:'Test schedule'}})
+  await flushPromises()
+  const history=view.get('.task-runs')
+  const widths=history.findAll('colgroup col').map(col=>col.attributes('width') ?? col.element.getAttribute('style'))
+  expect(widths[3]).toContain('220')
+  expect(widths[5]).toContain('192')
+  expect(widths[6]).toContain('180')
+  expect(history.findAll('thead th').map(cell=>cell.text())).toEqual([
+    'common.result','wave.trigger','audit.source','operations.executionInstance','operations.summary','audit.traceId','operations.startedAt','operations.duration','common.actions',
+  ].map(key=>t(key)))
+  expect(history.findAll('tbody tr')).toHaveLength(1)
+  expect(history.text()).toContain('On demand retry')
+  expect(history.text()).toContain('0 ms')
+  expect(history.text()).not.toMatch(/MANUAL_RETRY|SKIPPED_LOCKED|\d{15}/)
+  expect(view.find('article').exists()).toBe(false)
+  expect(button(view,'common.refresh').element.parentElement).toBe(button(view,'common.search').element.parentElement)
+  for(const field of view.findAllComponents(SysDict)) {
+    const code=field.props('code')
+    const select=field.getComponent(AdaptiveSelect)
+    const choice=session.dicts[code][0]
+    expect(selectOptions(select)[0]).toMatchObject(choice)
+    select.vm.$emit('update:modelValue',choice.value)
+  }
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  view.getComponent(ListPagination).vm.$emit('change',2)
+  await flushPromises()
+  expect(api.mock.calls.at(-1)?.[1]?.query).toMatchObject({source:'LIVE',triggerType:'MANUAL_RETRY',result:'SKIPPED_LOCKED',page:2})
+})
+
+// 新建画布沿用传入的纸张尺寸，不能复用编辑场景中模拟撤销的 A4 快照。
+function mountNewTemplate() {
+  return mount(TemplateDesigner,{props:{sources:[]},global:{stubs:{
+    ...global.stubs, HiprintFrame:{...hipFrame, methods:{serialize(this:{layoutJson:string}){return this.layoutJson}}},
+  }}})
+}
+
+it('initializes a new hiprint canvas only after both dictionary choices are explicit',async()=>{
+  const session=useSessionStore()
+  session.dicts.print_paper_size=[{value:'LETTER',label:'US stationery'},{value:'A5',label:'Custom A5'}]
+  session.dicts.print_orientation=[{value:'LANDSCAPE',label:'Wide page'}]
+  const view=mountNewTemplate()
+  await flushPromises()
+  expect(view.find('.hip-stub').exists()).toBe(false)
+  expect(button(view,'printing.draft').attributes('disabled')).toBeDefined()
+  const select=(code:string)=>view.findAllComponents(SysDict).find(item=>item.props('code')===code)!.getComponent(AdaptiveSelect)
+  expect(selectOptions(select('print_paper_size')).map(item=>item.label)).toEqual(['US stationery','Custom A5'])
+  select('print_paper_size').vm.$emit('update:modelValue','A5')
+  await flushPromises()
+  expect(view.find('.hip-stub').exists()).toBe(false)
+  select('print_orientation').vm.$emit('update:modelValue','LANDSCAPE')
+  await flushPromises()
+  const frame=view.getComponent({name:'HiprintFrame'})
+  expect(JSON.parse(frame.props('layoutJson')).panels[0]).toMatchObject({width:210,height:148})
+  expect(api).not.toHaveBeenCalled()
+})
+
+it('uses enabled paper defaults only when explicitly set in the dictionary',async()=>{
+  const session=useSessionStore()
+  session.dicts.print_paper_size=[{value:'A4',label:'Unavailable',isDefault:true,status:2},{value:'A3',label:'Large page',isDefault:true}]
+  session.dicts.print_orientation=[{value:'PORTRAIT',label:'Vertical',isDefault:true}]
+  const view=mountNewTemplate()
+  await flushPromises()
+  expect(JSON.parse(view.getComponent({name:'HiprintFrame'}).props('layoutJson')).panels[0]).toMatchObject({width:297,height:420})
+})
+
+it.each([
+  ['zh-CN','春季研讨会嘉宾证领用 · 会务用品发放核准 · 超级管理员'],
+  ['zh-CN','闭幕会工具交接'],
+  ['en-US','Spring seminar guest badge collection · Conference supplies approval · Administrator'],
+  ['en-US','Closing handover'],
+])('separates the selected print record and actions on a phone (%s, %s)',async(code,label)=>{
+  localeState.code=code
+  const record='987654321012345678'
+  const row={id,name:'Preview',binding:{type:'oa'},layoutJson:printDoc}
+  api.mockImplementation(async path=>path.endsWith('/record-options')
+    ? page({value:record,label}) : {layoutJson:printDoc,printData:{title:label}})
+  const view=mount(PrintSnapshot,{global,props:{row,history:false}})
+  await flushPromises()
+  await click(view,'form.pick')
+  await click(view,'form.confirm')
+  const picker=view.get('.print-record-picker')
+  expect(picker.classes()).toContain('grid-cols-1')
+  expect(picker.get('strong').text()).toBe(label)
+  expect(picker.get('strong').element.parentElement).toBe(picker.element)
+  expect(picker.get('strong').element.nextElementSibling?.querySelectorAll('button')).toHaveLength(2)
+  expect(picker.text()).not.toContain(record)
+  await click(view,'common.preview')
+  expect(view.find('.hip-stub').exists()).toBe(true)
+  await click(view,'appearance.clear')
+  expect(picker.get('strong').text()).toBe('—')
+  expect(view.find('.hip-stub').exists()).toBe(false)
+})
+
+it('picks an authorized draft record by name and search while keeping the internal value off screen',async()=>{
+  const record='987654321012345678'
+  const row={id,name:'Draft',binding:{type:'oa'},layoutJson:printDoc}
+  const url='/print-templates/'+id
+  api.mockImplementation(async (path,opts)=>{
+    if(path.endsWith('/preview')) return {layoutJson:printDoc,printData:{title:'Approved'}}
+    if(!opts?.query?.keyword) return {...page({value:record,label:record}),total:40}
+    return {...page({value:record,label:'Approved travel'}),total:40}
+  })
+  const view=mount(PrintSnapshot,{global,props:{row,history:false}})
+  await flushPromises()
+  await click(view,'form.pick')
+  expect(api.mock.calls.at(-1)?.[0]).toBe(url+'/record-options')
+  expect(api.mock.calls.at(-1)?.[1]?.query).not.toHaveProperty('versionId')
+  expect(view.text()).not.toContain(record)
+  expect(button(view,'form.confirm').attributes('disabled')).toBeDefined()
+  await view.get('form.toolbar input').setValue('  travel  ')
+  await view.get('form.toolbar').trigger('submit')
+  await flushPromises()
+  expect(api.mock.calls.at(-1)?.[1]?.query).toMatchObject({keyword:'travel',page:1})
+  view.getComponent(ListPagination).vm.$emit('change',2)
+  await flushPromises()
+  expect(api.mock.calls.at(-1)?.[1]?.query).toMatchObject({keyword:'travel',page:2})
+  await click(view,'form.confirm')
+  expect(view.text()).toContain('Approved travel')
+  expect(view.text()).not.toContain(record)
+  expect(view.find('.hip-stub').exists()).toBe(false)
+  await click(view,'common.preview')
+  expect(api.mock.calls.at(-1)).toEqual([url+'/preview',{method:'POST',body:{recordId:record,layoutJson:printDoc,sampleData:undefined}}])
+  await click(view,'appearance.clear')
+  expect(view.find('.hip-stub').exists()).toBe(false)
+})
+
+it.each([null, '  ', '12345', '885239092219973', 'User (885239092219973)'])('masks missing and numeric change actors (%s)', name => {
+  const row = {createdBy:'885239092219974', updatedBy:'885239092219975', createdByName:name, updatedByName:name}
+  const view = mount(ChangeRecord, { props:{row} })
+  const values = view.findAll('dd')
+  expect([values[0].text(), values[2].text()]).toEqual(['—','—'])
+  expect(view.text()).not.toMatch(/\d{15}/)
+  view.unmount()
+})
+
+it('keeps the remaining measure input mounted across visual edits and never serializes animation keys',async()=>{
+  const aggregates = [{function:'count',alias:'first'}, {function:'count',alias:'second'}]
+  const view = mount(ReportDesigner,{global,props:{dataset:library,limits:budget,pending:false,modelValue:{aggregates}}})
+  const [first,second] = view.findAll('.measure')
+  const input = second.get<HTMLInputElement>('input[placeholder="'+t('wave.alias')+'"]')
+  await input.setValue('remaining')
+  await first.get('button.t-button--theme-danger').trigger('click')
+  expect(view.findAll('.measure')).toHaveLength(1)
+  expect(view.get('.measure').element).toBe(second.element)
+  expect(input.element.value).toBe('remaining')
+  expect(view.emitted('update:modelValue')!.at(-1)![0]).toEqual({aggregates:[{function:'count',alias:'remaining'}]})
 })

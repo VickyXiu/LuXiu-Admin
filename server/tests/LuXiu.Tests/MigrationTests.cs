@@ -36,6 +36,9 @@ public partial class ApiTests
             Assert.Contains(history, h => h.Version == "20261226_001");
             Assert.Contains(history, h => h.Version == "20261226_002");
             Assert.Contains(history, h => h.Version == "20261227_001");
+            Assert.Contains(history, h => h.Version == "20261229_001");
+            Assert.Contains(history, h => h.Version == "20261229_002");
+            Assert.True(store.Db.DbMaintenance.IsAnyColumn("sys_interface_pack", "seed_snapshot", false));
             Assert.True(store.Db.DbMaintenance.IsAnyColumn("oa_process_task", "due_at", false));
             Assert.True(store.Db.DbMaintenance.IsAnyColumn("oa_process_record", "signature_file_id", false));
             Assert.Equal(new[] { "cc", "comment", "def", "delegate", "delivery", "instance", "node", "record", "task", "version" }
@@ -66,14 +69,20 @@ public partial class ApiTests
         }, tenantId, plan);
 
     // 账本必须保留连续前缀。回放某次升级时，后续步骤也要按实际启动顺序重新执行。
-    private static void ReplayMigrationsFrom(Store store, string first)
+    private static int ResetMigrationsFrom(Store store, string first)
     {
         var versions = store.Rows<SchemaMigration>().Select(m => m.Version).ToList()
             .Where(version => string.CompareOrdinal(version, first) >= 0).ToArray();
         Assert.Contains(first, versions);
         Assert.Equal(versions.Length, store.Db.Deleteable<SchemaMigration>()
             .Where(m => versions.Contains(m.Version)).ExecuteCommand());
-        Assert.Equal(versions.Length, SchemaMigrationRunner.For(store).Run(store));
+        return versions.Length;
+    }
+
+    private static void ReplayMigrationsFrom(Store store, string first)
+    {
+        var count = ResetMigrationsFrom(store, first);
+        Assert.Equal(count, SchemaMigrationRunner.For(store).Run(store));
     }
 
     [Theory]

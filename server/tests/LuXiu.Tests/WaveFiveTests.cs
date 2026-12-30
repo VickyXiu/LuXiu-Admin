@@ -9,6 +9,45 @@ using Xunit;
 
 public partial class ApiTests
 {
+    private static void AssertGeneratedPage(JsonArray files, string category)
+    {
+        var pages = files.Where(f => f!["path"]!.ToString().StartsWith("web/", StringComparison.Ordinal)).ToArray();
+        var vue = Assert.Single(pages, f => f!["path"]!.ToString().EndsWith(".vue", StringComparison.Ordinal))!["content"]!.ToString();
+        foreach (var file in pages)
+            Assert.DoesNotMatch(@"(?i)element-plus|</?el-|['""]el-", file!["content"]!.ToString());
+        foreach (var part in new[] { "from 'tdesign-vue-next'", "from 'tdesign-icons-vue-next'", "<t-dialog", "<t-form",
+            "<t-button", "gap-1", "<template #icon>", "<t-input ", "<t-select ", "<t-tree-select ", "<t-input-number ",
+            "<t-textarea ", "<t-date-picker ", "<t-switch ", "<t-upload ", "<TiptapEditor ", "<ListPagination ",
+            "watch(() => props.command", "emit('save'", "min-h-0", "overflow-auto" })
+            Assert.Contains(part, vue);
+        Assert.DoesNotContain("\"prop\":\"id\"", vue);
+        Assert.DoesNotContain("\"prop\":\"tenantId\"", vue);
+        if (category == "TREE")
+        {
+            Assert.Contains("<t-enhanced-table", vue);
+            Assert.Contains("const keyField = 'id'", vue);
+            Assert.Contains("const parentField = 'parentId'", vue);
+            Assert.Contains("treeChoices(props.rows)", vue);
+            Assert.Contains("\"prop\":\"displayLabel\"", vue);
+            Assert.Contains("\"controlType\":\"TreeSelector\"", vue);
+        }
+        else Assert.Contains("<t-table ", vue);
+        if (category == "SUB")
+        {
+            Assert.Contains("detailRows.push(detailRow({}))", vue);
+            Assert.Contains("detailRows.splice(rowIndex, 1)", vue);
+            Assert.Contains("command.details.map(detailRow)", vue);
+            Assert.Contains("details: detailRows.value.map", vue);
+            Assert.Contains("\"prop\":\"account\"", vue);
+            Assert.DoesNotContain("\"prop\":\"orgId\"", vue);
+            Assert.DoesNotContain("passwordHash", vue);
+        }
+        else Assert.DoesNotContain("detailRows", vue);
+        // 按需导出真实生成产物，供离线 Vue 编译与类型检查复用。
+        if (Environment.GetEnvironmentVariable("LUXIU_CODEGEN_OUTPUT") is { Length: > 0 } directory)
+            File.WriteAllText(Path.Combine(directory, category + "Page.vue"), vue);
+    }
+
     [Fact]
     public async Task WaveFiveImportedTablesKeepEditsProtectRelationsAndMatchZipBytes()
     {
@@ -34,9 +73,10 @@ public partial class ApiTests
         await Call(path, input, 409, "PUT");
         var synced = await Call(path + "/sync?version=" + Number(tree, "version"), new { });
         Assert.Contains("DisplayLabel", (await Call(path))["table"]!["config"]!.ToString());
-        async Task CheckZip(string expected)
+        async Task CheckZip(string category, string expected)
         {
             var preview = (await Call(path + "/preview"))["files"]!.AsArray();
+            AssertGeneratedPage(preview, category);
             Assert.Contains(preview, f => f!["path"]!.ToString().EndsWith("Repository.cs"));
             var menu = preview.Single(f => f!["path"]!.ToString().EndsWith(".menu.json"))!["content"]!.ToString();
             Assert.Equal("COMMON", System.Text.Json.Nodes.JsonNode.Parse(menu)!["scope"]!.ToString());
@@ -52,14 +92,14 @@ public partial class ApiTests
                 Assert.Equal(Encoding.UTF8.GetBytes(f["content"]!.ToString()), content.ToArray());
             }
         }
-        await CheckZip("ValidateTree");
+        await CheckZip("TREE", "ValidateTree");
         input["templateCategory"] = "SUB";
         input["subTableName"] = "sys_user";
         input["subTableFkName"] = "org_id";
         input["version"] = Number(synced, "version");
         await Call(path, input, method: "PUT");
         await Call(linked, status: 409, method: "DELETE");
-        await CheckZip("store.Atomic");
+        await CheckZip("SUB", "store.Atomic");
         Assert.Equal(System.Net.HttpStatusCode.NoContent, (await api.DeleteAsync(path)).StatusCode);
         Assert.Equal(System.Net.HttpStatusCode.NoContent, (await api.DeleteAsync(linked)).StatusCode);
     }
@@ -261,6 +301,7 @@ public partial class ApiTests
             Assert.Equal(3, updated["config"]!["columns"]!.AsArray().Count);
             Assert.Contains("Description", updated["config"]!.ToString());
             var files = (await Call(path + "/preview"))["files"]!.AsArray();
+            AssertGeneratedPage(files, "CRUD");
             Assert.Contains("EntityBaseId", files[0]!["content"]!.ToString());
             Assert.Equal(System.Net.HttpStatusCode.NoContent, (await api.DeleteAsync(path)).StatusCode);
             Assert.True(main.Db.DbMaintenance.IsAnyTable(tableName, false));

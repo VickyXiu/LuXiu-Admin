@@ -1,9 +1,9 @@
+import AdaptiveSelect from '../src/components/AdaptiveSelect'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
+import { setupOaSession } from './oaSession'
 import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import { ElButton, ElColorPicker, ElSlider, ElMessage, ElSelectV2, ElUpload, ElCheckbox } from 'element-plus'
-import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
+import { Button as TButton, ColorPicker as TColorPicker, Slider as TSlider, MessagePlugin, Upload as TUpload, Checkbox as TCheckbox } from 'tdesign-vue-next'
 import { localeState, t } from '../src/modules/localization/messages'
 import { resetQueries } from '../src/utils/queryClient'
 import { request, saveBlob } from '../src/utils/apiClient'
@@ -40,18 +40,15 @@ const task={id:'2',assigneeId:'10',assigneeName:'April',version:8,nodeName:'Revi
 const instance={id:'1',title:'Travel',initiatorId:'7',initiatorName:'Taylor',status:'RUNNING',version:3}
 const detail={instance,tasks:[task],actionPolicy:{nodeKey:'review',allowedActions:['CLAIM','APPROVE','UNCLAIM']}}
 const page=(items:unknown[])=>({items,total:items.length,pageSize:10,page:1})
-const button=(view:ReturnType<typeof mount>,key:string)=>view.findAllComponents(ElButton).find(item=>item.text()===t(key))!
+const button=(view:ReturnType<typeof mount>,key:string)=>view.findAllComponents(TButton).find(item=>item.text()===t(key))!
 enableAutoUnmount(afterEach)
 beforeEach(()=>{
   resetQueries()
   vi.clearAllMocks()
   api.mockReset()
-  setActivePinia(createPinia())
-  const session=useSessionStore()
-  session.current={userId:'10',originTenantId:'8',tenant:{id:'8'}} as Identity
-  session.allowed=()=>true
-  vi.spyOn(ElMessage,'success').mockImplementation(()=>({close:vi.fn()}))
-  vi.spyOn(ElMessage,'error').mockImplementation(()=>({close:vi.fn()}))
+  setupOaSession()
+  vi.spyOn(MessagePlugin, 'success')
+  vi.spyOn(MessagePlugin, 'error')
   ink.strokes=[]
 })
 afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks()})
@@ -69,7 +66,7 @@ it.each([
       {nodeKey:'second',type:'APPROVAL',autoApproved:[],autoSkipped:[person]},
       {nodeKey:'third',type:'APPROVAL',autoApproved:[person],autoSkipped:[{id:'13',name:'Taylor'}]},
     ]}})
-    const [first,second,third]=view.findAll('.el-timeline-item').map(row=>row.text())
+    const [first,second,third]=view.findAll('.t-timeline-item').map(row=>row.text())
     expect(first).toContain(approved+' · April')
     expect(first).not.toContain(skipped)
     expect(second).toContain(skipped+' · April')
@@ -88,6 +85,8 @@ it('debounces the route preview, uses the same custom binding when starting and 
     .mockResolvedValueOnce({})
   const view=mount(StartDialog,{global,props:{definitionId:'8'}})
   await flushPromises()
+  expect(view.text()).not.toContain('TRIP')
+  expect(view.text()).toContain(t('oa.businessKey'))
   const [title,key]=view.findAll('input')
   await title.setValue('Office')
   await key.setValue('invalid/')
@@ -137,8 +136,8 @@ it('lazy-loads signature_pad, uses its stroke history and releases handlers',asy
   await flushPromises()
   expect(ink.created).toHaveBeenCalledWith(view.get('canvas').element,{backgroundColor:'rgba(0,0,0,0)'})
   ink.strokes=[{},{}];ink.end()
-  view.getComponent(ElColorPicker).vm.$emit('update:modelValue','#223344')
-  view.getComponent(ElSlider).vm.$emit('update:modelValue',6)
+  view.getComponent(TColorPicker).vm.$emit('update:modelValue','#223344')
+  view.getComponent(TSlider).vm.$emit('update:modelValue',6)
   await nextTick()
   expect(ink.saved.mock.calls[0][0]).toMatchObject({penColor:'#223344',maxWidth:6})
   await button(view,'notice.undo').trigger('click')
@@ -160,15 +159,16 @@ it('requires a real signature, retains the sketch on upload failure and submits 
   await flushPromises()
   const confirm=button(view,'form.confirm')
   expect(confirm.attributes('disabled')).toBeDefined()
-  const upload=view.getComponent(ElUpload)
-  await upload.props('onChange')!({name:'details.pdf',raw:new File(['abc'],'details.pdf')} as any,[])
+  const upload=view.getComponent(TUpload)
+  upload.vm.$emit('select-change',[new File(['abc'],'details.pdf')])
+  await flushPromises()
   expect(view.text()).toContain('details.pdf')
   ink.strokes=[{}];ink.end()
   await nextTick()
   expect(confirm.attributes('disabled')).toBeUndefined()
   await confirm.trigger('click')
   await flushPromises()
-  expect(ElMessage.error).toHaveBeenCalled()
+  expect(MessagePlugin.error).toHaveBeenCalled()
   expect(view.findComponent(ActionDialog).exists()).toBe(true)
   expect(api.mock.calls.filter(([key])=>key.endsWith('/approve'))).toHaveLength(0)
   await confirm.trigger('click')
@@ -196,8 +196,8 @@ it('loads and posts plain-text comments with deduplicated active participants an
   await flushPromises()
   expect(view.text()).toContain('<b>plain</b>')
   expect(view.text()).toContain('@April')
-  const select=view.getComponent(ElSelectV2)
-  expect(select.props('options').map(o=>o.value)).toEqual(['7','10','22'])
+  const select=view.getComponent(AdaptiveSelect)
+  expect(select.props('options')!.map(o=>o.value)).toEqual(['7','10','22'])
   select.vm.$emit('update:modelValue',['22'])
   await view.get('textarea').setValue('  Can you review this? ')
   await button(view,'oa.addComment').trigger('click')
@@ -215,13 +215,13 @@ it('selects only eligible pending tasks and preserves review rows while refreshi
   ]).mockResolvedValueOnce(page([]))
   const view=mount(ApprovalCenter,{props:{section:'tasks'},global})
   await flushPromises()
-  const select=view.findAllComponents(ElCheckbox).find(c=>c.text()===t('oa.pickPage'))!
+  const select=view.findAllComponents(TCheckbox).find(c=>c.text()===t('oa.pickPage'))!
   select.vm.$emit('change',true)
   await nextTick()
-  await view.findAllComponents(ElButton).find(b=>b.text().startsWith(t('oa.batchApprove')))!.trigger('click')
+  await view.findAllComponents(TButton).find(b=>b.text().startsWith(t('oa.batchApprove')))!.trigger('click')
   const batch=view.getComponent(BatchApproval)
   await batch.get('textarea').setValue(' Reviewed ')
-  await batch.findAllComponents(ElButton).find(b=>b.text()===t('oa.approve'))!.trigger('click')
+  await batch.findAllComponents(TButton).find(b=>b.text()===t('oa.approve'))!.trigger('click')
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/oa/tasks/batch-approve',{method:'POST',body:{items:[
     {taskId:'2',version:8},{taskId:'3',version:4},{taskId:'4',version:2}],comment:'Reviewed'}})
@@ -229,4 +229,13 @@ it('selects only eligible pending tasks and preserves review rows while refreshi
   for(const key of ['oa.batch.APPROVED','oa.batch.SKIPPED','oa.batch.FAILED','error.OA_SIGNATURE_REQUIRED','error.OA_TASK_CLOSED'])
     expect(batch.text()).toContain(t(key))
   expect(batch.emitted('changed')).toHaveLength(1)
+})
+
+it.each([['APP-1024','APP-1024'],['885239092219973','—']])('shows only the readable custom-route reference for %s',async(businessKey, label)=>{
+  api.mockResolvedValueOnce({...detail,instance:{...instance,bindingMode:'CUSTOM_ROUTE',businessType:'INTERNAL_TRIP',businessKey}})
+  const view=mount(ApprovalDetail,{global,props:{reference:{context:'task',id:'2'}}})
+  await flushPromises()
+  expect(view.text()).toContain(t('oa.businessKey')+' · '+label)
+  expect(view.text()).not.toContain('INTERNAL_TRIP')
+  expect(view.text()).not.toContain('885239092219973')
 })

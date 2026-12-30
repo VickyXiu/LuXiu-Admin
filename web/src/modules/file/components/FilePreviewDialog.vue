@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { Close, Download } from '@element-plus/icons-vue'
+import { ImageViewer as TImageViewer, Alert as TAlert, Button as TButton, Image as TImage } from 'tdesign-vue-next'
+import { CloseIcon as Close, DownloadIcon as Download } from 'tdesign-icons-vue-next'
 import { t } from '../../localization/locale'
-import { PageDialog as ElDialog } from '../../../components/PageOverlays'
-import { ElAlert, ElButton, ElImage } from 'element-plus'
+import { PageDialog } from '../../../components/PageOverlays'
 /** 组件 --> 展示由业务接口授权返回的预览内容，并在窗口关闭时释放数据。 */
 import { onDeactivated, ref, shallowRef, watch } from 'vue'
 import { useObjectUrl } from '@vueuse/core'
@@ -51,24 +51,35 @@ onDeactivated(() => {
 </script>
 
 <template>
-  <el-dialog v-model="open" append-to-body :title="name" width="min(1000px, 95vw)" destroy-on-close>
+  <PageDialog class="file-preview-dialog" v-model="open" :title="name" width="min(1000px, 95vw)" destroy-on-close>
     <p v-if="pending" role="status">{{ t('files.loadingPreview') }}</p>
     <Transition name="form-feedback">
-      <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
+      <t-alert v-if="error" :message="error" theme="error" />
     </Transition>
     <pre v-if="kind==='text'" class="plain-preview">{{ content }}</pre>
-    <el-image v-if="address && kind === 'image'" class="image-preview" :src="address" :alt="name"
-      :preview-src-list="[address]" preview-teleported fit="contain" />
+    <t-image-viewer v-if="address && kind === 'image'" :images="[address]" :title="name">
+      <template #trigger="{ open: preview }">
+        <t-image class="image-preview cursor-zoom-in" :src="address" :alt="name" fit="contain" tabindex="0" role="button"
+          :aria-label="t('common.preview') + ' · ' + name" @click="preview()" @keydown.enter.prevent="preview()" @keydown.space.prevent="preview()" />
+      </template>
+    </t-image-viewer>
     <!-- 文件接口验证原始格式。浏览器原生 PDF 阅读器需要可导航的 PDF 对象 URL。 -->
     <iframe v-if="address && kind === 'pdf'" class="pdf-preview" :src="address" :title="name" referrerpolicy="no-referrer" />
     <template #footer>
-      <el-button :icon="Download" v-if="error && download" @click="download">{{ t('common.download') }}</el-button>
-      <el-button :icon="Close" @click="open = false">{{ t('common.close') }}</el-button></template>
-  </el-dialog>
+      <t-button theme="default" variant="outline" v-if="error && download" @click="download"><template #icon><Download /></template>{{ t('common.download') }}</t-button>
+      <t-button theme="default" variant="outline" @click="open = false"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
+  </PageDialog>
 </template>
 
 <style scoped>
-.plain-preview { white-space:pre-wrap; overflow-wrap:anywhere; max-height:65vh; overflow:auto }
-.image-preview { display: block; inline-size: 100%; block-size: min(65dvh, 720px); }
-.pdf-preview { inline-size: 100%; block-size: 65vh; border: 0; }
+:global(.t-dialog.file-preview-dialog:has(.plain-preview, .image-preview, .pdf-preview)) {
+  height: min(84dvh, 860px);
+}
+:global(.page-dialog.file-preview-dialog:has(.plain-preview, .image-preview, .pdf-preview) > .t-dialog__body) {
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.plain-preview, .image-preview, .pdf-preview { flex:1 1 auto; min-height:0; inline-size:100% }
+.plain-preview { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; overflow:auto; overscroll-behavior:contain }
+.image-preview { display:block; height:100% }
+.pdf-preview { border:0 }
 </style>

@@ -1,3 +1,6 @@
+import * as dialogs from '../src/components/confirmAction'
+import { selectOptions } from './controlQueries'
+import AdaptiveSelect from '../src/components/AdaptiveSelect'
 import { actionName, clickAction } from './rowActions'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
@@ -7,12 +10,13 @@ import { useWorkspaceTabs } from '../src/layout/useWorkspaceTabs'
 import WorkspacePage from '../src/layout/WorkspacePage.vue'
 import DirectoryPage from '../src/modules/directory/DirectoryPage.vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { ElDatePicker, ElMessageBox, ElSelect } from 'element-plus'
+import { DatePicker } from 'tdesign-vue-next'
 import { adminRoutes } from '../src/router/adminRouteRegistry'
 import { useSessionStore, type Identity, type Menu } from '../src/modules/identity/stores/sessionStore'
 import { localeState, t } from '../src/modules/localization/messages'
 import { ApiError, request } from '../src/utils/apiClient'
-import { buckets, command, deliveries, safeTarget, receiptRate, type Notice } from '../src/modules/collaboration/model'
+import { buckets, command, safeTarget, receiptRate, type Notice } from '../src/modules/collaboration/model'
+import { dateTime } from '../src/utils/displayFormatters'
 import { provideActivity, useActivity } from '../src/modules/collaboration/activity'
 import PendingBar from '../src/modules/collaboration/PendingBar.vue'
 import InboxLink from '../src/modules/collaboration/InboxLink.vue'
@@ -46,7 +50,7 @@ const groups = [{ businessType: 'NOTICE_APPROVAL', count: 19, targetPath: '/noti
 it('stretches paired workbench cards on desktop and lets the last card fill either column', () => {
   expect(chartSource).toMatch(/\.analytics\b[^{]*\{[^}]*align-items:\s*stretch/)
   expect(homeSource).toMatch(/\.activity-grid\s*\{[^}]*align-items:\s*stretch/)
-  expect(homeSource).toMatch(/\.primary-column, \.secondary-column\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column/)
+  for (const column of ['primary-column','secondary-column']) expect(homeSource).toContain(column + ' flex min-w-0 flex-col')
   expect(homeSource).toMatch(/\.panel:last-of-type[^{]*\{[^}]*flex:\s*1\b/)
 })
 it('bounds activity lists and stacks the columns with natural-height cards and wrapping shortcut tiles on mobile',()=>{
@@ -58,21 +62,24 @@ it('bounds activity lists and stacks the columns with natural-height cards and w
 })
 const summary = { identity: { realName: 'Demo' }, shortcuts: [], todos: { total: 19, groups, items: [] },
   recentNotices: [], alerts: [], tenantExpiry: { expiring7DaysCount: 4, expiredCount: 2, asOfTime: '', timeZone: 'Asia/Shanghai' } }
+const deliveries = ['PENDING','SENT','READ','CLOSED','ATTENTION']
 const global = { stubs: { RouterLink: RouterLinkStub, ListPagination: true } }
 beforeEach(() => {
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   setActivePinia(createPinia())
   useSessionStore().current = { userId: id, tenant: { isPlatform: false }, permissions: ['notice.view','notice.edit','notice.create'] } as Identity
   localeState.code = 'en-US'
+  useSessionStore().dicts = { notify_category:[{ value:'NOTICE', label:t('messages.category.NOTICE') }] }
   api.mockReset()
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers() })
 
 it('restricts targets to the same literal set as the business API including Int64 identifiers', () => {
-  for (const target of ['/home','/messages','/messages?category=NOTICE&detail=12','/messages?category=SECURITY','/notices','/notices/mine',path,'/notices/mine/123','/notices/manage/123','/notices/mine?detail=123','/notices?detail=123','/users','/tenants?detail=7','/users?detail=9223372036854775807','/tenants',...buckets.map(k => '/tenants?expiryBucket=' + k)]) {
+  for (const target of ['/home','/messages','/messages?category=NOTICE&detail=12','/messages?category=SECURITY','/notices','/notices/mine',path,'/notices/mine?detail=123','/notices?detail=123','/users','/tenants?detail=7','/users?detail=9223372036854775807','/tenants',...buckets.map(k => '/tenants?expiryBucket=' + k)]) {
     expect(safeTarget(target)).toBe(target)
   }
-  for (const target of [null,'/messages?category=NOTICE&detail=0','/messages?category=TEST','/messages?category=NOTICE&extra=1','https://example.org','//example.org','/login','/notices/0','/notices/mine?detail=0','/notices?detail=123&extra=1','/notices/manage/9223372036854775808','/notices/9223372036854775808',
+  for (const target of [null,'/notices/mine/123','/notices/manage/123','/messages?category=NOTICE&detail=0','/messages?category=TEST','/messages?category=NOTICE&extra=1','https://example.org','//example.org','/login','/notices/0','/notices/mine?detail=0','/notices?detail=123&extra=1','/notices/manage/9223372036854775808','/notices/9223372036854775808',
     '/users?detail=0','/tenants?detail=9223372036854775808','/users?detail=1&next=2','/users?detail=%31','/notices/%31','/notices/1#x','/tenants?expiryBucket=EXPIRED&x=1','/tenants?expiryBucket=other','/messages\n']) {
     expect(safeTarget(target)).toBeUndefined()
   }
@@ -192,9 +199,11 @@ it('switches feeds by click and keyboard without fetching again and retains noti
   expect(view.get('[data-group="unread"] b').text()).toBe('6')
   expect(view.find('.groups + .task-list').exists()).toBe(true)
   expect(view.findAll('.notices .notice-list .activity-line')).toHaveLength(2)
+  expect(view.find('.notices h2').exists()).toBe(false)
+  expect(view.findAll('.metric-title .metric-icon svg')).toHaveLength(view.findAll('.metric-title').length)
   expect(view.find('.notices .quiet-state').exists()).toBe(false)
   expect(view.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toEqual(expect.arrayContaining(['/notices','/messages?unreadOnly=true']))
-  const [tasks, alerts] = view.findAll('[role=tab]')
+  const [tasks, notices, alerts] = view.findAll('[role=tab]')
   expect(tasks.get('b').text()).toBe('19')
   expect(alerts.get('b').text()).toBe('2')
   expect(view.get('.alerts').isVisible()).toBe(false)
@@ -205,13 +214,17 @@ it('switches feeds by click and keyboard without fetching again and retains noti
   expect(view.findAll('.alerts .unread')).toHaveLength(1)
   expect(view.find('.alerts .unread a').exists()).toBe(false)
   await alerts.trigger('keydown', { key: 'ArrowLeft' })
+  expect(document.activeElement).toBe(notices.element)
+  expect(view.get('.notices').isVisible()).toBe(true)
+  await notices.trigger('keydown', { key:'ArrowLeft' })
   expect(document.activeElement).toBe(tasks.element)
   expect(tasks.attributes('aria-selected')).toBe('true')
   expect(view.get('.groups').isVisible()).toBe(true)
   expect(api).toHaveBeenCalledTimes(1)
   expect(view.get('.notices .waiting').text()).toContain(t('dashboard.confirm'))
   expect(view.get('.notices .confirmed').text()).toContain(t('notice.confirmed'))
-  expect(view.get('.notices .sys-dict').text()).toContain(record.priority)
+  expect(view.get('.notices .sys-dict').text()).toBe('—')
+  expect(view.text()).not.toContain(record.priority)
   expect(view.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toContain('/messages?category=NOTICE')
   view.unmount()
 })
@@ -225,11 +238,20 @@ it('round trips shortcuts by current visible menu code in the selected order', a
   const view = mount(HomePage, { global: { stubs: { RouterLink: RouterLinkStub, PageDialog: { template:'<div><slot/><slot name="footer"/></div>' } } } })
   await flushPromises()
   await view.findAll('button').find(b => b.text() === t('dashboard.configure'))!.trigger('click')
+  const picker = view.getComponent(AdaptiveSelect)
+  expect(picker.props()).toMatchObject({ multiple:true, filterable:true, modelValue:['code0','code1'] })
+  expect(selectOptions(picker).map(option => option.label)).toEqual(['/notices','/messages'])
+  picker.vm.$emit('update:modelValue', ['code0'])
+  await flushPromises()
+  expect(view.findAll('.order-row')).toHaveLength(1)
+  picker.vm.$emit('update:modelValue', ['code0','code1'])
+  await flushPromises()
   await view.findAll('.order-row')[1].get('button').trigger('click')
   await view.findAll('button').find(b => b.text() === t('common.save'))!.trigger('click')
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/workbench/shortcuts', { method: 'PUT', body: { menuCodes:['code1','code0'] } })
   expect(view.get('.shortcuts nav').findAll('a').map(link => link.text())).toEqual(['/messages','/notices'])
+  expect(view.findAll('.shortcuts nav .shortcut-icon svg')).toHaveLength(2)
   expect(api).toHaveBeenCalledTimes(2)
   view.unmount()
 })
@@ -241,12 +263,12 @@ it('uses the dedicated audience selector and clears old IDs when the audience ch
     global: { stubs: { PageDialog: { template:'<div><slot/><slot name="footer"/></div>' } } } })
   await flushPromises()
   expect(api.mock.calls[0][0]).toBe('/notices/audience-options')
-  const selects = view.findAllComponents(ElSelect)
+  const selects = view.findAllComponents(AdaptiveSelect)
   selects.find(s => s.props('modelValue') === 'USER')!.vm.$emit('update:modelValue','ROLE')
   await flushPromises()
   await view.get('form').trigger('submit')
   expect(api).toHaveBeenCalledTimes(2)
-  view.findAllComponents(ElSelect).find(s => s.props('multiple'))!.vm.$emit('update:modelValue',['4'])
+  view.findAllComponents(AdaptiveSelect).find(s => s.props('multiple'))!.vm.$emit('update:modelValue',['4'])
   await view.get('form').trigger('submit')
   await flushPromises()
   expect(api).toHaveBeenLastCalledWith(path, { method:'PUT', body:expect.objectContaining({
@@ -256,7 +278,7 @@ it('uses the dedicated audience selector and clears old IDs when the audience ch
   view.unmount()
 })
 it('handles only current available actions and reads the latest notice after approval', async () => {
-  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   api.mockResolvedValueOnce(record).mockResolvedValueOnce({}).mockResolvedValueOnce({ ...record, status:'APPROVED', availableActions:['publish'] })
   const view = mount(NoticeDetail, { props:{id,perspective:'manage'},global:dialog })
   await flushPromises()
@@ -283,11 +305,11 @@ it('renders all five states and keeps business pending when a notification is re
   await flushPromises()
   for (const state of deliveries) expect(view.text()).toContain(t('delivery.' + state))
   expect(view.findAll('button').some(b => actionName(b) === t('messages.open'))).toBe(false)
-  await view.findAll('article button').find(button => actionName(button) === t('messages.markRead'))!.trigger('click')
+  await view.findAll('.feed tbody tr button').find(button => actionName(button) === t('messages.markRead'))!.trigger('click')
   await flushPromises()
   expect(read).toBe(true)
   expect(view.get('.pending-bar').text()).toContain('19')
-  expect(view.get('article').text()).toContain(t('messages.openBusiness'))
+  expect(view.get('.feed tbody tr').text()).toContain(t('messages.openBusiness'))
   expect(view.find('.inbox-link .inbox-count').exists()).toBe(false)
   expect(api.mock.calls.filter(([url]) => url === '/workbench/pending-summary')).toHaveLength(1)
   view.unmount()
@@ -299,6 +321,7 @@ it('reapplies expiry links but preserves tab filters and reads back after a vers
   const session = useSessionStore()
   session.current = { ...session.current!, tenant: { id, name:'Platform', code:'p', isPlatform:true },
     permissions:['platform.tenants.view','platform.tenants.manage'] }
+  session.dicts.tenant_expiry_bucket = [{value:'EXPIRED',label:'Expired contracts'}]
   let workspace!: ReturnType<typeof useWorkspaceTabs>
   const Host = defineComponent({
     setup() {
@@ -336,11 +359,17 @@ it('reapplies expiry links but preserves tab filters and reads back after a vers
   await router.push(destination)
   await flushPromises()
   expect(workspace.current.value!.state.searches['/tenants'].filters.keyword).toBeUndefined()
-  const acme = view.get('tbody tr.el-table__row')
+  const expiry = view.findAllComponents(AdaptiveSelect).find(item => item.props('ariaLabel') === t('workbench.expiry'))!
+  expect(expiry.props('modelValue')).toBe('EXPIRED')
+  expect(selectOptions(expiry).map(item => item.label)).toEqual(['Expired contracts'])
+  const acme = view.get('.t-table tbody tr')
   expect(acme.text()).toContain('Acme')
   await clickAction(view,t('space.renew'))
   const next = new Date('2030-03-03T12:00:00Z')
-  view.getComponent(ElDatePicker).vm.$emit('update:modelValue', next)
+  const picker = view.getComponent(DatePicker)
+  expect(picker.props('enableTimePicker')).toBe(true)
+  expect(picker.props('modelValue')).toBe('2024-03-03T12:00:00Z')
+  picker.vm.$emit('update:modelValue', next)
   await flushPromises()
   await view.findAll('button').find(button => button.text() === t('common.save'))!.trigger('click')
   await flushPromises()
@@ -382,18 +411,20 @@ it('reloads cached detail on return from an older message and confirms a manual 
 it('filters account lock notices as SYSTEM_ALERT and loads delivery labels from the tenant dictionary',async()=>{
   const router = createRouter({history:createMemoryHistory(),routes:[{path:'/messages',component:MessagesPage}]})
   await router.push('/messages')
-  useSessionStore().dicts = {notify_delivery_state:[{value:'SENT',label:'Delivered to inbox'}]}
+  useSessionStore().dicts = {notify_delivery_state:[{value:'SENT',label:'Delivered to inbox'}],
+    notify_category:[{value:'SECURITY',label:'Workspace security'}],
+    notify_business_type:[{value:'SYSTEM_ALERT',label:'Security alert'},{value:'OA_CC',label:'Copy for review'}]}
   api.mockResolvedValue({items:[{id:'18',title:'ACCOUNT_LOCKED',category:'SECURITY',businessType:'SYSTEM_ALERT',deliveryState:'SENT'}],total:1})
   const view = mount(MessagesPage,{global:{plugins:[router],stubs:global.stubs}})
   await flushPromises()
-  const select = (key:string) => view.findAllComponents(ElSelect).find(s=>s.props('placeholder')===t(key))!
+  const select = (key:string) => view.findAllComponents(AdaptiveSelect).find(s=>s.props('placeholder')===t(key))!
   const business = select('wave.business')
-  expect(business.findAllComponents({name:'ElOption'}).map(o=>o.props('value')))
-    .toEqual(['NOTICE_APPROVAL','NOTICE_PUBLISH','NOTICE_RECEIPT','TENANT_EXPIRY','SYSTEM_ALERT',
-      'OA_APPROVAL','OA_CC','OA_RETURN','OA_FINISHED','OA_REMINDER'])
-  expect(select('messages.delivery').findAllComponents({name:'ElOption'}).map(o=>o.props('label'))).toEqual(['Delivered to inbox'])
-  expect(view.get('article').text()).toContain('Delivered to inbox')
-  expect(view.get('article').text()).toContain(t('business.SYSTEM_ALERT'))
+  expect(selectOptions(business).map(o => o.value))
+    .toEqual(['SYSTEM_ALERT','OA_CC'])
+  expect(selectOptions(select('messages.category.label')).map(o=>o.label)).toEqual(['Workspace security'])
+  expect(selectOptions(select('messages.delivery')).map(o => o.label)).toEqual(['Delivered to inbox'])
+  expect(view.get('.feed tbody tr').text()).toContain('Delivered to inbox')
+  expect(view.get('.feed tbody tr').text()).toContain('Security alert')
   business.vm.$emit('update:modelValue','SYSTEM_ALERT')
   business.vm.$emit('change','SYSTEM_ALERT')
   await flushPromises()
@@ -403,12 +434,12 @@ it('filters account lock notices as SYSTEM_ALERT and loads delivery labels from 
 it('filters a category and marks it read without offering deletion or selection',async()=>{
   const router = createRouter({ history:createMemoryHistory(),routes:[{path:'/messages',component:MessagesPage}] })
   await router.push('/messages')
-  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   const items = ['7','13'].map(id=>({id,title:id,category:'NOTICE',deliveryState:'SENT',businessClosed:false}))
   api.mockImplementation(async (url,options) => (options as RequestInit)?.method ? {updatedCount:1} : {items:[...items],total:2})
   const view = mount(MessagesPage,{global:{plugins:[router],stubs:global.stubs}})
   await flushPromises()
-  const filter = view.findAllComponents(ElSelect).find(select=>select.props('placeholder') === t('messages.category.label'))!
+  const filter = view.findAllComponents(AdaptiveSelect).find(select=>select.props('placeholder') === t('messages.category.label'))!
   const categoryButton = () => view.findAll('.heading-actions button').find(b=>b.text()===t('messages.readCategory'))!
   expect(categoryButton().attributes('disabled')).toBeDefined()
   expect(view.findAll('.heading-actions button')).toHaveLength(3)
@@ -423,10 +454,10 @@ it('filters a category and marks it read without offering deletion or selection'
   filter.vm.$emit('update:modelValue','')
   await flushPromises()
   expect(categoryButton().attributes('disabled')).toBeDefined()
-  expect(view.find('article input[type=checkbox], .el-checkbox').exists()).toBe(false)
-  expect(view.findAll('article button').map(actionName)).not.toContain(t('common.delete'))
+  expect(view.find('.feed tbody tr input[type=checkbox], .t-checkbox').exists()).toBe(false)
+  expect(view.findAll('.feed tbody tr button').map(actionName)).not.toContain(t('common.delete'))
   expect(view.findAll('.heading-actions button')).toHaveLength(3)
-  expect(view.find('.el-switch').exists()).toBe(true)
+  expect(view.find('.t-switch').exists()).toBe(true)
   view.unmount()
 })
 const dialog = { stubs:{ListPagination:true,PageDialog:{
@@ -469,7 +500,8 @@ it('omits unavailable metrics and charts so a member sees tasks, shortcuts and a
   await flushPromises()
   expect(view.find('.metrics,.analytics,.quick-reports,.package-card,.expiry-card').exists()).toBe(false)
   expect(view.get('.primary-column [role="tablist"]').text()).toContain(t('dashboard.pending'))
-  expect(view.find('.secondary-column > .shortcuts ~ .notices').exists()).toBe(true)
+  expect(view.find('.secondary-column > .shortcuts').exists()).toBe(true)
+  expect(view.find('.primary-column .notices[role=tabpanel]').exists()).toBe(true)
   expect(view.get('.notices .quiet-state').text()).toContain(t('dashboard.noNotices'))
   expect(view.find('.notices .notice-list').exists()).toBe(false)
   view.unmount()
@@ -547,13 +579,15 @@ it('opens the unread capsule with the matching query and clears that filter when
 })
 it.each([true,false])('paginates the history for locks=%s and preserves the unlocked filter',async locks=>{
   const endpoint = locks ? '/users/lock-history' : '/expiry-reminders/deliveries'
-  api.mockResolvedValue({total:1,items:[{id,account:'staff',locked:false,channel:'EMAIL',days:5}]})
+  api.mockResolvedValue({total:1,items:[{id,account:'staff',userId:id,tenantId:id,tenantName:'Northwind',locked:false,channel:'EMAIL',days:5}]})
   const view = mount(HistoryDialog,{global:dialog,props:{locks}})
   await flushPromises()
   expect(api.mock.calls[0][0]).toBe(endpoint)
+  expect(view.text()).not.toContain(id)
+  expect(view.text()).toContain(locks ? 'staff' : 'Northwind')
   if (locks) {
     expect(view.text()).toContain(t('wave.released'))
-    view.getComponent(ElSelect).vm.$emit('update:modelValue',false)
+    view.getComponent(AdaptiveSelect).vm.$emit('update:modelValue',false)
     await view.get('form').trigger('submit')
     await flushPromises()
     expect(api.mock.calls[1][1]).toMatchObject({query:{locked:false,page:1}})
@@ -616,6 +650,48 @@ it('uses scoped attachment delivery without file permissions on the recipient ro
   expect(api).toHaveBeenCalledTimes(2)
   view.unmount()
 })
+it('空草稿按屏幕顺序逐项校验，聚焦首个错误并为正文标明必填', async () => {
+  Object.assign(useSessionStore().dicts, {
+    notice_type:[{value:'TEAM',label:'团队'}], notice_priority:[{value:'HIGH',label:'高'}],
+    notice_audience:[{value:'ALL',label:'所有人'}],
+  })
+  api.mockResolvedValueOnce({publishMode:'DIRECT',receiptMode:'AUTO',contentFormat:'PLAIN',attachmentSource:'LIBRARY'})
+  const view = mount(NoticeDraft, {attachTo:document.body, global:dialog})
+  try {
+    await flushPromises()
+    expect(view.get('.notice-body-head h2 .required').text()).toBe('*')
+      const body = view.get('form').element.parentElement!
+      body.classList.add('t-dialog__body')
+      body.getBoundingClientRect = () => new DOMRect(16,126,358,552.47)
+    for (const [field,value] of [['title','任意标题'],['noticeType','TEAM'],['priority','HIGH'],['audienceType','ALL'],['content','内容']]) {
+        if (field === 'content') {
+          // 手机端富文本控件超过一屏，首个报错下缘原先被页脚遮住 10.05px。
+          body.scrollTop = 354
+          const area = view.get<HTMLElement>('[data-field="content"]').element
+          area.getBoundingClientRect = () => new DOMRect(32,119 + 354 - body.scrollTop,310,569.52)
+          const hint = area.querySelector<HTMLElement>('.field-error')!
+          hint.getBoundingClientRect = () => new DOMRect(32,666.52 + 354 - body.scrollTop,310,22)
+        }
+      await view.get('form').trigger('submit')
+      await flushPromises()
+      const row = view.get('[data-field="' + field + '"]')
+      expect(row.get('.field-error[role="alert"]').text()).not.toBe('')
+      expect(row.element.contains(document.activeElement)).toBe(true)
+      if (field === 'title') await row.get('input').setValue(value)
+        else if (field === 'content') {
+          const hint = row.get('.field-error').element.getBoundingClientRect()
+          expect(hint.top).toBeGreaterThanOrEqual(body.getBoundingClientRect().top + 16)
+          expect(hint.bottom).toBeLessThanOrEqual(body.getBoundingClientRect().bottom - 16)
+          await row.get('textarea').setValue(value)
+        }
+      else row.getComponent(AdaptiveSelect).vm.$emit('update:modelValue',value)
+      await flushPromises()
+    }
+    expect(view.find('.field-error').exists()).toBe(false)
+    expect(api).toHaveBeenCalledTimes(1)
+  } finally { view.unmount() }
+})
+
 it('applies enabled dictionary and enterprise defaults, previews without saving, then saves the same draft',async()=>{
   Object.assign(useSessionStore().dicts,{notice_type:[{value:'X',isDefault:true,status:2},{value:'TEAM',status:1,isDefault:true}],notice_priority:[{value:'LOW'},{value:'HIGH',isDefault:true}]})
   api.mockResolvedValueOnce({publishMode:'DIRECT',receiptMode:'AUTO',contentFormat:'PLAIN',attachmentSource:'LIBRARY'})
@@ -627,7 +703,7 @@ it('applies enabled dictionary and enterprise defaults, previews without saving,
   await view.get('form').trigger('submit')
   expect(api).toHaveBeenCalledTimes(1)
   expect(view.text()).toContain(t('notice.audience'))
-  view.findAllComponents({name:'ElSelect'}).at(-1)!.vm.$emit('update:modelValue','ALL')
+  view.get('[data-field="audienceType"]').getComponent(AdaptiveSelect).vm.$emit('update:modelValue','ALL')
   await flushPromises()
   expect(view.text()).not.toContain(t('form.required',{label:t('notice.audience')}))
   expect(view.text()).toContain(t('notice.titleRequired'))
@@ -749,7 +825,7 @@ it('opens both subject and action inside notice management without navigation',a
   await flushPromises()
   expect(view.get('.notice-dialog h2').text()).toBe('New heading')
   expect(view.get('button.subject').text()).toBe('New heading')
-  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   await clickAction(view,t('notice.deleteDraft'))
   expect(api).toHaveBeenCalledWith(path,{method:'DELETE',body:undefined})
   expect(view.find('.notice-dialog').exists()).toBe(false)
@@ -778,7 +854,7 @@ it.each(['/notices/mine/123','/notices/manage/123','/notices/123'])('opens legac
 
 it('keeps a conflicted dialog open and reloads the managed revision without repeating the write',async()=>{
   const view = await noticeView('manage',record)
-  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   api.mockRejectedValueOnce(new ApiError(409,{code:'NOTICE_CONTENT_CONFLICT'}))
     .mockResolvedValueOnce({...record,title:'New revision',version:9})
   await clickAction(view,t('notice.approve'))
@@ -789,13 +865,13 @@ it('keeps a conflicted dialog open and reloads the managed revision without repe
   view.unmount()
 })
 
-async function inboxPreview(target='/notices/mine?detail=7', businessType='NOTICE_RECEIPT', center=false) {
+async function inboxPreview(target='/notices/mine?detail=7', businessType='NOTICE_RECEIPT', center=false, category='NOTICE') {
   const router = createRouter({history:createMemoryHistory(),routes:[{path:'/',children:adminRoutes}]})
   await router.push(center ? '/messages' : '/home')
   let activity!: ReturnType<typeof provideActivity>
   let confirmed = false
   const rows = [target,'/messages'].map((targetPath,i)=>({
-    id:String(i+1),title:'Message '+i,summary:'Summary',businessType,targetPath,deliveryState:'SENT',category:'NOTICE',readAt:'',
+    id:String(i+1),title:'Message '+i,summary:'Summary',businessType,targetPath,deliveryState:'SENT',category,readAt:'',
   }))
   api.mockImplementation(async (url,options)=>{
     if (url === '/notices/7/confirm-receipt') confirmed = true
@@ -807,17 +883,28 @@ async function inboxPreview(target='/notices/mine?detail=7', businessType='NOTIC
   })
   const view = mount(defineComponent({setup(){activity=provideActivity();return ()=>center ? h(MessagesPage) : h(InboxLink)}}),
     {global:{plugins:[router],stubs:center ? dialog.stubs : {...dialog.stubs,teleport:true}}})
-  const bell = async()=>{await view.get('.inbox-link.el-button').trigger('click');await flushPromises()}
+  const bell = async()=>{await view.get('.inbox-link.t-button').trigger('click');await flushPromises()}
   if (center) await flushPromises()
   else await bell()
   return {view,router,bell,activity}
 }
+it('消息中心常显全部已读按钮，使用铃铛的全局未读数控制可用性', async () => {
+  const {view,activity} = await inboxPreview('/messages','NOTICE_RECEIPT',true)
+  const button = () => view.findAll('.heading-actions button').find(b=>b.text()===t('messages.readAll'))!
+  for (const count of [0,2,0]) {
+    activity.inboxBadge.value = count
+    await flushPromises()
+    expect(button().attributes('disabled') !== undefined).toBe(count === 0)
+  }
+  view.unmount()
+})
+
 it('previews without navigating, shows only unread messages and syncs single, bulk and pushed reads',async()=>{
   const {view,router,activity,bell} = await inboxPreview()
   expect(view.find('.inbox-preview [aria-pressed]').exists()).toBe(false)
   expect(api).toHaveBeenCalledWith('/notifications',{signal:expect.any(AbortSignal),query:{page:1,pageSize:8,unreadOnly:true}})
   expect(view.findAll('article')).toHaveLength(2)
-  expect(view.findAll('article .el-button').filter(btn=>btn.text()===t('messages.go'))).toHaveLength(1)
+  expect(view.findAll('article .t-button').filter(btn=>btn.text()===t('messages.go'))).toHaveLength(1)
   await view.get('article h3').trigger('click')
   expect(router.currentRoute.value.path).toBe('/home')
   expect(view.get('.inbox-link .inbox-count').text()).toBe('2')
@@ -873,7 +960,7 @@ it('retries a failed inbox preview and closes it on tenant change',async()=>{
   const {view,router} = await inboxPreview()
   api.mockResolvedValueOnce({unreadCount:2}).mockRejectedValueOnce(new ApiError(503, {}))
   await clickAction(view,t('common.refresh'))
-  expect(view.find('.el-alert').exists()).toBe(true)
+  expect(view.find('.t-alert').exists()).toBe(true)
   await clickAction(view,t('common.retry'))
   expect(view.findAll('article')).toHaveLength(2)
   const session = useSessionStore()
@@ -885,11 +972,11 @@ it('retries a failed inbox preview and closes it on tenant change',async()=>{
 })
 
 for (const center of [false,true]) {
-  it.each(['/messages?category=NOTICE&detail=7','/notices/mine?detail=7','/notices/7','/notices/mine/7'])('reads %s in place and confirms receipt (center='+center+')',async target=>{
+  it.each(['/messages?category=NOTICE&detail=7','/notices/mine?detail=7','/notices/7'])('reads %s in place and confirms receipt (center='+center+')',async target=>{
     const {view,router,activity} = await inboxPreview(target,'NOTICE_RECEIPT',center)
     const push = vi.spyOn(router,'push')
     const label = t(center?'messages.latest':'messages.go')
-    expect(view.findAll('article')[1].findAll('button').map(actionName)).not.toContain(t(center?'messages.open':'messages.go'))
+    expect(view.findAll(center ? '.feed tbody tr' : 'article')[1].findAll('button').map(actionName)).not.toContain(t(center?'messages.open':'messages.go'))
     await clickAction(view,label)
     await flushPromises()
     expect(api).toHaveBeenCalledWith('/notifications/1/read',{method:'POST'})
@@ -943,4 +1030,47 @@ it('opens recent notices and receipt tasks on the workbench and refreshes after 
   expect(view.find('.notices .confirmed').exists()).toBe(true)
   expect(api.mock.calls.filter(([url])=>url==='/workbench/summary')).toHaveLength(2)
   view.unmount()
+})
+
+it.each([null,'  ','885239092219973','Removed (885239092219973)'])('masks unavailable expiry recipients in the delivery table (%s)',async tenantName=>{
+  const tenantId='885239092219973'
+  api.mockResolvedValue({total:1,items:[{id,tenantId,tenantName,channel:'EMAIL',days:5}]})
+  const view=mount(HistoryDialog,{global:dialog,props:{locks:false}})
+  await flushPromises()
+  expect(view.get('tbody td').text()).toBe('—')
+  expect(view.text()).not.toContain(tenantId)
+  expect(view.find('article').exists()).toBe(false)
+  view.unmount()
+})
+
+it.each(['zh-CN','en-US'])('keeps approval and distribution metadata out of the recipient view (%s)', async code => {
+  localeState.code = code
+  const view = await noticeView('mine', {...record, read:true, approvedAt:'2026-12-01T00:00:00Z',
+    approvedByName:'Approval team', publishedAt:'2026-12-01T01:00:00Z', readCount:123, unreadCount:456,
+    audienceType:'UNKNOWN_AUDIENCE', remark:'Internal note', availableActions:['viewReceipts','confirmReceipt']})
+  try {
+    const text = view.get('.notice-body').text()
+    expect(text).toContain(record.title)
+    expect(text).toContain(t('notice.publishedAt',{ time:dateTime('2026-12-01T01:00:00Z') }))
+    expect(text).not.toContain(t('notice.revision',{number:record.contentVersion}))
+    expect(text).not.toContain(t('wave.readStats',{read:123,unread:456}))
+    expect(text).not.toMatch(/Approval team|Internal note|UNKNOWN_AUDIENCE|audience\./)
+    expect(view.find('.notice-body .status').exists()).toBe(false)
+    expect(view.findAll('.actions .t-button')).toHaveLength(1)
+  } finally { view.unmount() }
+})
+
+it('uses dictionaries in the inbox preview and masks unknown categories and delivery states', async () => {
+  const session = useSessionStore()
+  session.dicts = {
+    notify_category:[{ value:'NOTICE', label:'Department announcements' }],
+    notify_delivery_state:[{ value:'SENT', label:'Delivered to inbox' }],
+  }
+  for (const [category, label] of [['NOTICE','Department announcements'],['UNKNOWN','—'],['','Delivered to inbox'],['','—']]) {
+    if (!category && label === '—') session.dicts = {}
+    const { view } = await inboxPreview('/messages', 'NOTICE_RECEIPT', false, category)
+    try {
+      expect(view.get('article .meta span').text()).toBe(label)
+    } finally { view.unmount() }
+  }
 })

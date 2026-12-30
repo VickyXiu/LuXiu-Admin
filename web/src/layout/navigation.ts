@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import type { RouteMeta } from 'vue-router'
-import { User } from '@element-plus/icons-vue'
+import { UserIcon as User } from 'tdesign-icons-vue-next'
 import { openExternal } from '../modules/menu/targets'
 import { t } from '../modules/localization/locale'
 

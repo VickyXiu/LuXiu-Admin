@@ -142,7 +142,8 @@ public sealed class ExternalAccounts(Database db, Access access, AuthService aut
         if (store.Rows<UserIdentity>().Any(x => x.ProviderId == provider.Id && (x.UserId == uid || x.ExternalId == external)))
             throw new Fault(ErrorCodes.ExternalBound);
         return store.Add(new UserIdentity { ProviderId = provider.Id, ProviderType = provider.ProviderType, UserId = uid,
-            ExternalId = external, ExternalAccount = Optional(profile.Account, 128), ExternalName = Optional(profile.Name, 128),
+            ExternalId = external, ExternalAccount = Optional(profile.Account, 128),
+            ExternalName = Optional(UserIdentity.NameForDisplay(external, profile.Name), 128, nameof(profile.Name)),
             BoundAt = DateTime.UtcNow });
     }
 

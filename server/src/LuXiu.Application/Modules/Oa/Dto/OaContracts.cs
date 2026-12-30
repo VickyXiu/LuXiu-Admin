@@ -68,6 +68,11 @@ public sealed record OaVersionDetail(OaVersion Version, OaNodeInput[] Nodes, Jso
 /// <summary>流程设计可选对象，仅含标识、名称和编码。</summary>
 public sealed record OaOption(long Id, string Name, string Code);
 
+/// <summary>审批条件可引用的字典类型。</summary>
+/// <param name="Value">条件引用的字典编码。</param>
+/// <param name="Label">当前请求语言的字典名称。</param>
+public sealed record OaDictionaryOption(string Value, string Label);
+
 /// <summary>发起人需要手动指定办理人的节点。</summary>
 public sealed record OaSelection(string NodeKey, string Name, string Type);
 

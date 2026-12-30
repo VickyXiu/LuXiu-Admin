@@ -43,7 +43,7 @@ function script(doc: Document, url: string, nonce:string) {
     el.nonce = nonce
     el.src = url
     el.onload = () => resolve()
-    el.onerror = () => reject(new Error(t('client.failed')))
+    el.onerror = () => reject(new Error(t('printing.loadFailed')))
     doc.head.append(el)
   })
 }
@@ -59,7 +59,7 @@ export async function createEngine(frame: HTMLIFrameElement, nonce: string) {
   // 0.0.62 evaluates page-number templates as JavaScript, even with no elements.
   // Keep CSP eval-free: substitute just the two documented counters as plain text.
   const counters = 'eval("`"+(this.paperNumberFormat||this.defaultPaperNumberFormat).replace("paperNo",t).replace("paperCount",e)+"`")'
-  if (!bundle.includes(counters)) throw new Error(t('printing.unsupported'))
+  if (!bundle.includes(counters)) throw new Error(t('printing.loadFailed'))
   const entry = doc.createElement('script')
   entry.nonce = nonce
   entry.textContent = bundle.replace(counters, () =>

@@ -29,7 +29,7 @@ it('缓存页离开时释放实际弹层，切回保留业务值、校验和草�
   const app = mount(Host, { attachTo: document.body })
   await nextTick()
   await nextTick()
-  const input = () => document.querySelector<HTMLInputElement>('.el-dialog input[aria-label="名称"]')!
+  const input = () => document.querySelector<HTMLInputElement>('.t-dialog input[aria-label="名称"]')!
   expect(document.querySelectorAll('.workspace-overlay-open')).toHaveLength(1)
   input().value = '新名称'
   input().dispatchEvent(new Event('input', { bubbles: true }))

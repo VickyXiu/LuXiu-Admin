@@ -1,7 +1,9 @@
+import AdaptiveSelect from '../src/components/AdaptiveSelect'
+import * as dialogs from '../src/components/confirmAction'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
+import { MessagePlugin } from 'tdesign-vue-next'
 import { request, type Row } from '../src/utils/apiClient'
 import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
 import { t } from '../src/modules/localization/messages'
@@ -16,20 +18,30 @@ vi.mock('../src/utils/apiClient',async original=>({
   readPaginationConfiguration:()=>({defaultSize:20,maxSize:100,sizes:[20,50,100]}),
 }))
 const api=vi.mocked(request as (url:string,options?:Row)=>Promise<unknown>)
-const global={stubs:{PageDialog:{template:'<div class="modal"><slot/><slot name="footer"/></div>'}}}
+const global={get plugins() { return [getActivePinia()!] }, stubs:{PageDialog:{template:'<div class="modal"><slot/><slot name="footer"/></div>'}}}
 enableAutoUnmount(afterEach)
+it('never shows numeric identifiers or missing external names as binding labels', async () => {
+  const externalId = 'external-identity'
+  const bindings = [undefined,'   ',externalId,'12345','external-885239092219973','  James  ']
+    .map((externalName, i)=>({id:String(i),providerId:'2',providerType:'OIDC',externalId,externalName}))
+  api.mockImplementation(async url=>url==='/account/bindings' ? bindings : {providers:[]})
+  const view=mount(Bindings,{props:{tenantCode:'demo',disabled:false}})
+  await flushPromises()
+  expect(view.findAll('.binding > strong + span').map(el=>el.text())).toEqual(['—','—','—','—','—','James'])
+})
 beforeEach(()=>{
   setActivePinia(createPinia())
   api.mockReset()
   vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}))
-  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   useSessionStore().current={userId:'1',tenant:{id:'1',isPlatform:false},permissions:['settings.manage']} as Identity
   useSessionStore().dicts = {
+    auth_provider_type:[{value:'LDAP',label:'Directory service'}],
     yes_no:[{label:'Yes',value:1},{label:'No',value:2}],
     common_status:[{label:'Enabled',value:1},{label:'Disabled',value:2}],
   }
 })
-afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();ElMessage.closeAll()})
+afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();MessagePlugin.closeAll()})
 const row={enabled:false,sortNo:0,providerType:'LDAP',name:'Office',code:'office',version:7,secret:'never-display',configJson:'{"host":"directory","baseDn":"dc=demo","userFilter":"(uid={account})","useSsl":false}',id:'2'}
 it('creates, updates masked providers, checks connectivity, deletes by version and has no registration policy',async()=>{
   api.mockImplementation(async path=>path==='/auth-providers'?[row]:path.endsWith('test')?{ok:true,message:'OK'}:[])
@@ -38,10 +50,11 @@ it('creates, updates masked providers, checks connectivity, deletes by version a
   await view.get('.heading-actions button').trigger('click')
   await view.get('.modal form').trigger('submit')
   expect(view.get('[role=alert]').text()).toContain(t('authx.type'))
-  view.get('.modal').getComponent({name:'ElSelect'}).vm.$emit('update:modelValue','LDAP')
-  view.getComponent({name:'ElInputNumber'}).vm.$emit('update:modelValue',0)
+  view.get('.modal').getComponent({name:'AdaptiveSelect'}).vm.$emit('update:modelValue','LDAP')
+  view.get('[data-field="sortNo"]').getComponent({name:'TInputNumber'}).vm.$emit('update:modelValue',0)
   await flushPromises()
   expect(view.findAll('.required')).toHaveLength(9)
+  expect(view.findAll('.required').every(mark => mark.text() === '*' && mark.attributes('aria-hidden') === 'true')).toBe(true)
   expect(view.get('button[type=submit]').element.closest('form')).toBeNull()
   expect(view.get('button[type=submit]').attributes('form')).toBe(view.get('form').attributes('id'))
   for (const [key,value] of Object.entries({name:'Office',code:'office',host:'directory',baseDn:'dc=demo',userFilter:'(uid={account})'})) {
@@ -49,9 +62,11 @@ it('creates, updates masked providers, checks connectivity, deletes by version a
   }
   for (const key of ['useSsl','enabled']) {
     await view.get('.modal form').trigger('submit')
-    expect(view.find('[data-field="'+key+'"] [role=alert]').exists()).toBe(true)
+    expect(view.findAll('[data-field]:has([role=alert])').map(field => field.attributes('data-field'))).toEqual([key])
+    const field = view.get('[data-field="'+key+'"]')
+    expect(field.element.lastElementChild?.contains(field.get('[role=alert]').element)).toBe(true)
     expect(api.mock.calls.some(([,opts])=>opts?.method==='POST')).toBe(false)
-    await view.findAll('[data-field="'+key+'"] input[type=radio]')[1].setValue(true)
+    await view.findAll('[data-field="'+key+'"] label.t-radio')[1].trigger('click')
   }
   await view.get('.modal form').trigger('submit')
   await flushPromises()
@@ -80,29 +95,31 @@ it('uses only explicit active dictionary defaults for the provider and LDAP choi
   const view=mount(Providers,{global})
   await flushPromises()
   await view.get('.heading-actions button').trigger('click')
-  const type = view.get('.modal').getComponent({name:'ElSelect'})
+  const type = view.get('.modal').getComponent({name:'AdaptiveSelect'})
   type.vm.$emit('update:modelValue','LDAP')
   type.vm.$emit('change','LDAP')
   await flushPromises()
-  expect(view.get('[data-field=enabled] .is-checked').text()).toBe('Disabled')
-  expect(view.find('[data-field=useSsl] .is-checked').exists()).toBe(false)
+  expect(view.get('[data-field=enabled] .t-is-checked').text()).toBe('Disabled')
+  expect(view.find('[data-field=useSsl] .t-is-checked').exists()).toBe(false)
   dicts.yes_no[1].isDefault = true
   type.vm.$emit('change','OIDC')
   type.vm.$emit('change','LDAP')
   await flushPromises()
-  expect(view.get('[data-field=useSsl] .is-checked').text()).toBe('No')
+  expect(view.get('[data-field=useSsl] .t-is-checked').text()).toBe('No')
 })
 it('binds an enabled LDAP identity using the signed-in account',async()=>{
   api.mockImplementation(async url=>url==='/auth/providers'?{providers:[row]}:[])
   const view=mount(Bindings,{global,props:{tenantCode:'demo',disabled:false}})
   await flushPromises()
   await view.get('.binding button').trigger('click')
-  await view.get('input').setValue('test')
-  await view.get('input[type=password]').setValue('example')
-  await view.get('form').trigger('submit')
+  const form = new DOMWrapper(document.body.querySelector<HTMLFormElement>('.t-dialog.page-dialog #ldap-binding')!)
+  expect(view.find('form').exists()).toBe(false)
+  await form.get('input').setValue('test')
+  await form.get('input[type=password]').setValue('example')
+  await form.trigger('submit')
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/account/bindings/ldap',{method:'POST',body:{providerId:'2',tenantCode:'demo',account:'test',password:'example'}})
-  expect(view.find('form').exists()).toBe(false)
+  expect(document.getElementById('ldap-binding')).toBeNull()
 })
 it('limits view-only access to provider details',async()=>{
   useSessionStore().current!.permissions=['settings.view']

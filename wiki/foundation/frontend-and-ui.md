@@ -1,0 +1,243 @@
+---
+title: 前端与 UI 底座：目录结构、路由与 KeepAlive、契约同步、UI 硬规范、离线图标与主题、三端双语、Vitest
+module: foundation.frontend-ui
+scope: frontend
+code_paths:
+  - web/package.json
+  - web/vite.config.ts
+  - web/vitest.config.ts
+  - web/public/config/
+  - web/src/
+updated: 2026-12-29
+---
+
+# 前端与 UI 底座：目录结构、路由与 KeepAlive、契约同步、UI 硬规范、离线图标与主题、三端双语、Vitest
+
+**一句话结论**：`web/` 是 Vue 3 + Vite 8 + TypeScript 6 的单页工作台，路由、菜单、页签与权限判定共用同一套 `canOpenRoute`；UI 采用 TDesign Vue Next 与 Tailwind CSS v4，统一离线图标、公共分页、紧凑弹窗表格和 24 栅格表单。中英文目录与后端种子各 3209 键，逐键逐值一致。
+
+## 1. 核心代码入口表
+
+| 关注点 | 真实代码路径 |
+| --- | --- |
+| 依赖与脚本 | `web/package.json`（pnpm `12.25.1`；`dev`/`test`/`typecheck`/`build`/`preview`/`generate:v1`/`generate:employee-api`/`generate:business-api`） |
+| 构建与代理 | `web/vite.config.ts`、`web/src/config/apiConfigFiles.ts`、`web/public/config/.env`、`.env.dev`、`.env.test`、`.env.prod` |
+| 入口与根组件 | `web/src/main.ts`、`web/src/App.vue` |
+| 样式与交互 | `web/src/assets/styles/{palettes,tokens,tailwind}.css`、`web/src/utils/cn.ts`、`web/src/components/{confirmAction,PageOverlays,AdaptiveTable}.ts` |
+| 路由与权限 | `web/src/router/index.ts`、`web/src/router/adminRouteRegistry.ts`、`web/src/router/MissingPage.vue`、`web/src/modules/identity/routes.ts` |
+| 会话上下文 | `web/src/modules/identity/stores/sessionStore.ts`（令牌、身份、菜单、字典、分页、切换租户、登出） |
+| API 客户端 | `web/src/utils/apiClient.ts`、`web/src/utils/queryClient.ts`、`web/src/types/v1.generated.ts`、`web/src/types/apiTypes.ts` |
+| 工作台布局 | `web/src/layout/AdminLayout.vue`、`useWorkspaceTabs.ts`、`WorkspacePage.vue`、`WorkspaceTabs.vue`、`WorkspaceSidebar.vue`、`WorkspacePreferences.vue`、`ScreenLock.vue`、`PageFinder.vue`、`TenantSwitcher.vue`、`navigation.ts`、`contextMenu.ts`、`workspace.css` |
+| 通用组件 | `web/src/components/`（`ListPagination.vue`、`PagedRecords.vue`、`PageHeader.vue`、`formGrid.ts`、`DynamicFormDialog.vue`、`nativeField.ts`、`CollapseTransition.vue`、`CodeSegments.vue`、`SysDict.vue`、`DictTag.vue`、`TiptapEditor.vue`、`EChart.vue`、`AdaptiveTable.ts`、`TableRightToolbar.vue` 等） |
+| 组合式函数 | `web/src/hooks/`（`usePaginatedQuery.ts`、`useLocalPagination.ts`、`useColumnPreferences.ts`、`useTableTools.ts`、`useRecordAction.ts`、`useRequestError.ts`、`useUnsavedForm.ts`、`useViewportRoom.ts`、`useOverlayKeys.ts`、`workspaceState.ts`） |
+| 主题与动效 | `web/src/appearance/{useAppearance,palette,preferences,motion,labels}.ts`、`web/src/components/AppearanceControls.vue`、`web/src/assets/styles/*.css` |
+| 离线图标 | `web/src/modules/menu/{offlineIcons,iconRegistry,customIcons}.ts`、`OfflineIcon.vue`、`MenuIconPicker.vue`、`web/scripts/shellIcons.ts`、`web/src/assets/icons/custom/` |
+| 多语言 | `web/src/modules/localization/{messages,locale,localeTexts,englishFallbacks,activeLanguages,contentTranslations,localization.api}.ts`、`MultiLangInput.vue`、`web/scripts/check_locale_keys.mjs` |
+| 测试 | `web/vitest.config.ts`、`web/tests/**/*.test.ts`（52 个文件） |
+
+## 2. 目录结构与模块划分
+
+```text
+web/src/
+├── App.vue / main.ts
+├── appearance/      主题色（7 套）× 明暗、动效开关、偏好持久化
+├── assets/          icons/custom（自定义 SVG）、kitten、styles（base/controls/login/motion/pages/palettes/records/tailwind/tokens）
+├── components/      跨模块公共组件（分页、表格工具栏、动态表单、字典标签、富文本、图表、级联区划…）
+├── config/          apiConfigFiles.ts（env 文件名与构建期 define）、runtimeLimits.ts（公开元数据与分页上限）
+├── hooks/           查询、分页、列偏好、表格工具、行操作、错误提示、未保存表单、视口余量
+├── layout/          AdminLayout + 页签/侧栏/顶栏/偏好/锁屏/页面查找/租户切换
+├── modules/         业务模块（collaboration、configuration、devtools、directory、file、identity、localization、menu、notice、oa、openapi、operations、organization、printing、reporting、reports、settings）
+├── router/          路由注册、权限判定、缺失页
+├── types/           v1.generated.ts（当前契约）、apiTypes.ts、businessApi.generated.ts / organization/pages/employeeAccount.generated.ts（遗留）
+└── utils/           cn、apiClient、queryClient、displayFormatters、sanitizeHtml、webAddress
+```
+
+`web/src` 共 301 个文件。189 个 `.vue` 和 97 个 `.ts` 合计 286 个，另有 11 份 CSS、2 个 SVG、1 个 PNG 和 1 份 Markdown。
+
+## 3. 路由、权限与页签 KeepAlive
+
+### 3.1 路由与守卫（`router/index.ts`）
+
+```mermaid
+flowchart TB
+  A["createRoutes(pinia)"] --> B["identityPublicRoutes（登录 / 找回 / OAuth 回调等）"]
+  A --> C["'/' → AdminLayout.vue + adminRoutes"]
+  A --> D["'/:pathMatch(.*)*' → MissingPage（meta.public）"]
+  E["beforeEach"] --> F{"meta.public?"}
+  F -- 是 --> G{"持有令牌且访问 /login?"}
+  G -- 是 --> P["/home"]
+  G -- 否 --> Q["放行"]
+  F -- 否 --> J{"hasAccessToken()?"}
+  J -- 否 --> K["/login?next=原完整路径"]
+  J -- 是 --> L["session.current ?? session.refresh()"]
+  L -- 无用户或刷新异常 --> K
+  L -- 有用户 --> M{"须改密且目标不是 /account?"}
+  M -- 是 --> N["/account"]
+  M -- 否 --> O{"canOpenRoute(meta, session.allowed)"}
+  O -- 否 --> P
+  O -- 是 --> Q
+```
+
+未匹配地址由公开的 `MissingPage.vue` 处理，不再转换为其他路由。收到 `luxiu:expired` 时清空会话，仅当前页面为受保护路由时跳转登录页并保留 `next`。
+
+`sessionStore.ts` 只用 `session.current` 保存登录身份。`loadContext` 优先读取登录或切换租户返回的 `user`，未提供时请求 `GET /api/v1/auth/me`。缺少 `userId` 或 `tenant.id` 时，在请求菜单和字典前终止加载。`session.tenant` 取自当前身份，`inOriginTenant` 仅在已登录且 `originTenantId === tenant.id` 时为真。`clear()` 同时清空身份、菜单和字典。见[当前身份回归测试](../../web/tests/currentIdentity.test.ts)。
+
+`canOpenRoute(meta, allowed)` 是**菜单、快速跳转、路由守卫与已打开页签共用**的唯一判定：`allowed(meta.permission) && (!meta.anyPermission || meta.anyPermission.some(allowed))`。
+
+`adminRouteRegistry.ts` 实查要点：
+- 路由 `meta` 支持 `public`、`title/titleKey`、`group/groupKey`、`permission`、`anyPermission`、`menuCode`、`intentQuery`、`navigationIcon`；
+- 统一目录页 `DirectoryPage.vue` 通过 `props.resource` 复用于 `tenants`、`tenant-packages`、`menus`、`orgs`、`positions`、`roles`、`users`；`SettingsPage.vue` 复用于 `languages`、`lang-texts`、`parameters`、`storage-configs`、`files`；`DefinitionPage.vue` 复用于 `report-datasets`、`reports`、`print-templates`；`ApprovalCenter.vue` 复用于 `oa/instances` 与 `oa/tasks`；
+- OA 路由：`oa/start`（`oa.start`）、`oa/instances`（`oa.instance.view` / `oa.cc.view` / `oa.monitor` 任一）、`oa/tasks`（`oa.task.view` / `oa.cc.view` / `oa.delegate.manage` 任一）、`oa/definitions`（`oa.definition.view`）。
+- 两个二级入口无需独立种子菜单。`RuntimeOverview.vue` 打开 `/ops-schema`（`ops.view`）。参数页和开放应用页可进入 `/open-api/settings`（`settings.manage`）。
+
+### 3.2 页签与 KeepAlive（`layout/useWorkspaceTabs.ts` + `AdminLayout.vue`）
+
+| 机制 | 实现 |
+| --- | --- |
+| 页签集合 | `useWorkspaceTabs(find, pinned)`；`/home` 与 `menu.affixTab === true` 的页面固定常驻 |
+| 缓存判定 | `cachePage(tab) = tab.menu?.keepAlive === true`（后端 `sys_menu.keep_alive`），仅命中时用 `<KeepAlive>` 包裹 |
+| 页面隔离 | `WorkspacePage.vue` 通过 `provide(routeLocationKey, tab.route)` 与 `provide(pageStateKey, tab.state)` 绑定本记录路由与页面状态，失活页面不会读到别的页参数 |
+| 切页与关闭 | 切页保留 KeepAlive 草稿；关闭、刷新及同页新意图丢弃内容并走放弃确认（`tabDirty` / `tabPending`） |
+| 最大化 | `maximized` 隐藏页头、页签与待办条，仅保留内容区 |
+| 布局模式 | `layout/useWorkspaceOptions.ts`：`layoutMode`（`SIDE`/`TOP`/`MIX`）、`tabStyle`（`CARD`/`CHROME`/`PLAIN`）、`contentWidth`（`FLUID`/`FIXED`）、`tableDensity`（`COMPACT`/`DEFAULT`/`RELAXED`，由 `App.vue` 写入根节点 `data-density`，密度令牌见第 6 节）、`darkSidebar`、`sidebarCollapsed`、`tableStripe`；动效项 `pageTransition`（`fade-slide`/`fade`/`fade-up`/`fade-scale`/`slide-left`/`none`）、`dialogTransition`、`themeTransition`；按 `localStorage['luxiu:workspace:[userId,tenantId]']` 恢复，跨标签页通过 `storage` 事件同步 |
+
+## 4. OpenAPI 契约同步
+
+```mermaid
+flowchart LR
+  S["后端 /swagger/v1/swagger.json<br/>（或 LUXIU_OPENAPI_OUTPUT 导出）"] --> G["pnpm run generate:v1 &lt;openapi.json&gt; [--check]"]
+  G --> T["web/src/types/v1.generated.ts<br/>（文件头含 SHA-256）"]
+  T --> C["utils/apiClient.ts<br/>createClient&lt;paths&gt; + 中间件"]
+  C --> M["业务模块：request() / client.GET/POST"]
+```
+
+| 事实 | 说明 |
+| --- | --- |
+| 类型化客户端 | `openapi-fetch` + `paths` 类型；`long` 主键在契约中为字符串（`pattern ^[0-9]+$`） |
+| 生成契约 | `v1.generated.ts` 覆盖后端全部 462 个 HTTP 方法与路径组合。`GET /api/v1/report-datasets/source-options` 的 `data` 与 `GET /api/v1/reports/options` 的 `data.sources` 均为 `ReportSourceOption[]` |
+| 选项接口 | `GET /api/v1/lang-texts/error-options` 返回 `TranslationErrorOption[]`，`GET /api/v1/oa/definitions/dictionary-options` 返回 `OaDictionaryOption[]`，`GET /api/v1/print-templates/{id}/record-options` 返回 `PrintRecordOption` 分页。三者均用 `value` 作请求值、`label` 作可读名称 |
+| 报表类型 | `ReportSourceOption.fields` 使用 `ReportField[]`，`DatasetOption.filters` 使用 `ReportFilter[]`，仅筛选候选 `ReportFilter.options` 使用 `ReportFilterOption[]`。`DefinitionPage.vue`、`ReportCriteria.vue`、`ReportDesigner.vue`、`ReportResults.vue` 和 `reportPlan.ts` 直接引用生成的报表类型 |
+| 通知与开放接口类型 | `notificationRules.ts` 将 `Rule` 定义为 `V1.NotificationRuleView`。`AppKeys.vue` 使用 `ApplicationKey.keyLabel`，`CallTimeline.vue` 使用 `OpenCallItem` 的 `resourceType` 和 `resourceName`。到期投递历史读取 `ExpiryDelivery.tenantName`，不可用时显示 `—` |
+| 运行配置 | `loadApiConfiguration()` 读取 `public/config/.env` + 当前模式文件（`dev`/`test`/`prod`），校验 `PAGE_DEFAULT_SIZE ∈ PAGE_SIZE_OPTIONS ≤ PAGE_MAX_SIZE`；`API_BASE_URL=/api` 表示同源转发 |
+| 鉴权与续期 | 中间件注入 `Accept-Language`、写操作与开放接口的 `Idempotency-Key`、`Authorization: Bearer`；401 时单飞续期（`POST /api/v1/auth/refresh`）并重放原请求；续期失败派发 `luxiu:expired` |
+| 令牌存储 | `sessionStorage` 键 `luxiu:v1:tokens`；`setAccessToken` 会中止在途请求并重置查询缓存 |
+| 错误映射 | `ApiError`（`status` / `body` / `retryAfterSeconds` / `code`），消息按当前语种解析且过滤异常堆栈与网络诊断信息 |
+| 一致性校验 | `generate_v1_api.mjs --check` 比对生成结果与仓库文件（换行归一化） |
+
+## 5. UI/UX 硬规范落地对照（`AGENTS.md` 一）
+
+### 5.1 组件入口与三层语义令牌
+
+`web/pnpm-lock.yaml` 锁定 `tdesign-vue-next` 1.21.1、`tdesign-icons-vue-next` 0.4.12、`tailwindcss` 和 `@tailwindcss/vite` 4.3.5。`vite.config.ts` 注册 `tailwindcss()`。`main.ts` 依次载入 Tailwind、TDesign 基础样式、调色板、基础布局、动效与令牌。`App.vue` 用 `TConfigProvider` 切换组件语言，页面按需导入组件与离线图标。
+
+| 层次 | 来源与职责 |
+| --- | --- |
+| 基础色 | `appearance/palette.ts` 和 `assets/styles/palettes.css` 定义 `--lx-*` 品牌、表面、文字和警示色。`useAppearance.ts` 同步根节点的 `data-theme`、`data-mode` 与 `theme-mode` |
+| 语义与组件 | `tokens.css` 将基础色映射到 `--td-brand-color`、`--td-text-color-brand` 等组件变量与 `--panel`、`--ink` 等页面变量，集中控制密度、间距和按钮图文排列 |
+| 工具类 | `tailwind.css` 仅导入主题与工具类，通过 `@theme inline` 暴露 `bg-surface`、`text-ink` 等语义类，间距单位为 4px。`cn.ts` 先用 `clsx` 2.1.1 合并条件类，再用 `tailwind-merge` 3.7.3 消解冲突，见 `WorkspaceSidebar.vue` |
+
+`components/confirmAction.ts` 用 `DialogPlugin.confirm` 封装警示确认框，确认与取消按钮使用离线图标。确认后兑现 Promise，关闭时以 `cancel` 拒绝，两条路径都销毁弹窗。新增业务沿用这些公共能力，避免自制基础组件或堆叠页面级覆盖样式。
+
+按 `web/src/assets/styles/*.css` 与 `web/src/layout/workspace.css` 的 UTF-8 源文件字节数计，提交 `495944f` 为 138,092 字节，当前为 77,277 字节，减少约 44.0%。此统计不含组件内样式、打印沙箱、依赖库或构建产物。工作台样式随 `HomePage.vue` 维护，基础样式入口 `base.css` 仅导入 `controls.css`、`records.css` 和 `pages.css`。
+
+### 5.2 交互与布局
+
+| 红线 | 落地实现（实查） |
+| --- | --- |
+| 严禁手绘业务控件 | 图表 `EChart.vue`（ECharts）、富文本 `TiptapEditor.vue`（Tiptap）、流程画布 `oa/FlowCanvas.vue`（LogicFlow）、打印 `printing/hiprint.ts`（vue-plugin-hiprint）、条码 JsBarcode/bwip-js、签名 `signature_pad`、代码高亮 `highlight.js`、清洗 `dompurify`、拖拽 `vue-draggable-plus` |
+| 业务按钮 | 优先 `<t-button>`，用语义匹配的图标和文字，`tokens.css` 将间距统一为 4px。只有色盘圆点、复合页签、树节点展开等结构无法承载时才使用原生按钮。字重限 `400/500/600/700` |
+| 纯离线图标 | 常用图标从 `tdesign-icons-vue-next` 按需导入。`@iconify/vue/offline` 使用 `ri`、`simple-icons`、`tdesign`、`icon-park-outline` 和 `ant-design` 五套独立懒加载资源。`scripts/shellIcons.ts` 在构建期注入 `__SHELL_ICONS__`，自定义 SVG 放在 `web/src/assets/icons/custom/` |
+| 数据列表与入口卡片 | 数据表和列表由 `useViewportRoom` 量取剩余高度，内容区内滚，公共 `ListPagination.vue` 贴底。非表格分组入口如 [OA 发起申请](../modules/oa-workflow.md) 展示全部匹配卡片，不加底部分页。离线图标库等超大集合按需分页 |
+| 工作区滚动 | 宽度大于 900px 时 `workspace.css` 让 `.workspace-main` 使用 `overflow: auto`。只有打开且要求锁定的页面浮层或可见弹窗遮罩才锁住主栏。关窗后要能滚到超长页面底部 |
+| 下拉浮层 | `AdaptiveSelect.ts` 按触发框宽度约束内外两层面板，展开期间通过 `useResizeObserver` 重新测量。左到右布局靠左，右到左布局靠右，视口两侧各留 8px。实测长文案、缩放和筛选栏折叠后仍等宽齐边 |
+| 动态列、选项和操作 | [slotEntries.ts](../../web/src/components/slotEntries.ts) 递归展开 Vue `Fragment`，跳过注释，保留节点顺序和作用域插槽。`AdaptiveTable.ts`、`AdaptiveSelect.ts` 与 `RowActions.ts` 复用此逻辑。选项缺名或标签仅重复雪花主键时显示 `—` |
+| 参数名与路径 | [CodeSegments.vue](../../web/src/components/CodeSegments.vue) 在 `/`、`.`、`_`、`-` 后插入 `<wbr>`，保留可复制原文。`SettingsPage.vue` 用它展示参数名，`OpenPolicies.vue` 用它展示接口路径 |
+| 业务类名 | 避开 Tailwind 工具类名称。`WorkbenchCharts.vue` 用 `.health-ring`，`CacheCharts.vue` 用 `.cache-ring`，不再用会带来额外描边的 `.ring` |
+| 窄屏弹窗表格 | `records.css` 用 `contain: paint` 和 `overflow: hidden` 限制响应式表头绘制范围。`tableActions.ts` 的操作提示和 `RowActions.ts` 的菜单均使用 `fixed` 相对视口定位。打开提示或菜单后将弹窗缩至手机宽度，缩放期间也须检查整页无横向溢出 |
+| 默认按钮常显置灰 | `ApprovalCenter.vue` 的「批量同意」使用 `:disabled="loading \|\| !picked.length"` 常显；`AuthProvidersPage.vue` 新增按钮 `:disabled="busy"`；不满足条件不使用 `v-if` 隐藏 |
+| 子页签分层 | `PageHeader.vue`：`<h1>` → `<slot name="tabs">` → `.heading-actions`；`.page-section-tabs { margin-inline-end: auto }`（`pages.css`）使页签紧跟标题靠左、切换 0px 跳动；子页签私有按钮放 `PagedRecords` 的 `#toolbar-actions`（如监控「统计分析」、待办「批量同意」）；带子页签的页面实查为 `SettingsPage.vue`、`NotificationRulesPage.vue`、`IconLibraryPage.vue`、`oa/ApprovalCenter.vue` |
+| 24 栅格表单四处一致 | `components/formGrid.ts`（`formColumns = 24`、`validSpan`、`fieldColumn`）被 `devtools/pages/FormBuilderPage.vue`（设计器画布）、`components/DynamicFormDialog.vue`（预览弹窗）、`oa/ApprovalFields.vue`（发起/详情字段）共用；`pages.css` 中 `.schema-grid` 在窄屏折为单列 |
+| 审批时间轴正向 | `oa/ApprovalProgress.vue` 的 `history` 按 `record.createdAt` **升序**排序（同刻保留接口顺序，时间缺失不推测先后） |
+| 禁裸雪花 ID 与内部枚举 | `oa/formModel.ts` 的 `validId` 校验字符串主键；展示统一用 `StateTag`、`SysDict`、`OaReader.Names`（后端补齐操作人/接收人姓名）、`actionLabel`（`operations/logPresentation.ts`）与字典标签 |
+
+### 5.3 结构化弹窗记录
+
+`PageOverlays.ts` 的 `PageDialog` 将 TDesign `Dialog` 挂载到 `body`。`controls.css` 限制最大高度为 `min(84dvh, calc(100dvh - 32px))`，标题和底栏不收缩。`AdaptiveTable.ts` 把 `RecordColumn` 转换为 TDesign `Table` 列配置，按弹窗剩余空间计算高度。`records.css` 给紧凑单元格设置上下 4px、左右 8px 内边距，表格内容区独立滚动，`ListPagination` 使用 `sticky` 贴底。窄屏按可用宽度重排同一张表，禁止用多行 `<article>` 堆叠分页记录。
+
+普通弹窗由 `.t-dialog__body` 滚动。宽度大于 840px 时，OA 设计器、打印模板设计器及代码预览的正文不再嵌套外层滚动，画布或内容区各自管理可用空间。窄屏按文档顺序排列，正文统一滚动，避免同一内容出现并排的两条纵向滚动条。
+
+**首错定位**　 `DynamicFormDialog.vue` 在校验失败或收到服务端错误后，等待渲染再定位第一条有效提示。`NoticeDraft.vue` 在预览或保存时按表单顺序检查首个不合格字段。两者调用 [revealInvalidField](../../web/src/components/nativeField.ts)，优先聚焦富文本区、可用控件或按钮，无可用控件时聚焦提示本身。弹窗内只滚动所属正文，字段过高时优先露出错误文字。`keepErrorVisible` 在提示展开后为当前焦点项补足底部余量。见[自适应控件与首错测试](../../web/tests/adaptiveControls.test.ts)。
+
+以下列出 18 个可直接回查的弹窗入口。一个入口可包含多张表或复用于多个业务场景。
+
+| 模块（`web/src/modules/` 下） | 入口与记录 |
+| --- | --- |
+| `operations` | [`TaskExecutionHistory.vue`](../../web/src/modules/operations/TaskExecutionHistory.vue) 执行历史及回放、[`AuditTrace.vue`](../../web/src/modules/operations/AuditTrace.vue) 关联日志与任务、[`LogDetail.vue`](../../web/src/modules/operations/LogDetail.vue) 字段明细、[`CacheKeys.vue`](../../web/src/modules/operations/CacheKeys.vue) 缓存键 |
+| `collaboration` | [`HistoryDialog.vue`](../../web/src/modules/collaboration/HistoryDialog.vue) 到期投递与锁定历史、[`ReceiptList.vue`](../../web/src/modules/collaboration/ReceiptList.vue) 公告回执 |
+| `directory` | [`EmployeeSessions.vue`](../../web/src/modules/directory/EmployeeSessions.vue) 终端会话、[`FeatureGrants.vue`](../../web/src/modules/directory/FeatureGrants.vue) 授权历史、[`RoleMembers.vue`](../../web/src/modules/directory/RoleMembers.vue) 角色成员 |
+| `oa` | [`Deliveries.vue`](../../web/src/modules/oa/Deliveries.vue) 回调投递、[`Versions.vue`](../../web/src/modules/oa/Versions.vue) 流程版本、[`BatchApproval.vue`](../../web/src/modules/oa/BatchApproval.vue) 批量审批 |
+| `openapi` | [`AppKeys.vue`](../../web/src/modules/openapi/AppKeys.vue) 应用密钥、[`CallRecords.vue`](../../web/src/modules/openapi/CallRecords.vue) 内的 [`CallTimeline.vue`](../../web/src/modules/openapi/CallTimeline.vue) 调用明细 |
+| `reporting` | [`PrintSnapshot.vue`](../../web/src/modules/reporting/PrintSnapshot.vue) 打印版本、[`PrintRecordPicker.vue`](../../web/src/modules/reporting/PrintRecordPicker.vue) 业务记录、[`ReportResults.vue`](../../web/src/modules/reporting/ReportResults.vue) 报表结果 |
+| `file/components` | [`FileTrash.vue`](../../web/src/modules/file/components/FileTrash.vue) 文件回收站 |
+
+定向验收时在桌面和 390×844 手机视口检查长列表、空态、翻页、筛选、操作菜单和视口切换。表格滚动不应把分页推出弹窗，次级弹窗与缺名记录也须检查按钮裁切、整页横向溢出及内部 ID 泄露。
+
+## 6. 主题、动效与外观
+
+| 能力 | 实现 |
+| --- | --- |
+| 主题色 | `appearance/palette.ts`：`red`、`amber`、`yellow`、`green`、`celadon`、`sky`、`purple` 共 7 套，每套 `light`/`dark` 六元组（accent / hover / active / ink / text / textHover） |
+| 对比度 | 按 `web/tests/semanticColors.test.ts` 的颜色组合复算，7 套主题 × 2 种模式共 574 次比较，最低 4.6409:1（浅色 `yellow` 的 `#886911` 对 `#f2f3f5`），高于该测试的 WCAG AA 普通文字阈值 4.5:1。该结果限于所列配色组合 |
+| 三档密度 | `COMPACT` / `DEFAULT` / `RELAXED` 的 `--td-comp-size-m` 分别为 28 / 32 / 36px，`--gap` 与 `--panel-inset` 分别为 12 / 16 / 20px。默认 `DEFAULT`，挂载到 `body` 的浮层也继承根节点设置 |
+| 工作区 | `layout/workspace.css` 的桌面顶栏高 48px，展开侧栏宽 220px，页签高 36px。`HomePage.vue` 活动区宽屏按 2∶1 分栏，容器小于 840px 时改单列 |
+| 登录页 | `modules/identity/pages/AccountLoginPage.vue` 的居中悬浮面板最大宽度 400px。`login.css` 通过四层波浪（36、28、22、16 秒）和两处微光（24、18 秒）形成视差。系统要求减少动态效果或根节点有 `motion-off` 时停用这些动画 |
+| 明暗与持久化 | `appearance/preferences.ts`：`localStorage` 键 `luxiu.login.appearance`，默认 `{ theme: 'red', mode: 'light' }`；写入 `documentElement.dataset.theme/mode` 与 `--lx-*` CSS 变量 |
+| 图标与 favicon | `useAppearance.ts` 用同一份 `luxiu-logo.svg` 渲染主题色徽标与 favicon（优先 PNG，失败回退 SVG）；`useBrandFavicon` 在品牌图标加载成功后替换 |
+| 折叠 | [CollapseTransition.vue](../../web/src/components/CollapseTransition.vue) 共用于 `MenuTree.vue`、`FilterToolbar.vue`、`PendingBar.vue`。按实际高度、间距与透明度过渡，收起时暂时禁止交互。窄屏筛选区为 `display: contents` 时改为过渡父表单高度，常驻按钮保持可见 |
+| 浮层与弹窗 | `motion.css` 让工作区弹层从锚点缩放淡入，侧向菜单在 RTL 下反转位移。`useWorkspaceOptions.ts` 支持弹窗 `native`、`scale`、`spring`、`none`，默认跟随组件。缩放和弹簧作用于面板，遮罩单独过渡 |
+| 控件与分段 | 输入框、开关、表格行和校验提示使用统一的状态过渡。TDesign 填充式单选组用 `.t-radio-group__bg-block` 滑动标出当前选项 |
+| 明暗切换 | `appearance/motion.ts` 的 `transitionTheme` 在主动切换时调用 `document.startViewTransition`。默认 `circle` 从触发按钮中心扩至最远角，也可选择 `fade`。快速切换以最后一次为准。禁用动效、系统要求减少动态效果或浏览器不支持时直接应用主题，见[动效测试](../../web/tests/motion.test.ts) |
+| 跨页签同步 | 监听 `storage` 与 `pageshow` 事件同步外观，避免多标签页主题不一致 |
+
+## 7. 三端双语 `i18n` 对齐机制
+
+```mermaid
+flowchart TB
+  A["server/src/LuXiu.Core/SeedData/InterfaceTexts.json<br/>zh-CN 3209 / en-US 3209"] --> C["后端 OutputLabels / BuiltInLabels / 错误目录"]
+  B["web/src/modules/localization/localeTexts.ts<br/>3209 键（中文默认）"] --> D["messages.ts t()"]
+  B2["web/src/modules/localization/englishFallbacks.ts<br/>3209 键（英文回退）"] --> D
+  C --> E["后端接口：菜单/字典/参数/导出/打印标签"]
+  D --> F["前端渲染：已发布资源优先，本地目录兜底"]
+  G["web/scripts/check_locale_keys.mjs<br/>（typecheck 前置）"] --> B
+  G --> B2
+```
+
+| 事实 | 说明 |
+| --- | --- |
+| 三端键集 | 实查逐键比对：`localeTexts.ts` 3209 键 ↔ `InterfaceTexts.json` zh-CN 3209 键；`englishFallbacks.ts` 3209 键 ↔ `InterfaceTexts.json` en-US 3209 键；**零缺失、零多余** |
+| 唯一性 | 两个前端目录各自无重复键；存在 3 组仅大小写不同的键（`wave.email`/`wave.EMAIL`、`wave.SCOPE`/`wave.scope`、`space.tenant`/`space.TENANT`），按大小写敏感键处理 |
+| 校验脚本 | `check_locale_keys.mjs` 检查：重复键、键格式（`^\w+(?:[.-]\w+)+$`、长度 ≤160）、首尾空白、空文案、**中英占位符集合一致**，并扫描 `src` 中所有 `t('key')` 与 `titleKey`/`groupKey` 是否都在默认目录中 |
+| 运行时 | `messages.ts` 的 `t` 按已发布资源、英文目录（仅英文语种）、中文默认目录、调用方 `fallback`、键名的顺序取值。`localizedLabels` 用 getter 延迟解析 |
+| 现行启动与会话恢复 | `main.ts`、`sessionStore.ts` 调用 `activeLanguages.loadLanguages`。按域名与租户编码或标识请求 `GET /api/v1/languages/active`。个人模式并行读取 `/api/v1/account/language`，按个人偏好、浏览器语言、默认语种、首个可用语种确定界面语言 |
+| 已发布资源 | `activeLanguages.selectLanguage` 先切换语言，有 `publishedVersion` 才取 `GET /api/v1/languages/{code}/bundle`，按请求代次和语言码防止旧响应覆盖。资源不可用时保留本地词库。登录页和工作台共用可用语言列表 |
+| 内容译文 | `contentTranslations.ts` + `MultiLangInput.vue` 维护公告、字典项等业务内容的多语言译文 |
+
+## 8. Vitest 体系
+
+| 项 | 值 |
+| --- | --- |
+| 配置 | `web/vitest.config.ts` 使用 `jsdom`，收集 `tests/**/*.test.ts`，开启 `restoreMocks` 和 `unstubGlobals`。`css.include` 加载全局样式、`workspace.css` 及 TDesign 表格、按钮、弹窗样式，复用 `shellIcons()` 与 `buildDefines()` |
+| 规模 | 52 个 `*.test.ts`，625 处直接 `it(...)` 和 131 处 `it.each(...)`，合计 756 处声明。循环与参数化数据不展开 |
+| 覆盖主题（文件名实查） | 登录页、外部认证、当前身份与租户边界、语言资源、菜单导航与页签切换、工作台偏好与升级、按钮图标、语义配色、动效、分页查询、表格工具、动态表单对话框、表单构建器、OA（动作/审计/画布/流程/表单/页面/二期动作·设计·监控·规则）、打印设计器、报表与设置、区域与模板、富文本、文件预览、实时 Hub、请求错误、运行时元数据、接口配置、协作、图标库、缓存图表与监控、统一目录、字典快捷操作与页签等 |
+| 命令 | 默认 `pnpm exec vitest run tests/adaptiveControls.test.ts tests/semanticColors.test.ts` 等定向命令，按改动选文件，仅负责人明确要求全量时运行 `pnpm test`；`pnpm typecheck`（`check_locale_keys.mjs` + `vue-tsc --noEmit`）；`pnpm build`（先 typecheck 再 `vite build`） |
+
+## 9. 常见注意事项与 `AGENTS.md` 红线关联
+
+1. **禁止在 `.vue`/`.ts`/`.css` 中手写业务 `<svg>` 图标**（一.3）：新增图标走离线图标包或 `web/src/assets/icons/custom/`。
+2. **禁止前端写死业务选项**（二.1）：下拉数据来自 `/dicts/all`、参数或业务接口；`sessionStore.dicts` 是唯一字典上下文。
+3. **禁止代码默认值与「自动选第一项」**（二.2）：`initialStatus`/`initialChoice` 无默认项时返回 `undefined`。
+4. **前端遗留契约（实查，勿当作已实现功能）**：
+   - `locale.ts` 的 `activateLocale` 经 `requestPublicLocale` 调用 `/api/i18n/*`，当前后端无此路由。`localization.api.ts` 的 `LocaleResource` 要求提供 `fallbackKeys: string[]`。英文资源仅对列表中且有本地英文译文的键使用本地补译，未标记的已发布文案即使与中文默认值相同也原样保留。见[语言资源测试](../../web/tests/localeResources.test.ts)。第 7 节的 `activeLanguages.ts` 直接使用 v1 语言包的 `texts`。
+   - `types/businessApi.generated.ts`、`modules/organization/pages/employeeAccount.generated.ts` 由仍指向 `/api/platform/*`、`/api/tenant/*` 的脚本生成，属遗留类型。
+5. **浏览器验证纪律**（三.2）：使用 DevTools 协议新建独立临时标签页，不抢焦点、不动用户原有标签页，验证结束必须关闭并双重核查零残留。
+6. **构建产物与配置**：`public/config/.env*` 随静态资源交付；调整 `CONFIG_LOAD_TIMEOUT_MS` 等计时项需重新构建；`vite.config.ts` 在非 prod 模式缺少 `API_PROXY_TARGET` 时直接报错。
+7. **Git 纪律**（三.4）：未经负责人明确指示，禁止 `git commit` / `git push`。

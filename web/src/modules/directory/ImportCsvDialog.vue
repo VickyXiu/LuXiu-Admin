@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { Check, Close, CopyDocument, Upload, View } from '@element-plus/icons-vue'
+import { Alert as TAlert, Button as TButton, Checkbox as TCheckbox, Radio as TRadio, RadioGroup as TRadioGroup, MessagePlugin } from 'tdesign-vue-next'
+import { CheckIcon as Check, CloseIcon as Close, FileCopyIcon as CopyDocument, UploadIcon as Upload, BrowseIcon as View } from 'tdesign-icons-vue-next'
 import ExportDropdown from '../../components/ExportDropdown.vue'
 import { computed, onMounted, ref, shallowRef } from 'vue'
-import { ElAlert, ElButton, ElCheckbox, ElRadio, ElRadioGroup, ElMessage, ElTableColumn } from 'element-plus'
-import AdaptiveTable from '../../components/AdaptiveTable'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import ListPagination from '../../components/ListPagination.vue'
-import { PageDialog as ElDialog } from '../../components/PageOverlays'
+import { PageDialog } from '../../components/PageOverlays'
 import { usePageGuard } from '../../hooks/workspaceState'
 import { displayError, ApiError, request, saveBlob } from '../../utils/apiClient'
-import { t } from '../localization/messages'
+import { dictionaryChoices, t } from '../localization/messages'
 import { useSessionStore } from '../identity/stores/sessionStore'
 import { labelKey } from './resources'
 
@@ -22,8 +22,11 @@ const emit = defineEmits<{ close: []; saved: [] }>()
 const employees = props.kind === 'users'
 const title = computed(() => t('imports.title', { kind: t(employees ? 'imports.employees' : 'organization.departments.title') }))
 const file = shallowRef<File>()
+const filePicker = shallowRef<HTMLInputElement>()
 const pending = ref(false)
 const limits = ref<ImportLimits>()
+const session = useSessionStore()
+const modes = computed(() => dictionaryChoices(session.dicts.import_mode))
 const mode = ref<'CREATE_ONLY' | 'UPSERT'>()
 const receipt = ref('')
 onMounted(async () => {
@@ -35,7 +38,7 @@ const failure = ref('')
 const preview = shallowRef<Preview>()
 const result = shallowRef<Result>()
 const page = ref(1)
-const size = ref(useSessionStore().pagination.defaultSize)
+const size = ref(session.pagination.defaultSize)
 const allRows = computed(() => result.value?.failedRows ?? preview.value?.rows ?? [])
 const visible = computed(() => allRows.value.slice((page.value - 1) * size.value, page.value * size.value))
 const hasErrors = computed(() => !!preview.value?.summary.errorCount)
@@ -100,8 +103,8 @@ async function run(step: 'template' | 'preview' | 'commit' | 'errors', format = 
 async function copy(password: string) {
   try {
     await navigator.clipboard.writeText(password)
-    ElMessage.success(t('common.copied'))
-  } catch { ElMessage.warning(t('credentials.copyManually')) }
+    MessagePlugin.success(t('common.copied'))
+  } catch { MessagePlugin.warning(t('credentials.copyManually')) }
 }
 const captions: Record<string, string> = { orgCode: 'departments.code', posCode: 'positions.code', parentCode: 'settings.parentCode' }
 function action(row: ImportRow) {
@@ -113,76 +116,78 @@ function action(row: ImportRow) {
 </script>
 
 <template>
-  <el-dialog :model-value="true" :title="title" width="min(880px,94vw)" :close-on-click-modal="false" :before-close="close">
+  <PageDialog :model-value="true" :title="title" width="min(880px,94vw)" :close-on-click-modal="false" :before-close="close">
     <div class="import-flow">
       <template v-if="!result">
         <small>{{ t(employees ? 'imports.employeeHint' : 'imports.departmentHint') }}</small>
         <small v-if="limits">{{ t('wave.limits',{rows:limits.maxRows,bytes:limits.maxUploadBytes}) }}</small>
-        <div class="field-label">
-          <span>{{ t('imports.mode') }} *</span>
-          <el-radio-group v-model="mode" :aria-label="t('imports.mode')" :disabled="pending" @change="preview = undefined; skipErrors = false">
-            <el-radio value="CREATE_ONLY">{{ t('imports.createOnly') }}</el-radio>
-            <el-radio value="UPSERT">{{ t('imports.upsert') }}</el-radio>
-          </el-radio-group>
+        <div class="field-label grid gap-2 text-[13px] font-medium">
+          <span>{{ t('imports.mode') }}<span class="required" aria-hidden="true"> *</span></span>
+          <t-radio-group v-model="mode" :aria-label="t('imports.mode')" :disabled="pending" @change="preview = undefined; skipErrors = false">
+            <t-radio v-for="item in modes" :key="item.value" :value="item.value">{{ item.label }}</t-radio>
+          </t-radio-group>
         </div>
         <div class="file-actions">
           <ExportDropdown :disabled="pending" :label="t('common.download')" :excel-label="t('sheets.template')"
             :csv-label="t('settings.template')" @select="run('template', $event)" />
-          <input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" :aria-label="t('files.local')" :disabled="pending" @change="select" />
-          <el-button :icon="View" :disabled="!file || !mode || pending" @click="run('preview')">{{ t('imports.preview') }}</el-button>
+          <input ref="filePicker" hidden type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" :aria-label="t('files.local')" :disabled="pending" @change="select" />
+          <t-button theme="default" variant="outline" :disabled="pending" @click="filePicker?.click()">
+            <template #icon><Upload /></template>{{ t('files.local') }}
+          </t-button>
+          <span v-if="file" class="min-w-0 truncate" :title="file.name">{{ file.name }}</span>
+          <t-button theme="default" variant="outline" :disabled="!file || !mode || pending" @click="run('preview')"><template #icon><View /></template>{{ t('imports.preview') }}</t-button>
         </div>
         <template v-if="preview">
           <strong>{{ t('settings.summary', { ...preview.summary }) }}</strong>
-          <el-checkbox v-if="hasErrors" v-model="skipErrors" :disabled="pending">{{ t('imports.partial') }}</el-checkbox>
+          <t-checkbox v-if="hasErrors" v-model="skipErrors" :disabled="pending">{{ t('imports.partial') }}</t-checkbox>
         </template>
       </template>
       <template v-else>
         <strong>{{ t('settings.result', { createdCount: result.createdCount, updatedCount: result.updatedCount,
           skippedCount: result.skippedCount, failed: result.failedRows?.length ?? 0 }) }}</strong>
         <Transition name="form-feedback">
-          <el-alert v-if="delivering()" type="warning" :closable="false" :title="t('credentials.once')" />
+          <t-alert v-if="delivering()" theme="warning" :title="t('credentials.once')" />
         </Transition>
         <div v-for="item in result.initialPasswords" :key="item.account" class="credentials">
           <b>{{ item.account }}</b><code>{{ item.initialPassword }}</code>
-          <el-button :icon="CopyDocument" @click="copy(item.initialPassword)">{{ t('common.copy') }}</el-button>
+          <t-button theme="default" variant="outline" @click="copy(item.initialPassword)"><template #icon><CopyDocument /></template>{{ t('common.copy') }}</t-button>
         </div>
       </template>
       <p v-if="employees && (result?.deliveryMode || limits?.deliveryMode)">{{ t((result?.deliveryMode || limits?.deliveryMode) === 'EMAIL' ? 'wave.email' : 'wave.manual') }}</p>
       <Transition name="form-feedback">
-        <el-alert v-if="result?.deliveryFailures?.length" type="warning" :closable="false" :title="t('wave.failedDelivery') + ' · ' + result.deliveryFailures.join(', ')" />
+        <t-alert v-if="result?.deliveryFailures?.length" theme="warning" :title="t('wave.failedDelivery') + ' · ' + result.deliveryFailures.join(', ')" />
       </Transition>
       <div v-if="hasErrors || result?.failedRows?.length" class="file-actions">
         <ExportDropdown :disabled="pending" :label="t('wave.receipt')" @select="run('errors', $event)" />
       </div>
-      <Transition name="form-feedback"><el-alert v-if="failure" type="error" :closable="false" :title="failure" /></Transition>
+      <Transition name="form-feedback"><t-alert v-if="failure" theme="error" :title="failure" /></Transition>
       <div v-if="allRows.length">
         <AdaptiveTable :data="visible" row-key="rowNo" data-card-below="640">
-          <el-table-column prop="rowNo" :label="t('settings.row')" width="80" />
-          <el-table-column :label="t('imports.action')" width="106">
+          <RecordColumn col-key="rowNo" :title="t('settings.row')" width="80" />
+          <RecordColumn :title="t('imports.action')" width="106">
             <template #default="{ row }"><span :class="{ invalid: !row.valid }">{{ action(row) }}</span></template>
-          </el-table-column>
-          <el-table-column :label="t('settings.data')" min-width="220">
+          </RecordColumn>
+          <RecordColumn :title="t('settings.data')" min-width="220">
             <template #default="{ row }">
               <span v-for="(value, key) in row.data" :key="key" class="datum">{{ t(captions[key] ?? labelKey(String(key)), {}, String(key)) }} · {{ value || '—' }}</span>
             </template>
-          </el-table-column>
-          <el-table-column prop="reason" :label="t('imports.result')" min-width="146" />
+          </RecordColumn>
+          <RecordColumn col-key="reason" :title="t('imports.result')" min-width="146" />
         </AdaptiveTable>
         <ListPagination :total="allRows.length" :page="page" :size="size" @change="page = $event" @size="size = $event; page = 1" />
       </div>
     </div>
     <template #footer>
-      <el-button :icon="result ? Check : Close" :disabled="pending" @click="close">{{ t(result ? 'common.done' : 'common.close') }}</el-button>
-      <el-button :icon="Upload" v-if="!result" type="primary" :disabled="!canCommit || pending" @click="run('commit')">{{ t('imports.commit') }}</el-button>
+      <t-button theme="default" variant="outline" :disabled="pending" @click="close"><template #icon><component :is="result ? Check : Close" /></template>{{ t(result ? 'common.done' : 'common.close') }}</t-button>
+      <t-button theme="primary" v-if="!result" :disabled="!canCommit || pending" @click="run('commit')"><template #icon><Upload /></template>{{ t('imports.commit') }}</t-button>
     </template>
-  </el-dialog>
+  </PageDialog>
 </template>
 
 <style scoped>
 .import-flow { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; overflow-wrap:anywhere }
 .file-actions,.credentials { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
 .credentials code { user-select:all }
-input { min-width:0; max-width:100% }
 .datum { display:inline-block; margin-inline-end:12px; max-width:100% }
-.invalid { color:var(--el-color-danger) }
+.invalid { color:var(--td-error-color) }
 </style>

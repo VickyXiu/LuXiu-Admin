@@ -95,7 +95,7 @@ const healthOption = computed(() => {
         <span>{{ t('workbench.sevenDays') }}</span>
       </header>
       <div v-if="health.total" class="health-body">
-        <div class="ring">
+        <div class="health-ring">
           <EChart :option="healthOption" :aria-label="t('workbench.taskHealth')" />
           <div class="center"><strong>{{ rate }}</strong>{{ t('workbench.successRate') }}</div>
         </div>
@@ -118,22 +118,22 @@ const healthOption = computed(() => {
   .paired .trend-body { flex-grow:1 }
 }
 section { min-height:0; display:flex; flex-direction:column; gap:var(--gap); padding:var(--panel-inset) }
-header, .legend { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; font-size:12px; color:var(--muted) }
+header, .legend { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; font-size:12px; color:var(--muted) }
 h2 { font-size:15px }
 .legend { margin-inline-start:auto }
-.legend span, dt { display:flex; align-items:center; gap:6px; min-width:0 }
+.legend span, dt { display:flex; align-items:center; gap:8px; min-width:0 }
 .legend strong { color:var(--ink); font-size:14px }
 .legend span::before, dt[class]::before { content:''; flex:none; width:8px; height:8px; border-radius:50%; background:var(--accent) }
 .legend .operations::before, dt.failed::before { background:var(--secondary-series) }
 .trend-body { height:clamp(166px,20vh,216px); min-width:0 }
 .health-body, .no-activity { display:flex; flex:1; align-items:center; justify-content:center; gap:var(--panel-inset) }
 .no-activity { color:var(--muted); min-height:100px }
-.ring { position:relative; width:min(48%,168px); aspect-ratio:1; flex:none }
-.ring .e-chart { position:absolute; inset:0 }
+.health-ring { position:relative; width:min(48%,168px); aspect-ratio:1; flex:none }
+.health-ring .e-chart { position:absolute; inset:0 }
 .center { position:absolute; inset:0; display:grid; align-content:center; text-align:center; color:var(--muted); font-size:12px; pointer-events:none }
-.center strong { font-size:clamp(17px,2cqi,23px); line-height:1.3; color:var(--ink); letter-spacing:-.03em }
+.center strong { font-size:clamp(17px,2cqi,23px); line-height:1.3; color:var(--ink); letter-spacing:normal}
 dl { flex:1; max-width:240px; min-width:0; margin:0; color:var(--muted); font-size:13px }
-dl > div { display:flex; align-items:center; flex-wrap:wrap; gap:2px 6px; padding-block:6px }
-dl > div:first-child { border-bottom:1px solid var(--hair); margin-bottom:3px }
-dd { font-size:16px; color:var(--ink); font-weight:650; margin-inline-start:auto }
+dl > div { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; padding-block:8px }
+dl > div:first-child { border-bottom:1px solid var(--hair); margin-bottom:4px }
+dd { font-size:16px; color:var(--ink); font-weight:700; margin-inline-start:auto }
 </style>

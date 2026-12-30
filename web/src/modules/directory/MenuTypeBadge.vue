@@ -14,28 +14,19 @@ const icons: Record<Menu['menuType'], string> = {
 </script>
 
 <template>
-  <span class="menu-type-badge" :data-type="type" :class="{ solid: selected && type === 'BUTTON' }">
-    <OfflineIcon :name="icons[type]" aria-hidden="true" />{{ t('space.' + type) }}
+  <span class="menu-type-badge inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 align-middle text-xs font-semibold" :data-type="type" :class="{ solid: selected && type === 'BUTTON' }">
+    <OfflineIcon v-if="icons[type]" :name="icons[type]" aria-hidden="true" />{{ t('space.' + type, {}, '—') }}
   </span>
 </template>
 
 <style scoped>
 .menu-type-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  vertical-align: middle;
-  padding: 2px 7px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--type-color) 10%, var(--panel));
   color: color-mix(in srgb, var(--type-color) 78%, var(--ink));
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 18px;
-  white-space: nowrap;
+  line-height: 20px;
 }
-.menu-type-badge :deep(svg) { flex: none; width: 15px; height: 15px; }
+.menu-type-badge :deep(svg) { flex: none; width: 16px; height: 16px; }
 :root[data-mode="light"] .menu-type-badge:not(.solid) :deep(svg) { color: var(--type-color); }
 [data-type="GROUP"] { --type-color: #536b85; }
 [data-type="ROUTE"] { --type-color: var(--accent); }

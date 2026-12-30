@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { readableOaName } from './options'
+import { Alert as TAlert, Button as TButton, Form as TForm, FormItem as TFormItem, Option as TOption, Textarea as TTextarea } from 'tdesign-vue-next'
+import { vNativeField } from '../../components/nativeField'
 import { computed, ref } from 'vue'
-import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElOption } from 'element-plus'
-import { Check, Close } from '@element-plus/icons-vue'
+import { CheckIcon as Check, CloseIcon as Close } from 'tdesign-icons-vue-next'
 import { PageDialog } from '../../components/PageOverlays'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
 import ListQueryError from '../../components/ListQueryError.vue'
@@ -48,46 +50,46 @@ async function confirm() {
 }
 </script>
 <template>
-  <PageDialog :model-value="true" append-to-body :title="t('oa.'+action)" width="min(480px,95vw)" :before-close="close">
+  <PageDialog :model-value="true" :title="t('oa.'+action)" width="min(480px,95vw)" :before-close="close">
     <p class="question">{{ t('oa.confirmAction',{title:detail.instance?.title,action:t('oa.'+action)}) }}</p>
     <Transition name="form-feedback">
-      <el-alert v-if="hasEdits && !['approve','resubmit'].includes(action)" :title="t('oa.noWrite')" type="warning" :closable="false" />
+      <t-alert v-if="hasEdits && !['approve','resubmit'].includes(action)" :title="t('oa.noWrite')" theme="warning" />
     </Transition>
-    <el-form label-position="top" :disabled="pending || stale" @submit.prevent>
-      <el-form-item v-if="action==='return'" required :label="t('oa.targetNode')">
+    <t-form label-align="top" :disabled="pending || stale">
+      <t-form-item v-if="action==='return'" required-mark :label="t('oa.targetNode')">
         <ListQueryError :error="error" retryable @retry="load()" />
         <p v-if="!loading && !error && !previous?.length">{{ t('oa.noReturn') }}</p>
-        <AdaptiveSelect v-else v-model="input.targetNodeKey" :loading="loading" :aria-label="t('oa.targetNode')" filterable clearable>
-          <el-option v-for="node in previous" :key="node.key!" :value="node.key!" :label="node.name!" />
+        <AdaptiveSelect :disabled="pending || stale" v-else v-model="input.targetNodeKey" :loading="loading" :aria-label="t('oa.targetNode')" filterable clearable>
+          <t-option v-for="node in previous" :key="node.key!" :value="node.key!" :label="readableOaName(node.key,node.name) || '—'" />
         </AdaptiveSelect>
-      </el-form-item>
-      <el-form-item v-if="action==='remove-sign'" required :label="t('oa.targetTask')">
-        <AdaptiveSelect v-model="input.targetTaskId" :aria-label="t('oa.targetTask')" filterable clearable>
-          <el-option v-for="item in targets" :key="item.id" :value="item.id!"
-            :label="[item.assigneeName,t('oa.kind.'+item.kind)].join(' · ')" />
+      </t-form-item>
+      <t-form-item v-if="action==='remove-sign'" required-mark :label="t('oa.targetTask')">
+        <AdaptiveSelect :disabled="pending || stale" v-model="input.targetTaskId" :aria-label="t('oa.targetTask')" filterable clearable>
+          <t-option v-for="item in targets" :key="item.id" :value="item.id!"
+            :label="[readableOaName(item.assigneeId,item.assigneeName) || '—',t('oa.kind.'+item.kind, {}, '—')].join(' · ')" />
         </AdaptiveSelect>
-      </el-form-item>
-      <el-form-item v-if="assign" required :label="t('oa.targetUser')">
+      </t-form-item>
+      <t-form-item v-if="assign" required-mark :label="t('oa.targetUser')">
         <OaPicker :label="t('oa.targetUser')" :model-value="input.targetUserId" kind="APPROVER" :exclude="blocked"
           @update:model-value="input.targetUserId=typeof $event==='string' ? $event : undefined" />
-      </el-form-item>
-      <el-form-item v-if="action==='cc'" required :label="t('oa.recipient')">
+      </t-form-item>
+      <t-form-item v-if="action==='cc'" required-mark :label="t('oa.recipient')">
         <OaPicker :label="t('oa.recipient')" :model-value="input.recipientIds" kind="CC" multiple
           @update:model-value="input.recipientIds=Array.isArray($event) ? $event : []" />
-      </el-form-item>
-      <el-form-item :label="t('oa.comment')">
-        <el-input v-model="input.comment" type="textarea" :rows="3" :aria-label="t('oa.comment')" maxlength="1000" show-word-limit />
-      </el-form-item>
+      </t-form-item>
+      <t-form-item :label="t('oa.comment')">
+        <t-textarea v-native-field v-model="input.comment" :autosize="{ minRows:3, maxRows:6 }" :aria-label="t('oa.comment')" :maxlength="1000" />
+      </t-form-item>
       <EvidenceEditor v-if="task?.id && acceptsEvidence(action)" ref="evidence" :task-id="task.id"
         :disabled="pending || stale" :required="mustSign" />
-    </el-form>
+    </t-form>
     <Transition name="form-feedback">
-      <el-alert v-if="issue || stale" type="error" :closable="false" :title="stale ? t('oa.refreshPrompt') : issue" />
+      <t-alert v-if="issue || stale" theme="error" :title="stale ? t('oa.refreshPrompt') : issue" />
     </Transition>
     <template #footer>
-      <el-button :icon="Close" :disabled="busy" @click="close">{{ t('common.cancel') }}</el-button>
-      <el-button :icon="Check" :type="risky ? 'danger' : 'primary'" :loading="busy"
-        :disabled="!valid" @click="confirm">{{ t('form.confirm') }}</el-button>
+      <t-button theme="default" variant="outline" :disabled="busy" @click="close"><template #icon><Close /></template>{{ t('common.cancel') }}</t-button>
+      <t-button :theme="risky ? 'danger' : 'primary'" :loading="busy"
+        :disabled="!valid" @click="confirm"><template #icon><Check /></template>{{ t('form.confirm') }}</t-button>
     </template>
   </PageDialog>
 </template>

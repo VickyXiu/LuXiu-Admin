@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onActivated, onDeactivated, ref, shallowRef, watch } from 'vue'
+import { readableOaName } from './options'
+import { Alert as TAlert, Avatar as TAvatar, Button as TButton, Dropdown as TDropdown, Form as TForm, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
+import { computed, h, defineAsyncComponent, onActivated, onDeactivated, ref, shallowRef, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useMediaQuery } from '@vueuse/core'
-import { ElAlert, ElAvatar, ElButton, ElDropdown, ElDropdownItem, ElDropdownMenu, ElForm, ElIcon, ElMessage, ElTag } from 'element-plus'
-import { Clock, Close, DocumentChecked, Link, List, MoreFilled, Printer, Refresh, RefreshRight, Warning } from '@element-plus/icons-vue'
+import { TimeIcon as Clock, CloseIcon as Close, TaskCheckedIcon as DocumentChecked, LinkIcon as Link, ViewListIcon as List, EllipsisIcon as MoreFilled, PrintIcon as Printer, RefreshIcon as Refresh, ErrorCircleIcon as Warning } from 'tdesign-icons-vue-next'
 import { PageDialog } from '../../components/PageOverlays'
 import ListQueryError from '../../components/ListQueryError.vue'
 import { useUnsavedForm } from '../../hooks/useUnsavedForm'
@@ -104,7 +105,11 @@ const actions = computed<Operation[]>(() => {
 })
 const writable = computed(() => actions.value.includes('approve') || actions.value.includes('resubmit'))
 const mobile = useMediaQuery('(max-width: 860px)')
+const initiatorName = computed(() => readableOaName(row.value?.initiatorId,row.value?.initiatorName))
 const extra = computed(() => mobile.value && actions.value.length > 3 ? actions.value.slice(2) : [])
+const extraOptions = computed(() => extra.value.map(op => ({
+  value: op, content: t('oa.'+op), prefixIcon: () => h(OfflineIcon, { name:icons[op] }), onClick: () => choose(op),
+})))
 const primary = computed(() => extra.value.length ? actions.value.slice(0,2) : actions.value)
 const form = computed(() => ({ ...detail.value, selections: actions.value.includes('resubmit') ? detail.value?.selections : [] }))
 const unread = computed(() => context === 'cc' && detail.value?.copies?.some(cc => cc.id===id && !cc.readAt))
@@ -118,14 +123,14 @@ async function read() {
     emit('changed')
     const result = await refetch()
     if (result.isSuccess) apply(result.data)
-  } catch (e) { ElMessage.error(displayError(e as Error)) }
+  } catch (e) { MessagePlugin.error(displayError(e as Error)) }
   finally { pending.value=false }
 }
 function choose(op: Operation) {
   if (pending.value || stale.value || !actions.value.includes(op)) return
   submitted.value = op === 'approve' || op === 'resubmit'
   if (submitted.value && !prepareForm(form.value,values.value,selections.value).valid) {
-    ElMessage.warning(t('error.OA_FIELD_INVALID'))
+    MessagePlugin.warning(t('error.OA_FIELD_INVALID'))
     return
   }
   issue.value = ''
@@ -157,7 +162,7 @@ async function execute(choice: ActionChoice) {
     await request(next.path,{method:'POST',body:next.body})
     original.value=snapshot.value
     action.value=undefined
-    ElMessage.success(t('common.completed'))
+    MessagePlugin.success(t('common.completed'))
     emit('changed')
     if (op === 'claim') {
       const result=await refetch()
@@ -174,7 +179,7 @@ async function execute(choice: ActionChoice) {
 </script>
 <template>
   <PageDialog :model-value="true" :title="t('oa.detail')" width="min(1130px, 96vw)" class="oa-detail"
-    :before-close="close" append-to-body>
+    :before-close="close">
     <ListQueryError :error="error ? displayError(error) : ''" retryable @retry="refresh" />
     <p v-if="!detail && isFetching">{{ t('common.loading') }}</p>
     <template v-if="detail && row">
@@ -184,44 +189,44 @@ async function execute(choice: ActionChoice) {
           <StateTag :state="row.status" />
         </div>
         <div class="doc-meta">
-          <span v-if="row.processName" :title="t('oa.workflow')">{{ row.processName }}</span>
-          <code v-if="row.serialNo" :title="t('oa.serialNo')">{{ row.serialNo }}</code>
-          <span v-if="row.initiatorName" class="initiator" :title="t('oa.initiator')">
-            <el-avatar :size="22" aria-hidden="true">{{ Array.from(row.initiatorName.trim())[0] }}</el-avatar>
-            {{ row.initiatorName }}
+          <span v-if="row.processName" :title="t('oa.workflow')">{{ readableOaName(row.definitionId,row.processName) || '—' }}</span>
+          <code :title="t('oa.serialNo')">{{ readableOaName(row.id,row.serialNo) || '—' }}</code>
+          <span v-if="initiatorName" class="initiator" :title="t('oa.initiator')">
+            <t-avatar size="24px" aria-hidden="true">{{ Array.from(initiatorName)[0] }}</t-avatar>
+            {{ initiatorName }}
           </span>
           <span v-if="row.createdAt" :title="t('oa.submittedAt')">
-            <el-icon><Clock /></el-icon><time :datetime="row.createdAt">{{ dateTime(row.createdAt) }}</time>
+            <span><Clock /></span><time :datetime="row.createdAt">{{ dateTime(row.createdAt) }}</time>
           </span>
         </div>
-        <el-button :icon="Refresh" :loading="isFetching" :disabled="pending" @click="refresh">{{ t('common.refresh') }}</el-button>
+        <t-button theme="default" variant="outline" :loading="isFetching" :disabled="pending" @click="refresh"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>
       </header>
       <Transition name="form-feedback">
-        <el-alert v-if="stale" type="warning" :closable="false" :title="t('oa.refreshPrompt')" />
+        <t-alert v-if="stale" theme="warning" :title="t('oa.refreshPrompt')" />
       </Transition>
-      <div class="request-grid">
+      <div class="request-grid grid min-w-0 items-start">
         <section class="form-area">
-          <el-form label-position="top" @submit.prevent>
+          <t-form label-align="top">
             <ApprovalFields :form="form" :values="values" :selections="selections" :submitted="submitted" document-mode
               :custom="row.bindingMode==='CUSTOM_ROUTE'" :readonly="!writable" :disabled="pending || stale">
               <template #heading="{ count, editable }">
                 <header class="sheet-head">
-                  <h3>{{ t(row.bindingMode==='CUSTOM_ROUTE' ? 'oa.binding.CUSTOM_ROUTE' : 'oa.form') }}</h3>
+                  <h3>{{ t(row.bindingMode==='CUSTOM_ROUTE' ? 'oa.detail' : 'oa.form') }}</h3>
                   <span v-if="count">{{ t('oa.fieldCount', { count }) }}</span>
-                  <el-tag v-if="!editable" type="info" size="small" round>{{ t('oa.access.READONLY') }}</el-tag>
+                  <t-tag v-if="!editable" theme="default" size="small" shape="round">{{ t('oa.access.READONLY') }}</t-tag>
                 </header>
                 <p v-if="row.bindingMode==='CUSTOM_ROUTE'">
-                  {{ row.businessType }} · {{ row.businessKey }}
-                  <el-button v-if="businessLink" link type="primary" :icon="Link" @click="$router.push(businessLink)">{{ t('oa.viewBusiness') }}</el-button>
+                  {{ t('oa.businessKey') }} · {{ readableOaName(row.id, row.businessKey) || '—' }}
+                  <t-button theme="primary" variant="text" v-if="businessLink" @click="$router.push(businessLink)"><template #icon><Link /></template>{{ t('oa.viewBusiness') }}</t-button>
                 </p>
-                <p v-if="task">{{ task.nodeName }} · {{ t('oa.kind.'+task.kind) }} <StateTag :state="task.status" />
+                <p v-if="task">{{ readableOaName(task.nodeKey,task.nodeName) || '—' }} · {{ t('oa.kind.'+task.kind, {}, '—') }} <StateTag :state="task.status" />
                   <StateTag v-if="task.claimState && task.claimState !== task.status" group="claim" :state="task.claimState" />
                 </p>
                 <p v-if="task?.dueAt">{{ t('oa.dueAt') }} · {{ dateTime(task.dueAt) }}</p>
                 <p v-if="task?.timeoutAt" class="late">{{ t('oa.timeoutAt') }} · {{ dateTime(task.timeoutAt) }}</p>
               </template>
             </ApprovalFields>
-          </el-form>
+          </t-form>
         </section>
         <ApprovalProgress :detail="live || detail" :monitor="context==='monitor'"
           @draft="(dirty,busy)=>{commentDirty=dirty; commenting=busy}" />
@@ -229,31 +234,22 @@ async function execute(choice: ActionChoice) {
       <p v-if="commentOpen" role="status" class="muted">{{ t('oa.commentPending') }}</p>
     </template>
     <template #footer>
-      <div class="request-actions">
-        <el-button :icon="Close" :disabled="pending" @click="close">{{ t('common.close') }}</el-button>
-        <el-button v-if="monitor && row?.definitionId" :icon="List" @click="deliveries=true">{{ t('oa.deliveries') }}</el-button>
-        <el-button v-if="monitor && (row?.status==='RUNNING' || row?.status==='RETURNED')" type="danger" plain
-          :icon="Warning" :disabled="stale || commentOpen" @click="intervening=true">{{ t('oa.intervention') }}</el-button>
-        <el-button v-if="detail?.canPrint && context!=='monitor' && session.allowed('oa.instance.print')" :icon="Printer"
-          :disabled="pending" @click="printing=true">{{ t('oa.print') }}</el-button>
-        <el-button v-if="unread" type="primary" :icon="DocumentChecked" :loading="pending" @click="read">{{ t('oa.markRead') }}</el-button>
-        <el-button v-if="canRestart" type="primary" :disabled="commentOpen" :icon="RefreshRight" @click="emit('again',detail!)">{{ t('oa.again') }}</el-button>
-        <el-button v-for="op in primary" :key="op" :disabled="pending || stale || commentOpen"
-          :type="['approve','resubmit','remind','claim'].includes(op) ? 'primary' : ['reject','withdraw'].includes(op) ? 'danger' : undefined"
-          :plain="op==='reject' || op==='withdraw'" @click="choose(op)">
+      <div class="request-actions flex w-full min-w-0 flex-wrap items-center justify-end gap-2">
+        <t-button theme="default" variant="outline" :disabled="pending" @click="close"><template #icon><Close /></template>{{ t('common.close') }}</t-button>
+        <t-button theme="default" variant="outline" v-if="monitor && row?.definitionId" @click="deliveries=true"><template #icon><List /></template>{{ t('oa.deliveries') }}</t-button>
+        <t-button theme="danger" v-if="monitor && (row?.status==='RUNNING' || row?.status==='RETURNED')" variant="outline" :disabled="stale || commentOpen" @click="intervening=true"><template #icon><Warning /></template>{{ t('oa.intervention') }}</t-button>
+        <t-button theme="default" variant="outline" v-if="detail?.canPrint && context!=='monitor' && session.allowed('oa.instance.print')"
+          :disabled="pending" @click="printing=true"><template #icon><Printer /></template>{{ t('oa.print') }}</t-button>
+        <t-button theme="primary" v-if="unread" :loading="pending" @click="read"><template #icon><DocumentChecked /></template>{{ t('oa.markRead') }}</t-button>
+        <t-button theme="primary" v-if="canRestart" :disabled="commentOpen" @click="emit('again',detail!)"><template #icon><Refresh /></template>{{ t('oa.again') }}</t-button>
+        <t-button :theme="['approve','resubmit','remind','claim'].includes(op) ? 'primary' : ['reject','withdraw'].includes(op) ? 'danger' : 'default'" v-for="op in primary" :key="op" :disabled="pending || stale || commentOpen"
+          :variant="op==='reject' || op==='withdraw' ? 'outline' : 'base'" @click="choose(op)">
           <template #icon><OfflineIcon :name="icons[op]" /></template>{{ t('oa.'+op) }}
-        </el-button>
-        <el-dropdown v-if="extra.length" trigger="click" placement="top" :disabled="pending || stale || commentOpen"
-          @command="choose">
-          <el-button :icon="MoreFilled" :disabled="pending || stale || commentOpen">{{ t('table.more') }}</el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-for="op in extra" :key="op" :command="op">
-                <span class="extra-action"><el-icon><OfflineIcon :name="icons[op]" /></el-icon>{{ t('oa.'+op) }}</span>
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        </t-button>
+        <t-dropdown max-column-width="var(--lx-dropdown-width)" v-if="extra.length" trigger="click" placement="top" :disabled="pending || stale || commentOpen"
+          :options="extraOptions">
+          <t-button theme="default" variant="outline" :disabled="pending || stale || commentOpen"><template #icon><MoreFilled /></template>{{ t('table.more') }}</t-button>
+        </t-dropdown>
       </div>
     </template>
   </PageDialog>
@@ -270,48 +266,46 @@ async function execute(choice: ActionChoice) {
   display:grid;
   grid-template-columns:minmax(0,1fr) auto;
   align-items:center;
-  gap:6px var(--gap);
+  gap:8px var(--gap);
   padding:var(--panel-inset);
   margin-bottom:var(--gap);
   border:1px solid var(--hair);
   border-radius:12px;
-  background:linear-gradient(110deg,color-mix(in srgb,var(--el-color-primary) 5%,var(--panel)),var(--sub) 75%);
+  background:linear-gradient(110deg,color-mix(in srgb,var(--td-brand-color) 5%,var(--panel)),var(--sub) 75%);
   overflow-wrap:anywhere;
 }
 .doc-title, .doc-meta, .doc-meta span, .sheet-head { display:flex; align-items:center; gap:8px; min-width:0; flex-wrap:wrap }
-.doc-title h2 { font-size:18px; font-weight:650; margin:0; line-height:1.45; color:var(--ink) }
-.doc-title .oa-state { border-radius:999px; padding-inline:10px }
-.doc-meta { gap:6px 14px; color:var(--muted); font-size:13px; line-height:1.5 }
+.doc-title h2 { font-size:18px; font-weight:600; margin:0; line-height:1.45; color:var(--ink) }
+.doc-title .oa-state { border-radius:999px; padding-inline:12px }
+.doc-meta { gap:8px 16px; color:var(--muted); font-size:13px; line-height:1.5 }
 .doc-meta span { gap:4px; flex-wrap:nowrap }
 .doc-meta code {
   font:12px/1.5 ui-monospace,Consolas,monospace;
-  padding:1px 6px;
+  padding:4px 8px;
   background:var(--panel);
   border:1px solid var(--border);
-  border-radius:5px;
+  border-radius:4px;
 }
 .doc-meta time { font-variant-numeric:tabular-nums }
-.initiator .el-avatar { color:var(--accent); background:var(--el-color-primary-light-8); font-size:12px }
-.doc-hero .el-button { grid-column:2; grid-row:1/3; margin:0 }
-.request-grid { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,.85fr); gap:var(--gap); align-items:start }
-.form-area { min-width:0; border:1px solid var(--border); border-radius:10px; overflow:clip; overflow-wrap:anywhere }
-.sheet-head { background:var(--sub); min-height:44px; padding:8px 14px; color:var(--quiet); font-size:12px; border-bottom:1px solid var(--border) }
+.initiator .t-avatar { color:var(--accent); background:var(--td-brand-color-light); font-size:12px }
+.doc-hero .t-button { grid-column:2; grid-row:1/3; margin:0 }
+.request-grid { grid-template-columns:minmax(0,1.25fr) minmax(0,.85fr); gap:var(--gap) }
+.form-area { min-width:0; border:1px solid var(--border); border-radius:8px; overflow:clip; overflow-wrap:anywhere }
+.sheet-head { background:var(--sub); min-height:44px; padding:8px 16px; color:var(--quiet); font-size:12px; border-bottom:1px solid var(--border) }
 .sheet-head h3 { display:flex; gap:8px; align-items:center; color:var(--ink); font-size:15px; margin:0 }
-.sheet-head h3::before { content:""; width:3px; height:15px; border-radius:2px; background:var(--el-color-primary) }
-.sheet-head .el-tag { margin-inline-start:auto }
-.form-area :deep(p) { margin:0; padding:10px 14px; line-height:1.5 }
-.late { color:var(--el-color-danger) }
-.request-actions { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-end; gap:6px; min-width:0; width:100% }
-.request-actions .el-button { margin:0; max-width:100%; height:auto; min-height:var(--el-component-size); white-space:normal; line-height:1.3 }
-.extra-action { display:inline-flex; align-items:center; gap:4px }
+.sheet-head h3::before { content:""; width:4px; height:16px; border-radius:4px; background:var(--td-brand-color) }
+.sheet-head .t-tag { margin-inline-start:auto }
+.form-area :deep(p) { margin:0; padding:12px 16px; line-height:1.5 }
+.late { color:var(--td-error-color) }
+.request-actions .t-button { margin:0; max-width:100%; height:auto; min-height:var(--td-comp-size-m); white-space:normal; line-height:1.3 }
 @media(max-width:860px) {
   .doc-hero { padding:12px; gap:8px }
-  .doc-hero .el-button { grid-row:1; align-self:start }
+  .doc-hero .t-button { grid-row:1; align-self:start }
   .doc-title h2 { font-size:16px; text-wrap:balance }
-  .doc-meta { grid-column:1/-1; gap:6px 10px; font-size:12px }
+  .doc-meta { grid-column:1/-1; gap:8px 12px; font-size:12px }
   .request-grid { grid-template-columns:minmax(0,1fr) }
   .request-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
   .request-actions > :last-child:nth-child(odd) { grid-column:1/-1 }
-  .request-actions .el-button { padding:6px; min-height:36px; width:100%; overflow-wrap:anywhere }
+  .request-actions .t-button { padding:8px; min-height:36px; width:100%; overflow-wrap:anywhere }
 }
 </style>

@@ -1,18 +1,18 @@
 <!-- 入口组件。运行配置有效时由路由加载对应身份域的页面。 -->
 <script setup lang="ts">
-import { RefreshRight } from '@element-plus/icons-vue'
-import { ElAlert, ElButton, ElConfigProvider } from 'element-plus'
+import { ConfigProvider as TConfigProvider, Alert as TAlert, Button as TButton, type AnimationType } from 'tdesign-vue-next'
+import { RefreshIcon as RefreshRight } from 'tdesign-icons-vue-next'
 import { computed, provide, watchEffect } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { motionDisabledKey } from './appearance/motion'
-import en from 'element-plus/es/locale/lang/en'
+import en from 'tdesign-vue-next/es/locale/en_US'
 import { useOverlayKeys } from './hooks/useOverlayKeys'
 import { tableStripeKey } from './hooks/workspaceState'
 import { useWorkspaceOptions } from './layout/useWorkspaceOptions'
 import { useAppearance, useBrandFavicon } from './appearance/useAppearance'
 import { useSessionStore } from './modules/identity/stores/sessionStore'
 import { localeState, t } from './modules/localization/locale'
-import zhCn from 'element-plus/es/locale/lang/zh-cn'
+import zhCn from 'tdesign-vue-next/es/locale/zh_CN'
 import { readApiConfiguration } from './utils/apiClient'
 
 useAppearance()
@@ -38,7 +38,16 @@ watchEffect(onCleanup => {
 })
 useBrandFavicon(() => session.brand.logoUrl)
 useOverlayKeys()
-const componentLocale = computed(() => localeState.code.toLowerCase().startsWith('en') ? en : zhCn)
+const english = computed(() => localeState.code.toLowerCase().startsWith('en'))
+const componentLocale = computed(() => {
+  const pack = english.value ? en : zhCn
+  // TDesign locale packs use readonly tuples while the provider accepts mutable arrays.
+  const { months, quarters, weekdays } = pack.datePicker
+  // TDesign Dialog 的 Vue 过渡在启用 fade 时固定等待 300ms，CSS 关闭动画无法取消这段等待。
+  const exclude: AnimationType[] = motionDisabled.value ? ['fade','expand','ripple']
+    : workspace.preferences.dialogTransition === 'none' ? ['fade'] : []
+  return { ...pack, animation:{ exclude }, rate:{ ...pack.rate, rateText:[...pack.rate.rateText] }, datePicker:{ ...pack.datePicker, months:[...months], quarters:[...quarters], weekdays:[...weekdays] } }
+})
 const { error: apiConfigurationError } = readApiConfiguration()
 
 /** 配置变更后重新进入原链接，路由守卫在读取成功后再请求会话。 */
@@ -48,19 +57,17 @@ function retryConfiguration() {
 </script>
 
 <template>
-  <el-config-provider :locale="componentLocale" :size="workspace.componentSize">
+  <t-config-provider :global-config="componentLocale">
     <main v-if="apiConfigurationError" class="api-configuration-alert">
-      <el-alert
+      <t-alert
         :title="t('startup.error')"
-        :description="apiConfigurationError"
-        type="error"
-        :closable="false"
-        show-icon
+        :message="apiConfigurationError"
+        theme="error"
       />
-      <el-button :icon="RefreshRight" type="primary" @click="retryConfiguration">{{ t('startup.retry') }}</el-button>
+      <t-button theme="primary" @click="retryConfiguration"><template #icon><component :is="RefreshRight" /></template>{{ t('startup.retry') }}</t-button>
     </main>
     <router-view v-else />
-  </el-config-provider>
+  </t-config-provider>
 </template>
 
 <style scoped>
@@ -69,5 +76,5 @@ function retryConfiguration() {
   margin: 24px auto;
   padding-inline: 16px;
 }
-.api-configuration-alert .el-button { margin-block-start: 1rem; }
+.api-configuration-alert .t-button { margin-block-start: 1rem; }
 </style>

@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import { Alert as TAlert, Button as TButton, ColorPicker as TColorPicker, Slider as TSlider } from 'tdesign-vue-next'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
-import { ElAlert, ElButton, ElColorPicker, ElSlider } from 'element-plus'
-import { Delete, RefreshLeft } from '@element-plus/icons-vue'
+import { DeleteIcon as Delete, RollbackIcon as RefreshLeft } from 'tdesign-icons-vue-next'
 import type SignaturePad from 'signature_pad'
 import { t } from '../localization/messages'
 
@@ -84,13 +84,13 @@ defineExpose({file})
 </script>
 <template>
   <div class="signature">
-    <el-alert v-if="failed" :title="t('common.readFailed')" :closable="false" type="error" />
+    <t-alert v-if="failed" :title="t('common.readFailed')" theme="error" />
     <template v-else>
       <div class="ink">
-        <el-color-picker v-model="color" :aria-label="t('oa.ink')" :disabled="disabled" />
-        <el-slider v-model="width" :min="1" :max="7" :aria-label="t('oa.stroke')" :disabled="disabled" />
-        <el-button :icon="RefreshLeft" :disabled="disabled || !signed" @click="undo">{{ t('notice.undo') }}</el-button>
-        <el-button :icon="Delete" :disabled="disabled || !signed" @click="clear">{{ t('appearance.clear') }}</el-button>
+        <t-color-picker v-model="color" :aria-label="t('oa.ink')" :disabled="disabled" />
+        <t-slider v-model="width" :min="1" :max="7" :aria-label="t('oa.stroke')" :disabled="disabled" />
+        <t-button theme="default" variant="outline" :disabled="disabled || !signed" @click="undo"><template #icon><RefreshLeft /></template>{{ t('notice.undo') }}</t-button>
+        <t-button theme="default" variant="outline" :disabled="disabled || !signed" @click="clear"><template #icon><Delete /></template>{{ t('appearance.clear') }}</t-button>
       </div>
       <canvas ref="canvas" :aria-label="t('oa.signature')" />
       <p>{{ t('oa.signHint') }}</p>
@@ -100,8 +100,8 @@ defineExpose({file})
 <style scoped>
 .signature { width:100%; min-width:0 }
 .ink { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-block-end:8px }
-.ink .el-slider { flex:1 1 68px; margin-inline:10px }
-.ink .el-button { margin:0; padding-inline:9px }
-canvas { display:block; width:100%; height:auto; aspect-ratio:2.4; box-sizing:border-box; border-radius:8px; outline:1px solid var(--el-border-color); background:#fff; touch-action:none; cursor:crosshair }
-p { color:var(--el-text-color-secondary); font-size:12px; line-height:1.55; margin:6px 0 0 }
+.ink .t-slider { flex:1 1 68px; margin-inline:12px }
+.ink .t-button { margin:0; padding-inline:8px }
+canvas { display:block; width:100%; height:auto; aspect-ratio:2.4; box-sizing:border-box; border-radius:8px; outline:1px solid var(--td-component-border); background:#fff; touch-action:none; cursor:crosshair }
+p { color:var(--td-text-color-secondary); font-size:12px; line-height:1.55; margin:8px 0 0 }
 </style>

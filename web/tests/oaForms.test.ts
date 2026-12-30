@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { approvalFields, prepareForm, copyForStart, type ApprovalForm } from '../src/modules/oa/formModel'
+import { displayField, approvalFields, prepareForm, copyForStart, type ApprovalForm } from '../src/modules/oa/formModel'
 
 const schema: ApprovalForm = {
   fields: [
@@ -39,4 +39,10 @@ describe('OA form projections',()=>{
     expect(copyForStart(schema,{...data,choice:2,date:'2028-02-29'})).toEqual({cost:0,meal:false,subject:'Travel',date:'2028-02-29'})
     expect(prepareForm({...schema,fieldPermissions:{}},data,selected).data).toEqual({})
   })
+})
+
+it('does not render unknown values from expired field options in the read-only document',()=>{
+  const field={key:'kind',label:'Category',kind:'select' as const,editable:false,options:[{value:'A',label:'Travel'}]}
+  expect(displayField(field,['A','UNKNOWN_CATEGORY','885239092219973'])).toBe('Travel / — / —')
+  expect(displayField({...field,kind:'user'},'885239092219973')).toBe('—')
 })

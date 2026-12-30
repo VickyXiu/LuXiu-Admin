@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, Delete, FolderOpened, Paperclip, Search, Upload } from '@element-plus/icons-vue'
-import TableEmpty from '../../components/TableEmpty.vue'
+import { Button as TButton, MessagePlugin } from 'tdesign-vue-next'
+import { ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp, DeleteIcon as Delete, FolderOpenIcon as FolderOpened, AttachIcon as Paperclip, SearchIcon as Search, UploadIcon as Upload } from 'tdesign-icons-vue-next'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
+import { PageDialog } from '../../components/PageOverlays'
 import { ref, watch } from 'vue'
-import { ElButton, ElMessage } from 'element-plus'
 import ClearableInput from '../../components/ClearableInput.vue'
 import ListPagination from '../../components/ListPagination.vue'
 import ListQueryError from '../../components/ListQueryError.vue'
@@ -29,9 +30,14 @@ const file = ref<HTMLInputElement>()
 const choosing = ref(false)
 const keyword = ref('')
 const { rows, page, size, total, error, retryable, retry, loading, load, changeSize } =
-  usePaginatedQuery<Attachment>(null, () => '/files', () => ({ keyword:keyword.value }))
+  usePaginatedQuery<Attachment>(() => '/files', () => ({ keyword:keyword.value }))
+function unavailable(row: Attachment) {
+  return loading.value || busy.value || props.disabled || props.items.length >= 200
+    || (row.bizType === 'NOTICE_ATTACHMENT' && (!canUpload() || row.createdBy !== session.current?.userId))
+    || props.items.some(item => item.id === row.id)
+}
 function add(item:Attachment) {
-  if (props.items.length >= 200) return ElMessage.warning(t('wave.attachmentLimit'))
+  if (props.items.length >= 200) return MessagePlugin.warning(t('wave.attachmentLimit'))
   if (!props.items.some(f => f.id === item.id)) emit('change',[...props.items,item])
   choosing.value = false
 }
@@ -57,40 +63,53 @@ defineExpose({ busy })
       <template v-if="!noticeId">
         <template v-if="canUpload()">
           <input ref="file" hidden type="file" @change="upload" />
-          <el-button :icon="Upload" :loading="busy" :disabled="disabled || !policy.limits.value || items.length >= 200" @click="file?.click()">{{ t('files.add') }}</el-button>
+          <t-button theme="default" variant="outline" :loading="busy" :disabled="disabled || !policy.limits.value || items.length >= 200" @click="file?.click()"><template #icon><Upload /></template>{{ t('files.add') }}</t-button>
         </template>
-        <el-button :icon="FolderOpened" v-if="canChoose()" :disabled="disabled || busy || items.length >= 200" @click="choosing = !choosing; choosing && load(1)">{{ t('notice.chooseFile') }}</el-button>
+        <t-button theme="default" variant="outline" v-if="canChoose()" :disabled="disabled || busy || items.length >= 200" @click="choosing = true; load(1)"><template #icon><FolderOpened /></template>{{ t('notice.chooseFile') }}</t-button>
       </template>
     </div>
-    <small v-if="!noticeId">{{ t('wave.source'+(source || 'Unknown')) }}</small>
+    <small v-if="!noticeId">{{ t('wave.source'+(source || 'Unknown'), {}, '—') }}</small>
     <UploadPolicy v-if="canUpload()" :policy="policy" />
-    <div v-for="(item,index) in items" :key="item.id" class="line">
-      <span>{{ item.originalName }} · {{ fileSize(item.sizeBytes) }}</span>
-      <FileAccess v-if="noticeId" :path="'/notices/'+noticeId+'/attachments/'+item.id" :name="item.originalName" :can-preview="item.canPreview" />
-      <template v-else>
-        <el-button :icon="ArrowUp" link :disabled="disabled || busy || index===0" @click="move(index,-1)">{{ t('common.moveUp') }}</el-button>
-        <el-button :icon="ArrowDown" link :disabled="disabled || busy || index===items.length-1" @click="move(index,1)">{{ t('common.moveDown') }}</el-button>
-        <el-button :icon="Delete" link :disabled="disabled || busy" @click="emit('change',items.filter(f => f.id !== item.id))">{{ t('common.remove') }}</el-button>
-      </template>
-    </div>
-    <div v-if="choosing" class="picker">
-      <div class="line">
+    <TransitionGroup name="field-row">
+      <div v-for="(item,index) in items" :key="item.id" class="line">
+        <span class="filename">{{ item.originalName }} · {{ fileSize(item.sizeBytes) }}</span>
+        <FileAccess v-if="noticeId" :path="'/notices/'+noticeId+'/attachments/'+item.id" :name="item.originalName" :can-preview="item.canPreview" />
+        <template v-else>
+          <t-button theme="default" variant="text" :disabled="disabled || busy || index===0" @click="move(index,-1)"><template #icon><ArrowUp /></template>{{ t('common.moveUp') }}</t-button>
+          <t-button theme="default" variant="text" :disabled="disabled || busy || index===items.length-1" @click="move(index,1)"><template #icon><ArrowDown /></template>{{ t('common.moveDown') }}</t-button>
+          <t-button theme="default" variant="text" :disabled="disabled || busy" @click="emit('change',items.filter(f => f.id !== item.id))"><template #icon><Delete /></template>{{ t('common.remove') }}</t-button>
+        </template>
+      </div>
+    </TransitionGroup>
+    <PageDialog v-if="canChoose()" v-model="choosing" destroy-on-close class="notice-file-picker"
+      :title="t('notice.chooseFile')" width="min(760px,94vw)">
+      <div class="toolbar">
         <ClearableInput v-model="keyword" :aria-label="t('files.searchName')" :placeholder="t('files.searchName')" @keydown.enter.prevent="load(1)" />
-        <el-button :icon="Search" :loading="loading" @click="load(1)">{{ t('common.search') }}</el-button>
+        <t-button theme="primary" :loading="loading" @click="load(1)"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
       </div>
       <ListQueryError :error="error" :retryable="retryable" @retry="retry" />
-      <TableEmpty v-if="!rows.length && !loading && !error" />
-      <el-button link :icon="Paperclip" v-for="row in rows" :key="row.id"
-        :disabled="loading || busy || disabled || items.length >= 200 || (row.bizType === 'NOTICE_ATTACHMENT' && (!canUpload() || row.createdBy !== session.current?.userId)) || items.some(f => f.id === row.id)" @click="add(row)">{{ row.originalName }} · {{ fileSize(row.sizeBytes) }}</el-button>
+      <AdaptiveTable :data="rows" :loading="loading" row-key="id" data-card-below="560">
+        <RecordColumn col-key="originalName" :title="t('files.name')" :ellipsis="false">
+          <template #default="{ row }"><span class="filename">{{ row.originalName }}</span></template>
+        </RecordColumn>
+        <RecordColumn col-key="sizeBytes" :title="t('files.fileSize')" width="120">
+          <template #default="{ row }">{{ fileSize(row.sizeBytes) }}</template>
+        </RecordColumn>
+        <RecordColumn fixed="right" class-name="operation-column" :title="t('common.actions')" width="112" :ellipsis="false">
+          <template #default="{ row }">
+            <t-button theme="primary" variant="text" :disabled="unavailable(row as Attachment)" @click="add(row as Attachment)">
+              <template #icon><Paperclip /></template>{{ t('table.select') }}
+            </t-button>
+          </template>
+        </RecordColumn>
+      </AdaptiveTable>
       <ListPagination :page="page" :size="size" :total="total" @change="load" @size="changeSize" />
-    </div>
+    </PageDialog>
   </section>
 </template>
 <style scoped>
-.attachments,.picker { min-width:0; display:grid; gap:8px; margin-block:8px; overflow-wrap:anywhere }
-.picker > .pager { padding-inline:0; border:0; border-top:1px solid var(--hair); border-radius:0; background:transparent }
-.picker { padding:10px; border:1px solid var(--border); max-height:36vh; overflow:auto }
+.attachments { min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin-block:8px; overflow-wrap:anywhere }
 .line { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
-.line .el-input { flex:1; min-width:140px }
-.picker > .el-button.is-link { justify-content:flex-start; text-align:start }
+.filename { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere }
+.line .filename { flex:1 1 200px }
 </style>

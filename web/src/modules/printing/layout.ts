@@ -2,8 +2,9 @@ import type { PrintBinding, PrintLimits, PrintSource } from '../../types/v1.gene
 import { t } from '../localization/messages'
 
 // hiprint uses mm for paper and pt for element geometry.
-export const paperSizes = { A3: [297,420], A4: [210,297], A5: [148,210], LETTER: [215.9,279.4] } as const
+const paperSizes = { A3: [297,420], A4: [210,297], A5: [148,210], LETTER: [215.9,279.4] } as const
 export function dimensions(paper: string, orientation: string) {
+  if (!Object.hasOwn(paperSizes, paper) || !['LANDSCAPE','PORTRAIT'].includes(orientation)) throw new Error(t('printing.unsupported'))
   const [short, long] = paperSizes[paper as keyof typeof paperSizes]
   return orientation === 'LANDSCAPE' ? { width: long, height: short } : { width: short, height: long }
 }
@@ -14,8 +15,8 @@ export interface Panel {
   printElements: { printElementType: { type: string }; options: Record<string, unknown> }[]
 }
 export interface Layout { panels: Panel[] }
-export function emptyLayout(): Layout {
-  return { panels: [{ index:0, ...dimensions('A4', 'PORTRAIT'), printElements: [] }] }
+export function emptyLayout(paper:string, orientation:string): Layout {
+  return { panels: [{ index:0, ...dimensions(paper, orientation), printElements: [] }] }
 }
 
 const unsafeKey = /^on[a-z]|formatter|styler|callback|script|handler|function|renderer|^(html|href|url|events?|tid|__proto__|prototype|constructor|rowsColumnsMerge|groupFieldsFormatter)$/i
@@ -77,7 +78,7 @@ export function bindingKey(value?: PrintBinding) {
 
 export function toolsFor(source?: PrintSource, limits?: PrintLimits) {
   const oa = source?.type === 'oa'
-  const supplied = source?.fields?.flatMap(f => f.key ? [{ field:f.key, title:f.label || f.key }] : []) ?? []
+  const supplied = source?.fields?.flatMap(f => f.key ? [{ field:f.key, title:f.label?.trim() || '—' }] : []) ?? []
   // OA 字段由绑定接口按发布版本的可读权限裁剪。明细表中以单条记录为取值上下文。
   const fields = oa ? supplied.filter(f => /^(process|form)\./.test(f.field)) : supplied
   const records = oa ? supplied.find(f => f.field === 'records') : undefined

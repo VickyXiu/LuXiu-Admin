@@ -38,7 +38,7 @@ public sealed class NotificationDispatcher(Database db, IDistributedLock locks, 
             linked.Token.ThrowIfCancellationRequested();
             var row = store.Get<Notification>(id);
             if (row.BusinessClosed || row.ReadAt != null || row.NextAttemptAt == null || row.NextAttemptAt > now) continue;
-            var rule = NotificationRules.Get(store, row.BusinessType, cfg);
+            var rule = NotificationRules.Get(store, row.BusinessType);
             try
             {
                 if (await TrySend(store, rule, row, linked.Token) && row.Channel == "INBOX") changed.Add(row.RecipientId);
@@ -48,13 +48,13 @@ public sealed class NotificationDispatcher(Database db, IDistributedLock locks, 
         if (changed.Count != 0) realtime.Changed(store, changed, pending: false);
     }
 
-    private async Task<bool> TrySend(Store store, NotificationRule rule, Notification row, CancellationToken cancellation)
+    private async Task<bool> TrySend(Store store, NotificationRule? rule, Notification row, CancellationToken cancellation)
     {
         var first = row.DeliveryState == "PENDING";
         var now = clock.GetUtcNow();
-        var window = NotificationPolicy.Window(rule, now, row);
-        var enabled = rule.Enabled && NotificationPolicy.Channels(rule).Contains(row.Channel);
-        if (!enabled || !first && !rule.ReminderEnabled)
+        var window = rule == null ? default : NotificationPolicy.Window(rule, now, row);
+        if (rule == null || !rule.Enabled || !NotificationPolicy.Channels(rule).Contains(row.Channel) ||
+            !first && !rule.ReminderEnabled)
         {
             row.NextAttemptAt = null;
             if (first)

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { Download, Refresh } from '@element-plus/icons-vue'
+import { Button as TButton, Tag as TTag } from 'tdesign-vue-next'
+import { DownloadIcon as Download, RefreshIcon as Refresh } from 'tdesign-icons-vue-next'
 import { computed, ref } from 'vue'
-import { ElButton, ElTag, ElTableColumn } from 'element-plus'
 import PageHeader from '../../components/PageHeader.vue'
 import ClearableInput from '../../components/ClearableInput.vue'
 import ListQueryError from '../../components/ListQueryError.vue'
-import AdaptiveTable from '../../components/AdaptiveTable'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import { useLocalPagination } from '../../hooks/useLocalPagination'
 import ListPagination from '../../components/ListPagination.vue'
 import FacetNavigation from '../../components/FacetNavigation.vue'
@@ -28,7 +28,7 @@ const keyword = ref('')
 const groups = computed(() => data.value?.map(item => ({ id:item.group, name:item.group + ' · ' + item.items.length })) ?? [])
 const rows = computed(() => {
   const items = (data.value ?? []).filter(item => !group.value || group.value === item.group)
-    .flatMap(item => item.items)
+    .flatMap(item => item.items.map(endpoint => ({ ...endpoint, key:endpoint.method + ' ' + endpoint.path })))
   const term = keyword.value.trim().toLowerCase()
   return term ? items.filter(item => [item.path,item.method,item.summary,...(item.permissions ?? [])]
     .some(text => text?.toLowerCase().includes(term))) : items
@@ -38,8 +38,8 @@ const { visible, pagination } = useLocalPagination(() => rows.value, [group, key
 <template>
   <PageHeader :title="t('apiDocumentation.interfaces.title')">
     <template #actions>
-      <el-button :icon="Download" :loading="busy" @click="download">{{ t('wave.apiExport') }}</el-button>
-      <el-button :icon="Refresh" :loading="loading" @click="load()">{{ t('common.refresh') }}</el-button></template>
+      <t-button theme="default" variant="outline" :loading="busy" @click="download"><template #icon><Download /></template>{{ t('wave.apiExport') }}</t-button>
+      <t-button theme="default" variant="outline" :loading="loading" @click="load()"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button></template>
   </PageHeader>
   <ListQueryError :error="error" retryable @retry="load()" />
   <div v-if="!error" class="facet-layout">
@@ -47,18 +47,18 @@ const { visible, pagination } = useLocalPagination(() => rows.value, [group, key
     <div class="facet-content">
       <section class="panel">
         <div class="toolbar">
-          <el-tag>{{ group || t('monitor.allApis') }} · {{ rows.length }}</el-tag>
+          <t-tag max-width="100%">{{ group || t('monitor.allApis') }} · {{ rows.length }}</t-tag>
           <ClearableInput v-model="keyword" :placeholder="t('apiDocumentation.search')" :aria-label="t('apiDocumentation.search')" />
         </div>
-        <AdaptiveTable :data="visible" :empty-text="t(loading ? 'common.loading' : 'common.noRecords')">
-          <el-table-column :label="t('monitor.method')" width="100">
-            <template #default="{row}"><el-tag :type="row.method === 'GET' ? 'success' : row.method === 'DELETE' ? 'danger' : 'primary'">{{ row.method }}</el-tag></template>
-          </el-table-column>
-          <el-table-column prop="path" :label="t('monitor.path')" min-width="290" show-overflow-tooltip />
-          <el-table-column prop="summary" :label="t('apiDocumentation.detail')" min-width="352" show-overflow-tooltip />
-          <el-table-column :label="t('menus.permission')" min-width="185" show-overflow-tooltip>
+        <AdaptiveTable :data="visible" row-key="key" :empty-text="t(loading ? 'common.loading' : 'common.noRecords')">
+          <RecordColumn :title="t('monitor.method')" width="100">
+            <template #default="{row}"><t-tag :theme="row.method === 'GET' ? 'success' : row.method === 'DELETE' ? 'danger' : 'primary'">{{ row.method }}</t-tag></template>
+          </RecordColumn>
+          <RecordColumn col-key="path" :title="t('monitor.path')" min-width="290" ellipsis />
+          <RecordColumn col-key="summary" :title="t('apiDocumentation.detail')" min-width="352" ellipsis />
+          <RecordColumn :title="t('menus.permission')" min-width="185" ellipsis>
             <template #default="{ row }">{{ row.permissions?.join(', ') || '—' }}</template>
-          </el-table-column>
+          </RecordColumn>
         </AdaptiveTable>
         <ListPagination jumper v-bind="pagination" />
       </section>
@@ -66,10 +66,9 @@ const { visible, pagination } = useLocalPagination(() => rows.value, [group, key
   </div>
 </template>
 <style scoped>
-.toolbar .el-input { flex:1 1 160px; max-width:320px }
-.toolbar .el-tag { max-width:100%; min-width:0 }
-.toolbar :deep(.el-tag__content) { overflow:hidden; text-overflow:ellipsis }
-.facet-content :deep(.record-list .el-table__body-wrapper .el-scrollbar__wrap) {
+.toolbar .t-input__wrap { flex:1 1 160px; max-width:320px }
+.toolbar .t-tag { max-width:100%; min-width:0 }
+.facet-content :deep(.record-list .t-table__content) {
   min-height: var(--card-room, 0);
 }
 </style>

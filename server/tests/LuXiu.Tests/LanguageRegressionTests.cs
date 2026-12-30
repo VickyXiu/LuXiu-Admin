@@ -10,6 +10,53 @@ public partial class ApiTests
 {
     private static readonly string[] RoundTrip = ["zh-CN", "en-US", "zh-CN"];
 
+    [Fact]
+    public async Task TranslationErrorOptionsRequireLanguageManagement()
+    {
+        const string path = "lang-texts/error-options";
+        Assert.Equal(ErrorCodes.Unauthorized, (await Call(path, status: 401))["code"]!.ToString());
+        var tenantId = Id(await NewOwner());
+        var posId = await CreatePosition();
+        foreach (var (account, permission) in new[] { ("reader", "dict.view"), ("translator", "languages.manage") })
+        {
+            var role = await Call("roles", new { code = account, name = account, dataScope = 4, sortNo = 0,
+                status = 1, permissionCodes = new[] { permission } }, 201);
+            await Call("users", new { account, realName = account, posId, roleIds = new[] { Id(role) },
+                employeeStatus = "ACTIVE", employmentType = "FULL_TIME", sortNo = 0, status = 1, initialPassword = host.Password }, 201);
+        }
+
+        Token(await Call("auth/login", new { tenantId, account = "reader", password = host.Password }));
+        Assert.Equal(ErrorCodes.Forbidden, (await Call(path, status: 403))["code"]!.ToString());
+        Token(await Call("auth/login", new { tenantId, account = "translator", password = host.Password }));
+        Assert.Equal(ErrorCatalog.All.Count, (await Call(path)).AsArray().Count);
+    }
+
+    [Fact]
+    public async Task TranslationErrorOptionsExposeEveryBuiltInTemplateInTheRequestLanguage()
+    {
+        await Login();
+        foreach (var language in RoundTrip)
+        {
+            Language(language);
+            var options = (await Call("lang-texts/error-options")).AsArray();
+            Assert.Equal(244, options.Count);
+            Assert.Equal(ErrorCatalog.All.Keys.Order(StringComparer.Ordinal), options.Select(o => o!["value"]!.GetValue<string>()));
+            var labels = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var option in options)
+            {
+                var row = option!.AsObject();
+                Assert.Equal(2, row.Count);
+                var code = row["value"]!.GetValue<string>();
+                var label = row["label"]!.GetValue<string>();
+                Assert.False(string.IsNullOrWhiteSpace(code));
+                Assert.False(string.IsNullOrWhiteSpace(label));
+                Assert.True(labels.Add(label), code);
+                var definition = ErrorCatalog.All[code];
+                Assert.Equal(language == "en-US" ? definition.English : definition.Chinese, label);
+            }
+        }
+    }
+
     [Theory]
     [InlineData("zh-CN")]
     [InlineData("en-US")]
@@ -326,7 +373,22 @@ public partial class ApiTests
         var groups = (await Call("ops/interface-docs")).AsArray();
         Assert.Contains(groups, group => group!["group"]!.ToString() == "UserAccounts");
         var docs = groups.SelectMany(g => g!["items"]!.AsArray()).ToList();
-        Assert.Equal(458, docs.Count);
+        Assert.Equal(462, docs.Count);
+        var paths = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!["paths"]!.AsObject();
+        var operations = paths.SelectMany(path => path.Value!.AsObject()
+            .Where(entry => entry.Key is "get" or "post" or "put" or "patch" or "delete" or "head" or "options" or "trace")
+            .Select(entry => (Method: entry.Key.ToUpperInvariant(), Path: path.Key)));
+        Assert.Equal(operations.Order(), docs.Select(d => (Method: d!["method"]!.ToString(), Path: d["path"]!.ToString())).Order());
+        var oaDictionaries = Assert.Single(docs, d => d!["path"]!.ToString() == "/api/v1/oa/definitions/dictionary-options")!;
+        Assert.Equal("GET", oaDictionaries["method"]!.ToString());
+        Assert.Equal("oa.definition.manage", Assert.Single(oaDictionaries["permissions"]!.AsArray())!.ToString());
+        Assert.Equal(en ? "List dictionary types for approval conditions" : "列出审批条件可用的字典类型。", oaDictionaries["summary"]!.ToString());
+        var errorOptions = Assert.Single(docs, d => d!["path"]!.ToString() == "/api/v1/lang-texts/error-options")!;
+        Assert.Equal("GET", errorOptions["method"]!.ToString());
+        Assert.Equal("languages.manage", Assert.Single(errorOptions["permissions"]!.AsArray())!.ToString());
+        Assert.Equal(en ? "List translatable error messages" : "列出可翻译的错误提示。", errorOptions["summary"]!.ToString());
+        var sourceOptions = Assert.Single(docs, d => d!["path"]!.ToString() == "/api/v1/report-datasets/source-options");
+        if (en) Assert.Equal("List report dataset sources", sourceOptions!["summary"]!.ToString());
         foreach (var doc in docs)
         {
             var title = doc!["summary"]!.ToString();

@@ -1,5 +1,4 @@
-import { personalNoticeLink } from './legacyLinks'
-import { Picture } from '@element-plus/icons-vue'
+import { ImageIcon } from 'tdesign-icons-vue-next'
 import type { Component } from 'vue'
 import { useSessionStore } from '../modules/identity/stores/sessionStore'
 import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router'
@@ -26,9 +25,13 @@ export function canOpenRoute(meta: NonNullable<RouteRecordRaw['meta']>, allowed:
 const records = () => import('../modules/directory/DirectoryPage.vue')
 const settings = () => import('../modules/settings/SettingsPage.vue')
 const notices = () => import('../modules/collaboration/NoticesPage.vue')
-const noticeLink = (mine: boolean, to: Pick<RouteLocationNormalized, 'params' | 'query' | 'hash'>) =>
-  mine ? personalNoticeLink(to, to.params.id ? String(to.params.id) : undefined)
-    : { path:'/notices', query:{ ...to.query, detail:String(to.params.id) }, hash:to.hash }
+const noticeLink = (mine: boolean, to: Pick<RouteLocationNormalized, 'params' | 'query' | 'hash'>) => {
+  const { detail, ...query } = to.query
+  const id = to.params.id ? String(to.params.id) : detail
+  return mine
+    ? { path:'/messages', query:{ ...query, category:'NOTICE', detail:id }, hash:to.hash }
+    : { path:'/notices', query:{ ...query, detail:id }, hash:to.hash }
+}
 
 export const adminRoutes: RouteRecordRaw[] = [
   { path: 'tenant-packages', component: records, props: { resource: 'tenant-packages' }, meta: { titleKey: 'platform.packages.title', anyPermission: ['platform.packages.view','platform.packages.manage'] } },
@@ -51,7 +54,7 @@ export const adminRoutes: RouteRecordRaw[] = [
   { path: 'open-api/apps', component: () => import('../modules/openapi/AppCatalog.vue'), meta: { titleKey: 'openapi.apps.title', intentQuery:'detail', permission: 'openapi.view' } },
   { path: 'open-api/calls', component: () => import('../modules/openapi/CallRecords.vue'), meta: { titleKey: 'openapi.callRecords.title', permission: 'openapi.view' } },
   { path: 'devtools/codegen', component: () => import('../modules/devtools/pages/DatabasePreviewPage.vue'), meta: { titleKey: 'devtools.codegen.title', permission: 'ops.view' } },
-  { path: 'devtools/icons', component: () => import('../modules/devtools/pages/IconLibraryPage.vue'), meta: { menuCode:'icon-library', scope:'COMMON', titleKey:'devtools.icons.title', permission:'ops.view', navigationIcon:Picture } },
+  { path: 'devtools/icons', component: () => import('../modules/devtools/pages/IconLibraryPage.vue'), meta: { menuCode:'icon-library', scope:'COMMON', titleKey:'devtools.icons.title', permission:'ops.view', navigationIcon:ImageIcon } },
   { path: 'devtools/form-builder', component: () => import('../modules/devtools/pages/FormBuilderPage.vue'), meta: { titleKey: 'devtools.formBuilder.title', permission: 'ops.view' } },
   { path: 'languages', component: settings, props: { resource: 'languages' }, meta: { titleKey: 'localization.system.title', permission: 'languages.manage' } },
   { path: 'lang-texts', component: settings, props: { resource: 'lang-texts' }, meta: { titleKey: 'settings.translations', permission: 'languages.manage' } },

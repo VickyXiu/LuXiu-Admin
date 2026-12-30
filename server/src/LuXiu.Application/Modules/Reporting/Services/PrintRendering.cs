@@ -184,15 +184,20 @@ public sealed partial class Templates
             snapshot.LayoutJson, payload.Data, snapshot.Binding, payload.Columns, payload.Total);
     }
 
+    private PrintTemplateVersion PublishedSnapshot(PrintTemplate row, long? versionId)
+    {
+        if (row.Status != 1 || row.PublishedVersion == 0) throw new Fault(ErrorCodes.PrintNotPublished);
+        return Store.Rows<PrintTemplateVersion>().Where(v => v.TemplateId == row.Id)
+            .WhereIF(versionId.HasValue, v => v.Id == versionId)
+            .WhereIF(!versionId.HasValue, v => v.VersionNo == row.PublishedVersion).First() ?? throw Fault.Missing();
+    }
+
     /// <summary>正式打印仅使用已发布的布局、页面和绑定，按请求者当前权限读取业务数据。</summary>
     public PrintRender Render(long id, RenderInput input, string language)
     {
         var row = Store.Get<PrintTemplate>(id);
         Active(row);
-        if (row.Status != 1 || row.PublishedVersion == 0) throw new Fault(ErrorCodes.PrintNotPublished);
-        var snapshot = Store.Rows<PrintTemplateVersion>().Where(v => v.TemplateId == id)
-            .WhereIF(input.VersionId.HasValue, v => v.Id == input.VersionId)
-            .WhereIF(!input.VersionId.HasValue, v => v.VersionNo == row.PublishedVersion).First() ?? throw Fault.Missing();
+        var snapshot = PublishedSnapshot(row, input.VersionId);
         var page = JsonSerializer.Deserialize<PrintPage>(snapshot.PageJson ?? throw Invalid()) ?? throw Invalid();
         var payload = Resolve(snapshot.LayoutJson, snapshot.Binding, input.RecordId, input.Query, language, false);
         return new(id, snapshot.Id, snapshot.VersionNo, page.PaperSize, page.Orientation, snapshot.LayoutJson,

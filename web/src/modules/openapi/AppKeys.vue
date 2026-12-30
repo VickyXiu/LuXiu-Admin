@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { Close, Key, RefreshRight } from '@element-plus/icons-vue'
+import { Button as TButton, Tag as TTag } from 'tdesign-vue-next'
+import { CloseIcon as Close, KeyIcon as Key, RefreshIcon as RefreshRight } from 'tdesign-icons-vue-next'
 import TableActionIcon from '../../components/TableActionIcon.vue'
 import { computed, ref, shallowRef } from 'vue'
-import { ElButton, ElTag, ElTableColumn } from 'element-plus'
-import AdaptiveTable from '../../components/AdaptiveTable'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import { useLocalPagination } from '../../hooks/useLocalPagination'
 import ListPagination from '../../components/ListPagination.vue'
 import DynamicFormDialog, { type FormField } from '../../components/DynamicFormDialog.vue'
@@ -11,7 +11,7 @@ import { PageDialog } from '../../components/PageOverlays'
 import ListQueryError from '../../components/ListQueryError.vue'
 import { useRecordAction } from '../../hooks/useRecordAction'
 import { request, type Row } from '../../utils/apiClient'
-import { dateTime } from '../../utils/displayFormatters'
+import { dateTime, relationName } from '../../utils/displayFormatters'
 import type { ApplicationKey, IssuedKey, OpenApiApp } from '../../types/v1.generated'
 import { useSessionStore } from '../identity/stores/sessionStore'
 import { t } from '../localization/messages'
@@ -41,7 +41,7 @@ function edit(rotate:boolean) {
   if (!manage.value) return
   failure.value = undefined
   rotating.value = rotate
-  form.value = rotate ? {graceMinutes:0} : {}
+  form.value = {}
 }
 function closeEditor() {
   form.value = undefined
@@ -74,7 +74,7 @@ function revoke(key:ApplicationKey) {
     await request(root + '/keys/' + key.id + '/revoke',{ method:'POST' })
     emit('changed')
     await load()
-  }, t('wave.confirmRevoke',{id:key.id}))
+  }, t('wave.confirmRevoke',{name:relationName(key.id,key.keyLabel) || t('wave.keys'), time:dateTime(key.createdAt)}))
 }
 if (quickRotate.value) edit(true)
 onPageVisit(() => { if (!quickRotate.value) void load() })
@@ -84,27 +84,29 @@ const { visible, pagination } = useLocalPagination(() => data.value)
   <PageDialog v-if="!quickRotate" :model-value="true" :close-on-click-modal="!busy" :show-close="!busy" :close-on-press-escape="!busy" width="min(940px,96vw)" :title="app.name + ' · ' + t('wave.keys')" @close="emit('close')">
     <div class="toolbar">
       <span>{{ app.appKey }}</span>
-      <el-button :icon="Key" v-if="manage" type="primary" :disabled="busy || loading" @click="edit(false)">{{ t('wave.keyIssue') }}</el-button>
-      <el-button :icon="RefreshRight" v-if="manage" :disabled="busy || loading" @click="edit(true)">{{ t('integrations.rotate') }}</el-button>
+      <t-button theme="primary" v-if="manage" :disabled="busy || loading" @click="edit(false)"><template #icon><Key /></template>{{ t('wave.keyIssue') }}</t-button>
+      <t-button theme="default" variant="outline" v-if="manage" :disabled="busy || loading" @click="edit(true)"><template #icon><RefreshRight /></template>{{ t('integrations.rotate') }}</t-button>
     </div>
     <ListQueryError :error="error" retryable @retry="load()" />
-    <p v-if="transition">{{ t('wave.graceUntil',{id:transition.id,time:dateTime(transition.expiresAt)}) }}</p>
+    <p v-if="transition">{{ t('wave.graceUntil',{time:dateTime(transition.expiresAt)}) }}</p>
     <p class="muted">{{ t('wave.graceHelp') }}</p>
     <AdaptiveTable :data="visible" row-key="id" data-card-below="760" :empty-text="t(loading ? 'common.loading' : 'common.noRecords')">
-      <el-table-column prop="id" :label="t('wave.keyId')" min-width="174" />
-      <el-table-column :label="t('common.status')" min-width="128"><template #default="{row}">
-        <el-tag :type="row.revokedAt || expired(row) ? 'info' : row.isPrimary ? 'success' : 'primary'">
+      <RecordColumn :title="t('common.name')" min-width="174">
+        <template #default="{row}">{{ relationName(row.id,row.keyLabel) || '—' }}</template>
+      </RecordColumn>
+      <RecordColumn :title="t('common.status')" min-width="128"><template #default="{row}">
+        <t-tag :theme="row.revokedAt || expired(row) ? 'default' : row.isPrimary ? 'success' : 'primary'">
           {{ t(row.revokedAt ? 'wave.keyRevoked' : expired(row) ? 'wave.keyExpired' : row.isPrimary ? 'wave.primaryKey' : 'wave.secondary') }}
-        </el-tag>
-      </template></el-table-column>
-      <el-table-column v-for="(label,field) in {createdAt:'common.createdAt',expiresAt:'space.expireTime',revokedAt:'openapi.revokedAt'}"
-        :key="field" :label="t(label)" min-width="156"><template #default="{row}">{{ dateTime(row[field]) }}</template></el-table-column>
-      <el-table-column v-if="manage" fixed="right" class-name="operation-column" :show-overflow-tooltip="false" :label="t('common.actions')" width="78">
+        </t-tag>
+      </template></RecordColumn>
+      <RecordColumn v-for="(label,field) in {createdAt:'common.createdAt',expiresAt:'space.expireTime',revokedAt:'openapi.revokedAt'}"
+        :key="field" :title="t(label)" min-width="156"><template #default="{row}">{{ dateTime(row[field]) }}</template></RecordColumn>
+      <RecordColumn v-if="manage" fixed="right" class-name="operation-column" :ellipsis="false" :title="t('common.actions')" width="78">
         <template #default="{row}"><TableActionIcon action="revoke" :label="t('wave.revoke')" :disabled="busy || !!row.revokedAt" @click="revoke(row)" /></template>
-      </el-table-column>
+      </RecordColumn>
     </AdaptiveTable>
     <ListPagination jumper v-bind="pagination" />
-    <template #footer><el-button :icon="Close" :disabled="busy" @click="emit('close')">{{ t('common.close') }}</el-button></template>
+    <template #footer><t-button theme="default" variant="outline" :disabled="busy" @click="emit('close')"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
   </PageDialog>
   <DynamicFormDialog v-if="form" v-model="form" open :title="app.name + ' · ' + t(rotating ? 'integrations.rotate' : 'wave.keyIssue')"
     :fields="fields" :pending="busy" :error="failure" @close="closeEditor" @submit="submit" />

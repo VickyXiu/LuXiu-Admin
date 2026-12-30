@@ -1,7 +1,7 @@
 namespace LuXiu.Application;
 
 /// <summary>租户业务通知投递与办结管理。</summary>
-public class Inbox(IRealtime realtime, TimeProvider clock, IConfiguration cfg, NotificationTemplateService templates) : ILockNotification, IExpiryQueue
+public class Inbox(IRealtime realtime, TimeProvider clock, NotificationTemplateService templates) : ILockNotification, IExpiryQueue
 {
     internal static readonly string[] ApprovalTypes = ["OA_APPROVAL", "OA_CC", "OA_RETURN", "OA_FINISHED", "OA_REMINDER"];
 
@@ -80,21 +80,26 @@ public class Inbox(IRealtime realtime, TimeProvider clock, IConfiguration cfg, N
         Queue(store, account.Id, account.Version, $"ACCOUNT_LOCKED · {account.Account}", $"/users?detail={account.Id}", "SYSTEM_ALERT", admins, true, account: account.Account);
     }
 
-    private void Queue(Store store, long businessId, int version, string title, string path, string kind,
+    private bool Queue(Store store, long businessId, int version, string title, string path, string kind,
         IEnumerable<long> recipients, bool attention, string? requested = null, string? tenantName = null,
         string? deadline = null, string? account = null, Notice? notice = null)
     {
         if (!DeliveryRules.Safe(path)) throw new Fault(ErrorCodes.NotificationTargetInvalid);
-        var rule = NotificationRules.Get(store, kind, cfg);
+        var rule = NotificationRules.Get(store, kind);
+        if (rule == null)
+        {
+            store.AfterCommit(() => realtime.Changed(store, []));
+            return false;
+        }
         var ids = recipients.Distinct().ToArray();
         var now = clock.GetUtcNow();
         var deferred = NotificationPolicy.Window(rule, now).Quiet;
         var immediate = rule.Enabled && rule.InboxEnabled && requested != "EMAIL" && !deferred;
         store.AfterCommit(() => realtime.Changed(store, immediate ? ids : []));
-        if (!rule.Enabled) return;
+        if (!rule.Enabled) return false;
         var channels = NotificationPolicy.Channels(rule).Where(c => requested == null ||
             c == "EMAIL" && requested != "IN_APP" || c == "INBOX" && requested != "EMAIL").ToArray();
-        if (ids.Length == 0 || channels.Length == 0) return;
+        if (ids.Length == 0 || channels.Length == 0) return false;
         var render = templates.Prepare(store, ids, kind, title, path, tenantName, deadline, account, notice);
         store.AddRange(from recipient in ids from channel in channels
             let text = render(recipient, channel)
@@ -108,6 +113,7 @@ public class Inbox(IRealtime realtime, TimeProvider clock, IConfiguration cfg, N
                 RequiresAttention = attention,
                 NextAttemptAt = sendNow ? NotificationPolicy.Next(rule, now, kind) : now.UtcDateTime
             });
+        return true;
     }
 
     /// <summary>关闭相应业务的所有渠道及未执行的催办。</summary>
@@ -128,15 +134,14 @@ public class Inbox(IRealtime realtime, TimeProvider clock, IConfiguration cfg, N
         update.ExecuteCommand();
         store.AfterCommit(() => realtime.Changed(store, affected));
     }
-    void IExpiryQueue.Enqueue(Store store, Tenant tenant, ExpiryDelivery delivery) => store.Atomic(() =>
+    bool IExpiryQueue.Enqueue(Store store, Tenant tenant, ExpiryDelivery delivery) => store.Atomic(() =>
     {
-        if (store.Rows<Notification>().Any(n => n.BusinessType == "TENANT_EXPIRY" && n.BusinessId == delivery.Id)) return false;
+        if (store.Rows<Notification>().Any(n => n.BusinessType == "TENANT_EXPIRY" && n.BusinessId == delivery.Id)) return true;
         var platform = store.TenantId == Store.Platform;
         var users = store.Rows<User>().Where(u => u.Status == 1).WhereIF(!platform, u => u.AccountType == 888).Select(u => u.Id).ToList();
-        Queue(store, delivery.Id, delivery.Days, $"TENANT_EXPIRY · {tenant.Name} · {delivery.Deadline:yyyy-MM-dd HH:mm} UTC",
+        return Queue(store, delivery.Id, delivery.Days, $"TENANT_EXPIRY · {tenant.Name} · {delivery.Deadline:yyyy-MM-dd HH:mm} UTC",
             platform ? $"/tenants?detail={tenant.Id}" : "/messages", "TENANT_EXPIRY", users, false, delivery.Channel,
             tenant.Name, $"{delivery.Deadline:yyyy-MM-dd HH:mm} UTC");
-        return true;
     });
 
     internal void Mention(Store store, OaInstance instance, OaComment comment, long[] recipients)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ElRadio, ElRadioGroup } from 'element-plus'
+import { Radio as TRadio, RadioGroup as TRadioGroup } from 'tdesign-vue-next'
 import { useSessionStore } from '../modules/identity/stores/sessionStore'
 import { binaryOptions } from '../modules/localization/messages'
 
@@ -15,7 +15,7 @@ const choices = computed(() => {
 </script>
 
 <template>
-  <el-radio-group :model-value="model ?? undefined" aria-required="true" @update:model-value="model = $event">
-    <el-radio v-for="choice in choices" :key="String(choice.value)" :value="choice.value">{{ choice.label }}</el-radio>
-  </el-radio-group>
+  <t-radio-group :model-value="model ?? undefined" aria-required="true" @update:model-value="model = $event">
+    <t-radio v-for="choice in choices" :key="String(choice.value)" :value="choice.value">{{ choice.label }}</t-radio>
+  </t-radio-group>
 </template>

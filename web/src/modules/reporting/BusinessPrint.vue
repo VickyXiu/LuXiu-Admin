@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { Close, Printer, View } from '@element-plus/icons-vue'
+import PrintRecordPicker from './PrintRecordPicker.vue'
+import { Button as TButton, InputNumber as TInputNumber } from 'tdesign-vue-next'
+import { vNativeField } from '../../components/nativeField'
+import { CloseIcon as Close, PrintIcon as Printer, BrowseIcon as View } from 'tdesign-icons-vue-next'
 import { onMounted, ref, shallowRef, watch } from 'vue'
-import { ElButton, ElInput, ElInputNumber } from 'element-plus'
 import { PageDialog } from '../../components/PageOverlays'
 import ListQueryError from '../../components/ListQueryError.vue'
 import { displayError, request } from '../../utils/apiClient'
@@ -14,7 +16,6 @@ import { criteria, filterValues, planOf } from './reportPlan'
 
 const props = defineProps<{row:PrintTemplate; version?:PrintTemplateVersion}>()
 defineEmits<{close:[]}>()
-const typeName:Record<string,string> = { user:'organization.userDetail.title', org:'imports.departments', notice:'notice.detail.title', file:'settings.files', oa:'oa.printSource' }
 const url = '/print-templates/'+props.row.id
 const snapshot = shallowRef<PrintTemplateVersion>()
 const result = shallowRef<PrintRender>()
@@ -23,7 +24,7 @@ const frame = ref<InstanceType<typeof HiprintFrame>>()
 const limits = shallowRef<ReportLimits>()
 const dataset = shallowRef<DatasetOption>()
 const orgs = shallowRef<ReportOrg[]>()
-const recordId = ref('')
+const recordId = ref<string>()
 const filters = ref<Record<string,string>>({})
 const page = ref(1)
 const size = ref<number>()
@@ -72,7 +73,7 @@ async function render() {
     if (!page.value || !size.value) return error.value=t('parameters.selectValid')
     body.query = {page:page.value,pageSize:size.value,filters:criteria(filters.value)}
   } else if (binding?.type) {
-    if (!/^[1-9]\d{0,18}$/.test(recordId.value)) return error.value=t('error.PRINT_BINDING_INVALID')
+    if (!recordId.value) return error.value=t('error.PRINT_BINDING_INVALID')
     body.recordId = recordId.value
   }
   busy.value=true
@@ -88,33 +89,30 @@ function print() {
 }
 </script>
 <template>
-  <PageDialog :model-value="true" :title="row.name+' · '+t('wave.businessPrint')" width="min(1050px,96vw)" @close="$emit('close')">
-    <ListQueryError :error="error" :retryable="!snapshot" @retry="prepare" />
-    <p v-if="!snapshot && busy">{{ t('common.loading') }}</p>
-    <template v-if="snapshot">
-      <p>{{ t('printing.version') }} · {{ snapshot.versionNo }}　{{ t('wave.printHint') }}</p>
-      <template v-if="snapshot.binding?.type==='report'">
-        <ReportCriteria v-model="filters" :dataset="dataset" :orgs="orgs" :disabled="busy" />
-        <div class="numbers">
-          <label>{{ t('wave.reportPage') }} <el-input-number v-model="page" :precision="0" :min="1" :disabled="busy" /></label>
-          <label>{{ t('wave.reportSize') }} <el-input-number v-model="size" :precision="0" :min="1" :max="limits?.maxPageSize" :disabled="busy" /></label>
-        </div>
-        <small v-if="result">{{ t('wave.printCount',{rows:Array.isArray(result.printData?.rows) ? result.printData.rows.length : 0,total:result.total}) }}</small>
+  <PageDialog class="print-preview-dialog" :model-value="true" :title="row.name+' · '+t('wave.businessPrint')" width="min(1050px,96vw)" @close="$emit('close')">
+    <div class="print-inputs grid min-w-0 grid-cols-1 gap-3">
+      <ListQueryError :error="error" :retryable="!snapshot" @retry="prepare" />
+      <p v-if="!snapshot && busy">{{ t('common.loading') }}</p>
+      <template v-if="snapshot">
+        <p>{{ t('printing.version') }} · {{ snapshot.versionNo }} · {{ t('wave.printHint') }}</p>
+        <template v-if="snapshot.binding?.type==='report'">
+          <ReportCriteria v-model="filters" :dataset="dataset" :orgs="orgs" :disabled="busy" />
+          <div class="flex min-w-0 flex-wrap gap-3">
+            <label class="inline-flex min-w-0 flex-wrap items-center gap-2">{{ t('wave.reportPage') }} <t-input-number v-native-field v-model="page" :decimal-places="0" :min="1" :disabled="busy" /></label>
+            <label class="inline-flex min-w-0 flex-wrap items-center gap-2">{{ t('wave.reportSize') }} <t-input-number v-native-field v-model="size" :decimal-places="0" :min="1" :max="limits?.maxPageSize" :disabled="busy" /></label>
+          </div>
+          <small v-if="result">{{ t('wave.printCount',{rows:Array.isArray(result.printData?.rows) ? result.printData.rows.length : 0,total:result.total}) }}</small>
+        </template>
+        <PrintRecordPicker v-else-if="snapshot.binding?.type" v-model="recordId" :template-id="row.id!"
+          :version-id="snapshot.id" :source="snapshot.binding.type" :disabled="busy" />
       </template>
-      <label v-else-if="snapshot.binding?.type">{{ t(typeName[snapshot.binding.type]) }} · {{ t(snapshot.binding.type === 'oa' ? 'oa.recordId' : 'wave.recordId') }}
-        <el-input v-model.trim="recordId" inputmode="numeric" maxlength="19" :disabled="busy" @keyup.enter="render" />
-      </label>
-      <HiprintFrame v-if="result?.layoutJson && result.printData" ref="frame" :layout-json="result.layoutJson"
+    </div>
+    <HiprintFrame v-if="result?.layoutJson && result.printData" ref="frame" :layout-json="result.layoutJson"
         :print-data="result.printData" @ready="ready=true" @error="error=$event" />
-    </template>
     <template #footer>
-      <el-button :icon="Close" @click="$emit('close')">{{ t('common.close') }}</el-button>
-      <el-button :icon="View" :disabled="!snapshot" :loading="busy" @click="render">{{ t('wave.render') }}</el-button>
-      <el-button :icon="Printer" type="primary" :disabled="!ready || !result" @click="print">{{ t('printing.print') }}</el-button>
+      <t-button theme="default" variant="outline" @click="$emit('close')"><template #icon><Close /></template>{{ t('common.close') }}</t-button>
+      <t-button theme="default" variant="outline" :disabled="!snapshot || (!!snapshot.binding?.type && snapshot.binding.type !== 'report' && !recordId)" :loading="busy" @click="render"><template #icon><View /></template>{{ t('wave.render') }}</t-button>
+      <t-button theme="primary" :disabled="!ready || !result" @click="print"><template #icon><Printer /></template>{{ t('printing.print') }}</t-button>
     </template>
   </PageDialog>
 </template>
-<style scoped>
-.numbers {display:flex; flex-wrap:wrap; gap:10px; margin:10px 0}
-.print-frame {margin-top:12px}
-</style>

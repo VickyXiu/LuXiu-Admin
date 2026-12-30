@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Check, Delete, Plus, Promotion, Refresh } from '@element-plus/icons-vue'
+import { Button as TButton, Option as TOption, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
+import { CheckIcon as Check, DeleteIcon as Delete, AddIcon as Plus, SendIcon as Promotion, RefreshIcon as Refresh } from 'tdesign-icons-vue-next'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { ElButton, ElMessage, ElOption, ElTag } from 'element-plus'
 import { parseFields, type BuilderField } from '../formSchema'
 import type { FormInput, FormSchema } from '../../../types/v1.generated'
 import { t } from '../../localization/messages'
@@ -73,7 +73,7 @@ function change(publish: boolean) {
     if (publish) {
       const result = await request(url + '/publish', { method:'POST' })
       current.value = result
-      ElMessage.success(t('printing.publishedVersion', { version:result.publishedVersion }))
+      MessagePlugin.success(t('printing.publishedVersion', { version:result.publishedVersion }))
     } else {
       await request(url, { method:'DELETE' })
       current.value = undefined
@@ -86,16 +86,16 @@ function change(publish: boolean) {
 <template>
   <div class="toolbar">
     <AdaptiveSelect :model-value="current?.id" filterable :disabled="busy" :placeholder="t('schemas.select')" :aria-label="t('schemas.select')" @change="select">
-      <el-option v-for="item in schemas" :key="item.id" :label="item.name + ' · ' + item.code" :value="item.id" />
+      <t-option v-for="item in schemas" :key="item.id" :label="item.name + ' · ' + item.code" :value="item.id" />
     </AdaptiveSelect>
-    <el-tag v-if="current">{{ current.publishedVersion ? t('printing.publishedVersion',{ version:current.publishedVersion }) : t('printing.unpublished') }}</el-tag>
-    <el-tag v-if="dirty" type="warning">{{ t('workspace.unsaved') }}</el-tag>
-    <el-button :icon="Refresh" :disabled="busy" @click="perform(reload)">{{ t('common.refresh') }}</el-button>
+    <t-tag v-if="current">{{ current.publishedVersion ? t('printing.publishedVersion',{ version:current.publishedVersion }) : t('printing.unpublished') }}</t-tag>
+    <t-tag v-if="dirty" theme="warning">{{ t('workspace.unsaved') }}</t-tag>
+    <t-button theme="default" variant="outline" :disabled="busy" @click="perform(reload)"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>
     <template v-if="manage">
-      <el-button :icon="Plus" :disabled="busy" @click="select()">{{ t('common.add') }}</el-button>
-      <el-button :icon="Check" type="primary" :disabled="busy || invalid" @click="edit">{{ t('printing.draft') }}</el-button>
-      <el-button :icon="Promotion" :disabled="busy || !current || dirty || invalid" @click="change(true)">{{ t('common.publish') }}</el-button>
-      <el-button :icon="Delete" type="danger" plain :disabled="busy || !current || dirty" @click="change(false)">{{ t('common.delete') }}</el-button>
+      <t-button theme="default" variant="outline" :disabled="busy" @click="select()"><template #icon><Plus /></template>{{ t('common.add') }}</t-button>
+      <t-button theme="primary" :disabled="busy || invalid" @click="edit"><template #icon><Check /></template>{{ t('printing.draft') }}</t-button>
+      <t-button theme="default" variant="outline" :disabled="busy || !current || dirty || invalid" @click="change(true)"><template #icon><Promotion /></template>{{ t('common.publish') }}</t-button>
+      <t-button theme="danger" variant="outline" :disabled="busy || !current || dirty" @click="change(false)"><template #icon><Delete /></template>{{ t('common.delete') }}</t-button>
     </template>
   </div>
   <DynamicFormDialog v-if="editing" v-model="form" open :title="t('printing.draft')" :fields="fieldsMeta" :pending="busy"

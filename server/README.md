@@ -21,13 +21,14 @@
 | --- | --- | --- |
 | 平台运营 | `LuXiu.Core/Modules/Tenancy` | 租户管理、租户套餐 |
 | 组织与权限 | `LuXiu.Core/Modules/Organization` | 组织架构、岗位管理、角色管理、账号管理 |
-| 系统配置 | `LuXiu.Core/Modules/Configuration` | 菜单管理、字典管理、多语言管理、翻译词条、参数配置 |
+| 系统配置 | `LuXiu.Core/Modules/Configuration` | 菜单管理、字典管理、多语言管理、翻译词条、参数配置、品牌设置、行政区划、认证集成 |
 | 文件与存储 | `LuXiu.Core/Modules/File` | 对象存储、文件资料 |
 | 审计与运维 | `LuXiu.Core/Modules/Operations` | 审计中心、运行日志、运维监控、定时任务、在线用户、缓存监控、接口文档 |
 | 开放接口 | `LuXiu.Core/Modules/OpenApi` | 开放应用、调用记录 |
-| 开发工具 | `LuXiu.Core/Modules/Devtools` | 代码生成器、表单构建器 |
+| 开发工具 | `LuXiu.Core/Modules/Devtools` | 代码生成器、表单构建器、图标库 |
 | 协作办理 | `LuXiu.Application/Modules/Collaboration` | 公告管理、站内消息中心、通知规则 |
 | 报表与打印 | `LuXiu.Application/Modules/Reporting` | 数据集目录、统计报表、打印模板 |
+| OA 审批 | `LuXiu.Application/Modules/Oa` | 发起申请、我的申请、审批中心、流程管理 |
 
 平台是默认租户。仅平台运营分组、租户管理、租户套餐及其管理按钮使用 PLATFORM，其他入口使用 COMMON。只有 platform.tenants.* 和 platform.packages.* 是平台运营专属权限。新结构面向空库初始化，不迁移旧表、旧权限或旧路由。
 
@@ -46,7 +47,7 @@
     ```
 
 2. 控制器继承 `Api`，声明路由与 `RequirePermission`。平台服务在宿主 `Infrastructure/ServiceRegistration.cs` 注册，业务服务在 `BusinessModules` 注册。平台调用上层业务时，在 Core 定义接口，由 Application 提供实现。例如 `INoticeSchedule` 对接预约公告，`IFileReference` 对接公告附件。开放组织和用户读接口归 OpenApi，`POST /api/v1/open/notices` 归 Collaboration。
-3. 租户实体继承 `EntityBaseTenant`，经 `Access.Current` 访问。平台可编辑实体继承 `EntityBase`，仅追加的历史记录使用 `EntityBaseId` 并显式记录时间与主体。业务种子可实现 `IModuleSeed`。新增页面时在 `MenuSeed` 补齐页面与权限，更新新库分组映射，并为存量库追加迁移，保持历史版本定义不变。
+3. 租户实体继承 `EntityBaseTenant`，经 `Access.Current` 访问。平台可编辑实体继承 `EntityBase`，仅追加的历史记录使用 `EntityBaseId` 并显式记录时间与主体。业务种子通过 [IModuleSeed](src/LuXiu.Core/SqlSugar/Migrations/ISchemaPlan.cs) 分别实现平台初始化 `Apply`、新企业开户 `CopyTo` 和既有企业升级 `UpgradeTenant`。新增页面时在 `MenuSeed` 补齐页面与权限，更新新库分组映射，并为存量库追加迁移，保持历史版本定义不变。
 4. 在 `ErrorCodes`、`ErrorCatalog` 登记语义码、HTTP 状态和中英文模板，动态参数用 `Fault.Details`。公开类型、字段和方法使用中文 XML 文档。验收覆盖主库、独立租户、越权拒绝、旧库升级和接口回归。
 5. 长期模块边界纪律：跨模块联动一律通过公开服务、Core 抽象接口或 `EventBus` 完成，禁止跨模块直接写入其他模块的实体表；租户个性化的菜单名称、排序和显隐保存在本租户的 `sys_menu` 记录中，不因单个租户微调而破坏标准根菜单与模块的一一对应。
 
@@ -67,6 +68,10 @@
 包含状态流转、权限边界或口径计算的模块，必须在所属模块的 `Domain/` 中编写纯规则并配独立单测。`Services/` 中的服务负责加载数据、获取时钟、编排事务和处理事件，规则只接收必要的值、快照或集合。示例见 `NoticeFlow`、`ExpiryCalendar`、`DictionaryRules` 和 `OrganizationRules`。控制器与后台任务复用同一套规则。
 
 启动时在同一命名空间按锁串行检查迁移，只有授权写库后才执行结构升级与种子初始化。主库和每个独立租户库分别保存 `sys_schema_migration`，共享库租户使用主库账本。新建或重新启用独立租户时也执行升级。基线记录、审计主体补列、事务发件箱分别登记为 `20261216_001` 到 `003`，主库另外登记任务历史 `004`。
+
+`ApplicationSchema.For` 在主库登记 28 步、独立租户库登记 20 步。`20261229_001` 在两类物理库按批升级旧审批单号。新单号由 `OA-`、上海日期 `yyyyMMdd`、连字符和 12 位独立随机码组成。迁移按原创建时间生成单号，仅同步匹配同租户实例的审批通知摘要前缀。可重复执行，详见[迁移规则](../wiki/foundation/backend-and-data.md)。
+
+`20261229_002` 在主库和独立库为 `sys_interface_pack` 增加可空的 `seed_snapshot`（`longtext`）。开启种子初始化后，`LanguageSeed.Apply` 才按租户合并内置词条。结构迁移完成不代表语言包内容已经升级。
 
 新增迁移时实现 `ISchemaMigration`（参见 `src/LuXiu.Core/SqlSugar/Migrations`），并在 `ApplicationSchema.For` 按适用库追加新版本。保留已发布的基线表清单、版本、名称及变更声明。校验和覆盖版本、名称与 `Definition`，请在声明中包含完整脚本或相应变更内容。执行前校验账本顺序和校验和，发现未知版本、缺口或校验不符时停止升级。DDL 必须可重复执行，数据变更在本地事务内进行。修复失败原因后重启即可从未登记步骤续跑。
 
@@ -231,6 +236,12 @@ dotnet "$entry\LuXiu.Web.Entry.dll" --contentRoot (Resolve-Path .\src\LuXiu.Web.
 
 平台和企业均使用当前租户的菜单、字典、参数、语种、区划、存储、通知与业务表。共享库按 tenant_id 隔离，独立库使用同一套业务表。开户时复制平台当前基础数据，重新分配 ID 并映射父级和引用。仅复制获授权的 COMMON 菜单。授权变更按编码补入缺项或停用已撤权的内置项，保留本地改名、排序及非内置菜单。
 
+启用启动写入且打开 `InitializeSeedData` 时，`Bootstrap` 对平台及所有启用的共享库、独立库企业执行 `DictionarySeed.Apply`。逐一检查 81 组内置字典（含 69 组枚举），缺组时创建类型和初始项。已有组仅为系统枚举按类型和值补缺项，保留可维护字典的增删改。只有新增类型或选项时，才在事务提交后通过 `revision.Invalidate(db.Owner)` 刷新对应数据域的字典缓存版本。
+
+新增的管理配置 13 组、OA 19 组和协作、任务、开发与打印 10 组共 42 组，全部是双语只读枚举，无默认项。`Dictionaries` 除 Core 外还扫描带 `DictionarySource` 标记的业务程序集。`TenantSnapshot` 在开户时复制字典类型并重映射字典项关联。完整编码与取值见[字典清单](../wiki/modules/system-config.md)。
+
+[工程铁律二.1](../AGENTS.md) 要求空库初始化优先。架构、表结构、菜单、字典、参数、词条包与业务种子变更必须先保证平台从零表零数据直接初始化，再验证 `TenantSnapshot` 可完成共享库和独立库开户。同步覆盖两类既有企业的幂等升级，保护租户自定义项并刷新相关缓存。空库初始化和存量升级均须有验证。
+
 开户后配置各自维护。敏感值、回调地址、邮件目录和公开来源需要单独配置，新租户使用本地存储、CAPTURE 邮件和本地验证码。多节点共享数据保护密钥目录、文件根目录与 Redis 命名空间，不同环境使用独立目录和命名空间。
 
 客户端切换租户后重新读取菜单与各项 ID。菜单、参数、存储及审计分别使用 /api/v1/menus、/api/v1/parameters、/api/v1/storage-configs 和 /api/v1/audit。文件与公告归属组织使用 orgId。匿名品牌、验证码和语种请求应使用一致的域名或 tenantCode，未指定目标时使用平台。
@@ -238,9 +249,12 @@ dotnet "$entry\LuXiu.Web.Entry.dll" --contentRoot (Resolve-Path .\src\LuXiu.Web.
 ### 企业策略与本地化
 
 - 启用种子初始化以创建平台根组织、权限按钮、参数和内置语种。各租户独立维护界面词条包。
+- 平台和启用的共享库、独立库企业由 `InterfacePackSeed` 分别合并发布包与草稿。`InterfaceTexts.json` 中简体中文与英文各 3209 键。`InterfacePackUpgrade20261229.json` 帮助识别无快照且已手动发布的旧包。保留自定义译文、主动删除和未发布修改，提交后按租户刷新缓存。只补快照不改变发布版本或缓存版本。新企业复制平台语种、词条包及快照，详见[内置语言包升级](../wiki/modules/system-config.md)。
+- 平台 40 个内置路由都有图标。新企业按授权复制，既有企业只升级现存内置菜单的指定空图标或原图标，保留自定义值，详见[12 个路由的修复规则](../wiki/modules/iam-and-tenant.md)。
 - 员工角色分配、重置密码、解锁分别支持 `user.assign`、`user.reset_password`、`user.unlock`，保留 `user.manage`。单独授权按钮可显示员工入口并在数据范围内读列表和选项，不授予员工创建或导出。账号会话入口须具备 `user.sessions`。具备该权限者可以读取本人会话并以 `isCurrent` 识别当前连接，不能通过该入口下线本人。查询其他账号仍需符合数据范围和 `sessionAdmin` 策略，不能读取其他平台超管的会话。主动退出操作检查 `logoutMode`（CURRENT、ALL、BOTH）。
 - 界面词条在 `/api/v1/languages/{code}/draft` 增量维护，通过 `/publish` 发布，客户端按 `/bundle` 获取已发布版本。企业可选语种在 `/api/v1/languages/tenant` 维护，空集合使用本租户启用语种。个人通过 `/api/v1/account/language` 保存偏好，登录后变更语言仍通过退出重登生效。
 - 当前租户通过参数配置页面维护自己的参数，不提供删除覆盖以恢复平台值的操作。到期提醒通过 /api/v1/expiry-reminders 调整提前天数与渠道。
+- `GET /api/v1/expiry-reminders/deliveries` 按当前接收域过滤，`GET /api/v1/tenants/{id}/expiry-deliveries` 按到期企业过滤。`ExpiryDelivery.tenantName` 是到期企业的当前名称。`ExpiryReminders.Deliveries` 先过滤分页，再按当页 `tenantId` 批量查名。该字段只读、不入库，企业已删除时可为空。
 - 系统邮件和验证码时限读取当前租户参数，锁定提醒使用通知规则，发布方式、正文格式、回执方式由企业配置新建初值，单条公告仍可指定。报表执行预算和打印布局安全边界沿用现行实现。
 
 ### 公告与文件生命周期
@@ -295,7 +309,7 @@ ParameterSeed.cs 提供平台首次初始化所需的内置参数。开户复制
 
 登录和切换租户返回的 `data.user`、`GET /api/v1/auth/me` 的 `data` 都提供 `siteTitle`、`defaultPageSize`、`maxPageSize`，无需参数管理权限。界面优先用非空的 `tenant.title`，其次用 `siteTitle`。匿名品牌接口按域名或租户编码匹配，未匹配使用平台，只有标题为空才回退。租户详情仍返回原值。普通列表显式条数超限会报错，报表查询、导出使用独立的 `report.*` 限制。
 
-归档策略由 `ScheduledTaskSeed` 补种。通知规则尚未保存时使用 `NotificationRules` 内置策略，已保存的规则优先。默认语种由 `LanguageSeed` 提供简体中文（zh-CN，LTR）。旧部署显式配置的 `LogArchive:InitialPolicy`、`Notifications:InitialRule`、`Localization:DefaultLanguage*` 仍可覆盖相应初值。规则 PUT 为完整替换，省略时段等普通字段采用初始策略，回调密钥留空仍保留。数据库、Redis、目录、超时、缓存时长和调度种子频率由宿主配置控制。任务首次登记后以任务表为准，在线修改使用任务版本号。
+归档策略由 `ScheduledTaskSeed` 补种，默认语种由 `LanguageSeed` 提供。`NotificationSeed` 只补齐和复制通知模板，平台和企业各自保存投递规则。宿主配置控制数据库、Redis、目录、超时、缓存时长和调度种子频率，任务首次登记后以任务表为准。
 
 - 阶段四 A 的文件存储使用 `Storage__Directory/files/<tenantId>/<basePath>`。配置中的 `basePath` 只接受安全相对目录。文件保留上传时的存储键，更换默认配置后仍按原键读取。LOCAL 探活在配置目录创建并自动删除探测文件。OSS、MINIO、S3 仅检查端点格式与 TCP 连通性，不验证云端鉴权，也不向远端传输文件。
 
@@ -320,21 +334,29 @@ ParameterSeed.cs 提供平台首次初始化所需的内置参数。开户复制
 
 ## 报表、打印与运维
 
-平台在主库维护数据集目录与授权，租户报表定义和打印快照随租户数据库隔离。`organization`、`notices`、`files` 分别要求 `user.view`、`notice.view`、`file.view`，平台首次启用后须为企业授权。原 `org_staff_summary` 初始公开，显式保存授权名单后只供名单内企业使用。清空名单可撤销全部授权。平台自建目录可用上述编码作为 `sourceType`，不接受 SQL。报表执行始终取 `report.view` 与来源权限的数据范围交集。
+数据集目录、授权、报表定义和打印快照按当前租户隔离。`Reports.Main` 指向 `db.Context`，共享库按租户过滤，独立库使用本企业库。`Reports.Available` 要求启用数据集，且内置按编码、自定义按来源类型核验来源权限。`organization` 与 `org_staff_summary` 需 `user.view`，`notices` 需 `notice.view`，`files` 需 `file.view`。`GET /api/v1/report-datasets/tenant-options` 只列出当前租户。未配置名单时仅跳过名单检查，显式保存时只接受当前租户标识或空名单。清空名单后数据集不可用。报表执行取 `report.view` 与来源权限的数据范围交集。
 
-`GET /api/v1/reports/options` 返回可选字段和指标。`configJson` 支持 `groupBy`、`columns`、`filters`、`aggregates`、`sort`，兼容 `dimensions` 和 `metrics`。查询与导出共享字段白名单，分页前统计汇总，超出源行数拒绝整次查询。`GET /api/v1/reports/limits` 与 `GET /api/v1/print-templates/limits` 返回当前生效的预算。企业可调低限制，平台系统参数决定资源上限。
+[ReportDatasetSeed](src/LuXiu.Application/Modules/Reporting/Services/ReportDatasetSeed.cs) 为 4 个内置数据集生成 `ColumnsJson` 时排除原始主键 `id`，保留可显示组织名称的 `orgId`。查询与打印仍可使用来源标识。平台补齐缺项，开户仅复制未配置授权的数据集并修正副本。启用补种后，平台及启用的共享库、独立库企业只修正仍与旧种子完整列文本一致的内置记录，不覆盖自定义列、列序或授权，既有企业不补建缺项。详见[列清单与升级条件](../wiki/modules/reporting-and-datasets.md)。
 
-`GET /api/v1/print-templates/bindings` 列出业务和报表字段。模板的 `binding.type` 取 `user`、`org`、`notice`、`file` 或 `report`，最后一种须提供 `binding.reportId`。样例预览沿用 `/preview`。发布后 `POST /api/v1/print-templates/{id}/render` 按 `recordId` 或报表 `query` 读取授权数据。`versionId` 可选，须属于当前模板。草稿不会改变已发布快照。`/retire` 退役后仅保留查看和样例预览，历史版本也不能发起真实打印。
+`GET /api/v1/report-datasets/source-options` 仅需 `datasets.manage`，返回 `ReportSourceOption[]`，每项含 `value`、`label`、`fields`。`fields` 按定义顺序返回 `{key,label,numeric}`，不暴露租户数据集和组织。`GET /api/v1/reports/options` 需 `report.view` 或 `report.manage`，`data.sources` 复用相同来源与字段，`data.orgs` 和 `data.datasets` 按权限过滤。内置组织人员汇总按实际来源返回 `sourceType=org_staff_summary`。来源字段、数据集字段和 `datasets[].filters[]` 由 `ReportFields.Describe` 统一命名，`orgId` 为「所属组织 / Organization」，`department` 为「组织名称（文本）/ Organization name (text)」。每个筛选项含 `key`、`label` 及可选的 `options`（`value`、`label`）。公告状态与文件状态分别来自只读字典 `notice_status`、`file_state`。`configJson` 支持 `groupBy`、`columns`、`filters`、`aggregates`、`metrics`、`sort`。请求和保存定义的分组字段只使用 `groupBy`，不读取旧字段 `dimensions`。查询与导出共享字段白名单，分页前统计汇总，超出源行数拒绝整次查询。`GET /api/v1/reports/limits` 与 `GET /api/v1/print-templates/limits` 返回当前生效的预算。企业可调低限制，平台系统参数决定资源上限。
+
+`GET /api/v1/print-templates/bindings` 列出业务和报表字段。模板的 `binding.type` 取 `user`、`org`、`notice`、`file`、`report` 或 `oa`。报表须提供 `binding.reportId`，审批可指定 `definitionId`。样例预览沿用 `/preview`。发布后 `POST /api/v1/print-templates/{id}/render` 按 `recordId` 或报表 `query` 读取授权数据。`versionId` 可选，须属于当前模板。草稿不会改变已发布快照。`/retire` 退役后仅保留查看和样例预览，历史版本也不能发起真实打印。
+
+`GET /api/v1/print-templates/{id}/record-options` 要求 `print.view` 和来源读取权限，按 `keyword` 分页搜索，返回 `Page<PrintRecordOption>`。`value` 是字符串主键，`label` 是可读名称。省略 `versionId` 时取草稿绑定，传入时使用本模板的发布快照。无绑定或报表绑定返回空页。 用户、组织、公告和文件依次要求 `user.view`、`dept.view`、`notice.view`、`file.view` 并执行各自的数据范围过滤。审批要求 `oa.instance.print` 和本人发起、任务或抄送的可读范围。详见[打印选择器与权限](../wiki/modules/reporting-and-datasets.md)。
 
 平台在线用户列表按访问令牌有效期展示。Redis 模式在当前命名空间维护有序集合，刷新续期、切换租户与登出同步更新。升级前签发的会话仍可验证，重新登录或刷新后进入索引。手动结束会话同时吊销刷新资格。平台可启停公告预约扫描和到期统计，暂停时仍允许手动执行。审计支持按 `traceId` 联查，旧日志按已有动作和状态分类，原始耗时未知时保留空值。
 
-代码生成器受 `Codegen__Enabled` 控制。开发默认开启，测试需显式启用，生产即使覆盖为 true 也拒绝读取元数据和预览。使用主库元数据校验表与列。旧即时预览保留，导入配置后可按版本保存、同步物理列、预览与下载。配置保存在主库 `sys_gen_table`，删除配置不改物理表。CRUD、TREE、SUB 均从同一套预览文件写入 ZIP，生成器不向工作区写文件。树表与主子表写入模板采用长整型 id，按租户隔离列和软删除列生成过滤。接入项目时核对主键、控件、权限、路由、业务校验和外键类型，按需接线菜单及模块注册，避免将平台内置表直接作为通用写接口。
+代码生成器受 `Codegen__Enabled` 控制。开发默认开启，测试需显式启用，生产即使覆盖为 true 也拒绝读取元数据和预览。使用主库元数据校验表与列。`POST /api/v1/devtools/codegen/preview` 提供即时预览，导入配置后可按版本保存、同步物理列、预览与下载。配置保存在主库 `sys_gen_table`，删除配置不改物理表。CRUD、TREE、SUB 均从同一套预览文件写入 ZIP，生成器不向工作区写文件。树表与主子表写入模板采用长整型 id，按租户隔离列和软删除列生成过滤。接入项目时核对主键、控件、权限、路由、业务校验和外键类型，按需接线菜单及模块注册，避免将平台内置表直接作为通用写接口。
+
+即时预览与已保存模板共用 `GeneratorPage.cs` 的 `VuePage`。页面采用 TDesign Vue Next、`tdesign-icons-vue-next` 离线图标和 Tailwind CSS v4 工具类。`CRUD` 使用 `t-table`，`TREE` 使用 `t-enhanced-table` 和 `t-tree-select`，`SUB` 追加可编辑明细表。提供分页参数时使用 `ListPagination`。
 
 ## 开放网关、实时通道与通知规则
 
+`GET /api/v1/open-api/apps/{id}/keys` 返回 `keyLabel`。`GET /api/v1/open-api/calls/{id}/items` 返回 `resourceType` 与可空 `resourceName`。批次用户名称只在具备 `user.view` 且用户位于可见组织范围内时返回。
+
 迁移 `20261216_005` 增加应用密文列，保留旧应用标识。仅有摘要的应用会返回 `requiresRotation=true`，由应用管理员轮换后才能签名。创建和轮换时仅一次返回密钥。生产部署需持久化并跨节点共享 Data Protection 密钥环。
 
-开放目录由 `OpenCatalog` 管理。平台和企业应用分别通过 `GET /api/v1/open-api/endpoints` 读取可授权范围。迁移 `20261216_019` 支持 66 个保留的原业务动作，另有岗位、字典选项、报表、菜单、语种、打印和应用消息 7 个入口。原 `orgs.read`、`users.read`、`notices.write` 首次补种启用，新增入口由平台在 `/api/v1/open-api/settings/{code}` 按需开启。应用按 `allowedScopes` 授权，可按目录标记在 `grants` 指定企业或部门子集。平台 `/api/v1/open-api/defaults` 管理默认额度、密钥有效期、幂等窗口和重试、批次限制。`OpenCatalog` 仅在缺少策略时写入内置值，兼容原 `OpenApi` 配置覆盖。
+开放目录由 `OpenCatalog` 管理。平台和企业应用分别通过 `GET /api/v1/open-api/endpoints` 读取可授权范围。现有 72 个签名端点，平台 11 个、企业 61 个。原 `orgs.read`、`users.read`、`notices.write` 首次补种启用，新增入口由平台在 `/api/v1/open-api/settings/{code}` 按需开启。应用按 `allowedScopes` 授权，可按目录标记在 `grants` 指定企业或部门子集。平台 `/api/v1/open-api/defaults` 管理默认额度、密钥有效期、幂等窗口和重试、批次限制。`OpenCatalog` 仅在缺少策略时写入内置值，兼容原 `OpenApi` 配置覆盖。
 
 业务入口统一位于 `/api/v1/open/`。普通请求体最大 1 MiB，上传按 Multipart 和文件服务限制校验，代理需保留原始路径、查询串顺序和编码。使用 `X-App-Key`、`X-Timestamp`（Unix 秒，允许相差 300 秒）、`X-Nonce`（10 分钟内不可复用）和 `X-Signature`。签名原文由 HTTP 方法、带查询串的原始路径、时间戳、随机串和原始正文 SHA-256 小写十六进制摘要按顺序以 LF 连接，末尾无换行。签名值为 HMAC-SHA256 小写十六进制。按应用滚动统计最近 60 秒请求，调用记录支持按 `traceId` 联查。
 
@@ -342,7 +364,7 @@ ParameterSeed.cs 提供平台首次初始化所需的内置参数。开户复制
 
 SignalR 地址为 `/hubs/realtime`。生产环境使用 HTTPS 和 WSS，网关日志需关闭查询串记录。连接时核对 JWT 和有效会话，按主体、会话和租户分组。客户端处理 `forceLogout`、`notificationChanged`、`pendingChanged`，重连时重新拉取未读数及待办。多节点使用同一 Redis 命名空间转发事件。
 
-迁移 `20261216_006` 创建租户通知规则表并补充投递调度字段。规则缺省全天开启站内通知，时区为 `Asia/Shanghai`。静默时段暂缓，业务办结时关闭各渠道记录。默认每 2 秒按租户抢锁检查到期投递，每租户每批最多 20 条。未配置的外部渠道投递会返回 `ATTENTION`，不会回显底层异常。外部接收方应允许重复投递，外部发送和本地状态保存无法跨系统原子提交。
+迁移 `20261216_006` 创建租户通知规则表并补充投递调度字段。未配置时不投递。`GET /api/v1/notification-rules` 返回 `NotificationRuleView[]`，未配置项仅业务类型与 `hasWebhookUrl=false` 有值，试投递返回 404。`PUT /api/v1/notification-rules/{businessType}` 要求五个开关、起止小时、时区、催办间隔和每日上限共 10 项。`webhookUrl` 省略或掩码保留原值，显式 null 或空白清除并须关闭回调。到期提醒仅实际入队后标记。静默时段暂缓，业务办结时关闭各渠道记录。默认每 2 秒按租户抢锁检查到期投递，每租户每批最多 20 条。未配置的外部渠道投递会返回 `ATTENTION`，不会回显底层异常。外部接收方应允许重复投递，外部发送和本地状态保存无法跨系统原子提交。
 
 - `mail.mode` 默认 CAPTURE，只将 eml 保存到 `mail.capture_folder`，留空使用当前 `Storage.Directory` 下的 mail 子目录。生产发信前设置 `mail.host`、`mail.from`、`mail.port`、`mail.transport` 和按需提供的 `mail.username`、`mail.password`，再切换模式为 SMTP。默认 587、STARTTLS，支持 SMTPS。连接、读取、写入分别限时 5000 毫秒。每次发信重新核对配置。修改 `mail.delivery_interval_ms` 将同时更新投递任务的间隔及下一次执行时间，保留启停状态。之后若在调度页改用自定义 Cron，则以任务表为准。每轮读取 `mail.delivery_batch_size`。
 - Webhook 地址按租户与业务类型加密。当前租户参数 `notification.allowed_webhook_origins` 用英文逗号分隔精确来源（含协议及非默认端口），留空禁止外发，不跟随重定向。生产环境仅配置受信任的 HTTPS 来源。
@@ -351,7 +373,7 @@ SignalR 地址为 `/hubs/realtime`。生产环境使用 HTTPS 和 WSS，网关�
 
 - 主库迁移 `20261216_007` 登记套餐、授权、变更历史、归档策略与存储作用域。`008` 在主库和独立库增加登录锁定与公告附件列。`009` 在主库建立 `sys_log_archive`。未配置授权的租户沿用全部可授功能，显式空授权仅保留公共菜单。套餐保存菜单快照，修改套餐后按企业重新套用才生效。套餐无人数限制或存储容量配额。
 - 默认存储按租户独立维护，远端配置仅保存、加密和探活，实际文件仍保存在本地。公告附件由文件管理权限上传，已有文件按查看权限选择。受众经公告专属地址下载，不需要文件中心查看权限。
-- `login.maxAttempts` 和 `login.lockMinutes` 默认 5 次、15 分钟。锁定触发管理员通知。本人资料显示真实手机号，列表及登录信息使用掩码。本人头像限 PNG、JPEG、WebP，最大 2 MiB。
+- `login.maxAttempts` 和 `login.lockMinutes` 默认 5 次、15 分钟。锁定时按已配置且启用的规则通知管理员。本人资料显示真实手机号，列表及登录信息使用掩码。本人头像限 PNG、JPEG、WebP，最大 2 MiB。
 - `POST /api/v1/exports/{resource}` 支持 `users`、`roles`、`orgs`、`positions`、`tenants`、`tenant-packages`、`dict-items`、`parameters`、`audit-logs`。表头按请求语言显示，业务状态与枚举复用报表和打印的租户字典译文。字典存储值、技术编码、HTTP 响应码与链路 ID 保持原值。请求体使用列表筛选字段，导出忽略分页并限制 10000 行。报表、审计与管理导出默认 xlsx，可传 `format=csv`。文本单元格防止电子表格公式执行。
 - 审计列表和详情默认遮蔽 IP。使用 audit.view 查询当前租户，单次查看来源地址和明文导出另需 audit.ip，操作本身留痕。
 - `log_archive` 初始每日上海时间 00:00 执行。由 `ScheduledTaskSeed` 初始化审计、运行、开放调用、任务四类保留天数与开关。线上设置保存在归档策略和任务表。主库日志分批事务归档，独立租户开放调用先按原标识写入主库再移出来源库，重跑跳过已归档标识。备份时包含归档表。查询可选 `source=LIVE|ARCHIVE|ALL`。
@@ -359,6 +381,12 @@ SignalR 地址为 `/hubs/realtime`。生产环境使用 HTTPS 和 WSS，网关�
 - `GET /health/live` 用于存活探测，`GET /health/ready` 检查主库和缓存，依赖不可用时返回 503，沿用健康结果缓存窗口。`GET /health` 保持原响应。平台运维可查在线接口说明及缓存组，按白名单组清理。缓存数包含当前节点的业务条目及命名空间内的 Redis 条目，字典和译文通过共享代次失效。会话组只读。
 
 ## 验收
+
+默认只验收改动涉及的模块与关联链路。先跑完对应的前后端测试模块，再启动或复用真实前后端服务，在 Chrome 可见临时标签页联调主流程、次级弹窗与表格，核对选项的网络请求来源、桌面和 390×844 手机视口。范围内全部红线必查。仅负责人明确要求“全量”时才执行全量测试或全量实机联调。结束或中止时关闭并复核临时页，停止额外启动的临时服务并确认端口释放。
+
+默认不操作桌面鼠标、键盘或抢占焦点，不动用户原有浏览器标签页。本机 Visual Studio 已打开且后端代码改动需要重启运行中的后端（如 `5180`）时，已获授权直接通过该窗口重启后端调试会话，随后立即释放窗口控制并清理辅助进程。
+
+[EmptyDatabaseBootstrapTests.cs](tests/LuXiu.Tests/EmptyDatabaseBootstrapTests.cs) 使用隔离的 Testing 宿主，从零表主库启动并创建共享库和独立库企业。空库用例核对物理库初始状态、迁移账本、登录与种子内容。存量用例模拟旧数据集升级。两者均验证再次初始化无写入且字典缓存版本不变。按方法名运行这两项用例，见[定向验收命令](../wiki/foundation/dev-and-ops.md)。
 
 本地真实集成验收设置 `LUXIU_TEST_MYSQL=1`、`LUXIU_TEST_MYSQL_USER`、`LUXIU_TEST_MYSQL_PASSWORD`、`LUXIU_TEST_REDIS_PORT=6379`，从环境提供仅供测试使用的数据库账号。测试会在回环 3306 新建随机 `luxiu_test_<32位随机GUID>` 主库及独立租户库，并使用 `luxiu:isolated:<随机GUID>` 命名空间。启动前校验实际目标，自动化集成测试不会使用固定的 `luxiu_test`。常规业务用例显式关闭验证码，登录专项单独验证环境默认值和开关行为。正常结束时仅清理本轮创建的库和命名空间。SignalR 用两个应用宿主验证跨节点转发，外部邮件和回调使用可控适配器。波次三验收必须同时配置真实 MySQL 和 Redis。
 
@@ -370,13 +398,17 @@ SignalR 地址为 `/hubs/realtime`。生产环境使用 HTTPS 和 WSS，网关�
 
 菜单和字典运行态按 `SysMenu/title`、`SysDictType/name`、`SysDictData/label` 查询译文，详情保留原始值。不同租户的同名词条独立保存。译文按请求批量获取，节点本地缓存以共享版本号失效。批量写入空白译文会移除对应翻译。
 
+`GET /api/v1/lang-texts/error-options` 需 `languages.manage`。`LanguageTextsController.ErrorOptions` 将 `ErrorCatalog.All` 的 244 项按错误码（`StringComparer.Ordinal`）排序，返回 `TranslationErrorOption[]`，`value` 为错误码，`label` 为请求语言对应的英文或中文内置提示。
+
+`GET /api/v1/oa/definitions/dictionary-options` 需 `oa.definition.manage`。`OaDefinitions.DictionaryOptions` 仅列当前租户启用的字典类型，按 `orderNo`、`code` 排序并翻译名称。返回 `OaDictionaryOption[]`，`value` 为类型编码，`label` 为本地化名称。该接口供流程设计器选择字典，不要求额外的字典管理权限。
+
 客户端按稳定的 `code` 分支，显示 `message`，使用 `traceId` 联查。模板参数放在 `details` 中，例如 `FIELD_TOO_LONG` 携带 `field` 和 `max`。模型校验的 `MODEL_VALIDATION_FAILED` 携带 `details.fields` 字段名数组，租户到期错误携带字符串 `details.tenantId`。不回传绑定器原始消息或用户提交的值。
 
 新增错误时在 Core 下的 `ErrorCodes.cs` 和 `ErrorCatalog.cs` 登记常量、HTTP 状态和两种语言的同名占位符，通过 `Fault` 传递公开参数。Web 层通过 DI 解析 `IErrorMessageLocalizer`，优先使用 `SysErrorCode`、实体 ID `0` 和对应大写错误码的译文，查无记录或服务不可用时回退内置双语目录。运行测试前将 `LUXIU_ERROR_CATALOG_OUTPUT` 指向已有目录下的文件，可导出以 `error.<CODE>` 为键的 JSON 目录供前端同步。
 
 ### 认证集成与本人绑定
 
-在系统配置的「认证集成」维护本租户登录方式。平台需要 `settings.manage`，企业查看需要 `settings.view` 或 `settings.manage`，写入及探活需要 `settings.manage`。创建返回 201，编辑在请求体传 `version`，删除在查询串传 `version`。有关联身份时先解绑，再删除或更换身份源。密钥单独通过 `secret` 写入，读取只得到掩码，更新传空值或 `******` 保留原密钥。更改密钥接收端需要重新提交密钥。
+在系统配置的「认证集成」维护本租户登录方式。平台与企业查看均需 `settings.view` 或 `settings.manage`，写入及探活需要 `settings.manage`。创建返回 201，编辑在请求体传 `version`，删除在查询串传 `version`。有关联身份时先解绑，再删除或更换身份源。密钥单独通过 `secret` 写入，读取只得到掩码，更新传空值或 `******` 保留原密钥。更改密钥接收端需要重新提交密钥。
 
 `configJson` 是 JSON 对象序列化后的字符串，禁止写入密钥。LDAP 配置 `host/port/useSsl/baseDn/bindDn/userFilter/accountAttr/nameAttr/emailAttr`。部署方通过 `Authentication__AllowedLdapServers` 明确允许的目录地址，格式如 `directory.example.org:636`，多个地址用英文逗号分隔，未指定时拒绝连接。使用 LDAPS 或 StartTLS，主机需信任目录证书。搜索过滤器如 `(uid={account})`，AD 可用 `(sAMAccountName={account})` 并对应设置账号属性。需能读取稳定的 entryUUID 或 objectGUID。留空 bindDn 表示匿名搜索。
 
@@ -385,3 +417,5 @@ OAuth 配置 `authorizeUrl/tokenUrl/userInfoUrl/redirectUri`，均使用不带�
 登录页调用 `GET /api/v1/auth/providers?tenantCode=...`。前端在发起授权的浏览器会话中暂存 state 与 providerId，回调先核对 state 再向后端提交 code 和 state。state 有效期 5 分钟，单次使用。绑定时 authorize 传 `bind=true`，发起和回调均携带原会话 Bearer，返回 `bound=true` 时保留当前会话。登录回调返回 `bound=false` 时使用新令牌。账号由管理员预先创建，只有已绑定身份才能通过外部认证登录。未绑定时返回 HTTP 403 和 `EXTERNAL_IDENTITY_UNBOUND`，同名账号也不会自动关联。
 
 LDAP 用户先登录本地账号，再向 `POST /api/v1/account/bindings/ldap` 提交 `providerId`、目录 `account` 和 `password`，可附当前 `tenantCode`。验证成功返回 201，后续通过 `/api/v1/auth/ldap` 登录。本人在 `/api/v1/account/bindings` 查询绑定或按标识解绑。
+
+OAuth 依次读取 `name`、`nick`，LDAP 读取 `nameAttr`。去除首尾空白后，空值和与外部标识相同的候选姓名均无效。没有可用姓名时，绑定和查询返回的 `externalName` 均为空字符串，账户绑定页显示 `—`。

@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { Check, Close, View } from '@element-plus/icons-vue'
-import { computed, onMounted, reactive, ref, useId, watch } from 'vue'
-import { ElCollapseTransition, ElAlert, ElButton, ElInput, ElMessage, ElOption } from 'element-plus'
+import { relationName } from '../../utils/displayFormatters'
+import { Alert as TAlert, Button as TButton, Input as TInput, Option as TOption, MessagePlugin } from 'tdesign-vue-next'
+import { revealInvalidField, vNativeField } from '../../components/nativeField'
+import { CheckIcon as Check, CloseIcon as Close, BrowseIcon as View } from 'tdesign-icons-vue-next'
+import { computed, nextTick, onMounted, reactive, ref, useId, watch } from 'vue'
 import { PageDialog } from '../../components/PageOverlays'
 import SysDict from '../../components/SysDict.vue'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
@@ -23,6 +25,7 @@ const emit = defineEmits<{ close: []; saved: [] }>()
 const session = useSessionStore()
 const activity = useActivity()
 const form = useId()
+const draftForm = ref<HTMLFormElement>()
 const original = props.notice
 const files = ref<InstanceType<typeof NoticeFiles>>()
 const items = ref([...(original?.attachments ?? [])].sort((a,b)=>(a.sortNo ?? 0)-(b.sortNo ?? 0)))
@@ -52,9 +55,9 @@ const { data, loading, error, load } = useSnapshot<Audience>('/notices/audience-
 const targets = computed(() => {
   if (!data.value) return []
   switch (draft.audienceType) {
-    case 'ORG': return data.value.orgs.map(item => ({ id: item.id, label: item.name }))
-    case 'ROLE': return data.value.roles.map(item => ({ id: item.id, label: item.name + ' · ' + item.code }))
-    case 'USER': return data.value.users.map(item => ({ id: item.id, label: [item.realName, item.orgName].filter(Boolean).join(' · ') }))
+    case 'ORG': return data.value.orgs.map(item => ({ id: item.id, label: relationName(item.id,item.name) || '—' }))
+    case 'ROLE': return data.value.roles.map(item => ({ id: item.id, label: relationName(item.id,item.name) || '—' }))
+    case 'USER': return data.value.users.map(item => ({ id: item.id, label: [relationName(item.id,item.realName), relationName(item.id,item.orgName)].filter(Boolean).join(' · ') || '—' }))
     default: return []
   }
 })
@@ -68,26 +71,33 @@ async function cancel() {
   if (await canClose()) emit('close')
 }
 const validation = computed(() => {
-  if (!attempted.value) return ''
-  if (!draft.audienceType) return t('form.required', { label:t('notice.audience') })
-  if (!draft.noticeType) return t('form.required', { label:t('notice.type') })
-  if (!draft.priority) return t('form.required', { label:t('notice.priority') })
-  if (!defaults.data.value?.publishMode || !contentFormat.value || !defaults.data.value.receiptMode) return t('parameters.selectValid')
-  if (draft.audienceIds.length > 2000) return t('wave.noticeTargets')
-  if (!draft.title.trim()) return t('notice.titleRequired')
-  if (draft.content.length > 1_000_000 && [...draft.content].length > 1_000_000) return t('wave.noticeLimit')
-  const text = rich.value ? htmlToText(draft.content) : draft.content
-  if (!text.trim()) return t('notice.bodyRequired')
+  if (!attempted.value) return
+  if (!draft.title.trim()) return { field:'title', message:t('notice.titleRequired') }
+  if (!draft.noticeType) return { field:'noticeType', message:t('form.required', { label:t('notice.type') }) }
+  if (!draft.priority) return { field:'priority', message:t('form.required', { label:t('notice.priority') }) }
+  if (!draft.audienceType) return { field:'audienceType', message:t('form.required', { label:t('notice.audience') }) }
+  if (draft.audienceIds.length > 2000) return { field:'audienceIds', message:t('wave.noticeTargets') }
   if (draft.audienceType !== 'ALL' && (!draft.audienceIds.length || missing.value.length)) {
-    return t('notice.chooseAudience')
+    return { field:'audienceIds', message:t('notice.chooseAudience') }
   }
-  return ''
+  if (draft.content.length > 1_000_000 && [...draft.content].length > 1_000_000) {
+    return { field:'content', message:t('wave.noticeLimit') }
+  }
+  const text = rich.value ? htmlToText(draft.content) : draft.content
+  if (!text.trim()) return { field:'content', message:t('notice.bodyRequired') }
+  if (!defaults.data.value?.publishMode || !contentFormat.value || !defaults.data.value.receiptMode) {
+    return { field:'defaults', message:t('parameters.selectValid') }
+  }
 })
 async function save(previewOnly=false) {
   if (saving.value || files.value?.busy || !session.allowed(original ? 'notice.edit' : 'notice.create')) return
   attempted.value = true
   requestError.value = ''
-  if (validation.value) return
+  if (validation.value) {
+    await nextTick()
+    revealInvalidField(draftForm.value?.querySelector(`[data-field="${validation.value?.field}"]`))
+    return
+  }
   attempted.value = false
   saving.value = true
   try {
@@ -101,7 +111,7 @@ async function save(previewOnly=false) {
     if (previewOnly) { preview.value = result; return }
     snapshot.value = submitted
     activity.changed()
-    ElMessage.success(t('notice.draftSaved'))
+    MessagePlugin.success(t('notice.draftSaved'))
     emit('saved')
   } catch (e) { requestError.value = displayError(e as Error) }
   finally { saving.value = false }
@@ -113,54 +123,77 @@ async function save(previewOnly=false) {
     width="min(840px,94vw)" :before-close="cancel">
     <ListQueryError :error="defaults.error.value" retryable @retry="prepare" />
     <p v-if="defaults.loading.value">{{ t('common.loading') }}</p>
-    <form v-if="defaults.data.value" :id="form" class="form-grid notice-form" @submit.prevent="save()">
+    <form v-if="defaults.data.value" ref="draftForm" novalidate :id="form" class="form-grid notice-form" @submit.prevent="save()">
       <Transition name="form-feedback">
-        <el-alert v-if="original && original.publishMode === 'APPROVAL'" type="warning" :closable="false" :title="t('notice.reapproval')" />
+        <t-alert v-if="original && original.publishMode === 'APPROVAL'" theme="warning" :message="t('notice.reapproval')" />
       </Transition>
-      <label class="full-line">{{ t('notice.titleLabel') }}
-        <el-input v-model="draft.title" maxlength="200" :aria-label="t('notice.titleLabel')" :placeholder="t('notice.titleHint')" :disabled="saving" />
+      <label class="full-line" data-field="title"><span>{{ t('notice.titleLabel') }}<span class="required" aria-hidden="true"> *</span></span>
+        <t-input v-native-field v-model="draft.title" :maxlength="200" :aria-label="t('notice.titleLabel')" :placeholder="t('notice.titleHint')" :disabled="saving"
+          aria-required="true" :aria-invalid="validation?.field === 'title'" />
+        <span v-if="validation?.field === 'title'" class="field-error" role="alert">{{ validation.message }}</span>
       </label>
-      <label>{{ t('notice.type') }} *<SysDict v-model="draft.noticeType" mode="select" code="notice_type" :disabled="saving" /></label>
-      <label>{{ t('notice.priority') }} *<SysDict v-model="draft.priority" mode="select" code="notice_priority" :disabled="saving" /></label>
+      <label data-field="noticeType"><span>{{ t('notice.type') }}<span class="required" aria-hidden="true"> *</span></span>
+        <SysDict v-model="draft.noticeType" mode="select" code="notice_type" :disabled="saving" aria-required="true" :aria-invalid="validation?.field === 'noticeType'" />
+        <span v-if="validation?.field === 'noticeType'" class="field-error" role="alert">{{ validation.message }}</span>
+      </label>
+      <label data-field="priority"><span>{{ t('notice.priority') }}<span class="required" aria-hidden="true"> *</span></span>
+        <SysDict v-model="draft.priority" mode="select" code="notice_priority" :disabled="saving" aria-required="true" :aria-invalid="validation?.field === 'priority'" />
+        <span v-if="validation?.field === 'priority'" class="field-error" role="alert">{{ validation.message }}</span>
+      </label>
+      <label data-field="audienceType"><span>{{ t('notice.audience') }}<span class="required" aria-hidden="true"> *</span></span>
+        <SysDict mode="select" code="notice_audience" v-model="draft.audienceType" :disabled="saving" aria-required="true" :aria-invalid="validation?.field === 'audienceType'" />
+        <span v-if="validation?.field === 'audienceType'" class="field-error" role="alert">{{ validation.message }}</span>
+      </label>
+      <Transition name="form-feedback">
+        <label v-if="draft.audienceType && draft.audienceType !== 'ALL'" data-field="audienceIds"><span>{{ t('notice.recipients') }}<span class="required" aria-hidden="true"> *</span></span>
+          <AdaptiveSelect v-model="draft.audienceIds" :multiple-limit="2000" multiple filterable :disabled="saving || !!error || loading" :loading="loading"
+            aria-required="true" :aria-invalid="validation?.field === 'audienceIds'">
+            <t-option v-for="item in targets" :key="item.id" :value="item.id" :label="item.label" />
+            <t-option v-for="id in missing" :key="id" :value="id" :label="t(loading ? 'common.loading' : 'notice.unavailable')" />
+          </AdaptiveSelect>
+          <span v-if="validation?.field === 'audienceIds'" class="field-error" role="alert">{{ validation.message }}</span>
+        </label>
+      </Transition>
+      <ListQueryError v-if="draft.audienceType && draft.audienceType !== 'ALL'" :error="error" retryable @retry="load()" />
+      <div class="full-line grid min-w-0 grid-cols-1 gap-2" data-field="content">
+        <RichTextEditor v-model="draft.content" :format="contentFormat ?? ''" fixed-format required :disabled="saving" />
+        <span v-if="validation?.field === 'content'" class="field-error" role="alert">{{ validation.message }}</span>
+      </div>
       <NoticeFiles ref="files" :source="defaults.data.value.attachmentSource" :items="items" :disabled="saving" @change="items = $event; draft.attachmentFileIds = $event.map(item => item.id)" />
-      <RichTextEditor v-model="draft.content" :format="contentFormat ?? ''" fixed-format :disabled="saving" />
       <label>{{ t('notice.publishMode') }}<SysDict :model-value="defaults.data.value.publishMode" code="notice_publish_mode" /></label>
       <label>{{ t('notice.receiptMode') }}<SysDict :model-value="defaults.data.value.receiptMode" code="receipt_mode" /></label>
-      <label>{{ t('notice.audience') }} *
-        <AdaptiveSelect v-model="draft.audienceType" :disabled="saving">
-          <el-option v-for="type in ['ALL','ORG','ROLE','USER']" :key="type" :value="type" :label="t('audience.' + type)" />
-        </AdaptiveSelect>
-      </label>
-      <el-collapse-transition>
-        <label v-if="draft.audienceType && draft.audienceType !== 'ALL'">{{ t('notice.recipients') }}
-          <AdaptiveSelect v-model="draft.audienceIds" :multiple-limit="2000" multiple filterable :disabled="saving || !!error || loading" :loading="loading">
-            <el-option v-for="item in targets" :key="item.id" :value="item.id" :label="item.label" />
-            <el-option v-for="id in missing" :key="id" :value="id" :label="t(loading ? 'common.loading' : 'notice.unavailable')" />
-          </AdaptiveSelect>
-        </label>
-      </el-collapse-transition>
-      <ListQueryError v-if="draft.audienceType && draft.audienceType !== 'ALL'" :error="error" retryable @retry="load()" />
-      <label class="full-line">{{ t('platform.remark') }}<el-input v-model="draft.remark" maxlength="500" :disabled="saving" /></label>
+      <div v-if="validation?.field === 'defaults'" class="full-line" data-field="defaults">
+        <span class="field-error" role="alert">{{ validation.message }}</span>
+      </div>
+      <label class="full-line">{{ t('platform.remark') }}<t-input v-native-field v-model="draft.remark" :maxlength="500" :disabled="saving" /></label>
       <Transition name="form-feedback">
-        <el-alert v-if="validation || requestError" type="error" :closable="false" :title="validation || requestError" />
+        <t-alert v-if="requestError" theme="error" :message="requestError" />
       </Transition>
     </form>
     <template #footer>
-      <el-button :icon="Close" :disabled="saving" @click="cancel">{{ t('common.cancel') }}</el-button>
-      <el-button :icon="View" :disabled="saving || files?.busy || !defaults.data.value" @click="save(true)">{{ t('notice.previewDraft') }}</el-button>
-      <el-button :icon="Check" type="primary" native-type="submit" :form="form" :loading="saving"
-        :disabled="!defaults.data.value || files?.busy || draft.audienceType !== 'ALL' && (loading || !!error)">{{ t('notice.saveDraft') }}</el-button>
+      <t-button theme="default" variant="outline" :disabled="saving" @click="cancel"><template #icon><Close /></template>{{ t('common.cancel') }}</t-button>
+      <t-button theme="default" variant="outline" :disabled="saving || files?.busy || !defaults.data.value" @click="save(true)"><template #icon><View /></template>{{ t('notice.previewDraft') }}</t-button>
+      <t-button theme="primary" type="submit" :form="form" :loading="saving"
+        :disabled="!defaults.data.value || files?.busy || draft.audienceType !== 'ALL' && (loading || !!error)"><template #icon><Check /></template>{{ t('notice.saveDraft') }}</t-button>
     </template>
   </PageDialog>
-  <PageDialog v-if="preview" :model-value="true" append-to-body :title="t('notice.draftPreview')" width="min(820px,94vw)" @close="preview=undefined">
-    <h2>{{ preview.title }}</h2>
-    <SysDict code="notice_type" :model-value="preview.noticeType" />
-    <SysDict code="notice_priority" :model-value="preview.priority" />
-    <p>{{ t('audience.' + preview.audienceType) }} · <SysDict code="receipt_mode" :model-value="preview.receiptMode" /></p>
-    <NoticeContent :content="preview.content" :format="preview.contentFormat" :attachments="preview.attachments" />
-    <template #footer><el-button :icon="Close" @click="preview=undefined">{{ t('common.close') }}</el-button></template>
+  <PageDialog v-if="preview" :model-value="true" :title="t('notice.draftPreview')" width="min(820px,94vw)" @close="preview=undefined">
+    <div class="grid grid-cols-1 gap-3">
+      <h2>{{ preview.title }}</h2>
+      <div class="flex flex-wrap items-center gap-2">
+        <SysDict code="notice_type" :model-value="preview.noticeType" />
+        <SysDict code="notice_priority" :model-value="preview.priority" />
+        <span>{{ t('audience.' + preview.audienceType, {}, '—') }}</span>
+        <SysDict code="receipt_mode" :model-value="preview.receiptMode" />
+      </div>
+      <NoticeContent :content="preview.content" :format="preview.contentFormat" :attachments="preview.attachments" />
+    </div>
+    <template #footer><t-button theme="default" variant="outline" @click="preview=undefined"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
   </PageDialog>
 </template>
 <style scoped>
-@media(min-width:720px) { .el-dialog .notice-form { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+@media(min-width:720px) { .t-dialog .notice-form { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+@media (max-width: 719px) {
+  .notice-form :deep(.copy-editor .editor-content) { min-height: 192px; }
+}
 </style>

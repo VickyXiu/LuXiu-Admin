@@ -1,8 +1,11 @@
+import { Dropdown as TDropdown, MessagePlugin } from 'tdesign-vue-next'
+import AdaptiveSelect from '../src/components/AdaptiveSelect'
+import * as dialogs from '../src/components/confirmAction'
+import { tableColumn, selectOptions } from './controlQueries'
 import { chooseFormat, actionName, clickAction } from './rowActions'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { ElDropdown, ElMessage, ElMessageBox, ElSelect } from 'element-plus'
 import { request, saveBlob, type Row } from '../src/utils/apiClient'
 import { adminRoutes } from '../src/router/adminRouteRegistry'
 import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
@@ -55,16 +58,16 @@ function identity(permissions:string[], isPlatform=true) {
   useSessionStore().current = { userId:'1', tenant:{ id, isPlatform }, permissions } as Identity
 }
 beforeEach(() => {
+  vi.spyOn(dialogs, 'confirmAction').mockResolvedValue(undefined)
   setActivePinia(createPinia())
   identity(['ops.view','ops.manage','platform.tenants.manage','audit.view','platform.packages.manage'])
   localeState.code = 'en-US'
   api.mockReset()
   vi.stubGlobal('matchMedia', () => ({ matches:false, addEventListener() {}, removeEventListener() {} }))
-  vi.spyOn(ElMessageBox,'confirm').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
 })
 afterEach(() => {
   localeState.code = 'zh-CN'
-  ElMessage.closeAll()
+  MessagePlugin.closeAll()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -74,7 +77,7 @@ it('registers five single-context screens with explicit permission checks', () =
     expect(route?.meta?.permission || route?.meta?.anyPermission).toBeTruthy()
   }
 })
-const tree = [{ id:'11',title:'Directory',children:[{ id:'12',title:'People' }] }]
+const tree = [{ id:'11',title:'Directory',menuType:'ROUTE',children:[{ id:'12',title:'People',menuType:'BUTTON' }] }]
 it('edits a versioned feature package with no capacity fields', async () => {
   const row = { id, name:'Group', code:'pkg', menuIds:['11'], status:1, version:2, remark:'' }
   api.mockResolvedValueOnce(row).mockResolvedValueOnce(tree)
@@ -99,7 +102,7 @@ it.each([null,undefined])('leaves grants unchecked for %s menu IDs', async grant
 })
 it('loads history and applies a package with a preview before saving grants', async () => {
   const path = '/tenants/'+id+'/feature-grants'
-  const item = { id:'3', name:'Starter', menuIds:['11'], status:1 }
+  const item = { id:'3', name:'Starter', code:'exhibition_application_suite', menuIds:['11'], status:1 }
   const original = { tenantId:id, grantedMenuIds:[], version:7 }
   api.mockImplementation(async (url,opts) => {
     if (url === path+'/preview') return {version:7,packageVersion:4,addedMenuIds:['11'],removedMenuIds:['12'],affectedUsers:2,affectedRoles:1}
@@ -110,19 +113,29 @@ it('loads history and applies a package with a preview before saving grants', as
   })
   const view = mount(FeatureGrants,{ global, props:{id,name:'Customer'} })
   await flushPromises()
-  expect(view.text()).toContain('Approved')
-  view.getComponent(ElSelect).vm.$emit('change','3')
+  expect(view.find('.grant-history').exists()).toBe(false)
+  const tabs = view.findAll('.grant-tabs .t-tabs__nav-item')
+  await tabs[1].trigger('click')
   await flushPromises()
+  expect(view.get('.grant-history').text()).toContain('Approved')
+  await tabs[0].trigger('click')
+  await flushPromises()
+  expect(view.find('.grant-history').exists()).toBe(false)
+  view.getComponent(AdaptiveSelect).vm.$emit('change','3')
+  await flushPromises()
+  const picker = view.getComponent(AdaptiveSelect)
+  expect(picker.attributes('title')).toBe(item.name)
+  expect(picker.get<HTMLInputElement>('input').element.value).toBe(item.name)
   expect(view.get<HTMLInputElement>('[data-menu-id="11"] input').element.checked).toBe(true)
   expect(view.get<HTMLInputElement>('[data-menu-id="12"] input').element.checked).toBe(false)
   await click(view,'common.save')
-  expect(vi.mocked(ElMessageBox.confirm).mock.calls[0][0]).toContain(t('platform.packages.switch',{before:t('platform.packages.none'),after:item.name}))
+  expect(vi.mocked(dialogs.confirmAction).mock.calls[0][0]).toContain(t('platform.packages.switch',{before:t('platform.packages.none'),after:item.name}))
   expect(api).toHaveBeenCalledWith(path+'/preview',{method:'POST',body:expect.objectContaining({version:7,packageId:'3'})})
   expect(api).toHaveBeenCalledWith(path,{ method:'PUT',body:expect.objectContaining({version:7,packageVersion:4,confirmedRemovedMenuIds:['12'],packageId:'3',grantedMenuIds:['11']}) })
   expect(view.emitted('saved')).toHaveLength(1)
   await click(view,'platform.packages.unlink')
   await click(view,'common.save')
-  expect(vi.mocked(ElMessageBox.confirm).mock.calls[1][0]).toContain(t('platform.packages.switch',{before:item.name,after:t('platform.packages.none')}))
+  expect(vi.mocked(dialogs.confirmAction).mock.calls[1][0]).toContain(t('platform.packages.switch',{before:item.name,after:t('platform.packages.none')}))
   expect(api).toHaveBeenCalledWith(path,{method:'PUT',body:expect.objectContaining({ packageId:null,grantedMenuIds:['11'] })})
 })
 it.each(['3', undefined])('omits unchanged package %s when only permissions change', async packageId => {
@@ -137,7 +150,7 @@ it.each(['3', undefined])('omits unchanged package %s when only permissions chan
   await flushPromises()
   await view.get('[data-menu-id="12"] input').setValue(true)
   await click(view,'common.save')
-  const message = vi.mocked(ElMessageBox.confirm).mock.calls[0][0]
+  const message = vi.mocked(dialogs.confirmAction).mock.calls[0][0]
   expect(message).toContain('People')
   expect(message).not.toMatch(/→|Package change|\/\s*\//)
   expect(view.emitted('saved')).toHaveLength(1)
@@ -153,7 +166,9 @@ it.each([null,'','  ',' Approved '])('separates grant history metadata only for 
   })
   const view = mount(FeatureGrants,{global,props:{id,name:'Customer'}})
   await flushPromises()
-  expect(view.findAll('.el-table__body td')[5].text()).toBe(reason?.trim() || '—')
+  await view.findAll('.grant-tabs .t-tabs__nav-item')[1].trigger('click')
+  await flushPromises()
+  expect(view.findAll('.t-table tbody td')[5].text()).toBe(reason?.trim() || '—')
   await clickAction(view,t('common.detail'))
   const lines = view.get('.modal .modal').findAll('p').map(p=>p.text())
   expect(lines[1]).toBe(reason?.trim() ? 'Starter · Approved' : 'Starter')
@@ -179,7 +194,7 @@ it('lists, grants and revokes role members, excluding self', async () => {
   view.getComponent(AdaptiveTable).vm.$emit('selection-change',[{id:'1',accountType:777}])
   await flushPromises()
   await view.findAll('button').find(b=>b.text().includes('(1)'))!.trigger('click')
-  expect(ElMessageBox.confirm).toHaveBeenCalledOnce()
+  expect(dialogs.confirmAction).toHaveBeenCalledOnce()
 })
 it('keeps membership read only for role viewers', async () => {
   identity(['role.view'],false)
@@ -207,10 +222,10 @@ it('searches documentation by HTTP method, path and permission', async () => {
   api.mockResolvedValue([{ group:'API',items:[{ method:'GET',path:'/sample',summary:'Example',permissions:['user.view'] }] }])
   const view = mount(InterfaceDocs,{global})
   await flushPromises()
-  const summary = view.findAllComponents({name:'ElTableColumn'}).find(c => c.props('prop') === 'summary')!
-  expect(Number(summary.props('minWidth'))).toBeGreaterThanOrEqual(320)
-  expect(summary.props('showOverflowTooltip')).toBeTruthy()
-  expect(view.get('.panel > .toolbar .el-tag').text()).toContain('1')
+  const summary = tableColumn(view, 'summary')
+  expect(Number(summary.minWidth)).toBeGreaterThanOrEqual(320)
+  expect(summary.ellipsis).toBeTruthy()
+  expect(view.get('.panel > .toolbar .t-tag').text()).toContain('1')
   expect(view.get('.panel > .toolbar input').attributes('aria-label')).toBe(t('apiDocumentation.search'))
   expect(view.text()).toContain('/sample')
   await view.get('.panel input').setValue('POST')
@@ -221,7 +236,6 @@ it('retrieves and updates retention policy, then explicitly runs archive', async
     openApiRetentionDays:45,taskRetentionDays:30,auditEnabled:true,runtimeEnabled:true,openApiEnabled:false,taskEnabled:true,runAt:'04:10' }
   api.mockImplementation(async path => path.endsWith('settings') ? policy : path.endsWith('limits') ?
     {minDays:2,maxDays:360,timeZone:'Asia/Shanghai',batchSize:100,maxRunSeconds:30,sources:['AUDIT','RUNTIME','OPEN_API','TASK']} : page())
-  vi.spyOn(ElMessageBox,'alert').mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.alert>>)
   const view = mount(EventLogPage,{global})
   await flushPromises()
   await click(view,'audit.archiveSettings')
@@ -234,6 +248,7 @@ it('retrieves and updates retention policy, then explicitly runs archive', async
   expect(api).toHaveBeenCalledWith('/audit/archive-settings',{method:'PUT',body:policy})
   await click(view,'monitor.archiveNow')
   expect(api).toHaveBeenCalledWith('/audit/archive-settings/run',{method:'POST'})
+  expect(view.get('.modal').text()).toContain(t('common.close'))
 })
 it('restricts downloads to the notice attachment endpoint, even without file permissions', async () => {
   identity([],false)
@@ -251,8 +266,8 @@ it.each(['languages','storage-configs','dict-items'] as const)('keeps the %s def
   const session = useSessionStore()
   const translations = vi.spyOn(session,'reloadTranslations').mockResolvedValue(undefined)
   const dictionaries = vi.spyOn(session,'reloadDictionaries').mockResolvedValue(undefined)
-  const success = vi.spyOn(ElMessage,'success')
-  const confirm = vi.mocked(ElMessageBox.confirm).mockRejectedValueOnce('cancel')
+  const success = vi.spyOn(MessagePlugin,'success')
+  const confirm = vi.mocked(dialogs.confirmAction).mockRejectedValueOnce('cancel')
   const original = activeLanguages.value
   const dictionary = { id:'41', isTenant:'Y', code:'orders' }
   const target = { id, version:7, isDefault:false, ...(language
@@ -347,19 +362,19 @@ it('blocks both export commands while disabled or awaiting the download', async 
   let finish!: (file: Blob) => void
   api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
   const view = mount(RecordExport,{global,props:{path:'/exports/users',name:'users',filters:{},disabled:true}})
-  const menu = view.getComponent(ElDropdown)
+  const menu = view.getComponent(TDropdown)
   const trigger = button(view,'common.export')
   expect(view.findAll('button')).toHaveLength(1)
   expect(trigger.attributes('disabled')).toBeDefined()
   expect(menu.props('disabled')).toBe(true)
-  menu.vm.$emit('command','csv')
+  menu.props('options')![1].onClick!('csv', { e: new MouseEvent('click') })
   expect(api).not.toHaveBeenCalled()
   await view.setProps({disabled:false})
   await chooseFormat(view,t('sheets.excel'))
-  expect(trigger.classes()).toContain('is-loading')
+  expect(trigger.classes()).toContain('t-is-loading')
   expect(trigger.attributes('disabled')).toBeDefined()
   expect(menu.props('disabled')).toBe(true)
-  menu.vm.$emit('command','csv')
+  menu.props('options')![1].onClick!('csv', { e: new MouseEvent('click') })
   expect(api).toHaveBeenCalledTimes(1)
   finish(new Blob())
   await flushPromises()
@@ -371,12 +386,12 @@ it('unlocks a listed user with confirmation and refreshes',async () => {
   api.mockImplementation(async path => path === '/users' ? page({ id,realName:'Locked',accountType:777,lockedUntil:'2099-01-02T00:00:00Z' }) : [])
   const view = mount(DirectoryPage,{global,props:{ resource:'users' }})
   await flushPromises()
-  const column = (prop: string) => view.findAllComponents({ name:'ElTableColumn' }).find(c => c.props('prop') === prop)!
-  expect(column('orgName').props('label')).toBe('Organization / Position')
-  expect(column('updatedAt').props('width')).toBe(154)
+  const column = (prop: string) => tableColumn(view, prop)
+  expect(view.get('.t-table thead').text()).toContain('Organization / Position')
+  expect(column('updatedAt').width).toBe(154)
   localeState.code = 'zh-CN'
   await flushPromises()
-  expect(column('orgName').props('label')).toBe('所属组织 / 岗位')
+  expect(view.get('.t-table thead').text()).toContain('所属组织 / 岗位')
   localeState.code = 'en-US'
   await flushPromises()
   await clickAction(view,t('accounts.unlock'))
@@ -398,6 +413,7 @@ it('sends only editable profile fields and updates the account name without over
   store.current = { ...store.current!, orgName:'Research' }
   await flushPromises()
   expect(view.get('.account-identity-line').text()).toBe('Example · Research · alex · Alex')
+  expect(view.findAll('.account-identity-line > .inline-block').map(part => part.text())).toEqual(['Example','· Research','· alex','· Alex'])
   const form = view.get('form')
   await form.get('input').setValue('Alexander')
   await form.trigger('submit')
@@ -427,9 +443,11 @@ it.each([undefined,'31'])('previews a square crop, uploads a file and releases t
   await input.trigger('change')
   await flushPromises()
   expect(drawImage).toHaveBeenCalledWith(expect.anything(),100,0,600,600,0,0,384,384)
-  await view.get('input[type=range]').setValue('2')
+  const crop = new DOMWrapper(document.body.querySelector<HTMLElement>('.t-dialog.page-dialog:has(input[type=range])')!)
+  expect(view.find('input[type=range]').exists()).toBe(false)
+  await crop.get('input[type=range]').setValue('2')
   expect(drawImage).toHaveBeenLastCalledWith(expect.anything(),250,150,300,300,0,0,384,384)
-  await view.get('.modal button.el-button--primary').trigger('click')
+  await crop.get('button.t-button--theme-primary').trigger('click')
   await flushPromises()
   expect(api.mock.calls[0][0]).toBe(userId?'/users/31/avatar':'/account/avatar')
   expect(api.mock.calls[0][1]?.body.get('file').name).toBe('avatar.png')
@@ -443,7 +461,10 @@ it('selects an existing attachment or uploads one without granting an audience a
   api.mockResolvedValueOnce({maxFileBytes:100}).mockResolvedValueOnce(page(item)).mockResolvedValueOnce(item)
   const view = mount(NoticeFiles,{global,props:{items:[],source:'BOTH'}})
   await click(view,'notice.chooseFile')
-  await view.get('.picker > .el-button.is-link').trigger('click')
+  const picker = view.get('.notice-file-picker')
+  expect(picker.get('.responsive-table').text()).toContain(item.originalName)
+  expect(picker.find('list-pagination-stub').exists()).toBe(true)
+  await picker.get('.operation-column .t-button').trigger('click')
   expect(view.emitted('change')).toEqual([[[item]]])
   const input = view.get('input[type=file]')
   Object.defineProperty(input.element,'files',{value:[new File(['content'],'notes.pdf')]})
@@ -466,6 +487,10 @@ it('exports the submitted filters, ignoring later unsubmitted text changes', asy
 })
 it.each([['zh-CN','公告预约发布扫描'],['en-US','Scheduled notice publication']])('shows the same task in the runtime list and detail in %s', async (code,name) => {
   localeState.code = code
+  useSessionStore().dicts.access_realm = [
+    {value:'PLATFORM',label:code === 'zh-CN' ? '平台' : 'Platform'},
+    {value:'TENANT',label:code === 'zh-CN' ? '企业' : 'Tenant'},
+  ]
   const log = {id,logType:'RUNTIME',action:'SCHEDULED',resource:'notice_publish',detail:'SUCCESS'}
   api.mockImplementation(async url => url === '/audit/runtime-logs' ? page(log) : log)
   const view = mount(EventLogPage,{global,props:{runtime:true}})
@@ -474,21 +499,43 @@ it.each([['zh-CN','公告预约发布扫描'],['en-US','Scheduled notice publica
   await clickAction(view,t('common.detail'))
   expect(view.get('.modal .log-resource').text()).toBe(name)
   expect(log.resource).toBe('notice_publish')
-  const realm = view.findAllComponents(ElSelect).find(s=>s.props('placeholder')===t('wave.realm'))!
-  expect(realm.findAllComponents({name:'ElOption'}).map(o=>o.props('label'))).toEqual(
+  const realm = view.findAllComponents(AdaptiveSelect).find(s=>s.props('placeholder')===t('wave.realm'))!
+  expect(selectOptions(realm).map(o => o.label)).toEqual(
     code === 'zh-CN' ? ['平台','企业'] : ['Platform','Tenant'])
+  useSessionStore().dicts = {access_realm:[{value:'TENANT',label:'Custom realm'}]}
+  await flushPromises()
+  expect(selectOptions(realm).map(o => o.label)).toEqual(['Custom realm'])
   view.unmount()
 })
 it('queries runtime logs with time and level filters without exposing audit export', async () => {
   api.mockResolvedValue(page())
   const view = mount(EventLogPage,{global,props:{runtime:true}})
   await flushPromises()
-  view.getComponent(ElSelect).vm.$emit('update:modelValue','ERROR')
+  const level = view.findAllComponents(SysDict).find(field=>field.props('code')==='log_level')!
+  level.getComponent(AdaptiveSelect).vm.$emit('update:modelValue','ERROR')
   await view.get('form').trigger('submit')
   expect(api).toHaveBeenLastCalledWith('/audit/runtime-logs',{signal:expect.any(AbortSignal),query:expect.objectContaining({level:'ERROR'})})
   expect(view.text()).not.toContain(t('common.export'))
 })
 
+it.each([undefined,'','   '])('keeps the tenant ID out of the grant dialog title with missing name %s',async name=>{
+  identity(['platform.tenants.view'])
+  api.mockImplementation(async url => {
+    if (url === '/tenants') return page({id,name,status:1})
+    if (url.endsWith('grantable-menus')) return tree
+    if (url.endsWith('feature-grants')) return {version:1,grantedMenuIds:[]}
+    return page()
+  })
+  const view=mount(DirectoryPage,{global,props:{resource:'tenants'}})
+  await flushPromises()
+  await clickAction(view,t('platform.featureGrants.title'))
+  const grants=view.getComponent(FeatureGrants)
+  expect(grants.props()).toMatchObject({id,name:'—'})
+  expect(grants.get('.modal').attributes('title')).toBe(t('platform.featureGrants.title')+' · —')
+  expect(grants.text()).not.toContain(id)
+  expect(api.mock.calls.some(([path])=>path==='/tenants/'+id+'/feature-grants')).toBe(true)
+  view.unmount()
+})
 it.each([true,false])('opens tenant grants in place and respects write permission (%s)',async manage=>{
   identity(['platform.tenants.view',...(manage ? ['platform.tenants.manage'] : [])])
   api.mockImplementation(async url => {
@@ -503,11 +550,11 @@ it.each([true,false])('opens tenant grants in place and respects write permissio
   await clickAction(view,t('platform.featureGrants.title'))
   const grants=view.findComponent(FeatureGrants)
   expect(grants.props()).toMatchObject({id,name:'Customer'})
-  expect(grants.findComponent(ElSelect).exists()).toBe(manage)
+  expect(grants.findComponent(AdaptiveSelect).exists()).toBe(manage)
   expect(grants.get<HTMLInputElement>('[data-menu-id="11"] input').element.disabled).toBe(!manage)
   if (manage) {
     await grants.get('[data-menu-id="11"] input').setValue(false)
-    vi.mocked(ElMessageBox.confirm).mockRejectedValueOnce('cancel')
+    vi.mocked(dialogs.confirmAction).mockRejectedValueOnce('cancel')
     await click(grants,'common.close')
     expect(view.findComponent(FeatureGrants).exists()).toBe(true)
   }
@@ -527,11 +574,11 @@ it('blocks a stale server preview before confirmation or saving', async () => {
   })
   const view = mount(FeatureGrants,{global,props:{id,name:'Customer'}})
   await flushPromises()
-  view.getComponent(ElSelect).vm.$emit('change','4')
+  view.getComponent(AdaptiveSelect).vm.$emit('change','4')
   await flushPromises()
   await click(view,'common.save')
   expect(view.text()).toContain(t('wave.stale'))
-  expect(ElMessageBox.confirm).not.toHaveBeenCalled()
+  expect(dialogs.confirmAction).not.toHaveBeenCalled()
   expect(api.mock.calls.some(([,o])=>o?.method==='PUT')).toBe(false)
 })
 
@@ -540,7 +587,7 @@ it('confirms before resetting a tenant administrator and displays the returned a
     page({id,code:'tenant',name:'Customer',version:4,status:1}))
   const view=mount(DirectoryPage,{global,props:{resource:'tenants'}})
   await flushPromises()
-  vi.mocked(ElMessageBox.confirm).mockRejectedValueOnce('cancel')
+  vi.mocked(dialogs.confirmAction).mockRejectedValueOnce('cancel')
   await clickAction(view,t('wave.resetAdmin'))
   expect(api.mock.calls.some(([,o])=>o?.method==='POST')).toBe(false)
   await clickAction(view,t('wave.resetAdmin'))
@@ -574,7 +621,7 @@ it('uses the employee transfer endpoint for eligible user IDs only',async()=>{
   view.getComponent(AdaptiveTable).vm.$emit('selection-change',[row,{id:'1',accountType:777},{id:'2',accountType:888}])
   await flushPromises()
   await click(view,'wave.transfer')
-  view.findAllComponents(ElSelect).at(-1)!.vm.$emit('update:modelValue','15')
+  view.findAllComponents(AdaptiveSelect).at(-1)!.vm.$emit('update:modelValue','15')
   await flushPromises()
   await click(view,'form.confirm')
   expect(api).toHaveBeenCalledWith('/users/transfer',{method:'POST',body:{targetOrgId:'15',userIds:[id]}})
@@ -613,7 +660,7 @@ it.each(['new','4','1'])('enforces group parent and child constraints in organiz
     expect(values()).toEqual(['101'])
     return
   }
-  const parent=view.findAllComponents(ElSelect)[0]
+  const parent=view.findAllComponents(AdaptiveSelect)[0]
   expect(values()).toEqual(codes)
   parent.vm.$emit('update:modelValue','2')
   await flushPromises()
@@ -635,7 +682,7 @@ it('limits department merge destinations and submits the original version',async
   await flushPromises()
   await click(view,'facet.expand')
   await clickAction(view,t('wave.merge'),1)
-  const target = view.findAllComponents(ElSelect).at(-1)!
+  const target = view.findAllComponents(AdaptiveSelect).at(-1)!
   target.vm.$emit('update:modelValue','102')
   await flushPromises()
   await click(view,'form.confirm')
@@ -682,7 +729,7 @@ it('previews the uploaded background and persists the new path or null on save',
   session.branding={...session.tenant!,matched:true,allowTenantSelect:false,tenants:[]}
   const path='/api/v1/site-settings/login-background/2-3'
   api.mockImplementation(async (url,opts)=>url.endsWith('/login-background')?{loginBackground:path}:opts?.method?{...opts.body,version:2}:{version:1})
-  const view=mount(SiteSettings,{global:{stubs:{ElWatermark:true}}})
+  const view=mount(SiteSettings,{global:{stubs:{TWatermark:true}}})
   await flushPromises()
   const input=view.get('#loginBackground')
   Object.defineProperty(input.element,'files',{value:[new File([new Uint8Array(5*1024**2)],'art.webp',{type:'image/webp'})]})
@@ -700,36 +747,36 @@ it('previews the uploaded background and persists the new path or null on save',
   expect(api).toHaveBeenLastCalledWith('/site-settings',{method:'PUT',body:{loginBackground:null,version:2}})
   expect(session.branding.loginBackground).toBeNull()
 })
-it('previews the draft watermark in Element Plus and updates the tenant only after saving',async()=>{
+it('previews the draft watermark in TDesign and updates the tenant only after saving',async()=>{
   identity(['settings.manage'],false)
   const session = useSessionStore()
   session.current = {...session.current!,realName:'Alex',account:'alex01',watermarkConfig:{enabled:true,gapX:120,gapY:90,opacity:10,fontSize:14}}
   const original = {...appearance}
   api.mockImplementation(async (_,opts)=>opts?.method ? {...opts.body,version:2} : {version:1})
-  const view = mount(SiteSettings,{global:{stubs:{ElWatermark:true}}})
+  const view = mount(SiteSettings,{global:{stubs:{TWatermark:true}}})
   await flushPromises()
   const input = view.findAll('label input')[2]
-  const preview = () => view.findComponent({name:'ElWatermark'})
+  const preview = () => view.findComponent({name:'TWatermark'})
   try {
-    expect(preview().props('content')).toEqual(['alex01-Alex'])
+    expect(preview().props('watermarkContent').map((item:{text:string})=>item.text)).toEqual(['alex01-Alex'])
     await input.setValue('  Company internal  ')
-    expect(preview().props('content')).toEqual(['Company internal','alex01-Alex'])
+    expect(preview().props('watermarkContent').map((item:{text:string})=>item.text)).toEqual(['Company internal','alex01-Alex'])
     expect(session.tenant?.watermark).toBeUndefined()
-    const font = preview().props('font')
+    const font = preview().props('watermarkContent')[0]
     changeAppearance({...original,mode:original.mode==='dark'?'light':'dark'})
     await flushPromises()
-    expect(preview().props('font').color).not.toBe(font.color)
+    expect(preview().props('watermarkContent')[0].fontColor).not.toBe(font.fontColor)
     await click(view,'common.save')
     expect(session.tenant?.watermark?.trim()).toBe('Company internal')
     await input.setValue('')
-    expect(preview().props('content')).toEqual(['alex01-Alex'])
+    expect(preview().props('watermarkContent').map((item:{text:string})=>item.text)).toEqual(['alex01-Alex'])
     expect(session.tenant?.watermark?.trim()).toBe('Company internal')
     await click(view,'common.save')
     expect(session.tenant?.watermark).toBe('')
-    expect(preview().props('content')).toEqual(['alex01-Alex'])
+    expect(preview().props('watermarkContent').map((item:{text:string})=>item.text)).toEqual(['alex01-Alex'])
     session.current = {...session.current!,realName:'alex01'}
     await flushPromises()
-    expect(preview().props('content')).toEqual(['alex01-alex01'])
+    expect(preview().props('watermarkContent').map((item:{text:string})=>item.text)).toEqual(['alex01-alex01'])
   } finally { changeAppearance(original) }
 })
 it('selects a leader by employee id and submits the org version',async()=>{
@@ -738,7 +785,7 @@ it('selects a leader by employee id and submits the org version',async()=>{
   api.mockImplementation(async url=>url==='/orgs/tree'?orgTree:url==='/users/options'?[{id,name:'Alex',account:'a'}]:row)
   const view=mount(RecordEditor,{global,props:{resource:'orgs',target:row}})
   await flushPromises()
-  const leader=view.findAllComponents(ElSelect).find(c=>c.attributes('aria-label')===t('wave.leader') || c.props('ariaLabel')===t('wave.leader'))!
+  const leader=view.findAllComponents(AdaptiveSelect).find(c=>c.attributes('aria-label')===t('wave.leader') || c.props('ariaLabel')===t('wave.leader'))!
   leader.vm.$emit('update:modelValue',id)
   await view.get('form').trigger('submit')
   await flushPromises()
@@ -750,7 +797,7 @@ it('excludes the primary organization and submits explicit clearing after avatar
   api.mockImplementation(async url=>url==='/orgs/tree'?orgTree:url.endsWith('/options')||url==='/languages/active'?[]:{...row})
   const view=mount(RecordEditor,{global,props:{resource:'users',target:row}})
   await flushPromises()
-  const select=(key:string)=>view.findAllComponents(ElSelect).find(c=>c.props('ariaLabel')===t(key)||c.attributes('aria-label')===t(key))!
+  const select=(key:string)=>view.findAllComponents(AdaptiveSelect).find(c=>c.props('ariaLabel')===t(key)||c.attributes('aria-label')===t(key))!
   select('accounts.department').vm.$emit('update:modelValue','2')
   await flushPromises()
   expect(select('space.extraOrgIds').props('modelValue')).toEqual([])
@@ -777,18 +824,29 @@ it('treats grants as a set but tracks package and notes separately', async () =>
   expect(saveDisabled()).toBe(false)
   await first.setValue(true)
   expect(saveDisabled()).toBe(true)
-  const pack = view.getComponent(ElSelect)
+  const pack = view.getComponent(AdaptiveSelect)
   pack.vm.$emit('change','4')
   await flushPromises()
   expect(saveDisabled()).toBe(false)
   pack.vm.$emit('change',undefined)
   await flushPromises()
   expect(saveDisabled()).toBe(true)
-  const note = view.get('.grants label .el-input__inner')
+  const note = view.get('.grants label .t-input__inner')
   await note.setValue('Changed')
   expect(saveDisabled()).toBe(false)
   await note.setValue('')
   await click(view,'common.close')
   expect(view.emitted('close')).toHaveLength(1)
-  expect(ElMessageBox.confirm).not.toHaveBeenCalled()
+  expect(dialogs.confirmAction).not.toHaveBeenCalled()
+})
+
+it('reports brand image availability without showing stored paths to viewers', async () => {
+  identity(['settings.view'])
+  api.mockResolvedValue({title:'Example', logo:'/private/company-logo.png', loginBackground:'', version:8})
+  const view = mount(SiteSettings,{global})
+  await flushPromises()
+  expect(view.get('.brand-fields.form-grid').text()).toContain(t('parameters.configured'))
+  expect(view.get('.brand-fields').text()).toContain(t('parameters.unconfigured'))
+  expect(view.text()).not.toContain('/private/company-logo.png')
+  expect(view.find('.brand-fields input[type=file]').exists()).toBe(false)
 })

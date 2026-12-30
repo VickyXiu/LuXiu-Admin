@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import { Alert as TAlert, Button as TButton, Option as TOption, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
 import RowStatusSwitch from '../../components/RowStatusSwitch.vue'
 import TableActionIcon from '../../components/TableActionIcon.vue'
 import { computed, inject, ref, shallowRef } from 'vue'
 import { routeLocationKey } from 'vue-router'
-import { ElAlert, ElButton, ElMessage, ElOption, ElTag } from 'element-plus'
-import { Check, Close, CopyDocument, Plus, Setting, Tickets } from '@element-plus/icons-vue'
+import { CheckIcon as Check, CloseIcon as Close, FileCopyIcon as CopyDocument, AddIcon as Plus, SettingIcon as Setting, TicketIcon as Tickets } from 'tdesign-icons-vue-next'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
 import DynamicFormDialog, { type FormField } from '../../components/DynamicFormDialog.vue'
 import { PageDialog } from '../../components/PageOverlays'
@@ -35,7 +35,7 @@ const form = ref<Row>({})
 const original = shallowRef<OpenGrant[]>([])
 const failure = shallowRef<Error>()
 const keyPanel = shallowRef<{app:OpenApiApp; rotate:boolean}>()
-const issued = shallowRef<{ appKey:string; appSecret:string; keyId?:string }>()
+const issued = shallowRef<{ appKey:string; appSecret:string }>()
 usePageGuard(() => false, () => !!issued.value, () => !!issued.value)
 const statusOptions = computed(() => session.dicts.common_status?.map(o => ({ label:o.label, value:Number(o.value) })))
 const fields = computed<FormField[]>(() => [
@@ -71,8 +71,8 @@ function save() {
     try {
       const item = await request<OpenApiApp>(apps + (id ? '/' + id : ''), { method:id ? 'PUT' : 'POST', body })
       editing.value = false
-      if (!id && item.appKey && item.appSecret) issued.value = { appKey:item.appKey, appSecret:item.appSecret, keyId:item.defaultKeyId ?? undefined }
-      else ElMessage.success(t('common.saved'))
+      if (!id && item.appKey && item.appSecret) issued.value = { appKey:item.appKey, appSecret:item.appSecret }
+      else MessagePlugin.success(t('common.saved'))
       await list.value?.load(id ? undefined : 1)
     } catch (e) { failure.value = e as Error }
   }, widensScope(original.value,body) ? t('wave.grantWarning') : undefined)
@@ -93,38 +93,38 @@ function remove(row:Row) {
     await list.value?.load()
   },t('common.confirmDelete',{ name:row.name }))
 }
-function showSecret(appSecret:string,keyId?:string) {
-  issued.value = { appKey:keyPanel.value!.app.appKey!, appSecret, keyId }
+function showSecret(appSecret:string) {
+  issued.value = { appKey:keyPanel.value!.app.appKey!, appSecret }
 }
 async function copy() {
   if (!issued.value) return
   try {
     await navigator.clipboard.writeText(issued.value.appSecret)
-    ElMessage.success(t('common.copied'))
-  } catch { ElMessage.warning(t('openapi.copyManually')) }
+    MessagePlugin.success(t('common.copied'))
+  } catch { MessagePlugin.warning(t('openapi.copyManually')) }
 }
 </script>
 <template>
   <PagedRecords ref="list" title="openapi.apps.title" :path="apps" :labels="labels" :actions-width="manage ? 120 : 90" :widths="{ appKey:152, allowedScopes:166 }">
     <template #header>
-      <el-button :icon="Setting" v-if="session.allowed('settings.manage')" @click="$router.push('/open-api/settings')">{{ t('openapi.settings.title') }}</el-button>
-      <el-button :icon="Tickets" :disabled="busy" @click="catalog = true">{{ t('integrations.catalog') }}</el-button>
-      <el-button v-if="manage" type="primary" :disabled="busy" :icon="Plus" @click="open()">{{ t('openapi.newApp') }}</el-button>
+      <t-button theme="default" variant="outline" v-if="session.allowed('settings.manage')" @click="$router.push('/open-api/settings')"><template #icon><Setting /></template>{{ t('openapi.settings.title') }}</t-button>
+      <t-button theme="default" variant="outline" :disabled="busy" @click="catalog = true"><template #icon><Tickets /></template>{{ t('integrations.catalog') }}</t-button>
+      <t-button theme="primary" v-if="manage" :disabled="busy" @click="open()"><template #icon><Plus /></template>{{ t('openapi.newApp') }}</t-button>
     </template>
     <template #filters="{filters}">
       <AdaptiveSelect v-model="filters.status" clearable :placeholder="t('openapi.appState')" :aria-label="t('openapi.appState')">
-        <el-option v-for="item in statusOptions" :key="item.value" v-bind="item" />
+        <t-option v-for="item in statusOptions" :key="item.value" v-bind="item" />
       </AdaptiveSelect>
     </template>
     <template #status="{row,loading}">
       <RowStatusSwitch :value="row.status" :name="row.name" :writable="manage" :disabled="busy || loading || !row.id"
         :toggle="next => toggle(row,next)" />
     </template>
-    <template #allowedScopes="{ row }">{{ row.allowedScopes?.join(', ') || '—' }}</template>
+    <template #allowedScopes="{ row }">{{ t('openapi.itemCount', {count: row.allowedScopes?.length ?? 0}) }}</template>
     <template #expireTime="{row}">
-      {{ dateTime(row.expireTime) }} <el-tag v-if="expired(row)" type="danger">{{ t('status.EXPIRED') }}</el-tag>
+      {{ dateTime(row.expireTime) }} <t-tag v-if="expired(row)" theme="danger">{{ t('status.EXPIRED') }}</t-tag>
     </template>
-    <template #hasSecret="{ row }"><el-tag :type="row.requiresRotation ? 'warning' : 'primary'">{{ t(row.requiresRotation ? 'wave.rotationNeeded' : row.hasSecret ? 'parameters.configured' : 'parameters.unconfigured') }}</el-tag></template>
+    <template #hasSecret="{ row }"><t-tag :theme="row.requiresRotation ? 'warning' : 'primary'">{{ t(row.requiresRotation ? 'wave.rotationNeeded' : row.hasSecret ? 'parameters.configured' : 'parameters.unconfigured') }}</t-tag></template>
     <template #actions="{ row }">
       <TableActionIcon action="detail" :label="t('common.detail')" :disabled="busy" @click="open(row.id,true)" />
       <TableActionIcon action="keys" :label="t('wave.keys')" :disabled="busy" @click="keyPanel = {app:row,rotate:false}" />
@@ -139,24 +139,24 @@ async function copy() {
     :columns="2" width="min(860px,96vw)" :fields="fields" :readonly="readonly" :pending="busy" :error="failure"
     :confirm-label="t('common.save')" @submit="save" @close="editing = false">
     <template #before-fields>
-      <div v-if="form.id" class="full-line identity">
-        <strong>{{ form.appKey }}</strong> · {{ t('openapi.appId') }} {{ form.id }} · {{ t('common.version') }} {{ form.version }}
-        <p>{{ t('wave.primaryKeyId') }} · {{ form.defaultKeyId || '—' }} · {{ form.appSecretMasked || '—' }}
-          <el-tag v-if="form.requiresRotation" type="warning">{{ t('wave.rotationNeeded') }}</el-tag>
+      <div v-if="form.id" class="full-line identity grid gap-2">
+        <p><strong>{{ form.appKey }}</strong> · {{ t('common.version') }} {{ form.version }}</p>
+        <p>{{ t('wave.primaryKey') }} · {{ form.appSecretMasked || '—' }}
+          <t-tag v-if="form.requiresRotation" theme="warning">{{ t('wave.rotationNeeded') }}</t-tag>
         </p>
         <p>{{ t('common.createdAt') }} · {{ dateTime(form.createdAt) }} {{ form.createdByName }} · {{ t('audit.updatedAt') }} · {{ dateTime(form.updatedAt) }} {{ form.updatedByName }}</p>
       </div>
     </template>
     <template #after-fields>
-      <div class="full-line">
+      <div class="full-line grid min-w-0 grid-cols-1 gap-3">
         <b>{{ t('openapi.grant') }} · {{ form.allowedScopes.length }} / {{ endpoints.length }}</b>
         <template v-if="!readonly">
           <p class="muted">{{ t('wave.unavailableEndpoint') }}</p>
           <AdaptiveSelect v-model="form.allowedScopes" multiple filterable collapse-tags collapse-tags-tooltip :disabled="busy"
-            :aria-label="t('integrations.scopes')" :placeholder="t('openapi.searchCode')">
-            <el-option v-for="item in endpoints" :key="item.code" :value="item.code"
+            :aria-label="t('integrations.scopes')" :placeholder="t('openapi.searchEndpoint')">
+            <t-option v-for="item in endpoints" :key="item.code" :value="item.code"
               :disabled="(!item.policy?.enabled || item.policy.maintenance) && !form.allowedScopes.includes(item.code)"
-              :label="[item.code,item.description,item.method,item.path,policyLabel(item.policy)].join(' · ')" />
+              :label="[item.description,item.method,item.path,policyLabel(item.policy)].filter(Boolean).join(' · ')" />
           </AdaptiveSelect>
         </template>
       </div>
@@ -165,18 +165,19 @@ async function copy() {
   </DynamicFormDialog>
   <PageDialog v-if="catalog" :model-value="true" width="min(1100px,96vw)" :title="t('integrations.catalog')" @close="catalog = false">
     <OpenPolicies catalog />
-    <template #footer><el-button :icon="Close" @click="catalog = false">{{ t('common.close') }}</el-button></template>
+    <template #footer><t-button theme="default" variant="outline" @click="catalog = false"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
   </PageDialog>
   <AppKeys v-if="keyPanel" :app="keyPanel.app" :rotate="keyPanel.rotate" @close="keyPanel = undefined" @issued="showSecret" @changed="list?.load()" />
   <PageDialog v-if="issued" :model-value="true" width="min(540px,94vw)" :title="t('integrations.secret')" :show-close="false"
     :close-on-click-modal="false" :close-on-press-escape="false">
-    <el-alert type="warning" :closable="false" :title="t('integrations.once')" />
-    <p>{{ t('integrations.key') }} · {{ issued.appKey }}</p>
-    <p v-if="issued.keyId">{{ t('wave.keyId') }} · {{ issued.keyId }}</p>
-    <code>{{ issued.appSecret }}</code>
+    <div class="grid min-w-0 grid-cols-1 gap-3 wrap-anywhere">
+      <t-alert theme="warning" :message="t('integrations.once')" />
+      <p>{{ t('integrations.key') }} · {{ issued.appKey }}</p>
+      <code>{{ issued.appSecret }}</code>
+    </div>
     <template #footer>
-      <el-button :icon="CopyDocument" @click="copy">{{ t('common.copy') }}</el-button>
-      <el-button :icon="Check" type="primary" @click="issued = undefined">{{ t('common.done') }}</el-button>
+      <t-button theme="default" variant="outline" @click="copy"><template #icon><CopyDocument /></template>{{ t('common.copy') }}</t-button>
+      <t-button theme="primary" @click="issued = undefined"><template #icon><Check /></template>{{ t('common.done') }}</t-button>
     </template>
   </PageDialog>
 </template>

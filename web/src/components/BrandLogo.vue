@@ -24,11 +24,11 @@ watch(() => props.logoUrl, () => { failed.value = false })
   min-inline-size: 0;
   max-inline-size: 100%;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   color: var(--ink);
   font-size: 23px;
-  font-weight: 780;
-  letter-spacing: -.06em;
+  font-weight: 700;
+  letter-spacing: normal;
   line-height: 1.24;
 }
 .brand-name {

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { Tickets, View } from '@element-plus/icons-vue'
+import { Alert as TAlert, Button as TButton } from 'tdesign-vue-next'
+import { TicketIcon as Tickets, BrowseIcon as View } from 'tdesign-icons-vue-next'
 import { computed, ref } from 'vue'
-import { ElButton, ElAlert } from 'element-plus'
 import { useSnapshot, onPageVisit } from '../../collaboration/activity'
 import { useSessionStore } from '../../identity/stores/sessionStore'
 import { t } from '../../localization/messages'
 import type { GeneratorStatus } from '../../../types/v1.generated'
+import PageHeader from '../../../components/PageHeader.vue'
 import ListQueryError from '../../../components/ListQueryError.vue'
 import GeneratorCatalog from '../components/GeneratorCatalog.vue'
 import QuickPreview from '../components/QuickPreview.vue'
@@ -17,15 +18,22 @@ const quick = ref(false)
 onPageVisit(() => load())
 </script>
 <template>
+  <PageHeader v-if="!data?.enabled || error" :title="t('devtools.codegen.title')" />
   <ListQueryError :error="error" retryable @retry="load()" />
   <template v-if="data?.enabled && !error">
-    <div v-if="manage" class="toolbar">
-      <el-button :icon="Tickets" :type="quick ? 'default' : 'primary'" @click="quick = false">{{ t('wave.catalog') }}</el-button>
-      <el-button :icon="View" :type="quick ? 'primary' : 'default'" @click="quick = true">{{ t('wave.quick') }}</el-button>
-    </div>
-    <GeneratorCatalog v-if="manage && !quick" />
-    <QuickPreview v-else />
+    <component :is="manage && !quick ? GeneratorCatalog : QuickPreview">
+      <template v-if="manage" #tabs>
+        <nav class="page-section-tabs section-switcher" role="tablist" :aria-label="t('devtools.codegen.title')">
+          <t-button role="tab" variant="text" :theme="quick ? 'default' : 'primary'" :aria-selected="!quick" @click="quick = false">
+            <template #icon><Tickets /></template>{{ t('wave.catalog') }}
+          </t-button>
+          <t-button role="tab" variant="text" :theme="quick ? 'primary' : 'default'" :aria-selected="quick" @click="quick = true">
+            <template #icon><View /></template>{{ t('wave.quick') }}
+          </t-button>
+        </nav>
+      </template>
+    </component>
   </template>
   <p v-else-if="loading">{{ t('common.loading') }}</p>
-  <el-alert v-else-if="!error" :closable="false" type="warning" :title="t('devtools.codegen.disabled')" :description="t('devtools.codegen.disabledHint')" />
+  <t-alert v-else-if="!error" theme="warning" :title="t('devtools.codegen.disabled')" :message="t('devtools.codegen.disabledHint')" />
 </template>

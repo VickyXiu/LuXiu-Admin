@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElRadio } from 'element-plus'
+import { Radio as TRadio } from 'tdesign-vue-next'
 import { computed } from 'vue'
 import { t } from '../modules/localization/messages'
 
@@ -14,22 +14,8 @@ function select() {
 </script>
 
 <template>
-  <el-radio class="row-default-radio" :model-value="selected" :value="true" :disabled="disabled"
-    :title="label" @click.stop @update:model-value="select">
+  <t-radio class="row-default-radio m-0 w-8 max-w-full justify-center align-middle" :checked="selected" :disabled="disabled"
+    :title="label" @click.capture.prevent.stop="select">
     <span class="visually-hidden">{{ label }}</span>
-  </el-radio>
+  </t-radio>
 </template>
-
-<style scoped>
-.el-radio.row-default-radio {
-  margin: 0;
-  width: 32px;
-  max-width: 100%;
-  justify-content: center;
-  vertical-align: middle;
-}
-.row-default-radio :deep(.el-radio__label) { padding: 0; }
-@media (max-width: 860px) {
-  .el-radio.row-default-radio { width: 36px; min-height: 36px; }
-}
-</style>

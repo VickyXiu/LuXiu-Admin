@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { FormItem as TFormItem, Option as TOption } from 'tdesign-vue-next'
 import { computed } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { ElFormItem, ElOption } from 'element-plus'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
 import ListQueryError from '../../components/ListQueryError.vue'
 import { displayError, request } from '../../utils/apiClient'
@@ -10,7 +10,7 @@ import type { OaDefinitionDetail, OaSubProcess, OaVersionDetail } from '../../ty
 import { parseFields, type BuilderField } from '../devtools/formSchema'
 import { useSessionStore } from '../identity/stores/sessionStore'
 import { t } from '../localization/messages'
-import { validId } from './formModel'
+import { fieldFeedback, validId } from './formModel'
 import OaPicker from './OaPicker.vue'
 import ProtocolChoice from './ProtocolChoice.vue'
 
@@ -18,7 +18,8 @@ const props = defineProps<{link:OaSubProcess; fields:BuilderField[]; readonly:bo
 const session = useSessionStore()
 const {data, error, isFetching, refetch} = useQuery({
   queryKey:computed(()=>['oa-child-fields', queryScope.value, props.link.definitionId] as const),
-  enabled:computed(()=>!props.readonly && validId(props.link.definitionId) && session.allowed('oa.definition.view')),
+  enabled:computed(()=>validId(props.link.definitionId) && session.allowed('oa.definition.view') &&
+    (!props.readonly || !!Object.keys(props.link.fieldMap ?? {}).length)),
   gcTime:0,
   queryFn:async ({signal,queryKey})=>{
     const base='/oa/definitions/'+queryKey[2]
@@ -41,26 +42,26 @@ function map(key:string, source?:string) {
 }
 </script>
 <template>
-  <el-form-item required :label="t('oa.node.SUB_PROCESS')">
+  <t-form-item required-mark :label="t('oa.node.SUB_PROCESS')">
     <OaPicker :readonly="readonly" kind="PROCESS" enabled-only :label="t('oa.node.SUB_PROCESS')" :model-value="link.definitionId"
       :exclude="definitionId ? [definitionId] : []" @update:model-value="choose" />
-  </el-form-item>
-  <el-form-item required :label="t('oa.subMode')">
-    <ProtocolChoice v-model="link.mode" group="sub" :codes="['SYNC','ASYNC']" :label="t('oa.subMode')" />
-  </el-form-item>
+  </t-form-item>
+  <t-form-item required-mark :label="t('oa.subMode')">
+    <ProtocolChoice v-model="link.mode" code="oa_sub_mode" :label="t('oa.subMode')" />
+  </t-form-item>
   <ListQueryError v-if="error" :error="displayError(error)" retryable @retry="refetch()" />
   <p v-if="isFetching">{{ t('common.loading') }}</p>
-  <p v-if="data?.length" class="hint">{{ t('oa.mapHint') }}</p>
-  <el-form-item v-for="field in data" :key="field.key" :label="field.label" :required="field.required"
-    :error="field.required && !link.fieldMap?.[field.key] ? t('form.requiredLabel') : ''">
+  <p v-if="!readonly && data?.length" class="hint">{{ t('oa.mapHint') }}</p>
+  <t-form-item v-for="field in readonly ? [] : data" :key="field.key" :label="field.label" :required-mark="field.required"
+    v-bind="fieldFeedback(field.required && !link.fieldMap?.[field.key] ? t('form.requiredLabel') : '')">
     <AdaptiveSelect filterable clearable :aria-label="field.label" :model-value="link.fieldMap?.[field.key]" @update:model-value="map(field.key,$event)">
-      <el-option v-for="item in fields.filter(f=>f.kind===field.kind)" :key="item.key" :label="item.label+' · '+item.key" :value="item.key" />
+      <t-option v-for="item in fields.filter(f=>f.kind===field.kind)" :key="item.key" :label="item.label || '—'" :value="item.key" />
     </AdaptiveSelect>
-  </el-form-item>
+  </t-form-item>
   <template v-if="readonly">
-    <p v-for="(parent, child) in link.fieldMap" :key="child" class="hint">{{ child }} ← {{ parent }}</p>
+    <p v-for="(parent, child) in link.fieldMap" :key="child" class="hint">{{ data?.find(field=>field.key===child)?.label || '—' }} ← {{ fields.find(field=>field.key===parent)?.label || '—' }}</p>
   </template>
 </template>
 <style scoped>
-.hint { font-size:13px; line-height:1.6; overflow-wrap:anywhere; color:var(--el-text-color-secondary) }
+.hint { font-size:13px; line-height:1.6; overflow-wrap:anywhere; color:var(--td-text-color-secondary) }
 </style>

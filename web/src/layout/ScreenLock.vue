@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { Input as TInput, Button as TButton } from 'tdesign-vue-next'
 import { onMounted, onUnmounted, ref } from 'vue'
-import { ElButton, ElInput } from 'element-plus'
-import { SwitchButton, Unlock } from '@element-plus/icons-vue'
+import { LogoutIcon as SwitchButton, LockOffIcon as Unlock } from 'tdesign-icons-vue-next'
 import { useDateFormat, useNow, useIntervalFn } from '@vueuse/core'
 import { useRouter } from 'vue-router'
 import BrandLogo from '../components/BrandLogo.vue'
@@ -53,17 +53,17 @@ async function submit(signOut = false) {
 </script>
 <template>
   <dialog ref="modal" class="screen-lock" :aria-label="t('workspace.lock')" @cancel.prevent>
-    <form v-if="session.current" @submit.prevent="submit()">
+    <form class="rounded-xl bg-surface p-8 shadow-lg" v-if="session.current" @submit.prevent="submit()">
       <BrandLogo v-bind="session.brand" />
       <time>{{ clock }}</time>
       <AccountAvatar unified :url="session.current.avatar" :name="session.current.realName || session.current.account" />
       <strong>{{ session.current.realName }}</strong>
       <span>{{ session.current.account }}</span>
-      <el-input v-model="password" autofocus type="password" autocomplete="current-password" show-password
+      <t-input v-model="password" autofocus type="password" autocomplete="current-password"
         :aria-label="t('identity.login.password')" :placeholder="t('identity.login.password')" :disabled="busy" />
       <Transition name="form-feedback"><p v-if="error" role="alert">{{ error }}</p></Transition>
-      <el-button type="primary" native-type="submit" :icon="Unlock" :disabled="!password || busy" :loading="busy">{{ t('workspace.unlock') }}</el-button>
-      <el-button link :icon="SwitchButton" :disabled="busy" @click="submit(true)">{{ t('common.logout') }}</el-button>
+      <t-button theme="primary" type="submit" :disabled="!password || busy" :loading="busy"><template #icon><component :is="Unlock" /></template>{{ t('workspace.unlock') }}</t-button>
+      <t-button variant="text" :disabled="busy" @click="submit(true)"><template #icon><component :is="SwitchButton" /></template>{{ t('common.logout') }}</t-button>
     </form>
   </dialog>
 </template>
@@ -71,9 +71,9 @@ async function submit(signOut = false) {
 .screen-lock { position:fixed; inset:0; margin:0; width:100%; max-width:none; height:100dvh; max-height:none; border:0; padding:24px;
   background:radial-gradient(ellipse at top,var(--tint),var(--page) 72%); color:var(--ink) }
 .screen-lock[open] { display:grid; place-items:center }
-.screen-lock form { width:min(100%,320px); display:grid; grid-template-columns:minmax(0,1fr); justify-items:center; gap:12px; overflow-wrap:anywhere }
-.screen-lock time { font-size:clamp(56px,10vw,88px); font-weight:300; font-variant-numeric:tabular-nums }
-.screen-lock :deep(.employee-avatar) { width:64px; height:64px; font-size:22px }
-.screen-lock .el-button { width:100%; margin:0 }
+.screen-lock form { width:min(100%,384px); display:grid; grid-template-columns:minmax(0,1fr); justify-items:center; gap:12px; overflow-wrap:anywhere }
+.screen-lock time { font-size:clamp(56px,10vw,88px); font-weight:400; font-variant-numeric:tabular-nums }
+.screen-lock :deep(.avatar) { width:64px; height:64px; font-size:22px }
+.screen-lock .t-button { width:100%; margin:0 }
 .screen-lock p { margin:0; color:var(--lx-danger) }
 </style>

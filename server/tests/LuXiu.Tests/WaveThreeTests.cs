@@ -94,6 +94,7 @@ public partial class ApiTests
         await Login();
         var tenantId = Id(await CreateTenant(1, host.Password));
         Token(await Call("auth/login", new { tenantId, account = "owner", password = host.Password }));
+        await ConfigureInbox("SYSTEM_ALERT");
         var id = Id(await Call("users", new { status = 1, employeeStatus = "ACTIVE", employmentType = "FULL_TIME", sortNo = 0, posId = await CreatePosition(), account = "worker", realName = "Worker", initialPassword = host.Password }, 201));
         var role = Id(await Call("roles", new { dataScope = 4, sortNo = 0, status = 1, name = "Staff", code = "team", permissionCodes = new[] { "user.view" } }, 201));
         string path = $"roles/{role}/";

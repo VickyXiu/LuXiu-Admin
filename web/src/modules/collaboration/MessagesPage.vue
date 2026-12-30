@@ -1,42 +1,41 @@
 <script setup lang="ts">
+import { Button as TButton, Input as TInput, Switch as TSwitch, Tag as TTag } from 'tdesign-vue-next'
+import { vNativeField } from '../../components/nativeField'
 import NoticeDetail from './NoticeDetail.vue'
-import TableEmpty from '../../components/TableEmpty.vue'
+import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
 import TableActionIcon from '../../components/TableActionIcon.vue'
 import { inject, ref, watch } from 'vue'
 import { pageStateKey } from '../../hooks/workspaceState'
 import { useRoute, useRouter } from 'vue-router'
-import { ElButton, ElSwitch, ElInput, ElOption, ElTag } from 'element-plus'
-import { DocumentChecked, Refresh, Search } from '@element-plus/icons-vue'
-import AdaptiveSelect from '../../components/AdaptiveSelect'
+import { TaskCheckedIcon as DocumentChecked, RefreshIcon as Refresh, SearchIcon as Search } from 'tdesign-icons-vue-next'
 import SysDict from '../../components/SysDict.vue'
 import ListPagination from '../../components/ListPagination.vue'
 import ListQueryError from '../../components/ListQueryError.vue'
-import { useMainListRoom } from '../../hooks/useViewportRoom'
 import { usePaginatedQuery } from '../../hooks/usePaginatedQuery'
 import { request } from '../../utils/apiClient'
 import { dateTime } from '../../utils/displayFormatters'
 import { t } from '../localization/messages'
-import { categories, noticeId, businesses, extractNoticeId, resolveNotificationAction, unread, type Notification } from './model'
+import { noticeId, extractNoticeId, resolveNotificationAction, unread, type Notification } from './model'
 import { useSessionStore } from '../identity/stores/sessionStore'
 import { useActivity, onPageVisit } from './activity'
 import { useRequestError } from '../../hooks/useRequestError'
 
-const feed = ref<HTMLElement>()
-useMainListRoom(() => feed.value)
+const feed = ref<{ setScrollTop: (top:number) => void }>()
 const showRequestError = useRequestError()
 const session = useSessionStore()
-const businessLabel = (code:string) => t('business.' + code, {}, code)
-const deliveryLabel = (code:string) => session.dicts.notify_delivery_state?.find(item => item.value === code)?.label
-  ?? t('delivery.' + code, {}, code)
+function messageLabel(dictionary:string, key:string, value?:string | null) {
+  return session.dicts[dictionary]?.find(item => item.value === value)?.label?.trim() || t(key + value, {}, '—')
+}
 
 const router = useRouter()
 const notice = ref('')
 const activity = useActivity()
+const unreadCount = activity.inboxBadge
 const route = useRoute()
 const owner = inject(pageStateKey, null)
 function linkedCategory() {
   const value = route.query.category
-  return typeof value === 'string' && categories.includes(value) ? value : ''
+  return typeof value === 'string' && session.dicts.notify_category?.some(item => item.value === value && Number(item.status) !== 2) ? value : ''
 }
 function closeNotice() {
   notice.value = ''
@@ -50,12 +49,12 @@ const deliveryState = ref('')
 const businessType = ref('')
 const unreadOnly = ref(route.query.unreadOnly === 'true')
 const busy = ref('')
-const colors = { PENDING: 'warning', SENT: 'primary', READ: 'info', CLOSED: 'success', ATTENTION: 'danger' } as const
+const colors: Record<string, 'warning'|'primary'|'default'|'success'|'danger'> = { PENDING: 'warning', SENT: 'primary', READ: 'default', CLOSED: 'success', ATTENTION: 'danger' }
 const { rows, loading, error, retry, retryable, emptyText, load, total, page, size, changeSize } =
-  usePaginatedQuery<Notification>(null, () => '/notifications', () => ({
+  usePaginatedQuery<Notification>(() => '/notifications', () => ({
     keyword:keyword.value.trim(), category:category.value, deliveryState: deliveryState.value, businessType: businessType.value, unreadOnly: unreadOnly.value,
   }))
-watch(page, () => { if (feed.value) feed.value.scrollTop = 0 })
+watch(page, () => feed.value?.setScrollTop(0))
 onPageVisit(load, activity.inbox)
 watch([linkedCategory, () => route.query.unreadOnly], ([value, only]) => {
   category.value = value
@@ -64,7 +63,7 @@ watch([linkedCategory, () => route.query.unreadOnly], ([value, only]) => {
 })
 watch(() => route.query.detail, id => { notice.value = noticeId(id) ? id : '' }, { immediate:true })
 async function read(row?: Notification, open = false, group?:string) {
-  if (busy.value) return
+  if (busy.value || (!row && !group && !unreadCount.value)) return
   const target = open && row ? resolveNotificationAction(row) : undefined
   const origin = router.currentRoute.value
   busy.value = row?.id ?? 'all'
@@ -84,57 +83,56 @@ async function read(row?: Notification, open = false, group?:string) {
   <header class="page-heading">
     <h1>{{ t('messages.center.title') }}</h1>
     <div class="heading-actions">
-      <el-button :icon="Refresh" :loading="loading" @click="load()">{{ t('common.refresh') }}</el-button>
-      <el-button :icon="DocumentChecked" :disabled="!!busy || !category" @click="read(undefined,false,category)">{{ t('messages.readCategory') }}</el-button>
-      <el-button :icon="DocumentChecked" type="primary" :disabled="!!busy" :loading="busy === 'all'" @click="read()">{{ t('messages.readAll') }}</el-button>
+      <t-button theme="default" variant="outline" :loading="loading" @click="load()"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>
+      <t-button theme="default" variant="outline" :disabled="!!busy || !category" @click="read(undefined,false,category)"><template #icon><DocumentChecked /></template>{{ t('messages.readCategory') }}</t-button>
+      <t-button theme="primary" :disabled="!unreadCount || !!busy" :loading="busy === 'all'" @click="read()"><template #icon><DocumentChecked /></template>{{ t('messages.readAll') }}</t-button>
     </div>
   </header>
   <div class="toolbar">
-    <el-input v-model="keyword" clearable :placeholder="t('messages.search')" @keyup.enter="load(1)" @clear="load(1)" />
-    <el-button :icon="Search" @click="load(1)">{{ t('common.search') }}</el-button>
-    <AdaptiveSelect v-model="category" clearable :placeholder="t('messages.category.label')" :aria-label="t('messages.category.label')" @change="load(1)">
-      <el-option v-for="item in categories" :key="item" :value="item" :label="t('messages.category.'+item)" />
-    </AdaptiveSelect>
+    <t-input v-native-field v-model="keyword" clearable :placeholder="t('messages.search')" @keyup.enter="load(1)" @clear="load(1)" />
+    <t-button theme="default" variant="outline" @click="load(1)"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
+    <SysDict mode="select" code="notify_category" v-model="category" clearable :placeholder="t('messages.category.label')" :aria-label="t('messages.category.label')" @change="load(1)" />
     <SysDict v-model="deliveryState" code="notify_delivery_state" mode="select" clearable
       :placeholder="t('messages.delivery')" :aria-label="t('messages.delivery')" @change="load(1)" />
-    <AdaptiveSelect v-model="businessType" clearable :placeholder="t('wave.business')" :aria-label="t('wave.business')" @change="load(1)">
-      <el-option v-for="type in businesses" :key="type" :value="type" :label="businessLabel(type)" />
-    </AdaptiveSelect>
-    <el-switch v-model="unreadOnly" :active-text="t('messages.onlyUnread')" @change="load(1)" />
+    <SysDict mode="select" code="notify_business_type" v-model="businessType" clearable :placeholder="t('wave.business')" :aria-label="t('wave.business')" @change="load(1)" />
+    <label class="inline-flex items-center gap-2"><t-switch v-model="unreadOnly" role="switch" :aria-checked="unreadOnly" :aria-label="t('messages.onlyUnread')" @change="load(1)" />{{ t('messages.onlyUnread') }}</label>
   </div>
   <ListQueryError :error="error" :retryable="retryable" @retry="retry" />
-  <section ref="feed" class="panel feed" :aria-busy="loading">
-    <TableEmpty v-if="!rows.length" :text="emptyText" />
-    <article v-for="row in rows" :key="row.id">
-      <div class="message">
-        <header>
-          <span v-if="row.category">{{ t('messages.category.' + row.category,{},row.category) }}</span>
-          <el-tag :type="colors[row.deliveryState]">{{ deliveryLabel(row.deliveryState) }}</el-tag>
-          <span :class="{ closed: row.businessClosed }">{{ t(row.businessClosed ? 'messages.closed' : 'messages.openBusiness') }}</span>
-          <span>{{ businessLabel(row.businessType) }}</span>
-          <time>{{ dateTime(row.createdAt) }}</time>
-        </header>
-        <h2>{{ row.title }}</h2>
-        <p v-if="row.summary && row.summary !== row.title">{{ row.summary }}</p>
-      </div>
-      <div class="actions">
-        <TableActionIcon action="read" :label="t('messages.markRead')" v-if="unread(row)" :disabled="!!busy" @click="read(row)" />
-        <TableActionIcon action="detail" :label="t(extractNoticeId(row.targetPath) ? 'messages.latest' : 'messages.open')" v-if="resolveNotificationAction(row)" :disabled="!!busy" @click="read(row, true)" />
-      </div>
-    </article>
+  <section class="panel feed" :aria-busy="loading">
+    <AdaptiveTable ref="feed" :data="rows" :loading="loading" :empty-text="emptyText">
+      <RecordColumn :title="t('common.message')" min-width="232">
+        <template #default="{ row }">
+          <strong>{{ row.title }}</strong>
+          <small v-if="row.summary && row.summary !== row.title" class="block truncate text-muted">{{ row.summary }}</small>
+        </template>
+      </RecordColumn>
+      <RecordColumn :title="t('messages.category.label')" min-width="116">
+        <template #default="{ row }">{{ messageLabel('notify_category','messages.category.',row.category) }}</template>
+      </RecordColumn>
+      <RecordColumn :title="t('messages.delivery')" min-width="128">
+        <template #default="{ row }">
+          <t-tag :theme="colors[row.deliveryState]">{{ messageLabel('notify_delivery_state','delivery.',row.deliveryState) }}</t-tag>
+        </template>
+      </RecordColumn>
+      <RecordColumn :title="t('wave.business')" min-width="164">
+        <template #default="{ row }">{{ messageLabel('notify_business_type','business.',row.businessType) }}</template>
+      </RecordColumn>
+      <RecordColumn :title="t('common.status')" min-width="120">
+        <template #default="{ row }">
+          <span :class="{ 'text-[var(--good)]': row.businessClosed }">{{ t(row.businessClosed ? 'messages.closed' : 'messages.openBusiness') }}</span>
+        </template>
+      </RecordColumn>
+      <RecordColumn :title="t('common.time')" min-width="176">
+        <template #default="{ row }">{{ dateTime(row.createdAt) }}</template>
+      </RecordColumn>
+      <RecordColumn :title="t('common.actions')" width="112" class-name="operation-column" fixed="right">
+        <template #default="{ row }">
+          <TableActionIcon action="read" :label="t('messages.markRead')" :disabled="!!busy || !unread(row as Notification)" @click="read(row as Notification)" />
+          <TableActionIcon action="detail" :label="t(extractNoticeId(row.targetPath) ? 'messages.latest' : 'messages.open')" v-if="resolveNotificationAction(row as Notification)" :disabled="!!busy" @click="read(row as Notification, true)" />
+        </template>
+      </RecordColumn>
+    </AdaptiveTable>
   </section>
   <ListPagination :total="total" :page="page" :size="size" @change="load" @size="changeSize" />
   <NoticeDetail v-if="notice" :key="notice" :id="notice" perspective="mine" @close="closeNotice" />
 </template>
-<style scoped>
-.feed { padding:4px var(--panel-inset); overflow-wrap:anywhere; overflow:auto }
-.feed > .table-empty { height:100% }
-article, header, .actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
-article { padding-block:14px; justify-content:space-between }
-article+article { border-top:1px solid var(--hair) }
-header { color:var(--muted); font-size:13px }
-.message { flex:1 1 350px; min-width:0 }
-.message h2 { font-size:16px; margin-block:5px 2px }
-.message p { color:var(--text); white-space:pre-wrap }
-.closed { color:var(--good) }
-</style>

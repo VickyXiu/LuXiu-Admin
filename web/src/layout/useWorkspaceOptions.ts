@@ -28,7 +28,7 @@ const defaults: WorkspaceOptions = {
   darkSidebar:false, sidebarCollapsed:false, tableStripe:false,
   motionEnabled:true, pageTransition:'fade-slide', dialogTransition:'native', themeTransition:'circle',
 }
-const componentSizes = { COMPACT:'small', DEFAULT:'default', RELAXED:'large' } as const
+
 
 // 主题和明暗由登录页与工作台共享，布局仅在本浏览器的同一账号、租户下恢复。
 export const useWorkspaceOptions = defineStore('workspace-options', () => {
@@ -38,7 +38,7 @@ export const useWorkspaceOptions = defineStore('workspace-options', () => {
     return user?.userId && user.tenant?.id ? 'luxiu:workspace:' + JSON.stringify([user.userId, user.tenant.id]) : ''
   })
   const preferences = reactive({ ...defaults })
-  const componentSize = computed(() => componentSizes[preferences.tableDensity])
+
 
   function restore() {
     const next = { ...defaults }
@@ -71,5 +71,5 @@ export const useWorkspaceOptions = defineStore('workspace-options', () => {
     changeAppearance(DEFAULT_LOGIN_APPEARANCE)
     update(defaults)
   }
-  return { preferences, componentSize, update, reset }
+  return { preferences, update, reset }
 })
