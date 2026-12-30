@@ -475,6 +475,7 @@ it('does not let a filtered department root issue a delete, but permits an ordin
 it('marks mixed groups, selects ancestors, and clears hidden actions when their page is removed', async () => {
   const view = mount(MenuChoices,{props:{menus:[group],modelValue:[] as string[],
     'onUpdate:modelValue':(ids:string[])=>view.setProps({modelValue:ids})}})
+  await flushPromises()
   const check = (id:string) => view.get('[data-menu-id="'+id+'"] input')
   await click(view,'facet.expand')
   await check('3').setValue(true)
@@ -518,8 +519,8 @@ it.each(['zh-CN','en-US'])('shows the same offline menu badges in the directory 
         expect(badge.text()).toBe(t('space.'+node.menuType))
       }
     }
-    expect(matrix.get('[role=columnheader]').text()).toBe(t('permissions.navigation'))
-    expect(matrix.get('.matrix-header [data-type=BUTTON]').text()).toBe(t('space.BUTTON'))
+    expect(matrix.get('thead th').text()).toBe(t('permissions.navigation'))
+    expect(matrix.get('thead [data-type=BUTTON]').text()).toBe(t('space.BUTTON'))
     expect(matrix.get('.action-cell [data-menu-id="3"] [data-type=BUTTON]').text()).toBe(t('space.BUTTON'))
     expect(matrix.findAll('.access-only').map(n=>n.text())).toEqual([t('permissions.noButtons'),t('permissions.noButtons')])
     expect(matrix.findAll('.row-batch')).toHaveLength(1)
@@ -531,6 +532,7 @@ it('selects and clears just the buttons on a page, without revoking access or ch
   const menus = [item('1','GROUP',[...group.children!,item('5','ROUTE',[item('6','BUTTON')])])]
   const view = mount(MenuChoices,{props:{menus,modelValue:['1','5','6','999'],
     'onUpdate:modelValue':(ids:string[])=>view.setProps({modelValue:ids})}})
+  await flushPromises()
   const batch = () => view.findAll('.row-batch')[0]
   expect(batch().text()).toBe(t('permissions.selectButtons'))
   await batch().trigger('click')
@@ -552,6 +554,7 @@ it('keeps nested page grants independent when selecting a branch or clearing a c
   const menus = [item('1','GROUP',[...group.children!,nested])]
   const view = mount(MenuChoices,{props:{menus,modelValue:['1','2'],
     'onUpdate:modelValue':(ids:string[])=>view.setProps({modelValue:ids})}})
+  await flushPromises()
   const check = (id:string) => view.get<HTMLInputElement>('[data-menu-id="'+id+'"] input')
   expect(view.find('[data-menu-id="8"]').exists()).toBe(false)
   await check('7').setValue(true)
@@ -574,6 +577,7 @@ it('hides codes without changing search, keeps admin labels, and scopes batch ac
   const menus = [item('1','GROUP',[item('2','ROUTE',[admin,item('4','BUTTON')])])]
   const view = mount(MenuChoices,{props:{menus,modelValue:[] as string[],
     'onUpdate:modelValue':(ids:string[])=>view.setProps({modelValue:ids})}})
+  await flushPromises()
   expect(view.get('[data-menu-id="3"] code').text()).toBe('M3')
   expect(view.get('[data-menu-id="4"] code').text()).toBe('test.4')
   expect(view.getComponent(TSwitch).props('modelValue')).toBe(true)
@@ -581,6 +585,7 @@ it('hides codes without changing search, keeps admin labels, and scopes batch ac
   expect(view.find('code').exists()).toBe(false)
   expect(view.emitted('update:modelValue')).toBeUndefined()
   await view.get('input[type=text]').setValue('m3')
+  await flushPromises()
   expect(view.get('[data-menu-id="3"]').text()).toContain(t('menus.superAdminOnly'))
   expect(view.get<HTMLInputElement>('[data-menu-id="1"] input').element.disabled).toBe(true)
   expect(view.find('[data-menu-id="4"]').exists()).toBe(false)
@@ -588,6 +593,7 @@ it('hides codes without changing search, keeps admin labels, and scopes batch ac
   await flushPromises()
   expect(new Set(view.props('modelValue'))).toEqual(new Set(['1','2','3']))
   await view.get('input[type=text]').setValue('test.4')
+  await flushPromises()
   await view.get('.row-batch').trigger('click')
   await flushPromises()
   expect(new Set(view.props('modelValue'))).toEqual(new Set(['1','2','3','4']))
@@ -598,6 +604,7 @@ it('hides codes without changing search, keeps admin labels, and scopes batch ac
 
 it('keeps read-only matrix navigation and code visibility usable without allowing grants',async()=>{
   const view = mount(MenuChoices,{props:{menus:[group],modelValue:['1','2','3'],disabled:true}})
+  await flushPromises()
   const checks = view.findAll<HTMLInputElement>('.choices input[type=checkbox]')
   expect(checks).toHaveLength(4)
   expect(checks.every(control=>control.element.disabled)).toBe(true)
@@ -606,8 +613,10 @@ it('keeps read-only matrix navigation and code visibility usable without allowin
   await click(view,'facet.collapse')
   expect(view.find('.action-pill').exists()).toBe(false)
   await view.get('input[type=text]').setValue('test.3')
+  await flushPromises()
   expect(view.get('.action-pill').text()).toContain('test.3')
   await view.get('input[type=text]').setValue('')
+  await flushPromises()
   expect(view.find('.action-pill').exists()).toBe(false)
   await click(view,'facet.expand')
   expect(view.findAll('.action-pill')).toHaveLength(2)

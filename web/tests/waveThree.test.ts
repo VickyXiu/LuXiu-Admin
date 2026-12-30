@@ -13,6 +13,7 @@ import { localeState, t } from '../src/modules/localization/messages'
 import { activeLanguages } from '../src/modules/localization/activeLanguages'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ProfilePage from '../src/modules/identity/pages/ProfilePage.vue'
+import { CropperCanvas, CropperImage } from 'cropperjs'
 import ProfileAvatar from '../src/modules/identity/components/ProfileAvatar.vue'
 import DirectoryPage from '../src/modules/directory/DirectoryPage.vue'
 import FeatureGrants from '../src/modules/directory/FeatureGrants.vue'
@@ -168,7 +169,7 @@ it.each([null,'','  ',' Approved '])('separates grant history metadata only for 
   await flushPromises()
   await view.findAll('.grant-tabs .t-tabs__nav-item')[1].trigger('click')
   await flushPromises()
-  expect(view.findAll('.t-table tbody td')[5].text()).toBe(reason?.trim() || '—')
+  expect(view.findAll('.grant-history .t-table tbody td')[5].text()).toBe(reason?.trim() || '—')
   await clickAction(view,t('common.detail'))
   const lines = view.get('.modal .modal').findAll('p').map(p=>p.text())
   expect(lines[1]).toBe(reason?.trim() ? 'Starter · Approved' : 'Starter')
@@ -454,32 +455,40 @@ it('sends only editable profile fields and updates the account name without over
   view.getComponent(ProfileAvatar).vm.$emit('saved','/api/v1/account/avatar/42')
   expect(store.current?.avatar).toBe('/api/v1/account/avatar/42')
 })
-it.each([undefined,'31'])('previews a square crop, uploads a file and releases the bitmap for %s',async userId => {
-  const drawImage = vi.fn()
-  const close = vi.fn()
-  vi.stubGlobal('createImageBitmap',vi.fn(async () => ({width:800,height:600,close})))
-  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({drawImage,clearRect:vi.fn()} as unknown as CanvasRenderingContext2D)
+it.each([undefined,'31'])('uses Cropper gestures, exports a square avatar and releases its object URL for %s',async userId => {
+  const revokeObjectURL = vi.fn()
+  vi.stubGlobal('URL',class extends URL {
+    static createObjectURL(){return 'blob:avatar'}
+    static revokeObjectURL=revokeObjectURL
+  })
+  vi.spyOn(CropperImage.prototype,'$ready').mockResolvedValue(new Image())
+  const zoom = vi.spyOn(CropperImage.prototype,'$zoom')
+  const exportImage = vi.spyOn(CropperCanvas.prototype,'$toCanvas').mockResolvedValue(document.createElement('canvas'))
   vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(fn => fn(new Blob(['png'],{type:'image/png'})))
   api.mockResolvedValue({avatarUrl:'/api/v1/account/avatar/42',fileId:'42'})
   const warnHandler=vi.fn()
-  const view = mount(ProfileAvatar,{global:{...global,config:{warnHandler}},attrs:{class:'full-line'},props:{userId,name:'Alex',disabled:false}})
+  const view = mount(ProfileAvatar,{attachTo:document.body,global:{...global,config:{warnHandler}},attrs:{class:'full-line'},props:{userId,name:'Alex',disabled:false}})
   expect(view.get('.photo').classes()).toContain('full-line')
   expect(warnHandler).not.toHaveBeenCalled()
   const input = view.get('input')
   Object.defineProperty(input.element,'files',{value:[new File(['x'],'test.png',{type:'image/png'})]})
   await input.trigger('change')
   await flushPromises()
-  expect(drawImage).toHaveBeenCalledWith(expect.anything(),100,0,600,600,0,0,384,384)
-  const crop = new DOMWrapper(document.body.querySelector<HTMLElement>('.t-dialog.page-dialog:has(input[type=range])')!)
-  expect(view.find('input[type=range]').exists()).toBe(false)
-  await crop.get('input[type=range]').setValue('2')
-  expect(drawImage).toHaveBeenLastCalledWith(expect.anything(),250,150,300,300,0,0,384,384)
+  const crop = new DOMWrapper(document.body.querySelector<HTMLElement>('.t-dialog.page-dialog:has(cropper-canvas)')!)
+  expect(crop.find('input[type=range]').exists()).toBe(false)
+  expect(crop.get('cropper-image').attributes('src')).toBe('blob:avatar')
+  expect(crop.find('cropper-image[scalable][translatable]').exists()).toBe(true)
+  expect(crop.find('cropper-handle[action=move]').exists()).toBe(true)
+  await crop.findAll('.t-dialog__body button')[1].trigger('click')
+  expect(zoom).toHaveBeenCalledWith(0.1)
   await crop.get('button.t-button--theme-primary').trigger('click')
   await flushPromises()
   expect(api.mock.calls[0][0]).toBe(userId?'/users/31/avatar':'/account/avatar')
   expect(api.mock.calls[0][1]?.body.get('file').name).toBe('avatar.png')
   expect(view.emitted('saved')).toEqual([['/api/v1/account/avatar/42']])
-  expect(close).toHaveBeenCalledOnce()
+  expect(exportImage).toHaveBeenCalledWith({width:384,height:384})
+  expect(revokeObjectURL).toHaveBeenCalledWith('blob:avatar')
+  expect(warnHandler).not.toHaveBeenCalled()
 })
 it('selects an existing attachment or uploads one without granting an audience access to the library', async () => {
   identity(['file.view','file.manage'],false)

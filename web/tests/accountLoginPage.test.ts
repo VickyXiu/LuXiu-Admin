@@ -52,7 +52,7 @@ async function setupLogin(
   await router.isReady()
 
   const wrapper = mount(AccountLoginPage, {
-    global: { plugins: [pinia, router], stubs: { transition: branding.captchaMode !== 'SLIDE' } },
+    global: { plugins: [pinia, router], stubs: { transition: branding.captchaMode !== 'ALTCHA' } },
     attachTo: document.body,
   })
   await flushPromises()
@@ -621,101 +621,117 @@ describe('AccountLoginPage 登录页重写回归', () => {
     expect(wrapper.find('#captcha-error').exists()).toBe(true)
     wrapper.unmount()
   })
-  it('measures scaled slider movement, retries rejected challenges and submits only the one-time pass',async()=>{
-    branding = {...branding,code:'demo',captchaEnabled:true,captchaMode:'SLIDE'}
-    const imageBase64='data:image/png;base64,YQ=='
-    let issued=0
-    const checks: RequestInit[]=[]
-    const {wrapper,fetchMock}=await setupLogin('/login',(url,init)=>{
-      if(url.includes('/auth/providers')) return jsonResponse({data:{providers:[]}})
-      if(url.includes('/auth/captcha/verify?tenantCode=demo')){
-        checks.push(init!)
-        return checks.length===1 ? jsonResponse({code:'CAPTCHA_INVALID'},400)
-          : jsonResponse({data:{captchaId:'pass-id',captchaCode:'pass-code',expiresIn:45}})
-      }
-      if(url.includes('/auth/captcha?')) return jsonResponse({data:{
-        captchaId:String(++issued),mode:'SLIDE',imageBase64,sliderImageBase64:imageBase64,
-        backgroundWidth:320,backgroundHeight:160,sliderWidth:40,sliderHeight:40,sliderY:30,expiresIn:90,
-      }})
-      return jsonResponse({code:'LOGIN_FAILED'},401)
-    })
-    expect(issued).toBe(0)
-    await wrapper.get('form').trigger('submit')
-    expect(wrapper.get('#login-username').attributes('aria-invalid')).toBe('true')
-    expect(issued).toBe(0)
+  function captchaData(captchaId:string) {
+    return { captchaId, mode:'ALTCHA', expiresIn:60, challenge:{ signature:'signature-'+captchaId,
+      parameters:{algorithm:'PBKDF2/SHA-256', nonce:'nn', salt:'ss', cost:5000, keyLength:32,
+        keyPrefix:'pre', keySignature:'sig', expiresAt:Math.floor(Date.now()/1000)+30, data:{version:2}} } }
+  }
+  async function startVerification(wrapper:Awaited<ReturnType<typeof setupLogin>>['wrapper']) {
     await wrapper.get('#login-username').setValue('sample')
     await wrapper.get('#login-password').setValue('sample')
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(issued).toBe(1)
-    expect(wrapper.find('.login-form .puzzle').exists()).toBe(false)
-    expect(document.querySelector('.t-dialog.slide-dialog > .t-dialog__header .verification-header')).not.toBeNull()
-    expect(document.querySelector('.slide-dialog .slide-label')?.textContent).toContain('拖动滑块完成拼图')
-    async function drag(){
-      vi.spyOn(document.querySelector('.slide-dialog .puzzle')!,'getBoundingClientRect').mockReturnValue(new DOMRect(0,0,160,80))
-      vi.spyOn(document.querySelector('.slide-dialog .slide-runway')!,'getBoundingClientRect').mockReturnValue(new DOMRect(0,0,112,40))
-      for(let n=0;n<=12;n++){
-        const event=new PointerEvent(n===0?'pointerdown':n===12?'pointerup':'pointermove',{
-          bubbles:true, pointerId:2,clientX:10+n*5,clientY:120+n%5,
-        })
-        Object.defineProperty(event,'timeStamp',{value:100+n*40})
-        document.querySelector('.slide-dialog .t-slider__button')!.dispatchEvent(event)
+    await vi.waitFor(()=>expect(document.querySelector('.verification-dialog altcha-widget')).toBeTruthy())
+  }
+
+  it('ALTCHA 仅传递原始挑战，失败换题，登录只提交同一企业的一次性通行码',async()=>{
+    branding={...branding,code:'demo',captchaEnabled:true,captchaMode:'ALTCHA'}
+    const challenges:ReturnType<typeof captchaData>[]=[]
+    const checks:unknown[]=[]
+    const {wrapper,fetchMock}=await setupLogin('/login',(url,init)=>{
+      if(url.includes('/auth/providers')) return jsonResponse({data:{providers:[]}})
+      if(url.endsWith('/auth/captcha/verify?tenantCode=demo')){
+        checks.push(JSON.parse(String(init?.body)))
+        return checks.length===1 ? jsonResponse({code:'CAPTCHA_INVALID'},400)
+          : jsonResponse({data:{captchaId:'pass-id',captchaCode:'pass-code',expiresIn:45}})
       }
-      await flushPromises()
-    }
-    await drag()
-    expect(document.querySelector('.slide-track.failed')).not.toBeNull()
-    await vi.waitFor(()=>expect(issued).toBe(2))
-    await flushPromises()
-    expect(document.querySelector('.slide-track.ready')).not.toBeNull()
-    await drag()
-    const payload=JSON.parse(String(checks[1].body))
-    expect(payload.captchaId).toBe('2')
-    expect(payload.tracks).toHaveLength(13)
-    // The 48px handle travels 112px while the original 40px piece travels 280px.
-    expect(payload.tracks.at(-1)).toEqual({x:150,y:4,t:480})
-    expect(document.querySelector('.slide-track.verified')?.textContent).toContain('验证通过')
-    const posts=()=>fetchMock.mock.calls.filter(([url])=>url==='/api/v1/auth/login')
-    await vi.waitFor(()=>expect(posts()).toHaveLength(1))
-    await flushPromises()
-    expect(JSON.parse(String(posts()[0][1]!.body))).toMatchObject({captchaId:'pass-id',captchaCode:'pass-code'})
-    expect(document.querySelector('.slide-dialog')).toBeNull()
-    expect(wrapper.find('.login-alert').exists()).toBe(true)
-    expect(issued).toBe(2)
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(issued).toBe(3)
-    expect(posts()).toHaveLength(1)
-    document.querySelector<HTMLButtonElement>('.refresh-puzzle')!.click()
-    await flushPromises()
-    expect(issued).toBe(4)
-    document.querySelector<HTMLButtonElement>('.slide-dialog .t-dialog__close')!.click()
-    await vi.waitFor(() => expect(document.querySelector('.slide-dialog')).toBeNull())
-    expect(posts()).toHaveLength(1)
-    wrapper.unmount()
-  })
-  it('automatically replaces an expired puzzle when returning to the login page',async()=>{
-    vi.useFakeTimers()
+      if(url.endsWith('/auth/captcha?tenantCode=demo')) {
+        const data=captchaData(String(challenges.length+1))
+        challenges.push(data)
+        return jsonResponse({data})
+      }
+      return jsonResponse({code:'LOGIN_FAILED'},401)
+    })
     try {
-      branding = {...branding,captchaEnabled:true,captchaMode:'SLIDE'}
-      const imageBase64='data:image/png;base64,YQ=='
-      let issued=0
-      const {wrapper}=await setupLogin('/login',()=>jsonResponse({data:{
-        captchaId:String(++issued),mode:'SLIDE',imageBase64,sliderImageBase64:imageBase64,
-        backgroundWidth:320,backgroundHeight:160,sliderWidth:40,sliderHeight:40,sliderY:0,expiresIn:30,
-      }}))
-      await wrapper.get('#login-username').setValue('sample')
-      await wrapper.get('#login-password').setValue('sample')
       await wrapper.get('form').trigger('submit')
+      expect(challenges).toHaveLength(0)
+      await startVerification(wrapper)
+      const widget=()=>document.querySelector('altcha-widget')!
+      expect(widget().getConfiguration().challenge).toEqual(challenges[0].challenge)
+      expect(globalThis.$altcha.algorithms.has('PBKDF2/SHA-256')).toBe(true)
+      const payload=btoa(JSON.stringify({challenge:challenges[0].challenge,solution:{}}))
+      const verify=(element:Element)=>element.dispatchEvent(new CustomEvent('verified',{detail:{payload}}))
+      const previous=widget()
+      verify(previous)
+      verify(previous)
       await flushPromises()
-      vi.setSystemTime(Date.now()+31000)
+      expect(checks).toEqual([{captchaId:'1',payload}])
+      expect(challenges).toHaveLength(2)
+      expect(widget()).not.toBe(previous)
+      expect(widget().getConfiguration().challenge).toEqual(challenges[1].challenge)
+      verify(widget())
+      await flushPromises()
+      const posts=()=>fetchMock.mock.calls.filter(([url])=>url==='/api/v1/auth/login')
+      expect(posts()).toHaveLength(1)
+      expect(JSON.parse(String(posts()[0][1]?.body))).toEqual({account:'sample',password:'sample',
+        tenantId:branding.tenantId,captchaId:'pass-id',captchaCode:'pass-code'})
+      expect(document.querySelector('.verification-dialog')).toBeNull()
+      await startVerification(wrapper)
+      expect(challenges).toHaveLength(3)
+      document.querySelector<HTMLButtonElement>('.refresh-challenge')!.click()
+      await flushPromises()
+      expect(challenges).toHaveLength(4)
+      document.querySelector<HTMLButtonElement>('.verification-dialog .t-dialog__close')!.click()
+      await flushPromises()
+      expect(posts()).toHaveLength(1)
+    } finally { wrapper.unmount() }
+  })
+  it('ALTCHA 校验限流读取 RateLimit-Reset 倒计时，丢弃原挑战且不自动重试',async()=>{
+    branding={matched:false,captchaEnabled:true,captchaMode:'ALTCHA',tenants:[]}
+    let issued = 0
+    const {wrapper, fetchMock} = await setupLogin('/login',url=>{
+      if(url.endsWith('/auth/captcha')) return jsonResponse({data:captchaData(String(++issued))})
+      if(url.endsWith('/auth/captcha/verify')) return jsonResponse({code:'TOO_MANY_REQUESTS'},429,{'RateLimit-Reset':'3'})
+      return jsonResponse({code:'LOGIN_FAILED'},401)
+    })
+    try {
+      await startVerification(wrapper)
+      const widget = document.querySelector('altcha-widget')!
+      widget.dispatchEvent(new CustomEvent('verified',{detail:{payload:'once'}}))
+      await flushPromises()
+      expect(wrapper.get('.login-alert').text()).toContain('3 秒后重试')
+      expect(document.querySelector('.verification-dialog')).toBeNull()
+      expect(issued).toBe(1)
+      expect(fetchMock.mock.calls.some(([url])=>String(url).includes('/auth/login'))).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+  it('宿主 ALTCHA 使用 Unix 秒判断过期，旧挑战和关闭后的校验响应均作废',async()=>{
+    branding={matched:false,captchaEnabled:true,captchaMode:'ALTCHA',tenants:[]}
+    let issued=0
+    let complete!:(r:Response)=>void
+    const {wrapper,fetchMock}=await setupLogin('/login',url=>{
+      if(url.endsWith('/auth/captcha')) return jsonResponse({data:captchaData(String(++issued))})
+      if(url.endsWith('/auth/captcha/verify')) return new Promise<Response>(resolve=>{complete=resolve})
+      return jsonResponse({code:'LOGIN_FAILED'},401)
+    })
+    try {
+      await startVerification(wrapper)
+      const previous=document.querySelector('altcha-widget')!
+      const now=Date.now()
+      const clock=vi.spyOn(Date,'now').mockReturnValue(now+31000)
       document.dispatchEvent(new Event('visibilitychange'))
       await flushPromises()
+      clock.mockRestore()
       expect(issued).toBe(2)
-      expect(document.querySelector('.slide-dialog [role=alert]')?.textContent).toContain('过期')
-      expect(document.querySelector('.slide-dialog .puzzle')).not.toBeNull()
-      wrapper.unmount()
-    } finally { vi.useRealTimers() }
+      previous.dispatchEvent(new CustomEvent('verified',{detail:{payload:'old'}}))
+      expect(complete).toBeUndefined()
+      document.querySelector('altcha-widget')!.dispatchEvent(new CustomEvent('verified',{detail:{payload:'new'}}))
+      await flushPromises()
+      document.querySelector<HTMLButtonElement>('.verification-dialog .t-dialog__close')!.click()
+      await flushPromises()
+      complete(jsonResponse({data:{captchaId:'pass',captchaCode:'expired',expiresIn:10}}))
+      await flushPromises()
+      expect(fetchMock.mock.calls.some(([url])=>String(url).includes('/auth/login'))).toBe(false)
+    } finally { wrapper.unmount() }
   })
   it('域名匹配的白标只提交绑定的长整型字符串 ID，不再提交入口域和企业编码', async () => {
     branding = { ...branding, viceTitle: 'Custom subtitle', watermark: 'Internal watermark', copyright:'Copyright Demo', icp:'ICP 001', logo: '/brand.png', allowTenantSelect: true }

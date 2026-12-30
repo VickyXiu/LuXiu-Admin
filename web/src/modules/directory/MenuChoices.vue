@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { Button as TButton, Checkbox as TCheckbox, Switch as TSwitch } from 'tdesign-vue-next'
-import { computed, ref, watch } from 'vue'
+import { Button as TButton, Checkbox as TCheckbox, Switch as TSwitch, EnhancedTable as TEnhancedTable } from 'tdesign-vue-next'
+import { computed, h, ref, watch } from 'vue'
 import { ChevronRightIcon as ArrowRight, CheckCircleIcon as CircleCheck, MinusCircleIcon as Remove, SearchIcon as Search } from 'tdesign-icons-vue-next'
 import ClearableInput from '../../components/ClearableInput.vue'
 import TreeExpansionActions from '../../components/TreeExpansionActions.vue'
-import { branchKeys, filterBranches, toggleBranch, useTreeExpansion } from '../../components/facetTree'
+import { branchKeys, filterBranches, useTreeExpansion } from '../../components/treeExpansion'
 import type { Menu } from '../identity/stores/sessionStore'
 import { t } from '../localization/messages'
 import { menuTitle } from '../../layout/contextMenu'
@@ -30,12 +30,13 @@ const missing = computed(() => selected.value.filter(id => !index.value.has(id))
 const filtered = computed(() => search.value ? filterBranches(props.menus, item =>
   [menuTitle(item),item.permissionCode,item.code].some(v => v?.toLowerCase().includes(search.value)), true) : props.menus)
 // 按钮始终与所属页面同一行，展开状态只控制下级导航。
-interface MenuRow { item: Menu; actions: Menu[]; children: MenuRow[] }
+interface MenuRow { id:string; item:Menu; actions:Menu[]; children?:MenuRow[] }
 function groupActions(items: Menu[]): MenuRow[] {
   return items.map(item => {
     const children = item.children ?? []
-    return { item, actions: children.filter(child => child.menuType === 'BUTTON'),
-      children: groupActions(children.filter(child => child.menuType !== 'BUTTON')) }
+    const branches = groupActions(children.filter(child => child.menuType !== 'BUTTON'))
+    return { id:item.id, item, actions:children.filter(child => child.menuType === 'BUTTON'),
+      children:branches.length ? branches : undefined }
   })
 }
 const tree = computed(() => groupActions(filtered.value))
@@ -47,18 +48,25 @@ watch(() => props.menus, () => {
   if (!open.size && branches.value.length) open.add(branches.value[0])
   expanded.value = open
 }, { immediate:true })
-const rows = computed(() => {
-  const result: (MenuRow & { depth:number; count:number; total:number; allActions:boolean })[] = []
-  function visit(row:MenuRow, depth:number) {
-    const { item, actions, children } = row
-    const ids = index.value.get(item.id)!.subtree
-    result.push({ ...row, depth, count:ids.filter(id => checked.value.has(id)).length, total:ids.length,
-      allActions: actions.length > 0 && actions.every(action => checked.value.has(action.id)) })
-    if (active.value.has(item.id)) children.forEach(child => visit(child, depth+1))
-  }
-  tree.value.forEach(row => visit(row,0))
-  return result
-})
+const columns = computed(() => [
+  { colKey:'navigation', title:t('permissions.navigation'), width:'33%', minWidth:260 },
+  { colKey:'buttons', title:() => h(MenuTypeBadge, { type:'BUTTON' }) },
+])
+const expandedKeys = computed(() => [...active.value])
+function allChecked(actions:Menu[]) {
+  return actions.every(action => checked.value.has(action.id))
+}
+const selection = computed(() => new Map([...index.value].map(([id, { node, subtree }]) => {
+  const group = node.menuType === 'GROUP'
+  const count = subtree.filter(key => checked.value.has(key)).length
+  return [id, {
+    checkbox: {
+      modelValue: group ? count === subtree.length : checked.value.has(id),
+      indeterminate: group && count > 0 && count < subtree.length,
+    },
+    summary: subtree.length > 1 ? `${count}/${subtree.length}` : '',
+  }]
+})))
 function toggle(item:Menu, value:boolean, actions?:Menu[]) {
   if (props.disabled) return
   const { parents,subtree } = index.value.get(item.id)!
@@ -98,26 +106,19 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
         {{ t('roles.unavailable') }} · {{ missing.length }}
       </div>
     </Transition>
-    <div class="choices" role="table" :aria-label="t('space.menuIds')">
-      <div class="matrix-row matrix-header" role="row">
-        <div role="columnheader">{{ t('permissions.navigation') }}</div>
-        <div role="columnheader"><MenuTypeBadge type="BUTTON" /></div>
-      </div>
-      <div v-if="!rows.length" class="empty" role="row">
-        <div role="cell" aria-colspan="2">{{ t('permissions.none') }}</div>
-      </div>
-      <TransitionGroup name="tree-row">
-        <div v-for="{item,depth,count,total,actions,children,allActions} in rows" :key="item.id"
-          class="matrix-row" role="row" :class="{ group: item.menuType === 'GROUP' }">
-          <div class="node" role="rowheader" :aria-colspan="item.menuType === 'GROUP' ? 2 : undefined"
-            :style="{ '--depth': Math.min(depth,4) }">
-            <button v-if="children.length" type="button" class="branch" :aria-expanded="active.has(item.id)"
-              :aria-label="t('facet.toggle',{name:menuTitle(item)})" @click="toggleBranch(active,item.id)">
-              <ArrowRight />
-            </button>
-            <span v-else class="branch" aria-hidden="true" />
-            <t-checkbox :model-value="item.menuType === 'GROUP' ? count === total : checked.has(item.id)"
-              :indeterminate="item.menuType === 'GROUP' && count > 0 && count < total"
+    <div class="choices" :aria-label="t('space.menuIds')">
+      <t-enhanced-table row-key="id" :data="tree" :columns="columns" :tree="{ indent:12 }"
+        :expanded-tree-nodes="expandedKeys" @expanded-tree-nodes-change="active = new Set($event.map(String))"
+        :rowspan-and-colspan="({ row, colIndex }) => !colIndex && row.item.menuType === 'GROUP' ? { colspan:2 } : {}"
+        :row-class-name="({ row }) => row.item.menuType === 'GROUP' ? 'menu-group' : ''">
+        <template #empty><div class="empty">{{ t('permissions.none') }}</div></template>
+        <template #treeExpandAndFoldIcon="{ row, type }">
+          <button type="button" class="branch" :aria-expanded="type === 'fold'"
+            :aria-label="t('facet.toggle',{name:menuTitle(row.item)})"><ArrowRight /></button>
+        </template>
+        <template #navigation="{ row: { item } }">
+          <div class="node">
+            <t-checkbox v-bind="selection.get(item.id)?.checkbox"
               :disabled="disabled || (!!search && item.menuType === 'GROUP')"
               :data-menu-id="item.id" @change="toggle(item, !!$event)">
               <MenuTypeBadge :type="item.menuType" />
@@ -126,9 +127,11 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
                 <code v-if="showCodes" dir="ltr">{{ item.permissionCode || item.code }}</code>
               </span>
             </t-checkbox>
-            <span v-if="total > 1" class="count">{{ count }}/{{ total }}</span>
+            <span v-if="selection.get(item.id)?.summary" class="count">{{ selection.get(item.id)?.summary }}</span>
           </div>
-          <div v-if="item.menuType !== 'GROUP'" class="action-cell" role="cell">
+        </template>
+        <template #buttons="{ row: { item, actions } }">
+          <div v-if="item.menuType !== 'GROUP'" class="action-cell">
             <template v-if="actions.length">
               <div class="pills flex min-w-0 flex-1 flex-wrap gap-2">
                 <t-checkbox v-for="action in actions" :key="action.id" :data-menu-id="action.id"
@@ -142,15 +145,15 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
                 </t-checkbox>
               </div>
               <t-button theme="default" variant="text" class="row-batch" size="small"
-                :disabled="disabled" :aria-label="menuTitle(item) + ' · ' + t(allActions ? 'permissions.clearButtons' : 'permissions.selectButtons')"
-                @click="toggle(item, !allActions, actions)"><template #icon><component :is="allActions ? Remove : CircleCheck" /></template>
-                {{ t(allActions ? 'permissions.clearButtons' : 'permissions.selectButtons') }}
+                :disabled="disabled" :aria-label="menuTitle(item) + ' · ' + t(allChecked(actions) ? 'permissions.clearButtons' : 'permissions.selectButtons')"
+                @click="toggle(item, !allChecked(actions), actions)"><template #icon><component :is="allChecked(actions) ? Remove : CircleCheck" /></template>
+                {{ t(allChecked(actions) ? 'permissions.clearButtons' : 'permissions.selectButtons') }}
               </t-button>
             </template>
             <span v-else class="access-only">{{ t('permissions.noButtons') }}</span>
           </div>
-        </div>
-      </TransitionGroup>
+        </template>
+      </t-enhanced-table>
     </div>
   </section>
 </template>
@@ -177,15 +180,17 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
   background: var(--panel);
 }
 .page-dialog .choices { max-height: none; overflow: visible; }
-.matrix-row { display: grid; grid-template-columns: minmax(260px, 33%) minmax(0, 1fr); }
-.matrix-row + .matrix-row { border-block-start: 1px solid var(--hair); }
-.matrix-row > div { display: flex; min-width: 0; align-items: center; padding: calc(12px + var(--density-step)) 12px; }
-.matrix-row > div + div { border-inline-start: 1px solid var(--hair); }
-.matrix-header { position: sticky; top: 0; z-index: 2; background: var(--sub); color: var(--text); font-weight: 600; box-shadow: 0 1px var(--border); }
-.matrix-header > div { padding-block: 8px; }
-.group { background: color-mix(in srgb, var(--accent) 4%, var(--panel)); }
-.group > .node { grid-column: 1/-1; padding-block: 8px; }
-.matrix-row > .node { padding-inline-start: calc(4px + var(--depth) * 12px); gap: 4px; }
+.choices :deep(.t-table__content) { overflow:visible; }
+.choices :deep(thead) { position:sticky; top:0; z-index:2; background:var(--sub); }
+.choices :deep(th) { padding:8px 12px; font-weight:600; color:var(--text); }
+.choices :deep(td) { padding:calc(12px + var(--density-step)) 12px; border-color:var(--hair); }
+.choices :deep(td + td), .choices :deep(th + th) { border-inline-start:1px solid var(--hair); }
+.choices :deep(.menu-group td) { background:color-mix(in srgb,var(--accent) 4%,var(--panel)); }
+.choices :deep(.t-table__tree-leaf-node), .choices :deep(.t-table__tree-col), .action-cell, .node {
+  display:flex; min-width:0; align-items:center;
+}
+.choices :deep(.t-table__tree-op-icon) { flex:0 0 24px; margin:0; }
+.node { flex:1; gap:4px; }
 .branch { display: grid; place-items: center; flex: 0 0 24px; height: 28px; color: var(--muted); border-radius: 6px; }
 button.branch:hover { background: var(--hover); color: var(--accent); }
 .branch svg { width: 16px; height: 16px; transition: transform var(--motion-fold) var(--ease-standard); }
@@ -214,7 +219,7 @@ button.branch:hover { background: var(--hover); color: var(--accent); }
   line-height: 1.4;
   font-weight: 500;
 }
-.group .choice-text { font-weight: 600; }
+.choices :deep(.menu-group) .choice-text { font-weight: 600; }
 .choice-text small { color: var(--warning); font-size: 12px; font-weight: 500; }
 .choice-text code { text-align: start; color: var(--muted); font: 12px/1.35 ui-monospace, Consolas, monospace; }
 .action-cell { gap: 8px; }
@@ -247,13 +252,14 @@ button.branch:hover { background: var(--hover); color: var(--accent); }
   .code-toggle { order: 1; margin-inline-start: 0; }
   .choice-toolbar :deep(.tree-expansion) { order: 2; }
   .choice-search.t-input__wrap { order: 3; }
-  .matrix-row { grid-template-columns: minmax(0, 1fr); }
-  .matrix-header { display: flex; justify-content: space-between; }
-  .matrix-row > div + div { border: 0; }
-  .matrix-row > .node { padding-inline-start: calc(4px + var(--depth) * 8px); }
-  span.branch { display: none; }
-  .matrix-row:not(.group) > .node { padding-inline-start: 12px; }
-  .matrix-row > .action-cell { flex-direction: column; align-items: stretch; padding-block-start: 0; }
+  .choices :deep(colgroup) { display:none; }
+  .choices :deep(:is(table,thead,tbody,tr,th,td)) { display:block; min-width:0; width:100%; }
+  .choices :deep(thead tr) { display:flex; justify-content:space-between; }
+  .choices :deep(th) { width:auto; }
+  .choices :deep(td:not(:last-child)) { border-bottom:0; }
+  .choices :deep(td + td), .choices :deep(th + th) { border-inline-start:0; padding-block-start:0; }
+  .choices :deep(.t-table__tree-leaf-node .t-table__tree-op-icon) { display:none; }
+  .action-cell { flex-direction:column; align-items:stretch; }
   .pills { flex: auto; }
   .action-cell .row-batch { align-self: flex-end; }
 }

@@ -4,7 +4,7 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-uti
 import { defineComponent, h, KeepAlive } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 import { createPinia } from 'pinia'
-import { MessagePlugin } from 'tdesign-vue-next'
+import { ConfigProvider, MessagePlugin } from 'tdesign-vue-next'
 import { localeState, t } from '../src/modules/localization/locale'
 import { setDictionaryDefault, toggleDictionary } from '../src/modules/directory/dictionaryStatus'
 import TenantDictionaryPage from '../src/modules/configuration/pages/TenantDictionaryPage.vue'
@@ -34,8 +34,9 @@ const Host = defineComponent({
   setup() {
     workspace = useWorkspaceTabs(url => ({key:url, path:url, label:'目录 · '+url.split('/')[2], icon:() => h('i'), keepAlive:true}))
     const { tabs, current, navigate, act } = workspace
-    return () => h('section', [
-      h(WorkspaceTabs, { tabs, active: current.value, onSelect: navigate, onAct: act }),
+    return () => h('section', { class:'tabs-host' }, [
+      h(ConfigProvider, { globalConfig:{ attach:{ popup:'.tabs-host' } } },
+        () => h(WorkspaceTabs, { tabs, active: current.value, onSelect: navigate, onAct: act })),
       ...tabs.map(tab => h(KeepAlive, { key: tab.serial }, {
         default: () => tab === current.value || tab.mounting ? h(WorkspacePage, { tab }) : null,
       })),
@@ -52,7 +53,9 @@ const reads = (url: string) => send.mock.calls.filter(([path, options]) => {
 }).length
 
 async function click(selector: string) {
+  if (selector === '.tab-more') vi.spyOn(host.get(selector).element, 'getBoundingClientRect').mockReturnValue(new DOMRect(900,52,32,32))
   await host.get(selector).trigger('click')
+  if (selector === '.tab-more') await vi.advanceTimersByTimeAsync(1)
   await flushPromises()
 }
 const page = (direction: 'next' | 'prev') => click('.directory .t-pagination__btn-' + direction)
@@ -144,20 +147,21 @@ it('后台页签支持键盘、右键与长按菜单，滑动时不误触', asyn
   const name = host.get<HTMLButtonElement>('.sheet:not(.chosen) .sheet-name')
   const menu = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.tab-context-menu [role=menuitem]'))
   await name.trigger('keydown', { key: 'F10', shiftKey: true })
+  await flushPromises()
   expect(menu()).toHaveLength(8)
   expect(document.activeElement).toBe(menu()[0])
   menu()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   await flushPromises()
   expect(document.activeElement).toBe(name.element)
-  const touches = [{ clientX: 45, clientY: 24 }]
-  await name.trigger('touchstart', { touches })
-  await name.trigger('touchmove')
+  const touch = { pointerType: 'touch', clientX: 30, clientY: 50 }
+  await name.trigger('pointerdown', touch)
+  await name.trigger('pointermove', { ...touch, clientX: 60 })
   await vi.advanceTimersByTimeAsync(550)
   expect(menu()).toHaveLength(0)
-  await name.trigger('touchstart', { touches })
+  await name.trigger('pointerdown', touch)
   await vi.advanceTimersByTimeAsync(550)
   expect(menu()).toHaveLength(8)
-  await name.trigger('touchend')
+  await name.trigger('pointerup', touch)
   await name.trigger('contextmenu', { clientX: 32, clientY: 20 })
   expect(menu()[0].textContent).toBe(t('common.refresh'))
   menu()[0].click()

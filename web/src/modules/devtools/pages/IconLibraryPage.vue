@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { useClipboard } from '@vueuse/core'
 import { Button as TButton, MessagePlugin } from 'tdesign-vue-next'
-import { computed, nextTick, onBeforeUnmount, onDeactivated, ref, shallowRef, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { LayersIcon as Box, BrushIcon as Brush, BookIcon as Collection, FileCopyIcon as CopyDocument, FileCopyIcon as Files, ViewModuleIcon as Grid, ViewListIcon as List, TagIcon as PriceTag, SealIcon as Stamp } from 'tdesign-icons-vue-next'
 import { menuIcon, iconNames } from '../../menu/iconRegistry'
 import { customIcons } from '../../menu/customIcons'
@@ -8,8 +9,7 @@ import { packs, searchIconNames } from '../../menu/offlineIcons'
 import OfflineIcon from '../../menu/OfflineIcon.vue'
 import ClearableInput from '../../../components/ClearableInput.vue'
 import ListPagination from '../../../components/ListPagination.vue'
-import { focusRow, positionContextMenu } from '../../../layout/floating'
-import { useMainListRoom } from '../../../hooks/useViewportRoom'
+import { useContextMenu } from '../../../hooks/useContextMenu'
 import { useSessionStore } from '../../identity/stores/sessionStore'
 import TableEmpty from '../../../components/TableEmpty.vue'
 import { t } from '../../localization/messages'
@@ -34,7 +34,6 @@ const fallback = ref('')
 const page = ref(1)
 const pageSize = ref(useSessionStore().pagination.defaultSize)
 const grid = ref<HTMLElement>()
-useMainListRoom(() => grid.value)
 watch([page, pageSize, keyword, active], () => {
   dismiss()
   fallback.value = ''
@@ -66,71 +65,21 @@ const filtered = computed(() => {
   return searchIconNames(query, lists)
 })
 const visible = computed(() => filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
-const menu = ref<HTMLElement>()
-const target = shallowRef<{ name: string; button: HTMLElement }>()
-let hold: ReturnType<typeof setTimeout> | undefined
-function cancelHold() {
-  clearTimeout(hold)
-  hold = undefined
-}
-function dismiss(restoreFocus = false) {
-  cancelHold()
-  const button = target.value?.button
-  target.value = undefined
-  if (restoreFocus) button?.focus({ preventScroll:true })
-}
-async function openMenu(name: string, button: HTMLElement, point?: { x:number; y:number }) {
-  cancelHold()
-  target.value = { name, button }
-  await nextTick()
-  if (!menu.value || target.value?.button !== button) return
-  positionContextMenu(menu.value, button, point)
-  menu.value.querySelector('button')?.focus({ preventScroll:true })
-}
+const { popup, tip, target, menuProps, open, dismiss, menuKeys } = useContextMenu(
+  grid, '[data-icon]', button => button.dataset.icon,
+)
 function contextMenu(name: string, event: MouseEvent | KeyboardEvent) {
-  const point = 'clientX' in event && (event.clientX || event.clientY)
-    ? { x:event.clientX, y:event.clientY } : undefined
-  void openMenu(name, event.currentTarget as HTMLElement, point)
+  open(name, event.currentTarget as HTMLElement, 'clientX' in event ? event : undefined)
 }
-function startHold(name: string, event: TouchEvent) {
-  cancelHold()
-  if (event.touches.length !== 1) return
-  const button = event.currentTarget as HTMLElement
-  const { clientX:x, clientY:y } = event.touches[0]
-  hold = setTimeout(() => openMenu(name, button, { x, y }), 500)
-}
-function endHold(event: TouchEvent) {
-  cancelHold()
-  if (target.value?.button === event.currentTarget && event.cancelable) event.preventDefault()
-}
-watch(target, (item, _, onCleanup) => {
-  if (!item) return
-  const outside = (event: Event) => {
-    if (!menu.value?.contains(event.target as Node)) dismiss()
-  }
-  const escape = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') dismiss(true)
-  }
-  const close = () => dismiss()
-  const controller = new AbortController()
-  const { signal } = controller
-  document.addEventListener('pointerdown', outside, { capture:true, signal })
-  document.addEventListener('focusin', outside, { signal })
-  document.addEventListener('keydown', escape, { signal })
-  window.addEventListener('resize', close, { signal })
-  window.visualViewport?.addEventListener('resize', close, { signal })
-  onCleanup(() => controller.abort())
-})
-onDeactivated(() => dismiss())
-onBeforeUnmount(cancelHold)
 
+const { copy:copyText } = useClipboard({ legacy:true })
 async function copy(name: string, code = false) {
   if (target.value) dismiss(true)
   const snippet = name.includes(':') ? '<OfflineIcon name="'+name+'" />' : `<component :is="menuIcon('${name}')" />`
   const value = code ? snippet : name
   fallback.value = ''
   try {
-    await navigator.clipboard.writeText(value)
+    await copyText(value)
     MessagePlugin.success(t('common.copied'), 1200)
   } catch {
     fallback.value = value
@@ -162,10 +111,9 @@ async function copy(name: string, code = false) {
       <div v-else-if="loading" role="status" class="toolbar">{{ t('common.loading') }}</div>
       <TableEmpty v-else-if="active==='custom' && !names.length" :text="t('devtools.icons.customHint')" />
       <div v-else-if="visible.length" :key="active" class="icon-grid">
-        <t-button class="button-stack" theme="default" variant="outline" v-for="name in visible" :key="name" aria-haspopup="menu" :aria-expanded="target?.name===name"
+        <t-button class="button-stack" theme="default" variant="outline" v-for="name in visible" :key="name" aria-haspopup="menu" :data-icon="name" :aria-expanded="target===name"
           aria-keyshortcuts="Shift+F10 ContextMenu" @click="copy(name)" @contextmenu.prevent="contextMenu(name,$event)"
-          @keydown.shift.f10.prevent="contextMenu(name,$event)" @keydown.context-menu.prevent="contextMenu(name,$event)"
-          @touchstart.passive="startHold(name,$event)" @touchmove.passive="cancelHold" @touchcancel="cancelHold" @touchend="endHold">
+          @keydown.shift.f10.prevent="contextMenu(name,$event)" @keydown.context-menu.prevent="contextMenu(name,$event)">
           <template #icon>
             <OfflineIcon class="size-6" v-if="name.includes(':')" :name="name" />
             <component v-else class="size-6" :is="menuIcon(name)" />
@@ -180,12 +128,12 @@ async function copy(name: string, code = false) {
   </section>
   <Teleport to="body">
     <Transition name="workspace-popup">
-      <div v-if="target" ref="menu" class="workspace-context-menu icon-copy-menu" role="menu"
-        :aria-label="t('common.copy') + ' ' + target.name" @keydown.tab="dismiss(true)"
-        @keydown="focusRow($event, menu!, 'button')">
+      <div v-if="target" ref="popup" v-bind="menuProps" class="workspace-context-menu icon-copy-menu" role="menu"
+        :aria-label="t('common.copy') + ' ' + target" @keydown="menuKeys">
+        <i ref="tip" class="context-tip" aria-hidden="true" />
         <div class="context-items">
-          <t-button theme="default" variant="text" role="menuitem" @click="copy(target.name)"><template #icon><CopyDocument /></template>{{ t('devtools.icons.name') }}</t-button>
-          <t-button theme="default" variant="text" role="menuitem" @click="copy(target.name, true)"><template #icon><CopyDocument /></template>{{ t('devtools.icons.code') }}</t-button>
+          <t-button theme="default" variant="text" role="menuitem" @click="copy(target)"><template #icon><CopyDocument /></template>{{ t('devtools.icons.name') }}</t-button>
+          <t-button theme="default" variant="text" role="menuitem" @click="copy(target, true)"><template #icon><CopyDocument /></template>{{ t('devtools.icons.code') }}</t-button>
         </div>
       </div>
     </Transition>

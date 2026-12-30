@@ -4,7 +4,8 @@ import { Pagination as TPagination } from 'tdesign-vue-next'
 import { computed, nextTick, ref } from 'vue'
 import { getActivePinia } from 'pinia'
 import { useSessionStore } from '../modules/identity/stores/sessionStore'
-import { revealPageStart, useViewportRoom } from '../hooks/useViewportRoom'
+import { useElementBounding } from '@vueuse/core'
+import { revealPageStart } from '../hooks/revealPageStart'
 import { t } from '../modules/localization/locale'
 import { readPaginationConfiguration } from '../utils/apiClient'
 import { fitPageSize, positiveLimit, type PaginationLimits } from '../config/runtimeLimits'
@@ -29,8 +30,8 @@ function changeSize(size: number) {
 
 /** 报表有独立的分页规则。恢复旧容量时只补入仍在对应上限内的选项。 */
 const box = ref<HTMLElement>()
-const narrow = ref(false)
-useViewportRoom(() => box.value, (_, space) => { narrow.value = space.width < 535 })
+const { width } = useElementBounding(box, { windowScroll: false })
+const narrow = computed(() => width.value > 0 && width.value < 535)
 const session = getActivePinia() ? useSessionStore() : undefined
 const limits = computed(() => props.pagination ?? session?.pagination ?? readPaginationConfiguration())
 // 部署选项只约束手动选择，服务端返回的实际容量决定总页数。

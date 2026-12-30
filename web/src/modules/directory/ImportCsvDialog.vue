@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useClipboard } from '@vueuse/core'
 import { Alert as TAlert, Button as TButton, Checkbox as TCheckbox, Radio as TRadio, RadioGroup as TRadioGroup, MessagePlugin } from 'tdesign-vue-next'
 import { CheckIcon as Check, CloseIcon as Close, FileCopyIcon as CopyDocument, UploadIcon as Upload, BrowseIcon as View } from 'tdesign-icons-vue-next'
 import ExportDropdown from '../../components/ExportDropdown.vue'
@@ -100,9 +101,10 @@ async function run(step: 'template' | 'preview' | 'commit' | 'errors', format = 
     failure.value = displayError(e as Error)
   } finally { pending.value = false }
 }
+const { copy:copyText } = useClipboard({ legacy:true })
 async function copy(password: string) {
   try {
-    await navigator.clipboard.writeText(password)
+    await copyText(password)
     MessagePlugin.success(t('common.copied'))
   } catch { MessagePlugin.warning(t('credentials.copyManually')) }
 }

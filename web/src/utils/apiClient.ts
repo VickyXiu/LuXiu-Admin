@@ -280,7 +280,7 @@ function sendWithProgress(
         return
       }
       const received = new Headers()
-      for (const key of ['Content-Language', 'Retry-After']) {
+      for (const key of ['Content-Language', 'Retry-After', 'RateLimit-Reset']) {
         const value = xhr.getResponseHeader(key)
         if (value) received.set(key, value)
       }
@@ -303,7 +303,7 @@ function sendWithProgress(
 }
 
 function responseError(response: Response, data: ApiErrorBody | null) {
-  return new ApiError(response.status, data ?? {}, response.headers.get('Retry-After'), response.headers.get('Content-Language'))
+  return new ApiError(response.status, data ?? {}, response.headers.get('Retry-After') ?? response.headers.get('RateLimit-Reset'), response.headers.get('Content-Language'))
 }
 
 interface Tokens { accessToken: string; refreshToken: string }

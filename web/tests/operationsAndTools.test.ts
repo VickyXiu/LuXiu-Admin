@@ -35,7 +35,7 @@ import RuntimeOverview from '../src/modules/operations/RuntimeOverview.vue'
 import AppCatalog from '../src/modules/openapi/AppCatalog.vue'
 import DatabasePreviewPage from '../src/modules/devtools/pages/DatabasePreviewPage.vue'
 import FormBuilderPage from '../src/modules/devtools/pages/FormBuilderPage.vue'
-import { retryCandidate, validCron, canRun, scheduleInput } from '../src/modules/operations/taskSchedule'
+import { describeCron, retryCandidate, validCron, canRun, scheduleInput } from '../src/modules/operations/taskSchedule'
 import AdaptiveTable from '../src/components/AdaptiveTable'
 import { dateTime } from '../src/utils/displayFormatters'
 import TaskMessage from '../src/modules/operations/TaskMessage.vue'
@@ -1293,6 +1293,15 @@ it('retains submitted historical audit filters on confirmed full IP export', asy
 })
 it('limits numeric cron to the six server ranges and sends only one scheduling method', () => {
   expect(validCron('0 */15 7-20 ? 1,3 1-5')).toBe(true)
+  expect(validCron('0 0 0 31 2 *')).toBe(false)
+  expect(describeCron('0 0 0 31 2 *')).toBe('')
+  const language = localeState.code
+  try {
+    localeState.code='zh-CN'
+    expect(describeCron('0 */15 * * * *')).toContain('15 分钟')
+    localeState.code='en-US'
+    expect(describeCron('0 */15 * * * *')).toContain('15 minutes')
+  } finally { localeState.code=language }
   for (const bad of ['0 0 0 * *','60 0 0 * * *','0 0 0 0 * *','0 0 0 * * MON','0 0 0 L * ?','0 0 0 * * */0']) expect(validCron(bad)).toBe(false)
   const task = {version:3,intervalMs:1200,cronExpression:'0 0 * * * *',misfirePolicy:'SKIP',remark:'weekly'}
   expect(scheduleInput({...task,scheduleMode:'INTERVAL'})).not.toHaveProperty('cronExpression')

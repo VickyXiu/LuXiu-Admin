@@ -1,18 +1,29 @@
 import type { ScheduledTask, ScheduledTaskLog, ScheduleInput } from '../../types/v1.generated'
 
+import { CronExpressionParser } from 'cron-parser'
+import cronstrue from 'cronstrue'
+import 'cronstrue/locales/zh_CN'
+import { isChineseLocale } from '../localization/messages'
+
+/** 只接受系统约定的数字六段子集，字段边界、步长和日历合法性交由解析器判断。 */
 export function validCron(text:string) {
-  const parts = text.trim().split(/ +/)
-  return text.length <= 120 && parts.length === 6 &&
-    [[0,59],[0,59],[0,23],[1,31],[1,12],[0,7]].every(([min,max],i) =>
-      parts[i].split(',').every(part => {
-        const match = /^(?:[?*]|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/.exec(part)
-        if (!match) return false
-        const from = Number(match[1] ?? min)
-        const end = Number(match[2] ?? max)
-        const step = Number(match[3] ?? 1)
-        return from >= min && from <= end && end <= max && step >= 1 && step <= max + 1
-      }))
+  const source = text.trim()
+  if (text.length > 120 || source.split(/\s+/).length !== 6 ||
+    !Array.from(source).every(char => '0123456789*/?,- '.includes(char))) return false
+  try {
+    CronExpressionParser.parse(source)
+    return true
+  } catch { return false }
 }
+
+export function describeCron(text?:string | null) {
+  if (!text || !validCron(text)) return ''
+  try {
+    return cronstrue.toString(text.trim(), { locale:isChineseLocale() ? 'zh_CN' : 'en',
+      use24HourTimeFormat:true, logicalAndDayFields:true })
+  } catch { return '' }
+}
+
 export function scheduleInput(task:ScheduledTask): ScheduleInput {
   const { version, misfirePolicy, remark } = task
   return { version, misfirePolicy, remark, ...(task.scheduleMode === 'INTERVAL'

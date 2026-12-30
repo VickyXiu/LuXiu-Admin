@@ -1,6 +1,6 @@
 import { shallowRef } from 'vue'
 import { request } from '../../utils/apiClient'
-import { browserLocale } from './locale'
+import { browserLocale, installLocale } from './locale'
 import { localeState, t } from './messages'
 import type { ActiveLanguage, LanguageBundle, PreferredLanguage } from '../../types/v1.generated'
 
@@ -14,12 +14,7 @@ export const activeLanguages = shallowRef(builtInLanguages)
 export function applyLanguage(code: unknown) {
   const language = activeLanguages.value.find(item => item.code === code)
   if (!language) return
-  localeState.code = language.code
-  localeState.direction = language.direction === 'RTL' ? 'rtl' : 'ltr'
-  localeState.texts = {}
-  document.documentElement.lang = language.code
-  document.documentElement.dir = localeState.direction
-  try { localStorage.setItem('luxiu:locale', language.code) } catch { /* memory only */ }
+  installLocale(language.code, language.direction, {}, true)
 }
 
 let revision = 0

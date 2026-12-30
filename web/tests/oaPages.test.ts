@@ -1,3 +1,4 @@
+import recordsCss from '../src/assets/styles/records.css?raw'
 import { selectOptions } from './controlQueries'
 import Versions from '../src/modules/oa/Versions.vue'
 import * as dialogs from '../src/components/confirmAction'
@@ -85,14 +86,14 @@ it('allows a native account with switching privileges and rechecks the tenant be
   await inputs[0].setValue('Trip')
   await inputs[1].setValue('LuXiu')
   const form=dialog.get('form')
-  session.current={...session.current!,tenant:{...session.current!.tenant,id:'9'}}
+  session.current={...session.current!,tenantId:'9',tenant:{...session.current!.tenant,id:'9'}}
   await form.trigger('submit')
   expect(dialog.text()).toContain(t('oa.localAccountRequired'))
   expect(button(view,'oa.submit').props().disabled).toBe(true)
   expect(api.mock.calls.some(([path])=>path==='/oa/instances')).toBe(false)
 })
 
-it('reserves desktop and mobile room for the launch catalog without letting a flex basis override its measured height', async () => {
+it('allocates desktop and mobile catalog space with CSS and scrolls only the workflow list', async () => {
   api.mockResolvedValue({ items:[start.version], page:1, pageSize:10, total:1 })
   vi.stubGlobal('innerWidth', 1920)
   vi.stubGlobal('innerHeight', 900)
@@ -102,23 +103,18 @@ it('reserves desktop and mobile room for the launch catalog without letting a fl
   const view = mount(StartPage, { attachTo:host, global:{ stubs:{ OfflineIcon:true } } })
   try {
     await flushPromises()
-    const panel = view.get('.oa-launch')
-    const list = view.get<HTMLElement>('.workflow-list')
-    expect(panel.classes()).not.toContain('flex-col')
-    expect(list.classes()).not.toContain('flex-1')
+    const list = view.get<HTMLElement>('.oa-launch > .workflow-list')
     expect(list.classes()).toContain('overflow-auto')
-    const bounds = new DOMRect(0,200,1200,300)
-    vi.spyOn(list.element, 'getClientRects').mockReturnValue([bounds] as unknown as DOMRectList)
-    vi.spyOn(list.element, 'getBoundingClientRect').mockReturnValue(bounds)
-    vi.spyOn(panel.element, 'getBoundingClientRect').mockReturnValue(bounds)
     expect(view.findComponent(ListPagination).exists()).toBe(false)
     expect(view.find('.pager').exists()).toBe(false)
-    window.dispatchEvent(new Event('resize'))
-    await vi.waitFor(() => expect(list.element.style.height).toBe('681px'))
-    vi.stubGlobal('innerWidth', 390)
-    vi.stubGlobal('innerHeight', 844)
-    window.dispatchEvent(new Event('resize'))
-    await vi.waitFor(() => expect(list.element.style.height).toBe('625px'))
+    expect(recordsCss).toContain('.oa-launch > .workflow-list { flex-basis:0; }')
+    expect(recordsCss).toContain('> .oa-launch) { height:100dvh; }')
+    for (const width of [1920, 390, 1920]) {
+      vi.stubGlobal('innerWidth', width)
+      window.dispatchEvent(new Event('resize'))
+      await flushPromises()
+      expect(list.element.style.height).toBe('')
+    }
   } finally { host.remove(); vi.unstubAllGlobals() }
 })
 
@@ -343,14 +339,14 @@ it.each(['tasks','instances'] as const)('keeps %s tabs beside the title and its 
       expect(actions.exists()).toBe(false)
       await button(view,'table.hideFilters').trigger('click')
       expect(view.get('form.toolbar').attributes('aria-hidden')).toBe('true')
-      await vi.waitFor(()=>expect(view.get<HTMLFormElement>('form.toolbar').element.style.display).toBe('none'))
+      await vi.waitFor(()=>expect(view.get<HTMLElement>('.toolbar-fold').element.style.display).toBe('none'))
       continue
     }
     expect(actions.text()).toBe(expected[i])
     expect(actions.get('button').attributes('disabled') !== undefined).toBe(key==='oa.pending')
     await button(view,'table.hideFilters').trigger('click')
     expect(view.get('form.toolbar .filter-fields').attributes('aria-hidden')).toBe('true')
-    await vi.waitFor(()=>expect(view.get<HTMLElement>('form.toolbar .filter-fields').element.style.display).toBe('none'))
+    await vi.waitFor(()=>expect(view.get<HTMLElement>('.filter-fold').element.style.display).toBe('none'))
     expect(view.get('.toolbar-actions').isVisible()).toBe(true)
   }
 })

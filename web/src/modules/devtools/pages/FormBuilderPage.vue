@@ -10,7 +10,6 @@ import { ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp, CalendarIcon as Cal
 import DynamicFormControl from '../../../components/DynamicFormControl.vue'
 import DynamicFormDialog from '../../../components/DynamicFormDialog.vue'
 import { fieldColumn, formColumns } from '../../../components/formGrid'
-import { useViewportRoom } from '../../../hooks/useViewportRoom'
 import PageHeader from '../../../components/PageHeader.vue'
 import { PageDialog } from '../../../components/PageOverlays'
 import { confirmFormClose, useUnsavedForm } from '../../../hooks/useUnsavedForm'
@@ -36,10 +35,6 @@ const importing = ref(false)
 const source = ref('')
 const problem = ref('')
 const inspector = ref<HTMLElement>()
-const builder = ref<HTMLElement>()
-useViewportRoom(() => builder.value, (el, { room }) => {
-  el.style.height = window.innerWidth >= 1111 ? Math.max(0,Math.floor(room)) + 'px' : ''
-})
 const baseline = ref('[]')
 const dirty = computed(() => JSON.stringify(fields.value) !== baseline.value)
 const saving = ref(false)
@@ -152,7 +147,7 @@ function checked() {
   </PageHeader>
   <SchemaToolbar :fields="fields" :dirty="dirty" :invalid="!!error || !fields.length" @busy="saving = $event"
     @load="loadSchema" @saved="baseline = $event" />
-  <section ref="builder" class="builder grid items-start gap-4" :inert="saving">
+  <section class="builder grid items-start gap-4" :inert="saving">
     <aside class="panel palette">
       <div class="panel-heading"><h2>{{ t('devtools.formBuilder.tools') }}</h2></div>
       <div class="panel-body">
@@ -268,7 +263,7 @@ function checked() {
 .inspector { scroll-margin-block-start: calc(var(--bar) + 12px); }
 .inspector .t-alert { margin-bottom: 12px; }
 @media (min-width: 1111px) {
-  .builder { grid-template-rows:minmax(0,1fr); align-items:stretch; min-height:0 }
+  .builder { flex:1 1 0; grid-template-rows:minmax(0,1fr); align-items:stretch; min-height:0 }
   .palette, .canvas, .inspector {
     min-height:0; overflow:auto; overscroll-behavior:contain;
   }

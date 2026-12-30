@@ -10,7 +10,7 @@ import { useWorkspaceTabs } from '../src/layout/useWorkspaceTabs'
 import WorkspacePage from '../src/layout/WorkspacePage.vue'
 import DirectoryPage from '../src/modules/directory/DirectoryPage.vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { DatePicker } from 'tdesign-vue-next'
+import { ConfigProvider, DatePicker } from 'tdesign-vue-next'
 import { adminRoutes } from '../src/router/adminRouteRegistry'
 import { useSessionStore, type Identity, type Menu } from '../src/modules/identity/stores/sessionStore'
 import { localeState, t } from '../src/modules/localization/messages'
@@ -881,9 +881,21 @@ async function inboxPreview(target='/notices/mine?detail=7', businessType='NOTIC
     if (url.endsWith('/read')) rows[0].readAt='now'
     return {items:(options as {query?:{unreadOnly:boolean}})?.query?.unreadOnly ? rows.filter(row=>!row.readAt) : rows}
   })
-  const view = mount(defineComponent({setup(){activity=provideActivity();return ()=>center ? h(MessagesPage) : h(InboxLink)}}),
-    {global:{plugins:[router],stubs:center ? dialog.stubs : {...dialog.stubs,teleport:true}}})
-  const bell = async()=>{await view.get('.inbox-link.t-button').trigger('click');await flushPromises()}
+  // 使用真实 Teleport，并将目标挂在当前用例的根节点内。
+  const view = mount(defineComponent({ setup() {
+    activity=provideActivity()
+    return () => center ? h(MessagesPage) : h('div', { class:'inbox-host' }, [
+      h(ConfigProvider, { globalConfig:{ attach:{ popup:'.inbox-host' } } }, () => h(InboxLink)),
+    ])
+  } }), {attachTo:document.body,global:{plugins:[router],stubs:dialog.stubs}})
+  // TDesign 会自动收起脱离文档或无可见面积的触发器。
+  if (!center) vi.spyOn(view.get('.inbox-link').element, 'getBoundingClientRect').mockReturnValue(new DOMRect(300,8,32,32))
+  const bell = async () => {
+    await flushPromises()
+    await view.get('.inbox-link.t-button').trigger('click')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await flushPromises()
+  }
   if (center) await flushPromises()
   else await bell()
   return {view,router,bell,activity}
@@ -935,7 +947,8 @@ it('only navigates on explicit inbox actions and dismisses the preview on outsid
   await flushPromises()
   expect(view.find('.inbox-preview').exists()).toBe(false)
   await bell()
-  document.body.dispatchEvent(new Event('pointerdown',{bubbles:true}))
+  document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}))
+  await new Promise(resolve => setTimeout(resolve, 0))
   await flushPromises()
   expect(view.find('.inbox-preview').exists()).toBe(false)
   await bell()

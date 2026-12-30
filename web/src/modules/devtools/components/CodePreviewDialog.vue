@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Button as TButton, TabPanel as TTabPanel, Tabs as TTabs, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
 import { computed, ref, shallowRef } from 'vue'
-import { useResizeObserver } from '@vueuse/core'
+import { useClipboard, useResizeObserver } from '@vueuse/core'
 import { CloseIcon as Close, FileCopyIcon as CopyDocument } from 'tdesign-icons-vue-next'
 import { PageDialog } from '../../../components/PageOverlays'
 import { t } from '../../localization/locale'
@@ -33,10 +33,11 @@ const file = computed(() => props.files[selected.value])
 const highlight = shallowRef<typeof import('../highlightCode').highlightCode>()
 const highlighted = computed(() => file.value && highlight.value?.(file.value))
 void import('../highlightCode').then(module => { highlight.value = module.highlightCode })
+const { copy:copyText } = useClipboard({ legacy:true })
 async function copy() {
   if (!file.value) return
   try {
-    await navigator.clipboard.writeText(file.value.content)
+    await copyText(file.value.content)
     MessagePlugin.success(t('common.copied'))
   } catch { MessagePlugin.warning(t('openapi.copyManually')) }
 }

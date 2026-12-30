@@ -1,3 +1,5 @@
+import builderSource from '../src/modules/devtools/pages/FormBuilderPage.vue?raw'
+import { mockClipboardCopy } from './controlQueries'
 import { useSessionStore } from '../src/modules/identity/stores/sessionStore'
 import { createPinia } from 'pinia'
 import { MessagePlugin, InputNumber as TInputNumber, Slider as TSlider } from 'tdesign-vue-next'
@@ -264,25 +266,17 @@ it('真实动态弹窗校验必填、日期与数字控件，预览仅在本地�
   expect(page.findAll('.field')).toHaveLength(3)
 })
 
-it('fits the three-column builder below the real header and releases the fixed height on narrow screens',async()=>{
-  vi.stubGlobal('innerWidth',1920)
-  vi.stubGlobal('innerHeight',911)
-  vi.stubGlobal('visualViewport',Object.assign(new EventTarget(),{height:911}))
-  const host=document.createElement('main')
-  host.dataset.workspaceScroll=''
-  document.body.append(host)
-  try {
-    const page=open(host)
-    const builder=page.get<HTMLElement>('.builder').element
-    const bounds=new DOMRect(0,224,1600,1172)
-    vi.spyOn(builder,'getClientRects').mockReturnValue([bounds] as unknown as DOMRectList)
-    vi.spyOn(builder,'getBoundingClientRect').mockReturnValue(bounds)
+it('uses a flexible desktop track without imposing a fixed height on narrow screens', async () => {
+  const page = open()
+  const builder = page.get<HTMLElement>('.builder').element
+  expect(builderSource).toMatch(/@media \(min-width: 1111px\)\s*{\s*\.builder { flex:1 1 0; grid-template-rows:minmax\(0,1fr\)/)
+  expect(builderSource).toMatch(/\.palette, \.canvas, \.inspector {\s*min-height:0; overflow:auto;/)
+  for (const width of [1920, 390, 1920]) {
+    vi.stubGlobal('innerWidth', width)
     window.dispatchEvent(new Event('resize'))
-    await vi.waitFor(()=>expect(builder.style.height).toBe('669px'))
-    vi.stubGlobal('innerWidth',390)
-    window.dispatchEvent(new Event('resize'))
-    await vi.waitFor(()=>expect(builder.style.height).toBe(''))
-  } finally { host.remove() }
+    await flushPromises()
+    expect(builder.style.height).toBe('')
+  }
 })
 
 it('reveals the current code file when a desktop preview narrows to 390px',async()=>{
@@ -328,8 +322,7 @@ it('highlights the selected grammar locally and keeps embedded HTML literal', as
 
 it('非法 JSON 保留原画布，修正后导入，按选定格式复制，生成的 Vue 单文件组件可编译', async () => {
   const page = open()
-  const writeText = vi.fn()
-  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+  const writeText = mockClipboardCopy()
   const fields = [{ key: 'name', label: 'Sample </script> <b> & text', kind: 'text' as const }]
   await click(page, 'devtools.formBuilder.text')
   await click(page, 'devtools.formBuilder.import')

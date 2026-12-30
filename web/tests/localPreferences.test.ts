@@ -280,7 +280,7 @@ it.each(['zh-CN','en-US'])('lays out the full account label and all-device actio
 
 it('uses one local appearance through logout, login page changes and sign-in without a preferences request', async () => {
   const session = useSessionStore()
-  const user = { ...session.current!, account:'alex', permissions:[] }
+  const user = { ...session.current!, tenantId:'8', originTenantId:'8', account:'alex', permissions:[] }
   session.current = user
   http.mockImplementation(async url => {
     if (url.startsWith('/api/v1/auth/tenant-branding')) return response({matched:true,tenantId:'8',title:'Workspace'})

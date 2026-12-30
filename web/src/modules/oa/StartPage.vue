@@ -7,7 +7,6 @@ import { FileCopyIcon as Files, FolderIcon as Folder, RefreshIcon as Refresh, Ro
 import PageHeader from '../../components/PageHeader.vue'
 import ClearableInput from '../../components/ClearableInput.vue'
 import ListQueryError from '../../components/ListQueryError.vue'
-import { useViewportRoom } from '../../hooks/useViewportRoom'
 import type { OaVersion } from '../../types/v1.generated'
 import { collectPaginatedItems, displayError, request, type PageResponse } from '../../utils/apiClient'
 import { queryClient, queryScope } from '../../utils/queryClient'
@@ -23,10 +22,6 @@ const searchTerm = ref('')
 const category = ref<string>()
 const selected = ref<string>()
 const list = ref<HTMLElement>()
-// 分组卡片属于入口画布，窄屏也只滚动卡片区，分类和搜索始终留在上方。
-useViewportRoom(() => list.value, (el, { room }) => {
-  el.style.height = Math.max(0, Math.floor(room)) + 'px'
-})
 const active = ref(true)
 onActivated(() => { active.value = true })
 onDeactivated(() => { active.value = false })

@@ -11,6 +11,7 @@ import './assets/styles/motion.css'
 import './assets/styles/tokens.css'
 import { initializeAppearance } from './appearance/useAppearance'
 import { browserLocale, localeState, t } from './modules/localization/locale'
+import { i18n } from './modules/localization/messages'
 import App from './App.vue'
 import { loadLanguages } from './modules/localization/activeLanguages'
 import { createRoutes } from './router/index'
@@ -34,6 +35,7 @@ async function startApplication() {
   const app = createApp(App)
   const pinia = createPinia()
   app.use(pinia)
+  app.use(i18n)
   app.use(VueQueryPlugin, { queryClient })
   if (!readApiConfiguration().error) {
     // 在首个菜单和字典请求前确定有效语种。服务暂不可用时使用内置资源。

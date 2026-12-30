@@ -1,18 +1,42 @@
 /** 纯界面文案层，也供运行配置和 API 客户端使用，不依赖网络请求。 */
-import { reactive } from 'vue'
+import { reactive, shallowRef, watch } from 'vue'
+import { createI18n } from 'vue-i18n'
 import { offlineLocale } from '../../config/runtimeLimits'
 import { defaultTexts } from './localeTexts'
 import { englishFallbacks } from './englishFallbacks'
 
-export const localeState = reactive({ code: offlineLocale, direction: 'ltr', texts: {} as Record<string, string> })
 export const isEnglish = (code: string) => /^en(?:-|$)/i.test(code)
 export const isChineseLocale = () => /^zh(?:-|$)/i.test(localeState.code)
 
-/** 已发布的资源优先，本地目录同时覆盖离线和资源尚未发布的情况。 */
-export function t(key: string, parameters: Record<string, unknown> = {}, fallback?: string) {
-  const local = isEnglish(localeState.code) ? englishFallbacks[key] : undefined
-  const text = localeState.texts[key] ?? local ?? defaultTexts[key] ?? fallback ?? key
-  return text.replace(/\{([\w.-]+)\}/g, (_, name: string) => parameters[name] == null ? `{${name}}` : String(parameters[name]))
+// 语言包使用扁平键。邮箱、提及和分隔线是普通文本，不是链接消息或复数语法。
+const literal = (value:string) => value.replaceAll('@', "{'@'}").replaceAll('|', "{'|'}")
+export const i18n = createI18n({
+  legacy:false, globalInjection:false, locale:offlineLocale, fallbackLocale:false,
+  missingWarn:false, fallbackWarn:false, warnHtmlMessage:false,
+  messageResolver(messages, key) {
+    const value = messages && typeof messages === 'object' && Object.hasOwn(messages, key) ? (messages as Record<string, string>)[key] : undefined
+    return typeof value === 'string' ? literal(value) : null
+  },
+})
+const composer = i18n.global
+const published = shallowRef<Record<string,string>>({})
+export const localeState = reactive({ code:composer.locale, direction:'ltr', texts:published })
+
+// 切换企业或刷新同一语种时替换整份覆盖层，移除上次发布后已撤回的键。
+watch([composer.locale, published], ([code, texts], [previous]) => {
+  if (previous && code !== previous) composer.setLocaleMessage(previous, {})
+  composer.setLocaleMessage(code, { ...(isEnglish(code) ? englishFallbacks : defaultTexts), ...texts })
+}, { immediate:true, flush:'sync' })
+
+/** Vue I18n 负责命名插值。未提供的参数仍显示为占位符，供表单提示和译文预览使用。 */
+export function t(key:string, parameters:Record<string,unknown> = {}, fallback?:string):string {
+  const named = new Proxy(parameters, {
+    get(values, name) {
+      if (typeof name !== 'string') return Reflect.get(values, name)
+      return Object.hasOwn(values,name) && values[name] != null ? values[name] : '{' + name + '}'
+    },
+  })
+  return composer.t(key, {}, { named, default:literal(fallback ?? key) })
 }
 
 /** 以当前工作区字典为准。只显示可用且有名称的选项，不合成缺失的业务项。 */

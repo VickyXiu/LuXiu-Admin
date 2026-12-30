@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { Button as TButton } from 'tdesign-vue-next'
+import { Button as TButton, Popup as TPopup } from 'tdesign-vue-next'
 import { useMotionDisabled } from '../appearance/motion'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { ChevronDownIcon as ArrowDown, ChevronLeftIcon as ArrowLeft, ChevronRightIcon as ArrowRight, ArrowLeftIcon as Back, FullscreenIcon as FullScreen, FullscreenExitIcon as ScaleToOriginal, StarIcon as Star, StarFilledIcon as StarFilled, CloseIcon as Close, FileCopyIcon as CopyDocument, AppIcon, RefreshIcon as RefreshRight, ArrowRightIcon as Right, LogoutIcon as SwitchButton } from 'tdesign-icons-vue-next'
 import { t, localeState } from '../modules/localization/locale'
 import { isPinned, tabDirty, tabLabel, targetTabs, type TabAction, type WorkspaceTab } from './useWorkspaceTabs'
-import { focusRow, positionContextMenu } from './floating'
+import { useEventListener, useResizeObserver } from '@vueuse/core'
+import { useListFocus } from '../hooks/useListFocus'
+import { useContextMenu } from '../hooks/useContextMenu'
 
 const props = defineProps<{ tabs: WorkspaceTab[]; active?: WorkspaceTab; maximized?: boolean }>()
 const emit = defineEmits<{ select: [path: string]; act: [action: TabAction, tab: WorkspaceTab] }>()
@@ -20,10 +22,10 @@ const clippedIndex = ref(-1)
 const overview = ref<HTMLElement>()
 const overviewButton = ref<InstanceType<typeof TButton>>()
 const listing = ref(false)
-let observer: ResizeObserver | undefined
-const popup = ref<HTMLElement>()
-const anchor = shallowRef<HTMLElement>()
-const target = shallowRef<WorkspaceTab>()
+const focusRow = useListFocus()
+const { popup, tip, menuProps, target, open, dismiss, menuKeys } = useContextMenu(
+  strip, '.sheet-name', button => props.tabs.find(tab => tab.route.path === button.dataset.path),
+)
 const rtl = computed(() => localeState.direction === 'rtl')
 const actions = computed(() => {
   const tab = target.value ?? props.active
@@ -44,12 +46,6 @@ const actions = computed(() => {
 })
 
 const batchActions = computed(() => actions.value.filter(item => ['refresh', 'others', 'all'].includes(item.id)))
-
-function dismiss(refocus = false) {
-  target.value = undefined
-  if (refocus) anchor.value?.focus({ preventScroll: true })
-  anchor.value = undefined
-}
 
 function updateEdges() {
   const el = strip.value
@@ -97,10 +93,9 @@ watch(() => props.tabs.length, () => {
   measure()
 }, { flush:'post' })
 
-function toggleOverview() {
-  listing.value = !listing.value
-  if (listing.value) void nextTick(() => overview.value?.querySelector<HTMLButtonElement>('[aria-current=page]')?.focus())
-}
+watch(overview, panel => {
+  if (panel) panel.querySelector<HTMLButtonElement>('[aria-current=page]')?.focus({ preventScroll: true })
+})
 function closeOverview() {
   listing.value = false
   overviewButton.value?.$el?.focus({ preventScroll:true })
@@ -114,41 +109,10 @@ function pick(tab: WorkspaceTab, action?: TabAction) {
   }
 }
 
-function open(tab: WorkspaceTab, el: HTMLElement, pointer?: { x: number; y: number }) {
+function contextMenu(tab: WorkspaceTab, event: MouseEvent | KeyboardEvent) {
   listing.value = false
-  const source = el.querySelector<HTMLElement>('.sheet-name') ?? el
-  anchor.value = source
-  target.value = tab
-  void nextTick(() => {
-    if (!popup.value || target.value !== tab) return
-    positionContextMenu(popup.value, source, pointer)
-    popup.value.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true })
-  })
-}
-
-// 触屏长按与右键共用菜单。滑动浏览页签时取消计时，长按松手不切页。
-let hold: ReturnType<typeof setTimeout> | undefined
-function cancelHold() {
-  clearTimeout(hold)
-  hold = undefined
-}
-function startHold(tab: WorkspaceTab, event: TouchEvent) {
-  cancelHold()
-  const touch = event.touches[0]
-  if (!touch || event.touches.length !== 1) return
-  const source = event.currentTarget as HTMLElement
-  hold = setTimeout(() => {
-    if (props.tabs.includes(tab)) open(tab, source, { x: touch.clientX, y: touch.clientY })
-  }, 500)
-}
-function endHold(tab: WorkspaceTab, event: TouchEvent) {
-  cancelHold()
-  if (target.value === tab && event.cancelable) event.preventDefault()
-}
-function contextMenu(tab: WorkspaceTab, event: MouseEvent) {
-  cancelHold()
-  const point = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined
-  open(tab, event.currentTarget as HTMLElement, point)
+  const row = event.currentTarget as HTMLElement
+  open(tab, row.querySelector<HTMLElement>('.sheet-name') ?? row, 'clientX' in event ? event : undefined)
 }
 
 function perform(action: TabAction) {
@@ -163,7 +127,7 @@ function perform(action: TabAction) {
 function handleKeys(e: KeyboardEvent, tab: WorkspaceTab) {
   if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
     e.preventDefault()
-    open(tab, e.currentTarget as HTMLElement)
+    contextMenu(tab, e)
     return
   }
   if (e.key === 'Delete' && !isPinned(tab)) {
@@ -179,21 +143,6 @@ function handleKeys(e: KeyboardEvent, tab: WorkspaceTab) {
   const i = (index[e.key]! + props.tabs.length) % props.tabs.length
   strip.value?.querySelectorAll<HTMLButtonElement>('.sheet:not([inert]) > .sheet-name')[i]?.focus()
 }
-function menuKeys(e: KeyboardEvent) {
-  if (e.key === 'Escape' || e.key === 'Tab') {
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      e.stopPropagation()
-    }
-    dismiss(true)
-  } else if (popup.value) focusRow(e, popup.value, 'button:not(:disabled)')
-}
-function outside(e: Event) {
-  const element = e.target as HTMLElement
-  if (listing.value && !overview.value?.contains(element) && !overviewButton.value?.$el?.contains(element)) listing.value = false
-  if (target.value && !popup.value?.contains(element)) dismiss()
-}
-function resize() { dismiss(); measure() }
 function wheel(event: WheelEvent) {
   const el = strip.value
   if (!el || !event.deltaY || event.deltaX || event.ctrlKey || el.scrollWidth <= el.clientWidth) return
@@ -201,27 +150,10 @@ function wheel(event: WheelEvent) {
   el.scrollLeft += (rtl.value ? -1 : 1) * event.deltaY
 }
 
-onMounted(() => {
-  if (typeof ResizeObserver !== 'undefined') {
-    observer = new ResizeObserver(measure)
-    for (const element of [bar.value, strip.value, track.value]) if (element) observer.observe(element)
-  }
-  measure()
-  document.addEventListener('pointerdown', outside, true)
-  document.addEventListener('click', outside, true)
-  document.addEventListener('focusin', outside)
-  window.addEventListener('resize', resize)
-  window.visualViewport?.addEventListener('resize', resize)
-})
-onBeforeUnmount(() => {
-  observer?.disconnect()
-  cancelHold()
-  document.removeEventListener('pointerdown', outside, true)
-  document.removeEventListener('click', outside, true)
-  document.removeEventListener('focusin', outside)
-  window.removeEventListener('resize', resize)
-  window.visualViewport?.removeEventListener('resize', resize)
-})
+useResizeObserver([bar, strip, track], measure)
+useEventListener(window, 'resize', measure)
+useEventListener(window.visualViewport, 'resize', measure)
+onMounted(measure)
 </script>
 
 <template>
@@ -236,8 +168,7 @@ onBeforeUnmount(() => {
             <div v-for="(tab, index) in tabs" :key="tab.route.path" class="sheet" :class="{ chosen: tab === active, clipped: index === clippedIndex }"
               :aria-current="tab === active ? 'page' : undefined" @contextmenu.prevent.stop="contextMenu(tab,$event)" @keydown="handleKeys($event,tab)">
               <button type="button" class="sheet-name" :title="tabLabel(tab.route, tab.menu)"
-                aria-keyshortcuts="Shift+F10 ContextMenu" aria-haspopup="menu" @touchstart.passive="startHold(tab,$event)"
-                @touchmove.passive="cancelHold" @touchcancel="cancelHold" @touchend="endHold(tab,$event)"
+                aria-keyshortcuts="Shift+F10 ContextMenu" aria-haspopup="menu" :data-path="tab.route.path"
                 :aria-current="tab === active ? 'page' : undefined" @click="emit('select',tab.route.path)">
                 <component :is="tab.menu?.icon || tab.route.meta.navigationIcon || AppIcon" aria-hidden="true" />
                 <span>{{ tabLabel(tab.route, tab.menu) }}</span>
@@ -259,11 +190,12 @@ onBeforeUnmount(() => {
     </div>
     <t-button v-if="maximized && active" variant="text" class="tab-control"
       :title="t('workspace.restore')" :aria-label="t('workspace.restore')" @click="emit('act','maximize', active)"><template #icon><component :is="ScaleToOriginal" /></template></t-button>
-    <template v-if="tabs.length > 1">
+    <t-popup v-if="tabs.length > 1" v-model:visible="listing" trigger="click" destroy-on-close
+      :placement="rtl ? 'bottom-left' : 'bottom-right'" overlay-inner-class-name="workspace-popover">
       <t-button variant="text" ref="overviewButton" class="tab-control tab-more" :aria-expanded="listing"
         :aria-label="t('workspace.openTabs',{count:tabs.length})" :title="t('workspace.openTabs',{count:tabs.length})"
-        @click="toggleOverview" @keydown.esc="closeOverview"><template #icon><component :is="ArrowDown" /></template></t-button>
-      <Transition name="workspace-popup">
+        @keydown.esc="closeOverview"><template #icon><component :is="ArrowDown" /></template></t-button>
+      <template #content>
         <div v-if="listing" ref="overview" class="tabs-overview" @keydown.esc.stop.prevent="closeOverview"
           @keydown="focusRow($event, overview!, 'button:enabled')">
           <strong>{{ t('workspace.openTabs',{count:tabs.length}) }}</strong>
@@ -284,12 +216,13 @@ onBeforeUnmount(() => {
               :data-action="item.id" :disabled="'disabled' in item && item.disabled" @click="pick(active,item.id)"><template #icon><component :is="item.icon" /></template>{{ item.title }}</t-button>
           </div>
         </div>
-      </Transition>
-    </template>
+      </template>
+    </t-popup>
   </nav>
   <Teleport to="body">
     <Transition name="workspace-popup">
-      <div v-if="target" ref="popup" role="menu" class="workspace-context-menu tab-context-menu" :aria-label="t('workspace.options')" @keydown="menuKeys">
+      <div v-if="target" ref="popup" v-bind="menuProps" role="menu" class="workspace-context-menu tab-context-menu" :aria-label="t('workspace.options')" @keydown="menuKeys">
+        <i ref="tip" class="context-tip" aria-hidden="true" />
         <div class="context-items">
           <t-button variant="text" v-for="item in actions" :key="item.id" role="menuitem"
             :data-action="item.id" :disabled="'disabled' in item && item.disabled" @click="perform(item.id)"><template #icon><component :is="item.icon" /></template>{{ item.title }}</t-button>

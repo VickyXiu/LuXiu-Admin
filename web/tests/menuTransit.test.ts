@@ -1,18 +1,47 @@
-import { expect, it } from 'vitest'
-import { headingToPanel } from '../src/layout/floating'
+import { mount } from '@vue/test-utils'
+import { AppIcon } from 'tdesign-icons-vue-next'
+import { expect, it, vi } from 'vitest'
+import WorkspaceSidebar from '../src/layout/WorkspaceSidebar.vue'
 
-const point = (clientX: number, clientY: number) => ({ clientX, clientY })
-
-it('保留斜跨相邻菜单进入子层的路径，垂直切换、远离和越过子层时不延迟', () => {
-  const right = { left: 292, right: 505, top: 215, bottom: 350 }
-  expect(headingToPanel(point(231, 257), point(248, 263), right)).toBe(true)
-  expect(headingToPanel(point(248, 230), point(248, 263), right)).toBe(false)
-  expect(headingToPanel(point(255, 238), point(248, 263), right)).toBe(false)
-  expect(headingToPanel(point(243, 231), point(248, 263), right)).toBe(false)
+it('折叠栏由 TDesign 弹出子菜单，从触发项移入浮层后仍可选择与导航', async () => {
+  const view = mount(WorkspaceSidebar, { attachTo: document.body, props: {
+    rail: true, mobile: false, path: '/home',
+    nodes: [{ key: 'work', icon: AppIcon, label: '工作区', children: [
+      { key: 'tasks', icon: AppIcon, label: '任务', path: '/tasks' },
+    ] }],
+  } })
+  try {
+    expect(view.get('.t-default-menu.t-is-collapsed .rail-root').attributes('aria-label')).toBe('工作区')
+    const group = view.get('.t-submenu')
+    await group.trigger('mouseenter')
+    const panel = () => document.querySelector<HTMLElement>('.group-fly.t-is-opened .t-menu__spacer')
+    await vi.waitFor(() => expect(panel()).toBeTruthy())
+    await group.trigger('mouseleave', { relatedTarget: panel() })
+    panel()!.dispatchEvent(new MouseEvent('mouseenter'))
+    expect(panel()!.querySelector('.fly-heading')!.textContent).toBe('工作区')
+    panel()!.querySelector<HTMLButtonElement>('[data-key=tasks]')!.click()
+    expect(view.emitted('navigate')).toEqual([['/tasks']])
+    await view.setProps({ rail: false })
+    expect(view.find('.t-default-menu.t-is-collapsed').exists()).toBe(false)
+  } finally { view.unmount() }
 })
 
-it('向左弹出和短屏向上避让时仍以真实子层矩形为准', () => {
-  const left = { left: 24, right: 237, top: 12, bottom: 260 }
-  expect(headingToPanel(point(360, 260), point(320, 239), left)).toBe(true)
-  expect(headingToPanel(point(300, 200), point(320, 220), left)).toBe(false)
+it('折叠栏通过方向键进入浮层并在 Escape 后将焦点交还父菜单', async () => {
+  const view = mount(WorkspaceSidebar, { attachTo:document.body, props:{
+    rail:true, mobile:false, path:'/home',
+    nodes:[{ key:'group', icon:AppIcon, label:'分组', children:[
+      { key:'child', icon:AppIcon, label:'子项', path:'/child' },
+    ] }],
+  } })
+  try {
+    const parent = view.get<HTMLButtonElement>('.nav-row[data-key=group]')
+    parent.element.focus()
+    await parent.trigger('keydown', { key:'ArrowRight' })
+    await vi.waitFor(() => expect((document.activeElement as HTMLElement).dataset.key).toBe('child'))
+    expect(parent.attributes('aria-expanded')).toBe('true')
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true }))
+    expect(document.activeElement).toBe(parent.element)
+    await vi.waitFor(() => expect(document.querySelector('.group-fly.t-is-opened')).toBeNull())
+    expect(parent.attributes('aria-expanded')).toBe('false')
+  } finally { view.unmount() }
 })

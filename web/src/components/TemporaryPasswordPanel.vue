@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useClipboard } from '@vueuse/core'
 import { CheckIcon as Check, FileCopyIcon as CopyDocument } from 'tdesign-icons-vue-next'
 import { t } from '../modules/localization/locale'
 import { PageDialog } from './PageOverlays'
@@ -12,6 +13,7 @@ const props = defineProps<{ credential: Row | null; issuing?: boolean; platform?
 const delivering = () => !!props.credential || !!props.issuing
 usePageGuard(() => false, delivering, delivering)
 defineEmits<{ close: [] }>()
+const { copy:copyText } = useClipboard({ legacy:true })
 /**
  * 把刚签发的一次性口令复制到本机剪贴板。浏览器拒绝剪贴板访问时提示选中文本手动复制。
  *
@@ -19,7 +21,7 @@ defineEmits<{ close: [] }>()
  */
 async function copy(value: string) {
   try {
-    await navigator.clipboard.writeText(value)
+    await copyText(value)
     MessagePlugin.success(t('common.copied'))
   } catch {
     MessagePlugin.warning(t('credentials.copyManually'))

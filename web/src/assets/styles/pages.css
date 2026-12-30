@@ -105,5 +105,5 @@
   .section-switcher .t-button:last-child:nth-child(odd) { grid-column:1/-1; }
   .section-switcher + .heading-actions { grid-column:1/-1; }
   .section-switcher:lang(en) + .heading-actions .tools-controls .t-button { padding-inline:4px; font-size:12px; }
-  .toolbar:has(> .filter-fields) :is(.filter-actions,.toolbar-actions) .t-button { padding-inline:8px; font-size:13px; }
+  .toolbar:has(> .filter-fold) :is(.filter-actions,.toolbar-actions) .t-button { padding-inline:8px; font-size:13px; }
 }

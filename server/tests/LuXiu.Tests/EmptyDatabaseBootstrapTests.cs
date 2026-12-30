@@ -89,7 +89,7 @@ public partial class ApiTests
                 Assert.Equal(item.Options.Select(x => code == "en-US" ? x.English : x.Label), values.Select(x => x!["label"]!.ToString()));
             }
             var bundle = (await Call("languages/" + code + "/bundle"))["texts"]!.AsObject();
-            Assert.Equal(3201, bundle.Count);
+            Assert.Equal(3205, bundle.Count);
             Assert.Equal(code == "zh-CN" ? "仅当前租户可用" : "Current tenant only", bundle["insights.public"]!.ToString());
             Assert.True(JsonNode.DeepEquals(expected[code], bundle));
             var sources = (await Call("report-datasets/source-options")).AsArray();

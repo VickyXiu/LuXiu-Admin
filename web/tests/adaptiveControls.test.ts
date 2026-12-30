@@ -31,8 +31,8 @@ import tableCss from 'tdesign-vue-next/es/table/style/index.css?raw'
 import baseCss from '../src/assets/styles/base.css?inline'
 import recordsCss from '../src/assets/styles/records.css?raw'
 import controlsCss from '../src/assets/styles/controls.css?raw'
-import { mainListHeight, revealPageStart, viewportRoom, useViewportRoom } from '../src/hooks/useViewportRoom'
-import AdaptiveTable, { RecordColumn, tableRoom } from '../src/components/AdaptiveTable'
+import { revealPageStart } from '../src/hooks/revealPageStart'
+import AdaptiveTable, { RecordColumn } from '../src/components/AdaptiveTable'
 import AdaptiveSelect from '../src/components/AdaptiveSelect'
 import FacetNavigation from '../src/components/FacetNavigation.vue'
 import ListPagination from '../src/components/ListPagination.vue'
@@ -261,7 +261,7 @@ describe('视口和容器自适应', () => {
     })
     try {
       await wrapper.setProps({nodes:Array.from({length:49},(_,i)=>({id:String(i),name:'Group '+i}))})
-      expect(wrapper.findAll('[role="treeitem"]')).toHaveLength(49)
+      await vi.waitFor(() => expect(wrapper.findAll('[role="treeitem"]')).toHaveLength(49))
       expect(wrapper.find('[class*="tree-row-enter"]').exists()).toBe(false)
       await frame()
       expect(wrapper.find('[class*="tree-row-enter"]').exists()).toBe(false)
@@ -284,146 +284,62 @@ describe('视口和容器自适应', () => {
       const first = wrapper.get<HTMLButtonElement>('[data-id=a]')
       first.element.focus()
       await first.trigger('keydown', { key: 'ArrowLeft' })
-      expect(wrapper.find('.tree-row-leave-active [data-id=a1]').exists()).toBe(true)
+      await flushPromises()
+      expect(first.attributes('aria-expanded')).toBe('false')
       await first.trigger('keydown', { key: 'ArrowDown' })
       expect(document.activeElement).toBe(wrapper.get('[data-id=b]').element)
       await frame()
       await frame()
-      expect(wrapper.find('[data-id=a1]').exists()).toBe(false)
+      expect(wrapper.find('.t-tree__item--visible [data-id=a1]').exists()).toBe(false)
     } finally { wrapper.unmount() }
   })
 
-  it('仅桌面工作区主列表填满可用区域，弹层和移动端保持自然高度', () => {
-    const host = document.createElement('main')
-    host.setAttribute('data-workspace-scroll', '')
-    const list = document.createElement('div')
-    host.append(list)
-    vi.stubGlobal('innerWidth', 1440)
-    expect(mainListHeight(list, 611.75)).toBe(611)
-    expect(mainListHeight(list, 230)).toBe(320)
-    for (const container of ['t-dialog']) {
-      host.className = container
-      expect(mainListHeight(list, 610)).toBeUndefined()
-    }
-    host.className = ''
-    vi.stubGlobal('innerWidth', 900)
-    expect(mainListHeight(list, 610)).toBeUndefined()
-  })
-
-  it('分页目录加载、补齐标题、末页和缩放都按剩余空间定位，普通分类树仍按内容收缩', async () => {
-    const frame = animationFrames()
-    vi.stubGlobal('innerHeight', 900)
+  it('分页目录的页头、末页和标题变化不触发 JS 高度计算，弹层保留自身滚动区', async () => {
     vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches:false }))
     const wrapper = mount(FacetNavigation, {
-      props: { title: '字典类型', modelValue: '21', nodes: [], remote: true, paginated: true, loading: true },
-      slots: { footer: () => h('button', '上一页') },
-      attachTo: document.body,
+      props:{title:'Tables',modelValue:'',paginated:true,nodes:[{id:'a',name:'Table A'}]},
+      slots:{footer:() => h('div',{class:'pager'}, '1/1')}, attachTo:document.body,
     })
-    const box = wrapper.get<HTMLElement>('.facet-box').element
-    position(box, 170, 177)
-    await frame()
-    expect(box.style.height).toBe('712px')
-    position(box, 196.5, 712)
-    const nodes = Array.from({ length: 20 }, (_, i) => ({ id: String(i + 21), name: '类型' + (i + 21) }))
-    await wrapper.setProps({ selectedName: '类型21' })
-    expect(box.style.height).toBe('685.5px')
-    await wrapper.setProps({ loading: false, nodes })
-    await frame()
-    expect(box.style.height).toBe('685.5px')
-    await wrapper.setProps({ nodes: nodes.slice(0, 5) })
-    await frame()
-    expect(box.style.height).toBe('685.5px')
-    vi.stubGlobal('innerHeight', 620)
-    window.dispatchEvent(new Event('resize'))
-    await frame()
-    expect(box.style.height).toBe('405.5px')
-    await wrapper.setProps({ paginated: false })
-    await frame()
-    expect(box.style.height).toBe('')
-    expect(box.style.maxHeight).toBe('406px')
-    wrapper.unmount()
+    try {
+      const box = wrapper.get<HTMLElement>('.facet-box').element
+      expect(wrapper.find('.facet-aside .facet-scroll .t-tree').exists()).toBe(true)
+      expect(wrapper.get('.facet-paged > footer .pager').text()).toBe('1/1')
+      for (const width of [330,280,330]) {
+        await wrapper.setProps({selectedName:'Table A',nodes:[]})
+        position(box,122,2000,width)
+        window.dispatchEvent(new Event('resize'))
+        await nextTick()
+        expect(box.style.height + box.style.maxHeight).toBe('')
+      }
+      await wrapper.setProps({paginated:false})
+      expect(box.classList.contains('facet-paged')).toBe(false)
+    } finally { wrapper.unmount() }
   })
 
-  it('按实测尺寸扣除换行分页和卡片边距，页面滚动后保持同一容量', () => {
-    document.body.innerHTML = '<main><div class="panel"><div id="list"></div></div><div class="pager"></div></main>'
-    const root = document.querySelector<HTMLElement>('#list')!
-    const panel = root.parentElement!
-    const pager = document.querySelector<HTMLElement>('.pager')!
-    vi.stubGlobal('innerHeight', 905)
-    vi.stubGlobal('visualViewport', { height: 800 })
-    panel.style.paddingBottom = '11px'
-    position(root, 170, 320)
-    position(panel, 155, 347)
-    position(pager, 514, 60)
-    expect(viewportRoom(root).room).toBe(800 - 170 - 12 - 12 - 60 - 18)
-    vi.stubGlobal('scrollY', 130)
-    position(root, 40, 320)
-    position(panel, 25, 347)
-    position(pager, 384, 92)
-    expect(viewportRoom(root).room).toBe(800 - 170 - 12 - 12 - 92 - 18)
-    expect(tableRoom(1230, 1280, 44, 41)).toBe(1230)
-    expect(tableRoom(20, 500, 44, 41)).toBeGreaterThan(44 + 41)
-    expect(tableRoom(120, 320, 45, 302)).toBeGreaterThanOrEqual(347)
-    expect(tableRoom(498, 690, 42, 734)).toBe(498)
-  })
-
-  it('按弹窗可用空间扣除操作底栏和分页，短列表不会锁定容器', () => {
-    document.body.innerHTML = `<div class="t-dialog" style="max-height:650px">
-      <div class="t-dialog__body" style="padding-bottom:10px"><div id="list"></div><div class="pager"></div></div>
-      <div class="t-dialog__footer"></div></div>`
-    vi.stubGlobal('innerHeight', 920)
-    const root = document.querySelector<HTMLElement>('#list')!
-    const box = root.parentElement!
-    position(box.parentElement!, 40, 250)
-    position(box, 100, 132)
-    position(root, 120, 66)
-    position(box.lastElementChild as HTMLElement, 188, 34)
-    position(box.nextElementSibling as HTMLElement, 232, 58)
-    expect(viewportRoom(root).room).toBe(650 - 60 - 10 - 58 - 20 - 36 - 2)
-  })
-
-  it('停用缓存页后停止观察并取消排队测量，返回时重新读取插入的分页', async () => {
-    const frame = animationFrames()
-    const tracked = new Set<Element>()
-    vi.stubGlobal('ResizeObserver', class {
-      observe(el: Element) { tracked.add(el) }
-      unobserve(el: Element) { tracked.delete(el) }
-      disconnect() { tracked.clear() }
-    })
+  it('主表与页脚由 CSS 分配剩余高度，嵌入表保持自然流，缓存页激活后重读容器宽度', async () => {
     const visible = ref(true)
-    const measure = vi.fn()
-    const Page = defineComponent({
-      setup() {
-        const table = ref<HTMLElement>()
-        useViewportRoom(() => table.value, measure)
-        return () => h('main', [h('div', {ref:table})])
-      },
-    })
-    const wrapper = mount(defineComponent({
-      setup: () => () => h(KeepAlive, () => visible.value ? h(Page) : null),
-    }), { attachTo: document.body })
-    const element = wrapper.get('main > div').element as HTMLElement
-    position(element, 90, 380)
-    await frame()
-    expect(measure).toHaveBeenCalledOnce()
-    expect(tracked.has(element)).toBe(true)
-    window.dispatchEvent(new Event('resize'))
-    visible.value = false
-    await frame()
-    window.dispatchEvent(new Event('resize'))
-    await frame()
-    expect(tracked.size).toBe(0)
-    expect(measure).toHaveBeenCalledOnce()
-    const pager = document.createElement('div')
-    pager.className = 'pager'
-    position(pager, 470, 50)
-    element.after(pager)
-    visible.value = true
-    await frame()
-    expect(tracked.has(pager)).toBe(true)
-    expect(measure.mock.calls.at(-1)?.[1].room).toBe(window.innerHeight - 90 - 18 - 50)
-    wrapper.unmount()
-    expect(tracked.size).toBe(0)
+    const page = defineComponent({ setup: () => () => h('section',{class:'panel'},[
+      h(AdaptiveTable, { data:[] }), h('div',{class:'pager'}, 'Page 1'),
+    ]) })
+    const wrapper = mount(defineComponent({ setup:() => () => h(KeepAlive, () => visible.value ? h(page) : null) }), {attachTo:document.body})
+    try {
+      const table = wrapper.get<HTMLElement>('.responsive-table').element
+      position(table,115,540,1200)
+      window.dispatchEvent(new Event('resize'))
+      await nextTick()
+      expect(table.classList.contains('record-list')).toBe(false)
+      visible.value = false
+      await nextTick()
+      position(table,210,540,356)
+      visible.value = true
+      await flushPromises()
+      expect(table.classList.contains('record-list')).toBe(true)
+      expect(table.style.height + table.style.minHeight).toBe('')
+      expect(recordsCss).toMatch(/\.responsive-table:not\(\[data-auto-height\]\)[^{]*\{\s*display:flex; flex-direction:column;/)
+      expect(recordsCss).toContain('.t-table__content { flex:1 1 auto; min-block-size:0; }')
+      expect(recordsCss).toMatch(/\.page-dialog \.t-dialog__body:has\(> \.responsive-table\)[\s\S]*?flex:0 1 auto;/)
+      expect(recordsCss).toMatch(/\.page-dialog \.t-dialog__body \.pager \{\s*flex:none; position:sticky/)
+    } finally { wrapper.unmount() }
   })
 })
 
@@ -451,6 +367,7 @@ describe('共用选择与容量', () => {
     const frame = animationFrames()
     const vm = mount(ListPagination, { global:{plugins:[createPinia()]}, props: {total:85, page:1, size:15, disabled:true}, attachTo:document.body })
     position(vm.element as HTMLElement, 615, 64, 380)
+    window.dispatchEvent(new Event('resize'))
     await frame()
     const pages = vm.getComponent(TPagination)
     expect(pages.props('showPageSize')).toBe(true)
@@ -621,8 +538,8 @@ describe('卡片列表与矩阵', () => {
       window.dispatchEvent(new Event('resize'))
       await tick()
       await tick()
-      expect(table.hasAttribute('data-page-flow')).toBe(true)
-      expect(table.classList.contains('fill-list')).toBe(false)
+      expect(table.hasAttribute('data-auto-height')).toBe(true)
+      expect(table.style.height).toBe('')
       expect(view.get<HTMLElement>('.t-table__content').element.style.maxHeight).toBe('')
     } finally { view.unmount() }
   })
@@ -651,8 +568,8 @@ describe('卡片列表与矩阵', () => {
       await tick()
       expect(table.classList.contains('record-list')).toBe(true)
       expect(table.style.getPropertyValue('--card-room')).toBe('')
-      expect(table.hasAttribute('data-page-flow')).toBe(true)
-      expect(table.style.minHeight).toBe('509px')
+      expect(table.style.minHeight).toBe('')
+      expect(recordsCss).toContain('.panel > .record-list > .t-table__content { overflow:clip visible }')
       expect(view.get<HTMLElement>('.t-table__content').element.style.maxHeight).toBe('')
       expect(view.findAll('.pager.compact .t-pagination > .t-pagination__btn')).toHaveLength(2)
       expect(view.find('.pager.compact .t-pagination > .t-pagination__jump').exists()).toBe(true)
@@ -665,7 +582,7 @@ describe('卡片列表与矩阵', () => {
     await tick()
     await tick()
     expect(table.style.minHeight).toBe('')
-    expect(table.hasAttribute('data-page-flow')).toBe(false)
+    expect(table.classList.contains('record-list')).toBe(false)
     view.unmount()
   })
 
@@ -703,17 +620,17 @@ describe('卡片列表与矩阵', () => {
       window.dispatchEvent(new Event('resize'))
       await tick()
       await tick()
-      const room=limit-56-16-52-filters-pagerHeight-8-2
       expect(table.classList.contains('record-list')).toBe(narrow)
-      expect(narrow ? parseFloat(table.style.getPropertyValue('--card-room')) : Number(table.dataset.limit)).toBe(room)
-      expect(tableTop+room+pagerHeight+8+16+52).toBeLessThanOrEqual(top+limit)
+      expect(table.dataset.limit).toBeUndefined()
+      expect(table.style.height).toBe('')
+      expect(table.style.getPropertyValue('--card-room')).toBe('')
     }
     expect(controlsCss).toContain('max-block-size:min(84dvh')
     expect(recordsCss).toMatch(/\.page-dialog .*?\.pager\s*\{[^}]*position:sticky/)
     wrapper.unmount()
   })
 
-  it('转为卡片后独立限制滚动容器高度，恢复宽表和横向矩阵时继续按容器计算', async () => {
+  it('只依据容器宽度切换卡片模式，矩阵保留横滚，任一模式都不写入高度', async () => {
     const frame = animationFrames()
     const stub = defineComponent({
       name: 'TPrimaryTable',
@@ -733,17 +650,17 @@ describe('卡片列表与矩阵', () => {
       await frame()
     }
     await resize(900)
-    expect(Number(root.dataset.limit)).toBeGreaterThan(0)
+    expect(root.dataset.limit).toBeUndefined()
     await resize(288)
     expect(root.classList.contains('record-list')).toBe(true)
     expect(root.dataset.limit).toBeUndefined()
-    expect(parseFloat(root.style.getPropertyValue('--card-room'))).toBeGreaterThanOrEqual(240)
+    expect(root.style.getPropertyValue('--card-room')).toBe('')
     await resize(738)
     expect(root.style.getPropertyValue('--card-room')).toBe('')
     expect(root.classList.contains('record-list')).toBe(false)
-    expect(Number(root.dataset.limit)).toBeGreaterThan(0)
-    root.dataset.cardBelow = '1080'
-    await resize(738)
+    expect(root.dataset.limit).toBeUndefined()
+    await wrapper.setProps({ 'data-card-below': '1080' } as any)
+    await resize(740)
     expect(root.classList.contains('record-list')).toBe(true)
     expect(root.dataset.limit).toBeUndefined()
     await resize(1100)
@@ -751,7 +668,7 @@ describe('卡片列表与矩阵', () => {
     root.classList.add('matrix-table')
     await resize(288)
     expect(root.classList.contains('record-list')).toBe(false)
-    expect(Number(root.dataset.limit)).toBeGreaterThan(0)
+    expect(root.dataset.limit).toBeUndefined()
     wrapper.unmount()
   })
 
@@ -782,30 +699,14 @@ describe('卡片列表与矩阵', () => {
     wrapper.unmount()
   })
 
-  it('悬浮画布以内边界限制列表高度，视口缩小时仍遵守可见高度', () => {
-    document.body.innerHTML = '<div data-workspace-scroll><main><div class="responsive-table"></div></main></div>'
-    vi.stubGlobal('innerHeight', 900)
-    vi.stubGlobal('visualViewport', { height: 900 })
-    const host = document.querySelector<HTMLElement>('[data-workspace-scroll]')!
-    const table = host.querySelector<HTMLElement>('.responsive-table')!
-    position(host, 10, 880)
-    Object.defineProperties(host, { clientTop: { value: 1 }, clientHeight: { value: 878 } })
-    position(table, 150, 1400)
-    expect(viewportRoom(table)).toMatchObject({ room: 889 - 150 - 18, capacity: 878 - 18 })
-    vi.stubGlobal('visualViewport', { height: 720 })
-    expect(viewportRoom(table).room).toBe(720 - 150 - 18)
-  })
-
   it('桌面主栏独立滚动时剩余高度稳定，卡片翻页只移动主栏', () => {
     document.body.innerHTML = '<div data-workspace-scroll><header class="workspace-header"></header><main><div class="responsive-table record-list"></div><div class="pager"></div></main></div>'
     const host = document.querySelector<HTMLElement>('[data-workspace-scroll]')!
     const table = host.querySelector<HTMLElement>('.responsive-table')!
     position(host.querySelector('header')!, 0, 60)
     position(table, 150, 3800)
-    const initial = viewportRoom(table).room
     host.scrollTop = 2400
     position(table, -2250, 3800)
-    expect(viewportRoom(table).room).toBe(initial)
     revealPageStart(host.querySelector<HTMLElement>('.pager')!)
     expect(host.scrollTop).toBe(82)
   })
@@ -1028,6 +929,7 @@ describe('公共控件的实际交互', () => {
     })
     try {
       position(view.element as HTMLElement, 100, 200, 320)
+      window.dispatchEvent(new Event('resize'))
       await frame()
       await frame()
       expect(view.classes()).toContain('record-list')

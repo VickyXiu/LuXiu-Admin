@@ -23,15 +23,17 @@
 /* 挂载在页面内的 fixed 浮层不能跟随父元素建立临时定位上下文。 */
 .workspace-page:has(.table-maximized) { transform: none; }
 
-.workspace-popup-enter-active, .workspace-popup-leave-active {
+.workspace-popup-enter-active, .workspace-popup-leave-active,
+:is(.t-popup--animation-enter-active, .t-popup--animation-leave-active) > :is(.group-fly, .workspace-popover) {
   transform-origin: top center;
   transition: opacity var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
 }
-.workspace-popup-enter-from, .workspace-popup-leave-to { opacity: 0; transform: translateY(-4px) scale(.96); }
-.group-fly:is(.workspace-popup-enter-active,.workspace-popup-leave-active) { transform-origin: left top; }
-.group-fly:is(.workspace-popup-enter-from,.workspace-popup-leave-to) { transform: translateX(-4px) scale(.98); }
-[dir=rtl] .group-fly:is(.workspace-popup-enter-active,.workspace-popup-leave-active) { transform-origin: right top; }
-[dir=rtl] .group-fly:is(.workspace-popup-enter-from,.workspace-popup-leave-to) { transform: translateX(4px) scale(.98); }
+.workspace-popup-enter-from, .workspace-popup-leave-to,
+:is(.t-popup--animation-enter-from, .t-popup--animation-leave-to) > .workspace-popover { opacity: 0; transform: translateY(-4px) scale(.96); }
+:is(.t-popup--animation-enter-active, .t-popup--animation-leave-active) > .group-fly { transform-origin: left top; }
+:is(.t-popup--animation-enter-from, .t-popup--animation-leave-to) > .group-fly { transform: translateX(-4px) scale(.98); }
+[dir=rtl] :is(.t-popup--animation-enter-active, .t-popup--animation-leave-active) > .group-fly { transform-origin: right top; }
+[dir=rtl] :is(.t-popup--animation-enter-from, .t-popup--animation-leave-to) > .group-fly { transform: translateX(4px) scale(.98); }
 .sheet:is(.workspace-tab-enter-active,.workspace-tab-leave-active,.workspace-tab-move) {
   transition: transform var(--motion-base) var(--ease-standard), opacity var(--motion-fast);
 }
@@ -46,6 +48,13 @@
 .sheet, .nav-row, .theme-choice, .mode-options .t-button, .search-results button, .tab-entry {
   transition: color var(--motion-fast), background-color var(--motion-fast), border-color var(--motion-fast);
 }
+.grid-fold { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:1fr; }
+.grid-fold > * { min-block-size:0; }
+.grid-fold-enter-active, .grid-fold-leave-active {
+  transition:grid-template-rows var(--motion-fold) var(--ease-standard), opacity var(--motion-fold) var(--ease-standard);
+}
+:is(.grid-fold-enter-active,.grid-fold-leave-active) > * { overflow:clip; }
+.grid-fold-enter-from, .grid-fold-leave-to { grid-template-rows:0fr; opacity:0; }
 .t-button .filter-chevron { transition: transform var(--motion-fold) var(--ease-standard); }
 .t-button[aria-expanded=true] .filter-chevron { transform: rotate(180deg); }
 .workspace-tab-leave-active,

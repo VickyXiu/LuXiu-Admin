@@ -60,12 +60,17 @@ export async function activateLocale(code: string, remember = false) {
     }
   }
   if (requestId !== resourceRequest) return
+  installLocale(code, direction, texts, remember)
+}
+
+/** 公开入口与会话切换共用同一份 Vue I18n 目录和文档语言设置。 */
+export function installLocale(code:string, direction:string, texts:Record<string,string> = {}, remember = false) {
   localeState.code = code
   localeState.texts = texts
-  localeState.direction = direction
+  localeState.direction = direction.toLowerCase() === 'rtl' ? 'rtl' : 'ltr'
   if (typeof document !== 'undefined') {
     document.documentElement.lang = code
-    document.documentElement.dir = direction
+    document.documentElement.dir = localeState.direction
   }
   if (remember) {
     try { window.localStorage.setItem('luxiu:locale', code) } catch { /* 本次语言已生效。 */ }

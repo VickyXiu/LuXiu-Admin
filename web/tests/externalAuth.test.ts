@@ -7,6 +7,7 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import { request, type Row } from '../src/utils/apiClient'
 import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
 import { t } from '../src/modules/localization/messages'
+import { oidcConfig, parseKeySet } from '../src/modules/settings/oidcConfig'
 import Providers from '../src/modules/settings/AuthProvidersPage.vue'
 import Bindings from '../src/modules/identity/components/AccountBindings.vue'
 import Callback from '../src/modules/identity/pages/OAuthCallback.vue'
@@ -86,6 +87,46 @@ it('creates, updates masked providers, checks connectivity, deletes by version a
   await clickAction(view,t('common.delete'))
   expect(api).toHaveBeenCalledWith('/auth-providers/2',{method:'DELETE',query:{version:7}})
   expect(view.find('[role=tab]').exists()).toBe(false)
+})
+const issuer='https://login.example.org'
+const oidc={issuer, clientId:'portal',redirectUri:'https://hr.example.org/oauth/callback',scope:'openid profile'}
+const publicKeys={keys:[{kty:'RSA',n:'modulus',e:'AQAB'},{kty:'EC',crv:'P-256',x:'public-x',y:'public-y'}]}
+it('OIDC 发现模式仅提交有效字段，内网离线模式只提交公钥对象和指定端点',async()=>{
+  const saved={...row,providerType:'OIDC',hasSecret:true,configJson:JSON.stringify({...oidc,metadataAddress:issuer+'/discovery',jwksUri:issuer+'/keys'})}
+  api.mockImplementation(async url=>url==='/auth-providers'?[saved]:[])
+  const view=mount(Providers,{global})
+  await flushPromises()
+  await clickAction(view,t('common.edit'))
+  const submit=async()=>{await view.get('.modal form').trigger('submit');await flushPromises()}
+  const body=()=>api.mock.calls.filter(([,opts])=>opts?.method==='PUT').at(-1)?.[1]?.body
+  await view.get('[data-field=scope] input').setValue('profile')
+  await submit()
+  expect(view.get('[data-field=scope] [role=alert]').text()).toContain('openid')
+  expect(body()).toBeUndefined()
+  await view.get('[data-field=scope] input').setValue('openid profile')
+  await submit()
+  expect(JSON.parse(body().configJson)).toEqual(JSON.parse(saved.configJson))
+  await clickAction(view,t('common.edit'))
+  await view.get('[data-field=jwks] textarea').setValue(JSON.stringify(publicKeys))
+  expect(view.find('[data-field=metadataAddress]').exists()).toBe(false)
+  await submit()
+  expect(view.find('[data-field=authorizeUrl] [role=alert]').exists()).toBe(true)
+  await view.get('[data-field=authorizeUrl] input').setValue(issuer+'/authorize')
+  await view.get('[data-field=tokenUrl] input').setValue(issuer+'/token')
+  await submit()
+  expect(JSON.parse(body().configJson)).toEqual({...oidc, authorizeUrl:issuer+'/authorize',tokenUrl:issuer+'/token',jwks:publicKeys})
+  expect(body().secret).toBe('')
+})
+it('OIDC 拒绝不安全地址、缺失 openid、空集、私钥和双重编码，保留 4000 字符限制',()=>{
+  for(const url of ['http://login.example.com','https://127.0.0.1','https://local','https://user@login.example.org','https://a.example.org/?query=1']) {
+    expect(oidcConfig({...oidc,issuer:url})).toEqual({invalid:'issuer'})
+  }
+  for(const keys of [[],{keys:[]},{keys:[{kty:'oct'}]},{keys:[{...publicKeys.keys[0],d:'private'}]},JSON.stringify(publicKeys)]) {
+    expect(parseKeySet(JSON.stringify(keys))).toBeUndefined()
+  }
+  expect(oidcConfig({...oidc,scope:'notopenid'})).toEqual({invalid:'scope'})
+  expect(oidcConfig({...oidc,clientId:'a'.repeat(4000)})).toMatchObject({tooLong:true})
+  expect(oidcConfig({...oidc,tokenUrl:'',metadataAddress:' ',secret:'not-in-config'})).toEqual({configJson:JSON.stringify(oidc)})
 })
 it('uses only explicit active dictionary defaults for the provider and LDAP choices',async()=>{
   const dicts = useSessionStore().dicts

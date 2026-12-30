@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useClipboard } from '@vueuse/core'
 import { Alert as TAlert, Button as TButton, Option as TOption, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
 import RowStatusSwitch from '../../components/RowStatusSwitch.vue'
 import TableActionIcon from '../../components/TableActionIcon.vue'
@@ -96,10 +97,11 @@ function remove(row:Row) {
 function showSecret(appSecret:string) {
   issued.value = { appKey:keyPanel.value!.app.appKey!, appSecret }
 }
+const { copy:copyText } = useClipboard({ legacy:true })
 async function copy() {
   if (!issued.value) return
   try {
-    await navigator.clipboard.writeText(issued.value.appSecret)
+    await copyText(issued.value.appSecret)
     MessagePlugin.success(t('common.copied'))
   } catch { MessagePlugin.warning(t('openapi.copyManually')) }
 }

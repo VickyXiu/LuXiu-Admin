@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Button as TButton, Dialog as TDialog, MessagePlugin } from 'tdesign-vue-next'
-import { CloseIcon as Close, DeleteIcon as Delete, UploadIcon as Upload } from 'tdesign-icons-vue-next'
-import { onBeforeUnmount, reactive, ref, shallowRef, watchPostEffect } from 'vue'
+import { CloseIcon as Close, DeleteIcon as Delete, UploadIcon as Upload, ZoomInIcon, ZoomOutIcon } from 'tdesign-icons-vue-next'
+import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import Cropper from 'cropperjs'
 import AccountAvatar from '../../../components/AccountAvatar.vue'
 import { useRecordAction } from '../../../hooks/useRecordAction'
 import type { AvatarResult } from '../../../types/v1.generated'
@@ -12,16 +13,19 @@ defineOptions({ inheritAttrs: false })
 const props = defineProps<{ userId?:string; name:string; url?:string; disabled:boolean }>()
 const emit = defineEmits<{ saved:[url:string] }>()
 const file = ref<HTMLInputElement>()
-const image = shallowRef<ImageBitmap>()
-const canvas = ref<HTMLCanvasElement>()
-const crop = reactive({ zoom:1, x:50, y:50 })
+const image = ref('')
+const container = ref<HTMLElement>()
+const cropper = shallowRef<Cropper>()
+const ready = ref(false)
 const { busy, perform } = useRecordAction()
-let active = true
 function close() {
-  image.value?.close()
-  image.value = undefined
+  ready.value = false
+  cropper.value?.destroy()
+  cropper.value = undefined
+  if (image.value) URL.revokeObjectURL(image.value)
+  image.value = ''
 }
-onBeforeUnmount(() => { active = false; close() })
+onBeforeUnmount(close)
 function choose() {
   const selected = file.value?.files?.[0]
   if (!selected) return
@@ -29,22 +33,31 @@ function choose() {
   if (!['image/jpeg','image/png','image/webp'].includes(selected.type) || !selected.size || selected.size > 2 * 1024 ** 2) {
     return MessagePlugin.error(t('profile.avatarHint'))
   }
-  void perform(async () => {
-    Object.assign(crop, { zoom:1, x:50, y:50 })
-    const bitmap = await createImageBitmap(selected).catch(() => { throw new Error(t('profile.avatarHint')) })
-    if (active) image.value = bitmap
-    else bitmap.close()
-  })
+  close()
+  image.value = URL.createObjectURL(selected)
 }
-watchPostEffect(() => {
-  const source = image.value
-  const ctx = canvas.value?.getContext('2d')
-  if (!source || !ctx) return
-  const { width, height } = source
-  const side = Math.min(width,height) / crop.zoom
-  ctx.clearRect(0,0,384,384)
-  ctx.drawImage(source,(width-side)*crop.x/100,(height-side)*crop.y/100,side,side,0,0,384,384)
-})
+
+// Cropper.js 负责图片适配、手势和裁剪。视口固定为方形，头像按圆形预览。
+watch([container,image], async ([root,src]) => {
+  if (!root || !src) return
+  try {
+    const source = new Image()
+    source.src = src
+    const instance = new Cropper(source, { container:root, template:
+      '<cropper-canvas><cropper-image initial-fit="cover" min-fit="cover" max-inset="0" scalable translatable></cropper-image>' +
+      '<cropper-handle action="move" plain></cropper-handle></cropper-canvas>' })
+    cropper.value = instance
+    await instance.getCropperImage()!.$ready()
+    if (cropper.value === instance) ready.value = true
+  } catch {
+    if (image.value !== src) return
+    close()
+    MessagePlugin.error(t('profile.avatarHint'))
+  }
+}, {flush:'post'})
+function zoom(amount:number) {
+  cropper.value?.getCropperImage()?.$zoom(amount)
+}
 const path = props.userId ? '/users/' + props.userId + '/avatar' : '/account/avatar'
 function clearAvatar() {
   void perform(async () => {
@@ -54,9 +67,10 @@ function clearAvatar() {
   },t('profile.confirmClear',{name:props.name}))
 }
 function upload() {
-  if (!canvas.value) return
-  const preview = canvas.value
+  const canvas = cropper.value?.getCropperCanvas()
+  if (!ready.value || !canvas || props.disabled) return
   void perform(async () => {
+    const preview = await canvas.$toCanvas({ width:384, height:384 })
     const cropped = await new Promise<Blob|null>(resolve => preview.toBlob(resolve,'image/png'))
     if (!cropped) throw new Error(t('client.uploadFailed'))
     const body = new FormData()
@@ -78,13 +92,18 @@ function upload() {
     <small>{{ t('profile.avatarHint') }}</small>
   </div>
   <t-dialog attach="body" placement="center" dialog-class-name="page-dialog" v-if="image" :visible="true" :header="t('profile.crop')" width="min(452px,94vw)" @close="!busy && close()">
-    <canvas ref="canvas" width="384" height="384" :aria-label="t('common.preview')" />
-    <label v-for="key in (['zoom','x','y'] as const)" :key="key">{{ t('profile.' + key) }}
-      <input v-model.number="crop[key]" type="range" :min="key === 'zoom' ? 1 : 0" :max="key === 'zoom' ? 4 : 100" :step="key === 'zoom' ? 0.01 : 1" :disabled="busy" />
-    </label>
+    <div ref="container" class="avatar-crop" role="group" :aria-label="t('common.preview')" />
+    <div class="mt-4 flex flex-wrap justify-center gap-2">
+      <t-button theme="default" variant="outline" :disabled="!ready || busy" @click="zoom(-0.1)">
+        <template #icon><ZoomOutIcon /></template>{{ t('printing.zoomOut') }}
+      </t-button>
+      <t-button theme="default" variant="outline" :disabled="!ready || busy" @click="zoom(0.1)">
+        <template #icon><ZoomInIcon /></template>{{ t('printing.zoomIn') }}
+      </t-button>
+    </div>
     <template #footer>
       <t-button :disabled="busy" @click="close" variant="outline" theme="default"><template #icon><component :is="Close" /></template>{{ t('common.cancel') }}</t-button>
-      <t-button theme="primary" :loading="busy" @click="upload"><template #icon><component :is="Upload" /></template>{{ t('profile.upload') }}</t-button>
+      <t-button theme="primary" :loading="busy" :disabled="!ready || disabled" @click="upload"><template #icon><component :is="Upload" /></template>{{ t('profile.upload') }}</t-button>
     </template>
   </t-dialog>
 </template>
@@ -92,7 +111,6 @@ function upload() {
 .photo { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
 .photo .avatar { display:grid; place-items:center; width:64px; height:64px; border-radius:50%; background:var(--tint); font-size:24px }
 small { color:var(--muted) }
-canvas { display:block; margin:0 auto 16px; width:min(216px,100%); border-radius:50%; background:var(--tint) }
-label { display:flex; gap:12px; align-items:center; margin-top:12px }
-input { flex:1; min-width:0; accent-color:var(--td-brand-color) }
+.avatar-crop { width:min(216px,100%); aspect-ratio:1; margin:auto; border-radius:50%; background:var(--tint); overflow:clip }
+.avatar-crop :deep(cropper-canvas) { width:100%; height:100%; touch-action:none }
 </style>

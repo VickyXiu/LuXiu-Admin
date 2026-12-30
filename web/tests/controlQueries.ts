@@ -1,4 +1,4 @@
-import { afterEach, vi } from 'vitest'
+import { afterEach, onTestFinished, vi } from 'vitest'
 import { nextTick } from 'vue'
 import type { DOMWrapper, VueWrapper } from '@vue/test-utils'
 import { Select, Table, type TdOptionProps } from 'tdesign-vue-next'
@@ -12,6 +12,22 @@ export function tableColumn(view: Pick<VueWrapper, 'getComponent'>, key: string)
   const column = view.getComponent(Table).props('columns')?.find(column => column.colKey === key)
   if (!column) throw new Error('Missing column ' + key)
   return column
+}
+
+/** jsdom 没有 Clipboard API，核对 VueUse 离线回退实际选中的文本。 */
+export function mockClipboardCopy() {
+  const writeText = vi.fn()
+  const previous = Object.getOwnPropertyDescriptor(document, 'execCommand')
+  onTestFinished(() => {
+    if (previous) Object.defineProperty(document, 'execCommand', previous)
+    else Reflect.deleteProperty(document, 'execCommand')
+  })
+  Object.defineProperty(document, 'execCommand', { configurable:true, value:(command:string) => {
+    if (command !== 'copy') return false
+    writeText(document.querySelector<HTMLTextAreaElement>('body > textarea[readonly]')?.value)
+    return true
+  } })
+  return writeText
 }
 
 // TDesign 会关闭脱离文档或无尺寸的浮层，为 jsdom 触发器提供可见布局。

@@ -80,7 +80,7 @@ it('英文登录资源按明确继承的键补译，保留自定义译文及业�
 
 it('界面键符合 LocaleRules.messageKey，双语文案和占位符逐一对应', () => {
   const params = (s: string) => (s.match(/\{[\w.-]+\}/g) ?? []).sort()
-  expect(Object.keys(defaultTexts)).toHaveLength(3201)
+  expect(Object.keys(defaultTexts)).toHaveLength(3205)
   expect(Object.keys(englishFallbacks).sort()).toEqual(Object.keys(defaultTexts).sort())
   for (const [key, value] of Object.entries(defaultTexts)) {
     expect(key.length, key).toBeLessThanOrEqual(160)
@@ -91,6 +91,18 @@ it('界面键符合 LocaleRules.messageKey，双语文案和占位符逐一对�
     expect(englishFallbacks[key]?.trim(), key).toBeTruthy()
     expect(englishFallbacks[key], key).not.toMatch(/\p{Script=Han}/u)
     expect(params(englishFallbacks[key]), key).toEqual(params(value))
+  }
+})
+
+it.each([['zh-CN', defaultTexts], ['en-US', englishFallbacks]] as const)('Vue I18n 能原样呈现 %s 的全部离线文案及未填占位符', (code, dictionary) => {
+  const { code: previous, texts } = localeState
+  try {
+    localeState.texts = {}
+    localeState.code = code
+    for (const [key, value] of Object.entries(dictionary)) expect(t(key), key).toBe(value)
+  } finally {
+    localeState.code = previous
+    localeState.texts = texts
   }
 })
 
@@ -310,6 +322,21 @@ it('仅在无内置语种主请求失败时加载默认包，过期响应不会�
   expect(localeState.code).toBe('en-GB')
   expect(t('common.save')).toBe('Save')
   expect(mocks.resource).toHaveBeenCalledTimes(3)
+})
+
+it('热替换扁平语言包后移除已撤回的键，邮箱与占位符保留原语义', async () => {
+  const { i18n } = await import('../src/modules/localization/messages')
+  mocks.resource.mockResolvedValueOnce({direction:'LTR', fallbackKeys:[],
+    texts:{ 'site.test':'@ {owner} | {count} {missing}', 'common.save':'Publish' }})
+  await activateLocale('en-US')
+  expect(i18n.global.locale.value).toBe('en-US')
+  expect(t('site.test', { owner:'A', count:0 })).toBe('@ A | 0 {missing}')
+  expect(t('editor.email')).toContain('name@example.com')
+  expect(i18n.global.t('common.save')).toBe('Publish')
+  mocks.resource.mockResolvedValueOnce({direction:'LTR',fallbackKeys:[],texts:{}})
+  await activateLocale('en-US')
+  expect(t('site.test', {}, '—')).toBe('—')
+  expect(t('common.save')).toBe(englishFallbacks['common.save'])
 })
 
 it('五项公告徽章沿用原目录中的中英文', async () => {

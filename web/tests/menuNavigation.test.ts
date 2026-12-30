@@ -4,9 +4,8 @@ import { computed, defineComponent, h, nextTick, ref, shallowRef } from 'vue'
 import { createPinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
 import WorkspaceSidebar from '../src/layout/WorkspaceSidebar.vue'
-import MenuTree from '../src/layout/MenuTree.vue'
 import PageFinder from '../src/layout/PageFinder.vue'
-import { currentItem, destinations, visitMenu, type MenuNode } from '../src/layout/navigation'
+import { currentItem, destinations, type MenuNode } from '../src/layout/navigation'
 import { contextMenu, fallbackMenu } from '../src/layout/contextMenu'
 import { useSessionStore, type Identity, type Menu } from '../src/modules/identity/stores/sessionStore'
 import { useRecentPages } from '../src/layout/useRecentPages'
@@ -131,9 +130,8 @@ it('四种类型按服务端顺序和名称渲染，搜索与树菜单复用同�
   expect(menuIcon('__proto__')).toBe(Document)
   const navigate = vi.fn()
   const open = vi.spyOn(window, 'open').mockReturnValue(null)
-  const view = mount(MenuTree, { props: {
-    nodes, expanded: new Set([group.id]), path: '/external/2', depth: 0,
-    onChoose: (node: MenuNode) => visitMenu(node, navigate),
+  const view = mount(WorkspaceSidebar, { props: {
+    nodes, rail: false, mobile: false, path: '/external/2', onNavigate: navigate,
   } })
   expect(view.get('[aria-current="page"]').text()).toBe('manual')
   expect(currentItem({ ...leaves[0], path: '/reports' }, leaves[3].path!)).toBe(false)

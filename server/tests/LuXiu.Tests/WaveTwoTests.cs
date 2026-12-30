@@ -201,7 +201,7 @@ public partial class ApiTests
         var seed = JsonNode.Parse(stream)!;
         var chinese = seed["zh-CN"]!.AsObject();
         var english = seed["en-US"]!.AsObject();
-        Assert.Equal(3201, chinese.Count);
+        Assert.Equal(3205, chinese.Count);
         Assert.Equal(chinese.Select(t => t.Key).Order(), english.Select(t => t.Key).Order());
         foreach (var language in new[] { "zh-CN", "en-US" })
         {

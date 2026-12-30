@@ -2,13 +2,11 @@ import motionCss from '../src/assets/styles/motion.css?raw'
 import dialogCss from 'tdesign-vue-next/es/dialog/style/index.css?raw'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { nextTick, ref } from 'vue'
+import { nextTick } from 'vue'
 import FilterToolbar from '../src/components/FilterToolbar.vue'
-import MenuTree from '../src/layout/MenuTree.vue'
-import { FolderIcon } from 'tdesign-icons-vue-next'
 import AppearanceControls from '../src/components/AppearanceControls.vue'
 import { appearance, changeAppearance } from '../src/appearance/useAppearance'
-import { motionDisabledKey, stopThemeTransition, transitionTheme } from '../src/appearance/motion'
+import { stopThemeTransition, transitionTheme } from '../src/appearance/motion'
 import { DEFAULT_LOGIN_APPEARANCE, readLoginAppearance } from '../src/appearance/preferences'
 
 const root = document.documentElement
@@ -186,97 +184,38 @@ it.each([0,1])('recovers the button center from the original target after a forw
   expect(root.style.getPropertyValue('--reveal-at')).toBe('44px 56px')
 })
 
-function watchFold(element: HTMLElement, height: number) {
-  let finish!: () => void
-  const finished = new Promise<void>(resolve => { finish = resolve })
-  Object.defineProperty(element,'scrollHeight',{ configurable:true, get:() => height })
-  const animations = vi.fn(() => [{ transitionProperty:'height', finished }])
-  Object.defineProperty(element,'getAnimations',{ configurable:true, value:animations })
-  return { finish, animations }
-}
-
-it('folds a toolbar between zero and its measured height and leaves no animation styles behind', async () => {
-  const disabled = ref(false)
-  const view = mount(FilterToolbar, { props:{expanded:false}, attachTo:document.body,
-    global:{ provide:{ [motionDisabledKey]:disabled }, stubs:{ transition:false } }, slots:{default:'<input />'} })
+it('folds the toolbar with a grid track and retains its draft without any height measurements', async () => {
+  const view = mount(FilterToolbar, { props:{ expanded:true }, slots:{ default:'<input />' } })
+  const box = view.get<HTMLElement>('.toolbar-fold').element
   try {
-    const box = view.get<HTMLElement>('form').element
-    const enter = watchFold(box,144)
-    await view.setProps({expanded:true})
-    expect(box.style.height).toBe('144px')
-    expect(box.style.overflow).toBe('hidden')
-    expect(box.style.transition).toContain('height var(--motion-fold) var(--ease-standard)')
-    expect(box.style.transition).toContain('opacity')
-    enter.finish()
-    await flushPromises()
-    expect(box.style.height + box.style.overflow + box.style.transition).toBe('')
-    const leave = watchFold(box,144)
-    await view.setProps({expanded:false})
-    expect(box.style.height).toBe('0px')
-    expect(box.hasAttribute('inert')).toBe(true)
-    await view.setProps({expanded:true})
-    leave.finish()
-    await flushPromises()
-    expect(box.hasAttribute('inert')).toBe(false)
-    expect(box.style.display + box.style.height + box.style.transition).toBe('')
-    disabled.value = true
-    leave.animations.mockClear()
-    await view.setProps({expanded:false})
+    const measurement = vi.spyOn(box, 'scrollHeight', 'get')
+    await view.get('input').setValue('保留')
+    await view.setProps({ expanded:false })
     expect(box.style.display).toBe('none')
-    expect(leave.animations).not.toHaveBeenCalled()
-    expect(box.hasAttribute('inert')).toBe(false)
+    expect(box.hasAttribute('inert')).toBe(true)
+    await view.setProps({ expanded:true })
+    expect(box.style.height + box.style.display).toBe('')
+    expect(view.get('input').element.value).toBe('保留')
+    expect(measurement).not.toHaveBeenCalled()
+    expect(motionCss).toContain('grid-template-rows var(--motion-fold)')
+    expect(motionCss).toContain('grid-template-rows:0fr')
   } finally { view.unmount() }
 })
 
-it('animates the row containing display:contents filters without collapsing the persistent actions', async () => {
-  const style = document.createElement('style')
-  style.textContent = '.filter-fields { display:contents }'
-  document.head.append(style)
-  const view = mount(FilterToolbar, {props:{expanded:true}, attachTo:document.body, global:{ stubs:{ transition:false } },
-    slots:{ default:'<input />', actions:'<button type="button">Action</button>' } })
+it('folds the filter row alone and leaves persistent actions accessible', async () => {
+  const view = mount(FilterToolbar, { props:{ expanded:true },
+    slots:{ default:'<input />', actions:'<button type="button">执行</button>' } })
   try {
-    const box = view.get<HTMLElement>('form').element
-    const fields = view.get<HTMLElement>('.filter-fields').element
-    const height = () => fields.style.display === 'none' ? 40 : 132
-    for (const key of ['offsetHeight','clientHeight']) Object.defineProperty(box,key,{ get:height })
-    const leave = watchFold(box,132)
-    await view.setProps({expanded:false})
-    expect(box.style.height).toBe('40px')
-    expect(box.style.opacity).toBe('')
-    expect(view.get('.toolbar-actions').isVisible()).toBe(true)
-    leave.finish()
-    await flushPromises()
-    expect(fields.style.display).toBe('none')
-    expect(box.style.overflow + box.style.height).toBe('')
-    const enter = watchFold(box,132)
-    await view.setProps({expanded:true})
-    expect(box.style.height).toBe('132px')
-    enter.finish()
-    await flushPromises()
-    expect(box.style.height + box.style.transition).toBe('')
-    expect(view.get('input').isVisible()).toBe(true)
-  } finally { view.unmount(); style.remove() }
-})
-
-it('keeps the retiring submenu in flow until its height transition completes and skips motion on request', async () => {
-  const nodes = [{key:'group',label:'Group',icon:FolderIcon,children:[{key:'item',label:'Item',path:'/item',icon:FolderIcon}]}]
-  const view = mount(MenuTree, { attachTo:document.body, props:{ nodes, path:'/item', depth:0, expanded:new Set(['group']) },
-    global:{ stubs:{transition:false, MenuBadge:true} } })
-  try {
-    const box = view.get<HTMLElement>('li > .menu-level').element
-    const leave = watchFold(box,72)
-    await view.setProps({expanded:new Set<string>()})
-    expect(box.isConnected).toBe(true)
-    expect(box.style.height).toBe('0px')
-    expect(box.getAttribute('inert')).toBe('')
-    leave.finish()
-    await flushPromises()
-    expect(box.isConnected).toBe(false)
-    expect(box.style.height + box.style.transition + box.style.overflow).toBe('')
-    expect(box.style.getPropertyValue('--depth')).toBe('1')
-    root.classList.add('motion-off')
-    await view.setProps({expanded:new Set(['group'])})
-    expect(view.get<HTMLElement>('li > .menu-level').element.style.transition).toBe('')
+    await view.setProps({ expanded:false })
+    expect(view.get<HTMLElement>('.filter-fold').element.style.display).toBe('none')
+    expect(view.get('.toolbar-actions button').isVisible()).toBe(true)
+    expect(view.get('.toolbar-fold').element.hasAttribute('inert')).toBe(false)
+    await view.get('form').trigger('submit')
+    expect(view.emitted('search')).toBeUndefined()
+    await view.setProps({ expanded:true })
+    expect(view.get<HTMLElement>('.filter-fold').element.style.display).toBe('')
+    await view.get('form').trigger('submit')
+    expect(view.emitted('search')).toHaveLength(1)
   } finally { view.unmount() }
 })
 
@@ -291,7 +230,13 @@ it('anchors popups, reverses flyouts in RTL and keeps field, drawer and row feed
     const popup = host.firstElementChild!
     expect(getComputedStyle(popup).transform).toContain('translateY(-4px)')
     expect(getComputedStyle(popup).transformOrigin).toBe('center top')
-    popup.classList.add('group-fly')
+    const overlay = document.createElement('div')
+    overlay.className = 't-popup t-popup--animation-enter-active t-popup--animation-enter-from'
+    host.append(overlay)
+    overlay.append(popup)
+    popup.className = 'workspace-popover'
+    expect(getComputedStyle(popup).transform).toContain('translateY(-4px)')
+    popup.className = 'group-fly'
     expect(getComputedStyle(popup).transform).toContain('translateX(-4px)')
     host.dir = 'rtl'
     expect(getComputedStyle(popup).transform).toContain('translateX(4px)')

@@ -34,9 +34,9 @@ import RowActions from '../../components/RowActions'
 import { expandRows } from './useMenuRows'
 import TreeTitle from './TreeTitle.vue'
 import AdaptiveTable, { RecordColumn } from '../../components/AdaptiveTable'
-import FacetNavigation from '../../components/FacetNavigation.vue'
+import FacetNavigation, { type FacetNode } from '../../components/FacetNavigation.vue'
 import TreeExpansionActions from '../../components/TreeExpansionActions.vue'
-import { branchKeys, filterBranches, toggleBranch, useTreeExpansion, type FacetNode } from '../../components/facetTree'
+import { branchKeys, filterBranches, toggleBranch, useTreeExpansion } from '../../components/treeExpansion'
 import ClearableInput from '../../components/ClearableInput.vue'
 import TemporaryPasswordPanel from '../../components/TemporaryPasswordPanel.vue'
 import SysDict from '../../components/SysDict.vue'
@@ -311,7 +311,7 @@ onMounted(async () => {
       <TableRightToolbar :tools="tools" :loading="loading" @refresh="load()" />
     </div>
   </header>
-  <div :class="{ 'facet-layout': showDeptTree }">
+  <div :class="showDeptTree ? 'facet-layout' : 'list-stack'">
     <FacetNavigation v-if="showDeptTree" :nodes="departments" :title="t('facet.dept')" :placeholder="t('facet.findDepartment')"
       :all="t('facet.allDepartments')" :model-value="filters.orgId || ''" @choose="filters.orgId = $event || undefined; search()" />
     <div class="facet-content">

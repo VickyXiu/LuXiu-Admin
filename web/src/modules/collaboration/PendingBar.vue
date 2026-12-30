@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import CollapseTransition from '../../components/CollapseTransition.vue'
 import { Button as TButton } from 'tdesign-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { HomeIcon as House, RefreshIcon as RefreshRight, TicketIcon as Tickets, TimeIcon as Timer } from 'tdesign-icons-vue-next'
@@ -26,24 +25,28 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 </script>
 
 <template>
-  <CollapseTransition>
-    <aside v-if="error || (!hidden && data?.total)" class="pending-bar" :aria-label="t('dashboard.pending')">
-      <template v-if="error">
-        <span>{{ t('workbench.pendingFailed') }}</span>
-        <t-button theme="default" variant="text" @click="load()"><template #icon><RefreshRight /></template>{{ t('common.retry') }}</t-button>
-      </template>
-      <template v-else-if="data">
-        <strong aria-live="polite">{{ t('dashboard.pending') }} · {{ data.total }}</strong>
-        <div class="pending-groups">
-          <router-link v-for="group in data.groups" :key="group.businessType" :to="groupPath(group)">
-            <Tickets class="action-glyph" aria-hidden="true" />{{ t('business.' + group.businessType, {}, '—') }} <b>{{ group.count }}</b>
-          </router-link>
-        </div>
-        <router-link to="/home"><House class="action-glyph" aria-hidden="true" />{{ t('workbench.open') }}</router-link>
-        <t-button theme="default" variant="text" :title="t('workbench.laterHint')" @click="later"><template #icon><Timer /></template>{{ t('workbench.later') }}</t-button>
-      </template>
-    </aside>
-  </CollapseTransition>
+  <Transition name="grid-fold">
+    <div v-if="error || (!hidden && data?.total)" class="grid-fold">
+      <div>
+        <aside class="pending-bar" :aria-label="t('dashboard.pending')">
+          <template v-if="error">
+            <span>{{ t('workbench.pendingFailed') }}</span>
+            <t-button theme="default" variant="text" @click="load()"><template #icon><RefreshRight /></template>{{ t('common.retry') }}</t-button>
+          </template>
+          <template v-else-if="data">
+            <strong aria-live="polite">{{ t('dashboard.pending') }} · {{ data.total }}</strong>
+            <div class="pending-groups">
+              <router-link v-for="group in data.groups" :key="group.businessType" :to="groupPath(group)">
+                <Tickets class="action-glyph" aria-hidden="true" />{{ t('business.' + group.businessType, {}, '—') }} <b>{{ group.count }}</b>
+              </router-link>
+            </div>
+            <router-link to="/home"><House class="action-glyph" aria-hidden="true" />{{ t('workbench.open') }}</router-link>
+            <t-button theme="default" variant="text" :title="t('workbench.laterHint')" @click="later"><template #icon><Timer /></template>{{ t('workbench.later') }}</t-button>
+          </template>
+        </aside>
+      </div>
+    </div>
+  </Transition>
 </template>
 
 <style scoped>

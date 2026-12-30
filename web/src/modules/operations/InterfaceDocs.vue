@@ -68,7 +68,4 @@ const { visible, pagination } = useLocalPagination(() => rows.value, [group, key
 <style scoped>
 .toolbar .t-input__wrap { flex:1 1 160px; max-width:320px }
 .toolbar .t-tag { max-width:100%; min-width:0 }
-.facet-content :deep(.record-list .t-table__content) {
-  min-height: var(--card-room, 0);
-}
 </style>

@@ -9,11 +9,17 @@
 | 领域 | 选型（见 `package.json`） |
 | --- | --- |
 | 框架与构建 | `vue@3.5`、`typescript@6`、`vite@8`、`vue-router@5`、`pinia@4` |
-| UI 与样式 | `tdesign-vue-next`、`@tailwindcss/vite`（Tailwind CSS v4）、`4px` 间距栅格 |
+| UI 与样式 | `tdesign-vue-next@1.21.1`（菜单、浮层、树与增强表格）、`@tailwindcss/vite`（Tailwind CSS v4）、CSS Flex/Grid 自适应列表与折叠过渡、`4px` 间距栅格 |
+| 语言包 | `vue-i18n@11.7.3`，离线双语与服务端语言包热更新 |
+| 定位与操作 | `@floating-ui/vue@2.0.2`（指针与键盘菜单）、`@vueuse/core@15.1.0`（长按、外部点击与剪贴板） |
+| 人机校验与头像 | `altcha@3.9.2`（v2 挑战协议，计算线程随站点离线部署）、`cropperjs@2.3.1`（平移、缩放与圆形预览） |
+| 定时任务 | `cron-parser@5.12.1` 校验调度表达式，`cronstrue@3.71.0` 提供中英文说明 |
 | 纯离线图标 | `tdesign-icons-vue-next` + `@iconify/vue` + `@iconify-json/{tdesign,ri,icon-park-outline,ant-design,simple-icons}` + `src/assets/icons/custom/` |
 | 接口与实时通信 | `openapi-typescript` + `openapi-fetch`（`src/types/v1.generated.ts`）、`@tanstack/vue-query`、`@microsoft/signalr` |
 | 专业控件 | `echarts`（图表）、`@tiptap/vue-3` + `dompurify`（富文本/XSS）、`@logicflow/core`（流程画布）、`vue-plugin-hiprint`（打印设计）、`vue-draggable-plus`（拖拽）、`signature_pad`（签名）、`highlight.js`（代码高亮） |
 | 测试与校验 | `vitest`、`@vue/test-utils`、`jsdom`、`vue-tsc`、`scripts/check_locale_keys.mjs` |
+
+本次新增 `vue-i18n`、`@floating-ui/vue`、`altcha`、`cropperjs`、`cron-parser` 和 `cronstrue` 六项直接依赖。复用已有 TDesign 与 VueUse，移除原自研拼图、树行展开、弹层定位、头像裁剪、视口测高及折叠测高实现，无直接依赖移除。
 
 ---
 

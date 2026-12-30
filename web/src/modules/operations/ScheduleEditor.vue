@@ -6,7 +6,7 @@ import { request } from '../../utils/apiClient'
 import { dictionaryChoices, t } from '../localization/messages'
 import { useRecordAction } from '../../hooks/useRecordAction'
 import type { ScheduledTask } from '../../types/v1.generated'
-import { validCron, scheduleInput } from './taskSchedule'
+import { describeCron, validCron, scheduleInput } from './taskSchedule'
 
 const props = defineProps<{ task:ScheduledTask }>()
 const emit = defineEmits<{ close:[]; saved:[] }>()
@@ -19,7 +19,7 @@ const fields = computed<FormField[]>(() => [
   form.value.scheduleMode === 'INTERVAL'
     ? {key:'intervalMs', label:t('operations.schedule.intervalMs'), kind:'integer', required:true, min:1000, max:86400000}
     : {key:'cronExpression', label:t('operations.schedule.cron'), required:true, max:120,
-        help:t('operations.schedule.fields') + ' · ' + t('wave.cron'),
+        help:describeCron(form.value.cronExpression) || t('operations.schedule.fields') + ' · ' + t('wave.cron'),
         validate:v => validCron(String(v)) ? '' : t('operations.schedule.invalidCron')},
   { key:'misfirePolicy', label:t('operations.schedule.policy'), kind:'select', required:true,
     options:dictionaryChoices(session.dicts.task_misfire_policy) },

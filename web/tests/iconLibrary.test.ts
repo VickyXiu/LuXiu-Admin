@@ -1,6 +1,6 @@
 import * as icons from 'tdesign-icons-vue-next'
 import { ImageIcon, FileIcon as Document } from 'tdesign-icons-vue-next'
-import { selectOptions } from './controlQueries'
+import { mockClipboardCopy, selectOptions } from './controlQueries'
 import AdaptiveSelect from '../src/components/AdaptiveSelect'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -190,8 +190,7 @@ it('loads only the matching local pack for each new menu prefix and renders its 
 })
 
 async function openLibrary() {
-  const writeText=vi.fn()
-  vi.stubGlobal('navigator',{...navigator,userAgent:navigator.userAgent,clipboard:{writeText}})
+  const writeText=mockClipboardCopy()
   const pinia = createPinia()
   setActivePinia(pinia)
   vi.mocked(fetch).mockResolvedValueOnce(new Response('API_BASE_URL=/api\nPAGE_DEFAULT_SIZE=20\nPAGE_MAX_SIZE=100\nPAGE_SIZE_OPTIONS=20,50,100\nTENANT_SEARCH_SIZE=10\nWORKBENCH_RECENT_SIZE=5'))
@@ -212,6 +211,7 @@ it('copies on click and offers per-card actions that dismiss on escape or an out
   await first.trigger('click')
   expect(writeText).toHaveBeenCalledWith(iconNames[0])
   await second.trigger('contextmenu',{clientX:20,clientY:40})
+  await flushPromises()
   expect(writeText).toHaveBeenCalledTimes(1)
   expect(menuItems().map(item=>item.textContent)).toEqual(['复制图标名','复制组件代码'])
   expect(document.activeElement).toBe(menuItems()[0])
@@ -226,7 +226,8 @@ it('copies on click and offers per-card actions that dismiss on escape or an out
   expect(menuItems()).toHaveLength(0)
   expect(document.activeElement).toBe(second.element)
   await first.trigger('contextmenu')
-  document.body.dispatchEvent(new Event('pointerdown',{bubbles:true}))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  document.body.click()
   await nextTick()
   expect(menuItems()).toHaveLength(0)
   expect(writeText).toHaveBeenCalledTimes(2)
@@ -235,16 +236,17 @@ it('copies on click and offers per-card actions that dismiss on escape or an out
 it('allows long press without copying on release or opening during a swipe', async()=>{
   const {view,writeText} = await openLibrary()
   const card = view.get('.icon-grid button')
-  const touches = [{clientX:30,clientY:50}]
+  const touch = { pointerType: 'touch', clientX: 30, clientY: 50 }
   vi.useFakeTimers()
   try {
-    await card.trigger('touchstart',{touches})
-    await card.trigger('touchmove')
+    await card.trigger('pointerdown', touch)
+    await card.trigger('pointermove', { ...touch, clientX: 60 })
     await vi.advanceTimersByTimeAsync(550)
     expect(menuItems()).toHaveLength(0)
-    await card.trigger('touchstart',{touches})
+    await card.trigger('pointerdown', touch)
     await vi.advanceTimersByTimeAsync(550)
-    await card.trigger('touchend')
+    await card.trigger('pointerup', touch)
+    await card.trigger('click')
     expect(menuItems()).toHaveLength(2)
     expect(writeText).not.toHaveBeenCalled()
   } finally { vi.useRealTimers() }
@@ -287,6 +289,7 @@ it('filters, pages and copies names and component snippets across the eight grou
   await flushPromises()
   for (const request of requests) expect(request).toHaveBeenCalled()
   expect(tabs[0].attributes('aria-selected')).toBe('true')
+  await vi.waitFor(()=>expect(cards().length).toBeGreaterThan(0))
   const home = cards().map(card=>card.text())
   expect(new Set(home).size).toBe(home.length)
   expect(home).toContain('HomeFilled')

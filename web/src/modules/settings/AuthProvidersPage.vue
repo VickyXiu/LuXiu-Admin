@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Button as TButton, Input as TInput, InputNumber as TInputNumber, Option as TOption, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
+import { Button as TButton, Input as TInput, InputNumber as TInputNumber, Textarea as TTextarea, Option as TOption, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
+import { oidcConfig, oidcEndpoints, oidcFields, oidcFieldsFor, oidcRequired, parseKeySet } from './oidcConfig'
 import { vNativeField } from '../../components/nativeField'
-import { CheckIcon as Check, CloseIcon as Close, AddIcon as Plus } from 'tdesign-icons-vue-next'
+import { CheckIcon as Check, CloseIcon as Close, AddIcon as Plus, FileImportIcon } from 'tdesign-icons-vue-next'
 import { computed, ref, useId } from 'vue'
 import BinaryChoice from '../../components/BinaryChoice.vue'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
@@ -29,19 +30,49 @@ const {data,load,error,loading} = useSnapshot<AuthProvider[]>(path)
 const draft = ref<Partial<ProviderInput>>()
 const id = ref<string>()
 const config = ref<Record<string,string | number | boolean | undefined>>({})
+const oidc = computed(()=>draft.value?.providerType==='OIDC')
+const offline = computed(()=>oidc.value && !!String(config.value.jwks ?? '').trim())
+const fileInput = ref<HTMLInputElement>()
+const invalidFormat = ref('')
 const types = computed(() => dictionaryChoices(session.dicts.auth_provider_type))
-const fields = computed(()=>!draft.value?.providerType ? [] : draft.value.providerType==='LDAP'
+const fields = computed(()=>!draft.value?.providerType ? [] : oidc.value ? oidcFieldsFor(offline.value)
+  : draft.value.providerType==='LDAP'
   ? ['host','port','useSsl','baseDn','bindDn','userFilter','accountAttr','nameAttr','emailAttr']
   : ['clientId','authorizeUrl','tokenUrl','userInfoUrl','redirectUri','scope','corpId','agentId'])
 const formId = useId()
 const form = ref<HTMLFormElement>()
 const invalid = ref('')
-const requiredConfig = computed(() => !draft.value?.providerType ? [] : draft.value.providerType === 'LDAP'
+const requiredConfig = computed(() => !draft.value?.providerType ? [] : oidc.value
+  ? [...oidcRequired, ...(offline.value ? oidcEndpoints : [])]
+  : draft.value.providerType === 'LDAP'
   ? ['host','useSsl','baseDn','userFilter']
   : ['authorizeUrl','tokenUrl','userInfoUrl','redirectUri',...(draft.value?.providerType === 'WECOM' ? ['corpId','agentId'] : ['clientId'])])
 const storedSecret = ref(false)
 const needsSecret = computed(() => !!draft.value?.providerType && !storedSecret.value && (draft.value?.providerType !== 'LDAP' || !!config.value.bindDn))
+function configError(key:string, message:string) {
+  invalid.value=key
+  invalidFormat.value=message
+  const field=form.value?.querySelector<HTMLElement>('[data-field="'+key+'"]')
+  field?.querySelector<HTMLElement>('input:not([type=file]),textarea')?.focus({preventScroll:true})
+  field?.scrollIntoView?.({block:'center'})
+}
+async function importKeys() {
+  const file=fileInput.value?.files?.[0]
+  if (!file || !write.value || busy.value) return
+  fileInput.value!.value=''
+  const current=config.value
+  try {
+    const jwks=file.size<=64000 && parseKeySet(await file.text())
+    if (current!==config.value || !oidc.value) return
+    if (!jwks) throw new Error()
+    config.value.jwks=JSON.stringify(jwks)
+    invalid.value=''
+  } catch {
+    if (current===config.value && oidc.value) configError('jwks', t('error.FIELD_FORMAT_INVALID',{field:t('authx.jwks')}))
+  }
+}
 function validate() {
+  invalidFormat.value=''
   invalid.value = !draft.value?.providerType ? 'providerType'
     : !Number.isInteger(draft.value.sortNo) ? 'sortNo'
     : draft.value.providerType === 'LDAP' && typeof config.value.useSsl !== 'boolean' ? 'useSsl'
@@ -70,9 +101,13 @@ function open(row?:AuthProvider) {
   const {providerType,name,code,enabled,sortNo,version,icon,remark}=row ?? {}
   draft.value={providerType,name,code,enabled:row ? enabled : initialChoice(session.dicts.common_status,true,false),sortNo,version,icon,remark,secret:''}
   // 认证源配置由服务端原样保存，按 ProviderConfig 的大小写不敏感规则读取当前类型的字段。
-  const parsed: typeof config.value = JSON.parse(row?.configJson || '{}')
+  const parsed = JSON.parse(row?.configJson || '{}') as Record<string,unknown>
   const values = new Map(Object.entries(parsed).map(([key, value]) => [key.toLowerCase(), value]))
-  config.value = Object.fromEntries(fields.value.map(key => [key, values.get(key.toLowerCase())]))
+  config.value = Object.fromEntries((oidc.value ? oidcFields : fields.value).map(key => {
+    const value=values.get(key.toLowerCase())
+    if (key==='jwks' && value!=null) return [key, JSON.stringify(value)]
+    return [key, typeof value==='string' || typeof value==='boolean' || typeof value==='number' ? value : undefined]
+  }))
   original=snapshot()
 }
 function changeProvider(type: string) {
@@ -87,9 +122,17 @@ async function close() {
 }
 function save() {
   if (!write.value || !draft.value || !validate()) return
+  const result = oidc.value ? oidcConfig(config.value) : {
+    configJson:JSON.stringify(Object.fromEntries(fields.value.filter(k=>config.value[k]!=null && config.value[k]!=='').map(k=>[k,config.value[k]]))),
+  }
+  if ('invalid' in result) {
+    const field = t('authx.'+result.invalid)
+    return configError(result.invalid, result.tooLong ? t('error.FIELD_TOO_LONG',{field:t('authx.sources'),max:4000})
+      : t('error.FIELD_FORMAT_INVALID',{field}) + (result.invalid==='scope' ? ' (openid)' : ''))
+  }
+  const {configJson} = result
   void perform(async()=>{
     if (draft.value) {
-      const configJson=JSON.stringify(Object.fromEntries(fields.value.filter(k=>config.value[k]!=null && config.value[k]!=='').map(k=>[k,config.value[k]])))
       await request(id.value ? path+'/'+id.value : path,{method:id.value?'PUT':'POST',body:{...draft.value,configJson}})
       draft.value=undefined
       await load()
@@ -172,14 +215,24 @@ const { visible, pagination } = useLocalPagination(() => data.value)
           <small v-if="invalid==='sortNo'" role="alert">{{ t('form.required',{label:t('common.sortOrder')}) }}</small>
         </Transition>
       </label>
+      <input v-if="oidc" ref="fileInput" hidden type="file" accept=".json,application/json" @change="importKeys" />
       <TransitionGroup name="field-row">
-        <component v-for="key in fields" :key="key" :is="key === 'useSsl' ? 'div' : 'label'" class="field-label" :data-field="key">
+        <component v-for="key in fields" :key="key" :is="key === 'useSsl' || key === 'jwks' ? 'div' : 'label'" class="field-label" :class="{'full-line':key==='jwks'}" :data-field="key">
           <span>{{ t('authx.'+key) }}<span v-if="requiredConfig.includes(key)" class="required" aria-hidden="true"> *</span></span>
           <BinaryChoice v-if="key==='useSsl'" v-model="config[key]" code="yes_no" :aria-label="t('authx.'+key)" :disabled="!write || busy" />
           <t-input-number v-native-field v-else-if="key==='port'" :model-value="Number(config[key]) || undefined" @update:model-value="config[key]=$event" :min="1" :max="65535" :disabled="!write || busy" />
-          <t-input v-native-field v-else :required="requiredConfig.includes(key)" :model-value="String(config[key] ?? '')" @update:model-value="config[key]=$event" :disabled="!write || busy" :placeholder="key==='userFilter'?'(uid={account})':key==='redirectUri'?'https://example.com/oauth/callback':''" />
+          <template v-else-if="key==='jwks'">
+            <t-textarea :model-value="String(config.jwks ?? '')" :aria-label="t('authx.jwks')" :disabled="!write || busy"
+              @update:model-value="config.jwks=$event" :autosize="{minRows:2,maxRows:5}" />
+            <div class="inline-actions">
+              <t-button variant="outline" :disabled="!write || busy" @click="fileInput?.click()">
+                <template #icon><FileImportIcon /></template>{{ t('files.local') }}
+              </t-button>
+            </div>
+          </template>
+          <t-input v-native-field v-else :required="requiredConfig.includes(key)" :model-value="String(config[key] ?? '')" @update:model-value="config[key]=$event" :disabled="!write || busy" :placeholder="key==='userFilter'?'(uid={account})':key==='redirectUri'?'https://example.com/oauth/callback':oidc && key==='scope'?'openid':''" />
           <Transition name="form-feedback">
-            <small v-if="invalid===key" role="alert">{{ t('form.required',{label:t('authx.'+key)}) }}</small>
+            <small v-if="invalid===key" role="alert">{{ invalidFormat || t('form.required',{label:t('authx.'+key)}) }}</small>
           </Transition>
         </component>
       </TransitionGroup>

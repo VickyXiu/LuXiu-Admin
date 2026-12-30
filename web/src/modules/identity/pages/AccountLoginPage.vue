@@ -3,7 +3,7 @@ import AdaptiveSelect, { matchesNamedOption } from '../../../components/Adaptive
 import { relationName } from '../../../utils/displayFormatters'
 import { vNativeField } from '../../../components/nativeField'
 import { Option as TOption, Button as TButton, Input as TInput, Alert as TAlert, Dialog as TDialog } from 'tdesign-vue-next'
-import { h } from 'vue'
+import { defineAsyncComponent, h } from 'vue'
 import { authorize, oauthChoices } from '../oauth'
 import AuthProviderIcon from '../components/AuthProviderIcon.vue'
 import type { ProviderOptions } from '../../../types/v1.generated'
@@ -15,7 +15,6 @@ import '../../../assets/styles/login.css'
 import BrandLogo from '../../../components/BrandLogo.vue'
 import { localeState, t } from '../../localization/locale'
 import { activeLanguages, loadLanguages, selectLanguage } from '../../localization/activeLanguages'
-import SlideVerificationDialog from '../components/SlideVerificationDialog.vue'
 import type { CaptchaImage, CaptchaPass } from '../../../types/v1.generated'
 import { appearance } from '../../../appearance/useAppearance'
 import AppearanceControls from '../../../components/AppearanceControls.vue'
@@ -167,10 +166,11 @@ async function forgotPassword() {
   } catch (e) { if (!isRequestCancelled(e)) mailFailure.value = e as Error }
   finally { sending.value = false }
 }
-const slide = computed(() => brand.value?.captchaEnabled && brand.value.captchaMode === 'SLIDE')
+const AltchaVerificationDialog = defineAsyncComponent(() => import('../components/AltchaVerificationDialog.vue'))
+const altcha = computed(() => brand.value?.captchaEnabled && brand.value.captchaMode === 'ALTCHA')
 const captcha = ref<CaptchaImage & { captchaId: string; imageBase64: string; deadline: number }>()
 const fetchingCode = ref(false)
-const slideOpen = ref(false)
+const verificationOpen = ref(false)
 const secondsLeft = ref(0)
 function updateCountdown() {
   if (!captcha.value) return
@@ -199,7 +199,7 @@ function captchaImageFailed() {
 }
 
 async function challenge() {
-  if (!brand.value?.captchaEnabled || slide.value || fetchingCode.value) return
+  if (!brand.value?.captchaEnabled || altcha.value || fetchingCode.value) return
   if (external.value) { response.value = ''; widget.value?.start(); return }
   fetchingCode.value = true
   captchaFailure.value = undefined
@@ -269,7 +269,7 @@ watch([tenantCode,tenantId],async (_,__,cleanup)=>{
   } catch { /* Password sign-in remains available when discovery is offline. */ }
 })
 watch([directory,method,tenantCode],()=>{
-  slideOpen.value=false
+  verificationOpen.value=false
   errorState.value=null
   clearFieldErrors()
   response.value=''
@@ -288,13 +288,17 @@ async function start(id:string) {
   finally { busy.value=false }
 }
 void init()
-async function login(pass?: CaptchaPass) {
-  if (slideOpen.value && !pass) return
-  slideOpen.value = false
+function verificationLimited(apiError: ApiError) {
+  verificationOpen.value = false
+  errorState.value = { apiError, retryAfter: apiError.retryAfterSeconds }
+}
+async function login(pass?: Pick<CaptchaPass,'captchaId'|'captchaCode'>) {
+  if (pass ? !verificationOpen.value || !altcha.value || directory.value : verificationOpen.value) return
+  verificationOpen.value = false
   if (busy.value || loading.value || !brand.value || (!directory.value && fetchingCode.value)) return
   if (directory.value && !providerId.value) return
   updateCountdown()
-  if (!directory.value && brand.value.captchaEnabled && !external.value && !slide.value && !captcha.value) {
+  if (!directory.value && brand.value.captchaEnabled && !external.value && !altcha.value && !captcha.value) {
     if (!fetchingCode.value) await challenge()
     captchaInput.value?.focus?.()
     return
@@ -304,15 +308,15 @@ async function login(pass?: CaptchaPass) {
   if (!username.value.trim()) fieldErrorKeys.username = 'identity.login.enterUsername'
   if (!password.value) fieldErrorKeys.password = 'identity.login.enterPassword'
   if (!directory.value && external.value && !response.value) fieldErrorKeys.captcha = 'wave.challenge'
-  else if (!directory.value && !external.value && !slide.value && brand.value.captchaEnabled && (!captcha.value || !response.value.trim())) fieldErrorKeys.captcha = 'identity.login.captchaRequired'
+  else if (!directory.value && !external.value && !altcha.value && brand.value.captchaEnabled && (!captcha.value || !response.value.trim())) fieldErrorKeys.captcha = 'identity.login.captchaRequired'
   if (hasAnyError.value) {
     const target = fieldErrorKeys.username ? usernameInput :
       fieldErrorKeys.password ? passwordInput : captchaInput
     target.value?.focus?.()
     return
   }
-  if (!directory.value && slide.value && !pass) {
-    slideOpen.value = true
+  if (!directory.value && altcha.value && !pass) {
+    verificationOpen.value = true
     return
   }
   busy.value = true
@@ -464,7 +468,7 @@ async function login(pass?: CaptchaPass) {
                 <p v-if="fieldErrors.captcha" role="alert" class="field-error">{{ fieldErrors.captcha }}</p>
               </Transition>
             </template>
-            <div v-else-if="!directory && !slide && brand?.captchaEnabled" class="login-field">
+            <div v-else-if="!directory && !altcha && brand?.captchaEnabled" class="login-field">
               <div class="login-label-row">
                 <label for="login-captcha">{{ t('identity.login.captcha') }}</label>
                 <small v-if="captcha" id="captcha-time" role="timer">{{ t('identity.login.captchaRemaining', { seconds: secondsLeft }) }}</small>
@@ -492,12 +496,12 @@ async function login(pass?: CaptchaPass) {
             <t-alert v-if="error"  class="login-alert" :title="error" theme="error" />
           </Transition>
           <t-button v-if="!brand" class="login-submit" :loading="loading" @click="init" variant="outline" theme="default"><template #icon><component :is="RefreshRight" /></template>{{ t('common.retry') }}</t-button>
-          <t-button v-else theme="primary" type="submit" class="login-submit" :loading="busy" :disabled="busy || loading || (directory ? !providerId : fetchingCode || slideOpen)"><template #icon><component :is="Right" /></template>
+          <t-button v-else theme="primary" type="submit" class="login-submit" :loading="busy" :disabled="busy || loading || (directory ? !providerId : fetchingCode || verificationOpen)"><template #icon><component :is="Right" /></template>
             {{ t(busy ? 'identity.login.pending' : 'identity.login.submit') }}
           </t-button>
         </form>
-        <SlideVerificationDialog v-if="slideOpen && slide && !directory" :tenant-code="tenantCode || undefined"
-          @close="slideOpen = false" @verified="login" />
+        <AltchaVerificationDialog v-if="verificationOpen && altcha && !directory" :key="tenantId" :tenant-code="tenantCode || undefined"
+          @close="verificationOpen = false" @limited="verificationLimited" @verified="login" />
         <t-dialog v-if="forgot" attach="body" placement="center" dialog-class-name="page-dialog" v-model:visible="forgot" :header="t('wave.forgot')" width="min(432px,94vw)" :close-on-overlay-click="!sending" :close-on-esc-keydown="!sending" :close-btn="!sending">
           <p v-if="sent" role="status">{{ t('wave.forgotDone') }}</p>
           <form v-else id="forgot" novalidate @submit.prevent="forgotPassword">

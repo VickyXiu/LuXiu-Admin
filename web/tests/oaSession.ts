@@ -15,7 +15,7 @@ export function setupOaSession() {
   })
   setActivePinia(pinia)
   const session = useSessionStore()
-  session.current = {userId:'10', originTenantId:'8', tenant:{id:'8'}} as Identity
+  session.current = {userId:'10', tenantId:'8', originTenantId:'8', tenant:{id:'8'}} as Identity
   session.allowed = () => true
   return session
 }

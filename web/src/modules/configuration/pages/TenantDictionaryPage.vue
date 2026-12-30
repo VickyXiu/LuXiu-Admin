@@ -10,7 +10,6 @@ import { useRoute } from 'vue-router'
 import { CloseIcon as Close, BookIcon as Collection, AddIcon as Plus, RefreshIcon as Refresh, RefreshIcon as RefreshRight, SearchIcon as Search } from 'tdesign-icons-vue-next'
 import { displayError, request, type Row } from '../../../utils/apiClient'
 import { usePaginatedQuery } from '../../../hooks/usePaginatedQuery'
-import { useViewportRoom } from '../../../hooks/useViewportRoom'
 import { useSessionStore } from '../../identity/stores/sessionStore'
 import { t } from '../../localization/locale'
 import ListPagination from '../../../components/ListPagination.vue'
@@ -35,10 +34,7 @@ const session = useSessionStore()
 const filters = reactive<Row>({ keyword: '' })
 const { rows, size, page, total, loading, error, retryable, emptyText, load } =
   usePaginatedQuery(() => '/dict-types', () => filters)
-const directory = ref<HTMLElement>()
 const list = ref<HTMLElement>()
-const height = ref<number>()
-useViewportRoom(() => directory.value, (_, { room }) => { height.value = Math.max(280, room) })
 
 const workspace = inject(pageStateKey, null)
 const target = route.query.dictTypeId ?? route.params.id
@@ -160,7 +156,7 @@ async function remove(row: Row) {
 </script>
 <template>
   <div class="dictionary-layout">
-    <aside ref="directory" class="panel directory" :style="{ '--available': height && height + 'px' }" :aria-label="t('facet.types')">
+    <aside class="panel directory" :aria-label="t('facet.types')">
       <header>
         <h1>{{ t('facet.types') }}</h1>
         <t-button theme="primary" v-if="canWrite()" :disabled="busy" @click="editor = {}"><template #icon><Plus /></template>{{ t('common.add') }}</t-button>
@@ -212,7 +208,7 @@ async function remove(row: Row) {
 
 <style scoped>
 .dictionary-layout { display: grid; grid-template-columns: clamp(280px, 23%, 320px) minmax(0, 1fr); gap: var(--gap); align-items: start; }
-.directory { display: flex; flex-direction: column; block-size: var(--available); min-block-size: 0; }
+.directory { display: flex; flex-direction: column; min-block-size: 0; }
 .directory header, .type-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .directory header { padding: 12px; }
 .directory h1 { margin-inline-end: auto; font-size: 17px; }
@@ -235,12 +231,12 @@ async function remove(row: Row) {
 .directory > .pager { padding-inline: 12px; border: 0; border-block-start: 1px solid var(--hair); border-radius: 0 0 var(--radius) var(--radius); }
 .items { min-width: 0; overflow-wrap: anywhere; }
 @media (width > 900px) {
-  .items:has(> .table-empty) { align-self: stretch; }
+  .dictionary-layout { grid-template-rows:minmax(0,1fr); align-items:stretch; }
+  .items { display:flex; flex-direction:column; min-height:0; }
   .items > .table-empty { height: 100%; }
 }
 @media (max-width: 900px) {
   .dictionary-layout { grid-template-columns: minmax(0, 1fr); }
-  .directory { block-size: auto; }
   .types { flex: none; max-block-size: none; overflow: visible; }
 }
 </style>
