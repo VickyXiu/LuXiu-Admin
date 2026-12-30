@@ -2,6 +2,26 @@
 
 在 `server/` 使用 .NET SDK 10 和 PowerShell 7。后端由 Core、Application、Web.Entry 三个源工程及 xUnit 集成测试组成。首次启动使用专属零表主库，宿主标识为 `0`，`sys_tenant` 仅存真实企业。
 
+## 技术栈
+
+| 领域 | 选型与版本（见 `Directory.Build.props` 与各 `.csproj`） |
+| --- | --- |
+| 运行时与框架 | `.NET 10`（`net10.0`、`Nullable=enable`）、`ASP.NET Core Web API`、`System.Text.Json 11.0.1` |
+| 数据访问与多库 | `SqlSugarCore 5.1.4.222`（支持 MySQL / SQL Server / SQLite / Oracle / PostgreSQL，反射自动建表与列/索引/注释同步） |
+| 缓存与实时通信 | `StackExchange.Redis 3.6.0`、`Microsoft.AspNetCore.SignalR.StackExchangeRedis 10.0.16` |
+| 认证、安全与目录 | `Microsoft.AspNetCore.Authentication.JwtBearer 10.0.16`、`System.DirectoryServices.Protocols 11.0.1`（LDAP）、`Microsoft.Bcl.Cryptography 10.0.16`、`zxcvbn-core 7.0.92`、`HtmlSanitizer 11.0.103` |
+| 验证码与客户端识别 | `Lazy.Captcha.Core 2.2.11`、`Lazy.SlideCaptcha.Core 2.0.1`、`UAParser 3.1.47`、`IP2Region.Net 3.0.2`（纯离线 IP 地区库） |
+| 文档、日志与工具 | `Swashbuckle.AspNetCore 11.0.1`（OpenAPI 3.0.4）、`Serilog.AspNetCore 11.0.1`（Console/File）、`Yitter.IdGenerator 1.0.15`（雪花 ID）、`MiniExcel 2.0.1`、`MailKit 5.2.0`、`AngleSharp 1.11.3`、`Cronos 0.13.0` |
+| 自动化测试 | `xUnit 2.9.3`、`Microsoft.AspNetCore.Mvc.Testing 10.0.16`、`Microsoft.NET.Test.Sdk 18.13.0` |
+
+## 后端开发红线（摘要，完整版见 [AGENTS.md](../AGENTS.md)）
+
+1. **严格单向分层**：跨工程 `Web.Entry → Application → Core`；模块内部 `Api/ → Services/ → Domain/ & Entity/`。`Api/` 只注入并调用 `Services/`，严禁注入 `Database` 或直调 `Domain/`；`Domain/` 严禁依赖数据库、IO 或 `HttpResponse`/`HttpContext`。
+2. **跨模块边界**：跨模块联动只允许通过公开服务、Core 抽象接口或事件总线，严禁跨模块直接读写对方实体表。
+3. **框架优先**：主流成熟开源框架优先 → 新型活跃开源框架次选 → 确无合适开源方案或无法兼得时再薄手写，严禁重复造基础轮子。
+4. **自动升级与零拷贝**：严禁手写版本迁移步进列表或迁移账本表；所有改动必须满足全新零表空库直接启动并可用，且严禁删减既有内置业务种子数据。
+5. **契约与双语同步**：接口或模型变动必须同步中文 XML 注释并导出 OpenAPI 供前端重生成类型；错误码与界面文本保持三端双语 100% 一致。
+
 ## 工程与目录
 
 生产工程保持单向依赖 `LuXiu.Web.Entry → LuXiu.Application → LuXiu.Core`。通用能力和企业业务各自在所属工程中维护完整模块。
