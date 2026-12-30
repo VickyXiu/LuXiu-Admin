@@ -7,7 +7,9 @@ import { useMotionDisabled } from '../../../appearance/motion'
 import { displayError } from '../../../utils/apiClient'
 import { computed, nextTick, ref, shallowRef } from 'vue'
 import { ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp, CalendarIcon as Calendar, CloseIcon as Close, FileCopyIcon as CopyDocument, DeleteIcon as Delete, FileIcon as Document, Edit1Icon as EditPen, ViewListIcon as List, StickyNoteIcon as Memo, BookIcon as Notebook, ControlPlatformIcon as Operation, PoweroffIcon as SwitchButton, UploadIcon as Upload, UserIcon as User, BrowseIcon as View } from 'tdesign-icons-vue-next'
-import DynamicFormControl from '../../../components/DynamicFormControl.vue'
+import type { Rule } from '@form-create/tdesign'
+import SchemaForm from '../../../components/SchemaForm.vue'
+import { controlRule } from '../../../components/formRules'
 import DynamicFormDialog from '../../../components/DynamicFormDialog.vue'
 import { fieldColumn, formColumns } from '../../../components/formGrid'
 import PageHeader from '../../../components/PageHeader.vue'
@@ -25,6 +27,11 @@ import SchemaToolbar from '../components/SchemaToolbar.vue'
 
 const icons = { text: EditPen, textarea: Memo, integer: Operation, select: List, user: User, switch: SwitchButton, date: Calendar }
 const fields = ref<BuilderField[]>([])
+// 字段键在编辑中可以暂时为空或重复。画布按位置渲染无数据绑定的控件，发布时仍保存纯 Schema。
+const canvas = computed<Rule[]>(() => [{
+  type:'canvas', cache:false,
+  children:fields.value.map((field, index) => ({ ...controlRule(field), slot:'cell' + index, native:true })),
+}])
 const active = ref(-1)
 const current = computed(() => fields.value[active.value])
 const error = computed(() => schemaError(fields.value))
@@ -170,22 +177,26 @@ function checked() {
         <Memo size="32px" />
         <p>{{ t('devtools.formBuilder.empty') }}</p>
       </div>
-      <VueDraggable v-model="fields" class="panel-body field-list schema-grid" v-bind="dragOptions" :group="canvasGroup"
-        handle=".pick" :disabled="saving" @add="selectDropped" @update="selectDropped">
-        <article v-for="(item, i) in fields" :key="i" class="field schema-cell" :class="{ active: active === i }" :style="fieldColumn(item)">
-          <button class="pick" type="button" :aria-pressed="active === i" :aria-label="item.label || item.key"
-            :title="[item.label, item.key, (item.span ?? formColumns) + '/' + formColumns].join(' · ')" @click="select(i)" />
-          <div class="field-info" inert>
-            <div class="field-top">
-              <strong>{{ item.label }}<span v-if="item.required"> *</span></strong>
-              <span class="span-badge">{{ item.span ?? formColumns }}/{{ formColumns }}</span>
-            </div>
-            <code>{{ item.key }}</code>
-            <DynamicFormControl :key="item.kind" :field="item" />
-            <small v-if="item.help">{{ item.help }}</small>
-          </div>
-        </article>
-      </VueDraggable>
+      <SchemaForm :rules="canvas" :values="{}" class="contents">
+        <template #type-canvas="{ children }">
+          <VueDraggable v-model="fields" class="panel-body field-list schema-grid" v-bind="dragOptions" :group="canvasGroup"
+            handle=".pick" :disabled="saving" @add="selectDropped" @update="selectDropped">
+            <article v-for="(item, i) in fields" :key="i" class="field schema-cell" :class="{ active: active === i }" :style="fieldColumn(item)">
+              <button class="pick" type="button" :aria-pressed="active === i" :aria-label="item.label || item.key"
+                :title="[item.label, item.key, (item.span ?? formColumns) + '/' + formColumns].join(' · ')" @click="select(i)" />
+              <div class="field-info" inert>
+                <div class="field-top">
+                  <strong>{{ item.label }}<span v-if="item.required"> *</span></strong>
+                  <span class="span-badge">{{ item.span ?? formColumns }}/{{ formColumns }}</span>
+                </div>
+                <code>{{ item.key }}</code>
+                <component :is="children['cell' + i]" />
+                <small v-if="item.help">{{ item.help }}</small>
+              </div>
+            </article>
+          </VueDraggable>
+        </template>
+      </SchemaForm>
     </section>
 
     <aside ref="inspector" class="panel inspector">

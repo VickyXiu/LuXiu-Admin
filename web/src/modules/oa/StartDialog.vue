@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { readableOaName } from './options'
-import { Alert as TAlert, Button as TButton, Form as TForm, FormItem as TFormItem, Input as TInput, MessagePlugin } from 'tdesign-vue-next'
+import { Alert as TAlert, Button as TButton, FormItem as TFormItem, Input as TInput, MessagePlugin } from 'tdesign-vue-next'
 import { vNativeField } from '../../components/nativeField'
 import { computed, ref, shallowRef } from 'vue'
 import { CloseIcon as Close, SendIcon as Promotion } from 'tdesign-icons-vue-next'
@@ -31,6 +31,7 @@ const selections = ref<Selections>({})
 const pending = ref(false)
 const issue = ref('')
 const submitted = ref(false)
+const editor = ref<InstanceType<typeof ApprovalFields>>()
 const snapshot = computed(() => JSON.stringify([title.value, businessKey.value, values.value, selections.value]))
 const input = computed<OaPreviewInput|undefined>(() => {
   const version = form.value?.version
@@ -65,7 +66,7 @@ async function send() {
   const version = form.value?.version
   if (!session.inOriginTenant || pending.value || !form.value || !version?.versionNo) return
   submitted.value = true
-  if (!title.value.trim() || !input.value) return
+  if (!await editor.value?.validate() || pending.value || !session.inOriginTenant || !title.value.trim() || !input.value) return
   pending.value = true
   issue.value = ''
   try {
@@ -87,18 +88,22 @@ void open()
     <t-alert v-if="!session.inOriginTenant" theme="warning" :title="t('oa.localAccountRequired')" />
     <p v-else-if="loading">{{ t('common.loading') }}</p>
     <ListQueryError v-else-if="!form" :error="error || issue" retryable @retry="open" />
-    <t-form v-else label-align="top" :disabled="pending" @submit="send">
-      <t-form-item required-mark :label="t('oa.title')" v-bind="fieldFeedback(submitted && !title.trim() ? required(t('oa.title')) : '')">
-        <t-input v-native-field v-model="title" :maxlength="160" :aria-label="t('oa.title')" />
-      </t-form-item>
-      <t-form-item v-if="custom" required-mark :label="t('oa.businessKey')"
-        v-bind="fieldFeedback(submitted && !validBusinessKey(businessKey) ? t('error.OA_BINDING_INVALID') : '')">
-        <t-input v-native-field v-model.trim="businessKey" :maxlength="128" :aria-label="t('oa.businessKey')" />
-      </t-form-item>
-      <ApprovalFields :form="form" :values="values" :selections="selections" :submitted="submitted" :disabled="pending" :custom="custom" />
-      <RoutePreview :id="definitionId" :input="input" />
-      <Transition name="form-feedback"><t-alert v-if="issue" theme="error" :title="issue" /></Transition>
-    </t-form>
+    <ApprovalFields v-else ref="editor" :form="form" :values="values" :selections="selections"
+      :disabled="pending" :custom="custom" @submit="send">
+      <template #heading>
+        <t-form-item required-mark :label="t('oa.title')" v-bind="fieldFeedback(submitted && !title.trim() ? required(t('oa.title')) : '')">
+          <t-input v-native-field :disabled="pending" v-model="title" :maxlength="160" :aria-label="t('oa.title')" />
+        </t-form-item>
+        <t-form-item v-if="custom" required-mark :label="t('oa.businessKey')"
+          v-bind="fieldFeedback(submitted && !validBusinessKey(businessKey) ? t('error.OA_BINDING_INVALID') : '')">
+          <t-input v-native-field :disabled="pending" v-model.trim="businessKey" :maxlength="128" :aria-label="t('oa.businessKey')" />
+        </t-form-item>
+      </template>
+      <template #footer>
+        <RoutePreview :id="definitionId" :input="input" />
+        <Transition name="form-feedback"><t-alert v-if="issue" theme="error" :title="issue" /></Transition>
+      </template>
+    </ApprovalFields>
     <template #footer>
       <t-button theme="default" variant="outline" :disabled="pending" @click="close"><template #icon><Close /></template>{{ t('common.cancel') }}</t-button>
       <t-button theme="primary" :disabled="!session.inOriginTenant || !form" :loading="pending" @click="send"><template #icon><Promotion /></template>{{ t('oa.submit') }}</t-button>

@@ -21,7 +21,7 @@ const errorInset = 20
 export function revealInvalidField(field?: HTMLElement | null) {
   if (!field) return
   const item = field.closest<HTMLElement>('.t-form__item') ?? field
-  const message = item.querySelector<HTMLElement>('.field-error:not(.form-feedback-leave-active), .t-form-item-tips')
+  const message = item.querySelector<HTMLElement>('.field-error:not(.form-feedback-leave-active), .t-form-item-tips, .t-form__controls > .t-input__extra')
     ?? item.querySelector<HTMLElement>('[role=alert]:not(.form-feedback-leave-active)') ?? item
   const target = item.querySelector<HTMLElement>('[contenteditable="true"]')
     ?? item.querySelector<HTMLElement>('textarea:enabled, input:enabled:not([type=hidden]), [role=switch]:not([disabled])')

@@ -893,7 +893,7 @@ it('leaves unsaved rule fields blank and blocks incomplete submissions', async (
   await click(view,'common.edit')
   await view.get('form').trigger('submit')
   await flushPromises()
-  expect(view.findAll('.field-error')).toHaveLength(10)
+  expect(view.findAll('.t-form__controls > .t-input__extra')).toHaveLength(10)
   expect(api).toHaveBeenCalledTimes(1)
   view.unmount()
 })
@@ -1075,7 +1075,8 @@ it('requires an explicit visual plan and dataset columns instead of blank JSON d
   const modal=view.get('.modal')
   expect(modal.find('textarea').exists()).toBe(false)
   await modal.get('form').trigger('submit')
-  expect(modal.get('.field-error').text()).toContain(t('table.columns'))
+  await flushPromises()
+  expect(modal.get('.t-input__extra').text()).toContain(t('table.columns'))
   expect(api.mock.calls.some(([,o])=>o?.method==='PUT')).toBe(false)
   const columns=view.findAllComponents(AdaptiveSelect).find(s=>s.props('multiple'))!
   expect(selectOptions(columns).map(o=>o.value)).toEqual(['state','department','storageBytes'])
@@ -1526,10 +1527,13 @@ it('validates TREE parent choices and writes inactive template fields as null wi
   await click(view,'devtools.codegen.edit')
   const form = view.getComponent(DynamicFormDialog)
   await view.get('form.form-grid').trigger('submit')
+  await flushPromises()
   expect(api).toHaveBeenCalledTimes(3)
+  expect(form.find('.t-input__extra').exists()).toBe(true)
   form.props('modelValue').treeParentCodeColumn = 'parent_id'
   await view.get('form.form-grid').trigger('submit')
   await flushPromises()
+  expect(form.findAll('.t-input__extra').map(v=>v.text())).toEqual([])
   expect(api).toHaveBeenCalledWith('/devtools/codegen/tables/'+id,{method:'PUT',body:{
     ...config,treeParentCodeColumn:'parent_id',version:7,subTableName:null,subTableFkName:null,
   }})
@@ -1567,6 +1571,7 @@ it('loads SUB choices from compatible imported tables only and ignores late chil
   form.props('modelValue').subTableFkName = 'second_ref'
   await view.get('form.form-grid').trigger('submit')
   await flushPromises()
+  expect(form.findAll('.t-input__extra').map(v=>v.text())).toEqual([])
   expect(api).toHaveBeenLastCalledWith('/devtools/codegen/tables/'+id,{method:'PUT',body:expect.objectContaining({
     templateCategory:'SUB',version:12,subTableName:'second',subTableFkName:'second_ref',treeCodeColumn:null,
   })})

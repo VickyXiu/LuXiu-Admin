@@ -22,7 +22,7 @@ export function approvalFields(form: ApprovalForm): Field[] {
 
 export const empty = (value: unknown) => value == null || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && !value.length)
 
-function accepts(field: Field, value: unknown) {
+export function acceptsApprovalValue(field: Field, value: unknown) {
   if (value == null) return true
   switch (field.kind) {
     case 'integer': return typeof value === 'number' && Number.isSafeInteger(value) &&
@@ -61,7 +61,7 @@ export function displayField(field: Field, value: unknown): string {
 // 再次发起使用最新发布的表单，不能把上一个版本隐藏或失效的字段带入新申请。
 export function copyForStart(form: ApprovalForm, previous: Values) {
   return Object.fromEntries(approvalFields(form).filter(field => field.editable && Object.hasOwn(previous, field.key) &&
-    accepts(field, previous[field.key])).map(({ key }) => [key, previous[key]]))
+    acceptsApprovalValue(field, previous[field.key])).map(({ key }) => [key, previous[key]]))
 }
 
 export function selectable(form: ApprovalForm) {
@@ -77,7 +77,7 @@ export function prepareForm(form: ApprovalForm, values: Values, selected: Select
     const { key } = field
     const value = values[key]
     if (field.required && empty(value)) errors[key] = required(field.label)
-    else if (!accepts(field, value)) errors[key] = t('error.OA_FIELD_INVALID')
+    else if (!acceptsApprovalValue(field, value)) errors[key] = t('error.OA_FIELD_INVALID')
     if (Object.hasOwn(values, key)) data[key] = value ?? null
   }
   const selections: Selections = {}

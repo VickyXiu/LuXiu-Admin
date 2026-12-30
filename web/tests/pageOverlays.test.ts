@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, KeepAlive, nextTick, provide, ref } from 'vue'
 import DynamicFormDialog from '../src/components/DynamicFormDialog.vue'
 import { pageStateKey } from '../src/hooks/workspaceState'
@@ -44,11 +44,13 @@ it('缓存页离开时释放实际弹层，切回保留业务值、校验和草�
   await nextTick()
   expect(input().value).toBe('新名称')
   document.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+  await flushPromises()
   expect(save).toHaveBeenCalledOnce()
   busy.value = true
   await nextTick()
   expect(input().disabled).toBe(true)
   document.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+  await flushPromises()
   expect(save).toHaveBeenCalledOnce()
   app.unmount()
   expect(guards.size).toBe(0)

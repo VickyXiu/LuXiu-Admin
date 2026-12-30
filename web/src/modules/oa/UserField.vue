@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import AdaptiveSelect from '../../components/AdaptiveSelect'
-import type { FormField } from '../../components/DynamicFormDialog.vue'
+import type { FormField } from '../../components/formRules'
 import ListQueryError from '../../components/ListQueryError.vue'
 import { displayError } from '../../utils/apiClient'
 import { useSessionStore } from '../identity/stores/sessionStore'
 import { t } from '../localization/messages'
 import { canReadOaOptions, useOaOptions } from './options'
 
-const props = defineProps<{field:FormField; readonly?:boolean; disabled?:boolean}>()
+defineOptions({ inheritAttrs:false })
+const props = defineProps<{field:FormField; id?:string; readonly?:boolean; disabled?:boolean}>()
 const value = defineModel<unknown>()
 const session = useSessionStore()
 const permitted = computed(() => canReadOaOptions('USER', session.allowed))
@@ -20,7 +21,7 @@ const labels = computed(() => {
 </script>
 <template>
   <span v-if="readonly" class="read-value">{{ labels }}</span>
-  <AdaptiveSelect v-else :scroll="{ type: 'virtual' }" :model-value="value as string | string[] | undefined" :options="data ?? []" filterable
+  <AdaptiveSelect v-else :id="id" :scroll="{ type: 'virtual' }" :model-value="value as string | string[] | undefined" :options="data ?? []" filterable
     :clearable="field.clearable !== false" :multiple="field.multiple" :multiple-limit="100" :aria-label="field.label"
     :aria-required="field.required" :loading="isFetching" :disabled="disabled || !permitted"
     :placeholder="field.placeholder || t('form.pick')" @update:model-value="value=$event" />

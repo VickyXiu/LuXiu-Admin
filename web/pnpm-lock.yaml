@@ -191,6 +191,9 @@ importers:
       '@floating-ui/vue':
         specifier: 2.0.2
         version: 2.0.2(vue@3.5.48(typescript@6.0.3))
+      '@form-create/tdesign':
+        specifier: 3.3.8
+        version: 3.3.8(vue@3.5.48(typescript@6.0.3))
       '@iconify-json/ant-design':
         specifier: ^1.2.9
         version: 1.2.9
@@ -466,6 +469,39 @@ packages:
     resolution: {integrity: sha512-M/rz+q5wlYp4F/lb7fb6Z+BdHu8A7NDOU6EBX+JZx62VlvQkYs2l3kCM/AyyNd1pu8BEwWMgTfwC6K78FmTJGw==}
     peerDependencies:
       vue: '>=3.3.0'
+
+  '@form-create/component-subform@3.3.0':
+    resolution: {integrity: sha512-y8F6LxvVZIiHa5Jwur6xKGfxuWFuiFzR4vhwPWTXsRbARLqaPV5OVPhB3gQWjbOjoJ2cnercEEhOFvvXf99WWQ==}
+    peerDependencies:
+      vue: ^3.5.12
+
+  '@form-create/component-tdesign-frame@3.3.8':
+    resolution: {integrity: sha512-JUyby4c90GWaUnccrO7OPFjAQPEHhCRnRfkFrj+YMg0UnXVfTMRiU/3Ii5sil185eSxV6s9y3Th9VpVXmaNlOg==}
+    peerDependencies:
+      vue: ^3.5.12
+
+  '@form-create/component-tdesign-group@3.3.8':
+    resolution: {integrity: sha512-VCsGYz7mN0OqSeGoYcrbCNc1/Jlu+GT55G2uyp6JKqItw4s7+5oX4u5wg/BUnK1TjVrTS9XBxXkx52eZJKoTmQ==}
+    peerDependencies:
+      vue: ^3.5.12
+
+  '@form-create/component-tdesign-upload@3.3.8':
+    resolution: {integrity: sha512-xLADl7SBqEaU1aW3pDmrVJAlH0/1QBorVhM4kDBp95Sl8r6bxo85Pn5ZqZEQG9skzUJbYbicGcnoMYB+H3T54w==}
+    peerDependencies:
+      vue: ^3.5.12
+
+  '@form-create/core@3.3.8':
+    resolution: {integrity: sha512-yuDHip40ddzEXPevvw/3V2SGJ/77miWmd0ScLSwFCMcscGDr9J5VneekkXl7x/faDIdj8oIijg1qnU19jvOCNw==}
+    peerDependencies:
+      vue: ^3.5.12
+
+  '@form-create/tdesign@3.3.8':
+    resolution: {integrity: sha512-FZwssDJV/RXz1lCT/qF1twgMJP/zhlbffVOhGKPWJyboCO2RXB3ixKAnh/cPkuRqQcuY8IxGmAiHkvF/+upwdA==}
+    peerDependencies:
+      vue: ^3.5.12
+
+  '@form-create/utils@3.3.8':
+    resolution: {integrity: sha512-NVVMiEDZsFwZscPgeNS9gV2cNiArTDmwOgQfTZLT31pxvRwbddvlTTPLEKr0WdUaY59IxRkvSjNeBfwZY1PH1w==}
 
   '@iconify-json/ant-design@1.2.9':
     resolution: {integrity: sha512-cAP5tQXUj05Hb0o3nyjEzYofuU5luRm6IV4FNZ3KQkG2cfzvmM34WYJuNLA3/sWqfE0cHSaaaEGvIdAUq+bN2Q==}
@@ -2376,6 +2412,42 @@ snapshots:
       '@floating-ui/dom': 1.8.1
       '@floating-ui/utils': 0.2.13
       vue: 3.5.48(typescript@6.0.3)
+
+  '@form-create/component-subform@3.3.0(vue@3.5.48(typescript@6.0.3))':
+    dependencies:
+      vue: 3.5.48(typescript@6.0.3)
+
+  '@form-create/component-tdesign-frame@3.3.8(vue@3.5.48(typescript@6.0.3))':
+    dependencies:
+      '@form-create/utils': 3.3.8
+      vue: 3.5.48(typescript@6.0.3)
+
+  '@form-create/component-tdesign-group@3.3.8(vue@3.5.48(typescript@6.0.3))':
+    dependencies:
+      '@form-create/utils': 3.3.8
+      vue: 3.5.48(typescript@6.0.3)
+
+  '@form-create/component-tdesign-upload@3.3.8(vue@3.5.48(typescript@6.0.3))':
+    dependencies:
+      '@form-create/utils': 3.3.8
+      vue: 3.5.48(typescript@6.0.3)
+
+  '@form-create/core@3.3.8(vue@3.5.48(typescript@6.0.3))':
+    dependencies:
+      '@form-create/utils': 3.3.8
+      vue: 3.5.48(typescript@6.0.3)
+
+  '@form-create/tdesign@3.3.8(vue@3.5.48(typescript@6.0.3))':
+    dependencies:
+      '@form-create/component-subform': 3.3.0(vue@3.5.48(typescript@6.0.3))
+      '@form-create/component-tdesign-frame': 3.3.8(vue@3.5.48(typescript@6.0.3))
+      '@form-create/component-tdesign-group': 3.3.8(vue@3.5.48(typescript@6.0.3))
+      '@form-create/component-tdesign-upload': 3.3.8(vue@3.5.48(typescript@6.0.3))
+      '@form-create/core': 3.3.8(vue@3.5.48(typescript@6.0.3))
+      '@form-create/utils': 3.3.8
+      vue: 3.5.48(typescript@6.0.3)
+
+  '@form-create/utils@3.3.8': {}
 
   '@iconify-json/ant-design@1.2.9':
     dependencies:

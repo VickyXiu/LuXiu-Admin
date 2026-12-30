@@ -17,6 +17,7 @@
   "dependencies": {
     "@claviska/jquery-minicolors": "2.3.6",
     "@floating-ui/vue": "2.0.2",
+    "@form-create/tdesign": "3.3.8",
     "@iconify-json/ant-design": "^1.2.9",
     "@iconify-json/icon-park-outline": "^1.2.4",
     "@iconify-json/ri": "^1.2.10",

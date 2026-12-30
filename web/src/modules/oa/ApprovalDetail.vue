@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { readableOaName } from './options'
-import { Alert as TAlert, Avatar as TAvatar, Button as TButton, Dropdown as TDropdown, Form as TForm, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
+import { Alert as TAlert, Avatar as TAvatar, Button as TButton, Dropdown as TDropdown, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
 import { computed, h, defineAsyncComponent, onActivated, onDeactivated, ref, shallowRef, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useMediaQuery } from '@vueuse/core'
@@ -38,7 +38,7 @@ const icons: Record<Operation,string> = {
 const { context, id } = props.reference
 const url = (context === 'task' ? '/oa/tasks/' : context === 'cc' ? '/oa/tasks/cc/' : '/oa/instances/') + id
 const pending = ref(false)
-const submitted = ref(false)
+const editor = ref<InstanceType<typeof ApprovalFields>>()
 const printing = ref(false)
 const intervening=ref(false)
 const deliveries=ref(false)
@@ -85,7 +85,6 @@ function apply(info: OaInstanceDetail) {
   values.value = { ...info.data }
   selections.value = {}
   original.value = snapshot.value
-  submitted.value = false
   detail.value = info
 }
 watch(live, info => {
@@ -126,12 +125,14 @@ async function read() {
   } catch (e) { MessagePlugin.error(displayError(e as Error)) }
   finally { pending.value=false }
 }
-function choose(op: Operation) {
+async function choose(op: Operation) {
   if (pending.value || stale.value || !actions.value.includes(op)) return
-  submitted.value = op === 'approve' || op === 'resubmit'
-  if (submitted.value && !prepareForm(form.value,values.value,selections.value).valid) {
-    MessagePlugin.warning(t('error.OA_FIELD_INVALID'))
-    return
+  if (op === 'approve' || op === 'resubmit') {
+    if (!await editor.value?.validate() || !prepareForm(form.value,values.value,selections.value).valid) {
+      MessagePlugin.warning(t('error.OA_FIELD_INVALID'))
+      return
+    }
+    if (pending.value || action.value || stale.value || !actions.value.includes(op)) return
   }
   issue.value = ''
   action.value = op
@@ -206,27 +207,25 @@ async function execute(choice: ActionChoice) {
       </Transition>
       <div class="request-grid grid min-w-0 items-start">
         <section class="form-area">
-          <t-form label-align="top">
-            <ApprovalFields :form="form" :values="values" :selections="selections" :submitted="submitted" document-mode
-              :custom="row.bindingMode==='CUSTOM_ROUTE'" :readonly="!writable" :disabled="pending || stale">
-              <template #heading="{ count, editable }">
-                <header class="sheet-head">
-                  <h3>{{ t(row.bindingMode==='CUSTOM_ROUTE' ? 'oa.detail' : 'oa.form') }}</h3>
-                  <span v-if="count">{{ t('oa.fieldCount', { count }) }}</span>
-                  <t-tag v-if="!editable" theme="default" size="small" shape="round">{{ t('oa.access.READONLY') }}</t-tag>
-                </header>
-                <p v-if="row.bindingMode==='CUSTOM_ROUTE'">
-                  {{ t('oa.businessKey') }} · {{ readableOaName(row.id, row.businessKey) || '—' }}
-                  <t-button theme="primary" variant="text" v-if="businessLink" @click="$router.push(businessLink)"><template #icon><Link /></template>{{ t('oa.viewBusiness') }}</t-button>
-                </p>
-                <p v-if="task">{{ readableOaName(task.nodeKey,task.nodeName) || '—' }} · {{ t('oa.kind.'+task.kind, {}, '—') }} <StateTag :state="task.status" />
-                  <StateTag v-if="task.claimState && task.claimState !== task.status" group="claim" :state="task.claimState" />
-                </p>
-                <p v-if="task?.dueAt">{{ t('oa.dueAt') }} · {{ dateTime(task.dueAt) }}</p>
-                <p v-if="task?.timeoutAt" class="late">{{ t('oa.timeoutAt') }} · {{ dateTime(task.timeoutAt) }}</p>
-              </template>
-            </ApprovalFields>
-          </t-form>
+          <ApprovalFields ref="editor" :form="form" :values="values" :selections="selections" document-mode
+            :custom="row.bindingMode==='CUSTOM_ROUTE'" :readonly="!writable" :disabled="pending || stale">
+            <template #heading="{ count, editable }">
+              <header class="sheet-head">
+                <h3>{{ t(row.bindingMode==='CUSTOM_ROUTE' ? 'oa.detail' : 'oa.form') }}</h3>
+                <span v-if="count">{{ t('oa.fieldCount', { count }) }}</span>
+                <t-tag v-if="!editable" theme="default" size="small" shape="round">{{ t('oa.access.READONLY') }}</t-tag>
+              </header>
+              <p v-if="row.bindingMode==='CUSTOM_ROUTE'">
+                {{ t('oa.businessKey') }} · {{ readableOaName(row.id, row.businessKey) || '—' }}
+                <t-button theme="primary" variant="text" v-if="businessLink" @click="$router.push(businessLink)"><template #icon><Link /></template>{{ t('oa.viewBusiness') }}</t-button>
+              </p>
+              <p v-if="task">{{ readableOaName(task.nodeKey,task.nodeName) || '—' }} · {{ t('oa.kind.'+task.kind, {}, '—') }} <StateTag :state="task.status" />
+                <StateTag v-if="task.claimState && task.claimState !== task.status" group="claim" :state="task.claimState" />
+              </p>
+              <p v-if="task?.dueAt">{{ t('oa.dueAt') }} · {{ dateTime(task.dueAt) }}</p>
+              <p v-if="task?.timeoutAt" class="late">{{ t('oa.timeoutAt') }} · {{ dateTime(task.timeoutAt) }}</p>
+            </template>
+          </ApprovalFields>
         </section>
         <ApprovalProgress :detail="live || detail" :monitor="context==='monitor'"
           @draft="(dirty,busy)=>{commentDirty=dirty; commenting=busy}" />

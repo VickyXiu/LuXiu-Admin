@@ -1,3 +1,4 @@
+import ApprovalFields from '../src/modules/oa/ApprovalFields.vue'
 import { selectOptions } from './controlQueries'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { setupOaSession } from './oaSession'
@@ -372,4 +373,34 @@ it('renders dictionary-backed field access choices in a single filled segment',a
   expect(group.find('.t-radio-group__bg-block').exists()).toBe(true)
   await group.findAll('.t-radio-button')[1].trigger('click')
   expect(step.fieldPermissions.subject).toBe('EDIT')
+})
+
+it('FormCreate 从授权候选中显示姓名，保留明确的否，隐藏字段与失效编号均不可见', async () => {
+  useSessionStore().dicts = { yes_no:[{ value:'1', label:'是' }, { value:'2', label:'否' }] }
+  api.mockResolvedValue(candidates)
+  const form = {
+    fields:[
+      {key:'owner',label:'经办人',kind:'user',span:12},
+      {key:'reply',label:'需要回执',kind:'switch',required:true,span:12},
+      {key:'private',label:'内部分组',kind:'text'},
+    ],
+    fieldPermissions:{owner:'READONLY',reply:'EDIT',private:'HIDDEN'},
+  }
+  const values = reactive({ owner:keyA, private:'受限信息' })
+  const view = mount(ApprovalFields,{ props:{form,values,selections:{}} })
+  await vi.waitFor(() => expect(view.text()).toContain('Alex'))
+  expect(view.findAll('.schema-cell')).toHaveLength(2)
+  expect(view.text()).not.toContain(keyA)
+  expect(view.text()).not.toContain('受限信息')
+  expect(await view.vm.validate()).toBe(false)
+  expect(values).not.toHaveProperty('reply')
+  await view.findAll('label.t-radio')[1].trigger('click')
+  await flushPromises()
+  expect(await view.vm.validate()).toBe(true)
+  expect(values).toMatchObject({owner:keyA,reply:false})
+  await view.setProps({readonly:true,values:{...values,owner:absent}})
+  await flushPromises()
+  expect(view.find('input').exists()).toBe(false)
+  expect(view.text()).not.toContain(absent)
+  expect(view.findAll('.read-value').map(item=>item.text())).toEqual(['—',t('common.no')])
 })

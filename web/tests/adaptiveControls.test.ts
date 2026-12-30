@@ -172,14 +172,14 @@ describe('视口和容器自适应', () => {
       fields.forEach((field,i)=>{ field.element.getBoundingClientRect=()=>rect(i,0,96) })
       const original=HTMLElement.prototype.getBoundingClientRect
       const measure=vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function (this:HTMLElement) {
-        if (!this.matches('.field-error')) return original.call(this)
+        if (!this.matches('.t-input__extra, .t-form-item-tips, .field-error')) return original.call(this)
         return rect(fields.findIndex(field=>field.element.contains(this)),74,22)
       })
       try {
         const assertRevealed=async (i:number)=>{
           await flushPromises()
           const item=fields[i]
-          const hint=item.get('.field-error').element.getBoundingClientRect()
+          const hint=item.get('.t-input__extra, .field-error').element.getBoundingClientRect()
           expect(item.element.getBoundingClientRect().top).toBeGreaterThanOrEqual(144)
           expect(hint.bottom).toBeLessThanOrEqual(672)
           expect(item.get('input').element).toBe(document.activeElement)
@@ -191,8 +191,8 @@ describe('视口和容器自适应', () => {
           expect(view.emitted('submit')).toBeUndefined()
         }
         // CSS 从零高度展开后只修正当前焦点所在字段，其他同步出现的错误不能抢走定位。
-        const firstError = fields[0].get('.field-error').element
-        const lastError = fields[2].get('.field-error').element
+        const firstError = fields[0].get('.t-input__extra, .field-error').element
+        const lastError = fields[2].get('.t-input__extra, .field-error').element
         firstError.getBoundingClientRect = () => rect(0,534,22)
         lastError.getBoundingClientRect = () => rect(2,534,22)
         keepErrorVisible(lastError)
@@ -1151,7 +1151,7 @@ it('把文档内的校验提示和 TDesign 表单错误排进单元格，长消�
   expect(css.errors).toEqual([])
   style.textContent = formCss + '\n' + css.code
   document.head.append(style)
-  const view = mount(TForm, { attachTo:document.body, props:{data:{subject:''}}, slots:{ default:() =>
+  const view = mount(TForm, { attachTo:document.body, props:{data:{subject:''}, 'data-v-fields':''}, slots:{ default:() =>
     h('div',{class:'document-fields','data-v-fields':''}, [
       h(TFormItem,{class:'oa-field','data-v-fields':'', name:'subject', tips:'Enter the subject',
         rules:[{required:true, message:'A subject is required'}]}, () => h(TInput)),
