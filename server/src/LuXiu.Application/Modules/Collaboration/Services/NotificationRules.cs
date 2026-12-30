@@ -7,6 +7,22 @@ public sealed class NotificationRules(Access access, SecretValues secrets, Chann
     private Store Store => access.Current;
     internal static string Purpose(long tenant, string type) => $"Webhook:{tenant}:{type}";
 
+    internal static NotificationRule Initial(IConfiguration cfg, long tenantId, string kind)
+    {
+        var initial = cfg.GetSection("Notifications:InitialRule");
+        var start = initial.SeedNumber("WorkdayStartHour", 0, 0, 23);
+        return new NotificationRule
+        {
+            TenantId = tenantId, BusinessType = kind, Enabled = initial.SeedSwitch("Enabled", true),
+            InboxEnabled = true,
+            EmailEnabled = kind == "TENANT_EXPIRY", // 到期提醒另按平台与租户计划裁剪。
+            WorkdayStartHour = start, WorkdayEndHour = initial.SeedNumber("WorkdayEndHour", 24, start + 1, 24),
+            ReminderIntervalMinutes = initial.SeedNumber("ReminderIntervalMinutes", 60, 30, 1440),
+            DailyReminderLimit = initial.SeedNumber("DailyReminderLimit", 3, 1, 10),
+            TimeZoneId = initial["TimeZoneId"] == null ? "Asia/Shanghai" : initial.Zone("TimeZoneId").Id
+        };
+    }
+
     internal static NotificationRule? Get(Store store, string kind)
     {
         if (!NotificationPolicy.Types.Contains(kind)) throw new Fault(ErrorCodes.RuleTypeInvalid);

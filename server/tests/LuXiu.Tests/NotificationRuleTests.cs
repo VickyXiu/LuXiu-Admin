@@ -75,12 +75,12 @@ public partial class ApiTests
         };
         foreach (var field in required.Keys)
         {
-            Assert.All(defaults, x => Assert.Null(x![field]));
+            Assert.All(defaults, x => Assert.NotNull(x![field]));
             var incomplete = new Dictionary<string, object>(required);
             incomplete.Remove(field);
             await Call(path, incomplete, 400, "PUT");
         }
-        await Call(path + "/test", status: 404, method: "POST");
+        await Call(path + "/test", status: 200, method: "POST");
         await Call("notification-rules/UNKNOWN", new { }, 400, "PUT");
         await Call(path, new { enabled = true, emailEnabled = false, webhookEnabled = false, workdayStartHour = 0, workdayEndHour = 24, timeZoneId = "Asia/Shanghai", reminderEnabled = false, reminderIntervalMinutes = 60, dailyReminderLimit = 3, inboxEnabled = false }, 400, "PUT");
         await Call(path, new { enabled = true, inboxEnabled = true, emailEnabled = false, webhookEnabled = false, timeZoneId = "Asia/Shanghai", reminderEnabled = false, reminderIntervalMinutes = 60, dailyReminderLimit = 3, workdayStartHour = 12, workdayEndHour = 12 }, 400, "PUT");
