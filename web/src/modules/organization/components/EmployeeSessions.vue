@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Button as TButton, Tag as TTag } from 'tdesign-vue-next'
-import { clientLabels, clientWidths } from '../../operations/model/logPresentation'
+import { sessionClientLabels, sessionClientWidths } from '../../operations/model/logPresentation'
 import ClientValue from '../../operations/components/ClientValue.vue'
+import SessionIp from '../../operations/components/SessionIp.vue'
 import { CloseIcon as Close, RefreshIcon as Refresh, SearchIcon as Search } from 'tdesign-icons-vue-next'
 import TableActionIcon from '../../../components/TableActionIcon.vue'
 import { onMounted, ref } from 'vue'
@@ -59,8 +60,12 @@ const { visible, pagination } = useLocalPagination(() => rows.value)
       </RecordColumn>
       <RecordColumn :title="t('operations.onlineUsers.issuedAt')"><template #default="{row}">{{ dateTime(row.loginAt) }}</template></RecordColumn>
       <RecordColumn :title="t('space.expireTime')"><template #default="{row}">{{ dateTime(row.expiresAt) }}</template></RecordColumn>
-      <RecordColumn v-for="(label, field) in clientLabels" :key="field" :title="t(label)" :min-width="clientWidths[field]" ellipsis>
-        <template #default="{row}"><ClientValue :client="row" :field="field" /></template>
+      <RecordColumn v-for="(label, field) in sessionClientLabels" :key="field" :col-key="field" :title="t(label)"
+        :min-width="sessionClientWidths[field]" :ellipsis="field !== 'ip'">
+        <template #default="{row}">
+          <SessionIp v-if="field === 'ip'" :client="row" />
+          <ClientValue v-else :client="row" :field="field" />
+        </template>
       </RecordColumn>
       <RecordColumn width="78" fixed="right" class-name="operation-column" :ellipsis="false" :title="t('common.actions')"><template #default="{row}">
         <TableActionIcon action="end" :label="t('operations.onlineUsers.end')" v-if="canEnd(row)" :disabled="busy || loading" @click="end(row)" />

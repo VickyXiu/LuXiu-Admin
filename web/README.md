@@ -125,7 +125,7 @@ src/modules/
 
 ### OpenAPI 类型
 
-先按[后端导出步骤](../server/README.md)生成当前 OpenAPI 3.0.4 文件。传入既有 JSON 的完整路径。生成会更新 [v1.generated.ts](src/types/v1.generated.ts)，追加 `--check` 仅比较结果。当前 369 条路径、481 个操作，包含三个健康端点。
+先按[后端导出步骤](../server/README.md)生成当前 OpenAPI 3.0.4 文件。传入既有 JSON 的完整路径。生成会更新 [v1.generated.ts](src/types/v1.generated.ts)，追加 `--check` 仅比较结果。当前 370 条路径、482 个操作，包含三个健康端点。
 
 ```powershell
 $spec = (Resolve-Path -LiteralPath (Read-Host 'OpenAPI JSON 完整路径')).Path
@@ -136,6 +136,8 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 ```
 
 [生成脚本](scripts/generate_v1_api.mjs) 也可从 `OPENAPI_FILE` 读取输入，文件头记录输入摘要。接口数据使用十进制字符串传递长整型标识，关联对象在界面上显示可读名称。业务辅助类型和职工账号声明分别位于 [businessApi.generated.ts](src/types/businessApi.generated.ts) 与 [employeeAccount.generated.ts](src/modules/organization/api/employeeAccount.generated.ts)，不重复计入 v1 操作数。
+
+[在线用户](src/modules/operations/pages/OperationsPage.vue)及[员工与部门会话](src/modules/organization/components/EmployeeSessions.vue)默认显示 `OnlineUser.ip` 的脱敏登录地址。具备 `audit.ip` 权限时，可在会话详情或员工会话行内确认[查看完整 IP](src/modules/operations/components/SessionIp.vue)。该操作调用 `POST /api/v1/ops/online-users/{sid}/reveal-ip` 并登记审计。明文只在当前查看位置显示，关闭、切换会话或失去权限即清除。
 
 ### 双语与企业覆盖
 
@@ -198,7 +200,7 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 
 ## 定向验收与构建
 
-以下命令仍在 `web/` 运行。示例覆盖动态表单、流程画布及组件替换。单独核对词条时运行 `node scripts/check_locale_keys.mjs` 即可。改动范围不同须替换为相关 [测试文件](tests/)。当前 58 个 `*.test.ts` 文件含 678 处 `it` 与 149 处 `it.each` 声明，执行数由参数化数据展开。
+以下命令仍在 `web/` 运行。示例覆盖动态表单、流程画布及组件替换。单独核对词条时运行 `node scripts/check_locale_keys.mjs` 即可。改动范围不同须替换为相关 [测试文件](tests/)。当前 58 个 `*.test.ts` 文件含 681 处 `it` 与 151 处 `it.each` 声明，执行数由参数化数据展开。
 
 ```powershell
 # 三端双语键校验 + TypeScript 类型检查

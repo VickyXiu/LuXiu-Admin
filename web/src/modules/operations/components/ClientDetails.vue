@@ -1,18 +1,24 @@
 <script setup lang="ts">
 import { t } from '../../configuration/composables/messageStore'
 import type { OnlineUser } from '../../../types/v1.generated'
-import { clientLabels } from '../model/logPresentation'
+import { sessionClientLabels } from '../model/logPresentation'
 import ClientValue from './ClientValue.vue'
+import SessionIp from './SessionIp.vue'
 
-defineProps<{ client: Pick<OnlineUser, keyof typeof clientLabels> }>()
+defineProps<{ client: Pick<OnlineUser, keyof typeof sessionClientLabels | 'sid'>; online?: boolean }>()
 </script>
 
 <template>
   <dl class="client-details">
-    <div v-for="(label, field) in clientLabels" :key="field">
-      <dt>{{ t(label) }}</dt>
-      <dd><ClientValue :client="client" :field="field" /></dd>
-    </div>
+    <template v-for="(label, field) in sessionClientLabels" :key="field">
+      <div v-if="online || field !== 'ip'" :class="{ 'col-span-full': field === 'ip' }">
+        <dt>{{ t(label) }}</dt>
+        <dd>
+          <SessionIp v-if="field === 'ip'" :client="client" />
+          <ClientValue v-else :client="client" :field="field" />
+        </dd>
+      </div>
+    </template>
   </dl>
 </template>
 

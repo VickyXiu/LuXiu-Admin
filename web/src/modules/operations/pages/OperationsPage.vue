@@ -2,7 +2,7 @@
 import { settingSource, useOverrides } from '../../configuration/composables/useOverrides'
 import { Button as TButton, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
 import LogTimeFilter from '../components/LogTimeFilter.vue'
-import { clientLabels, clientWidths, logLabel, readable, taskLabel } from '../model/logPresentation'
+import { clientLabels, logLabel, maskedSessionIp, readable, sessionClientLabels, sessionClientWidths, taskLabel } from '../model/logPresentation'
 import ClientValue from '../components/ClientValue.vue'
 import ClientDetails from '../components/ClientDetails.vue'
 import { PoweroffIcon as SwitchButton } from 'tdesign-icons-vue-next'
@@ -29,7 +29,7 @@ import TaskExecutionHistory from '../components/TaskExecutionHistory.vue'
 const props = defineProps<{ online?: boolean }>()
 const path = props.online ? '/ops/online-users' : '/ops/tasks'
 const labels: Record<string,string> = props.online ?
-  { account:'audit.userEntity', tenantName:'space.tenant', ...clientLabels, loginAt:'operations.onlineUsers.issuedAt', expiresAt:'space.expireTime' } :
+  { account:'audit.userEntity', tenantName:'space.tenant', ...sessionClientLabels, loginAt:'operations.onlineUsers.issuedAt', expiresAt:'space.expireTime' } :
   { name:'common.name', code:'common.code', cronExpression:'operations.schedule.cron', status:'common.status',
     lastRunAt:'operations.lastRun', lastStatus:'monitor.lastStatus', lastDurationMs:'monitor.duration', lastMessage:'monitor.message' }
 const session = useSessionStore()
@@ -76,8 +76,8 @@ async function act(row: Row, kind:'kick'|'trigger'|'status', status?:number) {
 <template>
   <PagedRecords ref="list" :title="online ? 'operations.onlineUsers.title' : 'monitor.tasks'" :path="path" :labels="labels"
     :default-hidden="online ? undefined : ['code']"
-    :wrap-columns="online ? undefined : ['name','lastDurationMs','instanceLocal']"
-    :widths="online ? clientWidths : { name:196, code:166, status:148, lastDurationMs:116, lastMessage:210, instanceLocal:148 }"
+    :wrap-columns="online ? ['ip'] : ['name','lastDurationMs','instanceLocal']"
+    :widths="online ? sessionClientWidths : { name:196, code:166, status:148, lastDurationMs:116, lastMessage:210, instanceLocal:148 }"
     :row-key="online ? 'sid' : 'id'" :actions-width="manage ? (online ? 90 : 120) : 78">
     <template v-if="!online && manage" #header>
       <ArchiveControls @archived="list?.load()" />
@@ -100,6 +100,7 @@ async function act(row: Row, kind:'kick'|'trigger'|'status', status?:number) {
     <template #instanceLocal="{row}">{{ t(row.instanceLocal ? 'wave.local' : 'wave.cluster') }}</template>
     <template #account="{ row }">{{ readable(row.account) }} <t-tag v-if="row.isCurrent" size="small">{{ t('operations.onlineUsers.current') }}</t-tag></template>
     <template #tenantName="{ row }">{{ readable(row.tenantName) }}</template>
+    <template #ip="{ row }"><span dir="ltr" class="wrap-anywhere">{{ maskedSessionIp(row.ip) || '—' }}</span></template>
     <template v-for="(_, field) in clientLabels" :key="field" #[field]="{ row }"><ClientValue :client="row" :field="field" /></template>
     <template #actions="{ row }">
       <TableActionIcon action="detail" :label="t('common.detail')" v-if="online" :disabled="busy" @click="onlineDetail(row.sid)" />
@@ -120,7 +121,7 @@ async function act(row: Row, kind:'kick'|'trigger'|'status', status?:number) {
     <div class="grid min-w-0 grid-cols-1 gap-2 wrap-anywhere">
       <b>{{ readable(detail.account) }}</b>
       <p>{{ t('space.tenant') }} · {{ readable(detail.tenantName) }}</p>
-      <ClientDetails :client="detail" />
+      <ClientDetails :client="detail" online />
       <p>{{ t('operations.onlineUsers.issuedAt') }} · {{ dateTime(detail.loginAt) }}</p>
       <p>{{ t('space.expireTime') }} · {{ dateTime(detail.expiresAt) }}</p>
     </div>

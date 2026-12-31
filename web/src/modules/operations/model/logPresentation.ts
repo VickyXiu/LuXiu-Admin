@@ -2,11 +2,17 @@ import { isEnglish, localeState, t } from '../../configuration/composables/messa
 import { dateTime } from '../../../utils/displayFormatters'
 import { defaultTexts } from '../../configuration/model/localeTexts'
 
-export const clientLabels = {
-  browser: 'monitor.browser', operatingSystem: 'monitor.operatingSystem',
-  ipRegion: 'monitor.ipRegion', isIntranet: 'monitor.isIntranet',
-}
+const deviceLabels = { browser: 'monitor.browser', operatingSystem: 'monitor.operatingSystem' }
+const networkLabels = { ipRegion: 'monitor.ipRegion', isIntranet: 'monitor.isIntranet' }
+export const clientLabels = { ...deviceLabels, ...networkLabels }
 export const clientWidths = { browser: 146, operatingSystem: 150, ipRegion: 176, isIntranet: 92 }
+export const sessionClientLabels = { ...deviceLabels, ip: 'operations.onlineUsers.ip', ...networkLabels }
+export const sessionClientWidths = { ...clientWidths, ip: clientWidths.ipRegion }
+
+// 会话接口只应返回星号掩码。完整地址只能来自单次授权请求。
+export function maskedSessionIp(ip?: string | null) {
+  return ip?.includes('*') ? ip.trim() : ''
+}
 
 // 只处理展示副本。请求路径和审计摘要也可能带入资源主键，链路号单独原样显示。
 const snowflake = /(?<![a-zA-Z0-9])\d{15,19}(?![a-zA-Z0-9])/g

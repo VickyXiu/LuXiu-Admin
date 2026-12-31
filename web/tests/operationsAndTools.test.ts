@@ -42,6 +42,8 @@ import TaskMessage from '../src/modules/operations/components/TaskMessage.vue'
 import schemaToolbar from '../src/modules/devtools/components/SchemaToolbar.vue?raw'
 import recordsCss from '../src/assets/styles/records.css?raw'
 import LogDetail from '../src/modules/operations/components/LogDetail.vue'
+import SessionIp from '../src/modules/operations/components/SessionIp.vue'
+import { PageDialog } from '../src/components/PageOverlays'
 import { actionLabel, changes, changeLabel, changeValue, resourceLabel, taskLabel } from '../src/modules/operations/model/logPresentation'
 import InterfaceDocs from '../src/modules/operations/pages/InterfaceDocsPage.vue'
 import EmployeeSessions from '../src/modules/organization/components/EmployeeSessions.vue'
@@ -51,7 +53,7 @@ import { cacheTypeLabel } from '../src/modules/operations/model/monitorFormat'
 import SchemaBrowser from '../src/modules/operations/pages/SchemaBrowserPage.vue'
 import DynamicFormDialog from '../src/components/DynamicFormDialog.vue'
 import { reservedColumn, templateInput, foreignKeys, draftColumns, validConfig } from '../src/modules/devtools/composables/useCodePreview'
-import type { paths } from '../src/types/v1.generated'
+import type { AuditAddress, OnlineUser, paths } from '../src/types/v1.generated'
 
 vi.mock('../src/utils/apiClient', async original => ({
   ...await original<typeof import('../src/utils/apiClient')>(), request: vi.fn(), saveBlob: vi.fn(),
@@ -1714,8 +1716,151 @@ it('localizes the intranet region in the account and online session tables witho
     expect(view.get('tbody').text()).not.toContain('内网')
   }
   await click(online,'common.detail')
-  expect(online.get('.client-details').findAll('dd')[2].text()).toBe('Intranet')
+  const details = online.get('.client-details')
+  expect(details.findAll('dt').map(item => item.text()).slice(2, 4)).toEqual([t('operations.onlineUsers.ip'), t('monitor.ipRegion')])
+  expect(details.findAll('dd').slice(2, 4).map(item => item.text())).toEqual(['—', 'Intranet'])
 })
+it.each(['zh-CN','en-US'])('places the masked sign-in IP before its region in all session lists without granting disclosure in %s', async language => {
+  localeState.code = language
+  const rows = [
+    { sid:'one', account:'Member', ip:'192.0.*.*', ipRegion:'Hangzhou' },
+    { sid:'two', account:'Member', ip:null },
+  ]
+  api.mockResolvedValueOnce(page(...rows)).mockResolvedValueOnce(rows).mockResolvedValueOnce(page(...rows)).mockResolvedValueOnce(rows[0])
+  const online = mount(OperationsPage, { global, attachTo:document.body, props:{ online:true } })
+  await flushPromises()
+  const personal = mount(EmployeeSessions, { global, attachTo:document.body, props:{ employee:{ id, account:'Member' } } })
+  await flushPromises()
+  const department = mount(EmployeeSessions, { global, attachTo:document.body, props:{ orgId:id } })
+  await flushPromises()
+  const label = t('operations.onlineUsers.ip')
+  const cells = 'tbody td[data-label="' + label + '"]'
+  for (const view of [online, personal, department]) {
+    const columns = view.getComponent(TTable).props('columns')!
+    const index = columns.findIndex(col => col.colKey === 'ipRegion')
+    expect(columns[index - 1]).toMatchObject({ colKey:'ip', title:label, ellipsis:false })
+    expect(view.findAll(cells).map(cell => cell.text())).toEqual(['192.0.*.*', '—'])
+    await setRecordWidth(view,358)
+    expect(view.findAll(cells).map(cell => cell.text())).toEqual(['192.0.*.*', '—'])
+    expect(tableColumn(view,'ip').width).toBeUndefined()
+    expect(view.text()).not.toContain(t('audit.revealIp'))
+  }
+  await click(online,'common.detail')
+  expect(online.get('.client-details').text()).toContain('192.0.*.*')
+  expect(online.get('.modal').text()).not.toContain(t('audit.revealIp'))
+  expect(dialogs.confirmAction).not.toHaveBeenCalled()
+  expect(api.mock.calls.some(([path]) => path.endsWith('/reveal-ip'))).toBe(false)
+})
+
+it('confirms a single authorized online session IP disclosure without changing the list or retaining it on reopen', async () => {
+  type Reveal = paths['/api/v1/ops/online-users/{sid}/reveal-ip']['post']
+  expectTypeOf<Reveal['parameters']['path']>().toEqualTypeOf<{ sid:string }>()
+  expectTypeOf<Reveal['responses'][200]['content']['application/json']['data']>().toEqualTypeOf<AuditAddress | undefined>()
+  const store = useSessionStore()
+  store.current = { ...store.current!, permissions:['ops.view','audit.ip'] }
+  const row = { sid:'a/b?x+2', account:'Member', ip:'192.0.*.*', ipRegion:'Hangzhou' } satisfies OnlineUser
+  const url = '/ops/online-users/' + encodeURIComponent(row.sid)
+  api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce(row).mockResolvedValueOnce({ ip:'192.0.2.71' }).mockResolvedValueOnce(row)
+  const view = mount(OperationsPage, { global, props:{ online:true } })
+  await flushPromises()
+  await click(view,'common.detail')
+  expect(api).toHaveBeenLastCalledWith(url)
+  expect(view.get('.modal').text()).toContain(row.ip)
+  expect(button(view,'audit.revealIp').find('svg').exists()).toBe(true)
+  vi.mocked(dialogs.confirmAction).mockRejectedValueOnce('cancel')
+  await click(view,'audit.revealIp')
+  expect(dialogs.confirmAction).toHaveBeenCalledWith(t('wave.ipWarning'),t('form.confirm'),t('form.confirm'))
+  expect(api).toHaveBeenCalledTimes(2)
+  await click(view,'audit.revealIp')
+  expect(api).toHaveBeenLastCalledWith(url + '/reveal-ip',{ method:'POST' })
+  expect(view.get('.modal').text()).toContain('192.0.2.71')
+  expect(view.get('tbody').text()).toContain('192.0.*.*')
+  expect(view.get('tbody').text()).not.toContain('192.0.2.71')
+  expect(view.text()).not.toContain(t('audit.revealIp'))
+  view.getComponent(PageDialog).vm.$emit('close')
+  await flushPromises()
+  await click(view,'common.detail')
+  expect(view.get('.modal').text()).toContain('192.0.*.*')
+  expect(view.text()).not.toContain('192.0.2.71')
+  expect(api.mock.calls.filter(([path]) => path.endsWith('/reveal-ip'))).toHaveLength(1)
+})
+
+it.each(['personal','department'])('reveals only the selected %s session and clears IPv6 plaintext on permission loss', async scope => {
+  const store = useSessionStore()
+  store.current = { ...store.current!, permissions:['user.sessions','audit.ip'] }
+  const full = '2001:0db8:abcd:ef09:1234:5678:90ab:cdef'
+  const rows = [{ sid:'v6',ip:'****' }, { sid:'v4',ip:'192.0.*.*' }, { sid:'empty',ip:' ' }, { sid:' ',ip:'****' }]
+  const personal = scope === 'personal'
+  api.mockResolvedValueOnce(personal ? rows : page(...rows)).mockResolvedValueOnce({ ip:full })
+  const props = personal ? { employee:{ id,account:'Member' } } : { orgId:id }
+  const view = mount(EmployeeSessions,{ global,props,attachTo:document.body })
+  await flushPromises()
+  await setRecordWidth(view,358)
+  const cells = () => view.findAll('tbody td[data-label="' + t('operations.onlineUsers.ip') + '"]')
+  expect(cells().map(cell => cell.find('button').exists())).toEqual([true,true,false,false])
+  expect(cells()[2].text()).toBe('—')
+  await cells()[0].get('button').trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenLastCalledWith('/ops/online-users/v6/reveal-ip',{ method:'POST' })
+  expect(cells()[0].text()).toBe(full)
+  expect(cells()[0].get('[dir="ltr"]').classes()).toContain('wrap-anywhere')
+  expect(cells()[1].text()).toContain('192.0.*.*')
+  expect(rows[0].ip).toBe('****')
+  store.current = { ...store.current!, permissions:['user.sessions'] }
+  await flushPromises()
+  expect(cells()[0].text()).toBe('****')
+  expect(view.text()).not.toContain(t('audit.revealIp'))
+  expect(view.text()).not.toContain(full)
+})
+
+it('refuses missing masks, stale confirmations and late responses when a session cell is reused', async () => {
+  const store = useSessionStore()
+  store.current = { ...store.current!, permissions:['audit.ip'] }
+  const view = mount(SessionIp, { props:{ client:{ sid:'first', ip:'192.0.2.71' } } })
+  expect(view.text()).toBe('—')
+  expect(view.find('button').exists()).toBe(false)
+  await view.setProps({ client:{ sid:'first', ip:'192.0.*.*' } })
+  let accept!: () => void
+  vi.mocked(dialogs.confirmAction).mockImplementationOnce(() => new Promise<void>(resolve => { accept = resolve }))
+  await click(view,'audit.revealIp')
+  store.current = { ...store.current!, permissions:[] }
+  accept()
+  await flushPromises()
+  expect(api).not.toHaveBeenCalled()
+  store.current = { ...store.current!, permissions:['audit.ip'] }
+  await flushPromises()
+  let finish!: (result:AuditAddress) => void
+  api.mockImplementationOnce(() => new Promise<AuditAddress>(resolve => { finish = resolve }))
+  await click(view,'audit.revealIp')
+  await view.setProps({ client:{ sid:'second',ip:'198.51.*.*' } })
+  finish({ ip:'192.0.2.71' })
+  await flushPromises()
+  expect(api).toHaveBeenCalledOnce()
+  expect(view.text()).toContain('198.51.*.*')
+  expect(view.text()).not.toContain('192.0.2.71')
+  api.mockResolvedValueOnce({ ip:'198.51.100.33' })
+  await click(view,'audit.revealIp')
+  expect(view.text()).toContain('198.51.100.33')
+  store.epoch++
+  await flushPromises()
+  expect(view.text()).not.toContain('198.51.100.33')
+})
+it('keeps the mask after a refused IP request and avoids duplicate audit submissions', async () => {
+  const store = useSessionStore()
+  store.current = { ...store.current!, permissions:['audit.ip'] }
+  const view = mount(SessionIp, { props:{ client:{ sid:'account-session',ip:'203.0.*.*' } } })
+  api.mockRejectedValueOnce(new ApiError(403,{})).mockResolvedValueOnce({ ip:null })
+  const reveal = button(view,'audit.revealIp')
+  await Promise.all([reveal.trigger('click'), reveal.trigger('click')])
+  await flushPromises()
+  expect(dialogs.confirmAction).toHaveBeenCalledOnce()
+  expect(api).toHaveBeenCalledOnce()
+  expect(view.text()).toContain('203.0.*.*')
+  await click(view,'audit.revealIp')
+  expect(api).toHaveBeenCalledTimes(2)
+  expect(view.text()).toBe('—')
+})
+
 it('marks only the current session among sessions for the same account', async () => {
   localeState.code = 'zh-CN'
   api.mockResolvedValueOnce([
