@@ -209,7 +209,7 @@ it('restricts the initial password session to the account and installs the newly
 it('discards previous queries, menus, options and late responses including 401 on switch', async () => {
   const pinia = createPinia()
   const session = useSessionStore(pinia)
-  http.mockResolvedValueOnce(result({ accessToken: 'first', refreshToken: 'first-r' })).mockResolvedValueOnce(result(current('0')))
+  http.mockResolvedValueOnce(result({ accessToken: 'first', refreshToken: 'first-r', user: current('0') }))
     .mockResolvedValueOnce(result([{ id: '1' }])).mockResolvedValueOnce(result({ first: [] }))
   await session.login({ account: 'Demo', password: 'sample' })
   expect(session.refreshToken).toBe('first-r')
@@ -271,7 +271,7 @@ it('uses employee defaults without settings access and drops stale titles and si
   const session = useSessionStore(createPinia())
   const employee = { ...current('2'), isSuperAdmin:false, permissions:['role.view'], siteTitle:'Branch',
     defaultPageSize:13, maxPageSize:36, tenant:{ id:'2', title:'   ' } }
-  http.mockResolvedValueOnce(result({ accessToken:'branch', user:employee }))
+  http.mockResolvedValueOnce(result({ accessToken:'branch', refreshToken:'branch-r', user:employee }))
     .mockResolvedValueOnce(result([])).mockResolvedValueOnce(result({}))
   await session.login({ account:'Demo', password:'sample' })
   expect(session.siteTitle).toBe('Branch')
@@ -398,7 +398,7 @@ it.each(['expired', 'invalid', 'empty', 'network'])('clears both tokens and retu
 })
 it('never refreshes on public calls or logout and never loops on a second 401', async () => {
   setAccessToken('a','ra')
-  for (const path of ['/auth/forgot','/auth/confirm-email','/auth/recover','/auth/login','/auth/captcha','/auth/captcha/verify','/auth/tenant-branding','/auth/refresh','/auth/logout']) {
+  for (const path of ['/auth/forgot','/auth/confirm-email','/auth/recover','/auth/login','/auth/login/select-tenant','/auth/login/verify-totp','/auth/captcha','/auth/captcha/verify','/auth/tenant-branding','/auth/refresh','/auth/logout']) {
     const calls = http.mock.calls.length
     http.mockResolvedValueOnce(unauthorized())
     await expect(request(path)).rejects.toMatchObject({ status: 401 })

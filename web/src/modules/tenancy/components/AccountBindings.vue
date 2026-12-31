@@ -75,7 +75,7 @@ function unlink(id:string) {
   </section>
   <t-dialog attach="body" placement="center" dialog-class-name="page-dialog" v-if="ldap" :visible="true" :header="t('authx.bindLdap') + ' · ' + ldap.name" width="min(420px,94vw)" @close="!busy && close()">
     <form id="ldap-binding" class="form-grid" @submit.prevent="bind">
-      <label>{{ t('identity.login.username') }}<t-input v-native-field v-model="account" autocomplete="off" :disabled="busy" required /></label>
+      <label>{{ t('audit.userEntity') }}<t-input v-native-field v-model="account" autocomplete="off" :disabled="busy" required /></label>
       <label>{{ t('identity.login.password') }}<t-input v-native-field v-model="password" type="password" autocomplete="off" :disabled="busy" required /></label>
     </form>
     <template #footer>

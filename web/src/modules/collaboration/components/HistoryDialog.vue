@@ -21,7 +21,7 @@ const emit = defineEmits<{close:[]}>()
 const filters = reactive({keyword:'',locked:undefined as boolean|undefined})
 const applied = ref<Row>({})
 const columns = props.locks
-  ? {account:'identity.login.username',locked:'common.status',reason:'common.reason',createdAt:'wave.lockTime',lockedUntil:'wave.end',unlockedAt:'wave.releaseTime',updatedByName:'wave.operator'}
+  ? {account:'audit.userEntity',locked:'common.status',reason:'common.reason',createdAt:'wave.lockTime',lockedUntil:'wave.end',unlockedAt:'wave.releaseTime',updatedByName:'wave.operator'}
   : {tenantName:'space.tenant',days:'wave.daysBefore',deadline:'wave.deadline',channel:'wave.channel',queuedAt:'wave.queue'}
 const { rows, total, page, size, changeSize, load, emptyText, error, retry, retryable, loading } = usePaginatedQuery<ExpiryDelivery | LockHistory>(
     () => props.locks ? '/users/lock-history' : '/expiry-reminders/deliveries', () => applied.value)

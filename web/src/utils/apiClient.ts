@@ -365,7 +365,7 @@ function renew(context: AbortController) {
   })
   return renewing
 }
-const publicPath = (path: string) => ['/auth/providers', '/auth/ldap', '/auth/forgot', '/auth/recover', '/auth/confirm-email', '/auth/login', '/auth/refresh', '/auth/tenant-branding', '/auth/tenants', '/auth/captcha', '/auth/captcha/verify'].includes(path)
+const publicPath = (path: string) => ['/auth/providers', '/auth/ldap', '/auth/forgot', '/auth/recover', '/auth/confirm-email', '/auth/login', '/auth/login/select-tenant', '/auth/login/verify-totp', '/auth/refresh', '/auth/tenant-branding', '/auth/captcha', '/auth/captcha/verify'].includes(path)
 
 // Shared middleware also applies to typed endpoints called directly with client.GET/POST.
 const client = createClient<paths>({ credentials: 'omit', fetch: request => globalThis.fetch(request) })
@@ -389,7 +389,8 @@ function service(path: string, settings: Options, context: AbortController) {
       }
       if (authenticated && sent.accessToken) {
         request.headers.set('Authorization', 'Bearer ' + sent.accessToken)
-        if (sent.refreshToken && path !== '/auth/logout') replay = request.clone()
+        // 双因素设置与验证使用单次凭证，401 后重新登录，不能自动重放。
+        if (sent.refreshToken && path !== '/auth/logout' && !path.startsWith('/account/totp')) replay = request.clone()
       }
     },
     async onResponse({ response, options }) {

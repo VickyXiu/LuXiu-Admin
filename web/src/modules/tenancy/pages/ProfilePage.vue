@@ -10,6 +10,7 @@ import { t } from '../../configuration/composables/messageStore'
 import { usePageGuard } from '../../../hooks/workspaceState'
 import SysDict from '../../../components/SysDict.vue'
 import AccountBindings from '../components/AccountBindings.vue'
+import TotpSettings from '../components/TotpSettings.vue'
 import ProfileAvatar from '../components/ProfileAvatar.vue'
 import type { Identity } from '../composables/sessionStore'
 import { useRequestError } from '../../../hooks/useRequestError'
@@ -30,6 +31,8 @@ const repeat = ref('')
 const mismatch = ref(false)
 const error = ref('')
 const saving = ref(false)
+const redirecting = ref(false)
+const showSettings = computed(() => session.current && !session.current.mustChangePassword && !redirecting.value)
 const fields = { realName:'space.realName', nickName:'space.nickName', email:'common.email', phone:'profile.phone' }
 const original = ref('')
 const changed = () => !!original.value && original.value !== JSON.stringify(profile.value)
@@ -78,18 +81,34 @@ onMounted(async () => {
   try { fill(await request<Identity>('/account/profile')) }
   catch (e) { error.value = displayError(e as Error) }
 })
+function finishPasswordChange() {
+  oldPassword.value = newPassword.value = repeat.value = error.value = ''
+  mismatch.value = saving.value = false
+  redirecting.value = true
+}
 async function submit() {
-  if (saving.value || !newPassword.value) return
+  if (saving.value || redirecting.value || !newPassword.value) return
   error.value = ''
   mismatch.value = repeat.value !== newPassword.value
   if (mismatch.value) return
   saving.value = true
+  // 首次改密时会替换会话。进入首页前不要短暂挂载本人密钥、外部身份或其提交守卫。
+  redirecting.value = !!session.current?.mustChangePassword
   try {
     await session.changePassword({ oldPassword: oldPassword.value || undefined, newPassword: newPassword.value })
+    finishPasswordChange()
     MessagePlugin.success(t('entry.updated'))
     await router.replace('/home')
-  } catch (e) { error.value = displayError(e as Error); if (!session.current) await router.replace('/login') }
-  finally { saving.value = false }
+  } catch (e) {
+    if (session.current) error.value = displayError(e as Error)
+    else {
+      finishPasswordChange()
+      await router.replace('/login')
+    }
+  } finally {
+    saving.value = false
+    redirecting.value = false
+  }
 }
 </script>
 <template>
@@ -98,7 +117,7 @@ async function submit() {
     <p class="account-identity-line flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
       <span v-for="(part, index) in identity" :key="part" class="inline-block max-w-full wrap-anywhere">{{ index ? ' · ' : '' }}{{ part }}</span>
     </p>
-    <template v-if="session.current && !session.current.mustChangePassword && original">
+    <template v-if="session.current && showSettings && original">
       <t-button v-if="session.inOriginTenant" :disabled="saving" @click="clearPreference" variant="outline" theme="default"><template #icon><component :is="Delete" /></template>{{ t('wave.preferenceClear') }}</t-button>
       <ProfileAvatar :url="session.current.avatar" :name="session.current.realName || profile.realName || session.current.account || ''" :disabled="saving" @saved="setAvatar" />
       <form class="form-grid" @submit.prevent="update">
@@ -134,7 +153,8 @@ async function submit() {
         <t-button theme="primary" type="submit" :loading="saving"><template #icon><component :is="Check" /></template>{{ t('entry.save') }}</t-button>
       </div>
     </form>
-    <AccountBindings v-if="session.current && !session.current.mustChangePassword && session.tenant && session.inOriginTenant"
+    <TotpSettings v-if="showSettings" :disabled="saving || changed() || !!(oldPassword || newPassword || repeat)" />
+    <AccountBindings v-if="showSettings && session.tenant && session.inOriginTenant"
       :tenant-code="session.tenant.code" :disabled="saving || changed() || !!(oldPassword || newPassword || repeat)" />
   </section>
 </template>

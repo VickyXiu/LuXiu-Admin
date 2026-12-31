@@ -8,7 +8,7 @@ export function vNativeField(root:HTMLElement, { value, oldValue }:DirectiveBind
   else if (oldValue && input.id === oldValue) input.removeAttribute('id')
   input.required = root.hasAttribute('required') && root.getAttribute('required') !== 'false'
   if (input instanceof HTMLInputElement && root.getAttribute('inputmode') === 'email') input.type = 'email'
-  for (const key of ['aria-label','aria-required','aria-invalid','aria-describedby']) {
+  for (const key of ['aria-label','aria-required','aria-invalid','aria-describedby','inputmode']) {
     const attr = root.getAttribute(key)
     if (attr == null) input.removeAttribute(key)
     else input.setAttribute(key,attr)

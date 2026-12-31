@@ -125,7 +125,7 @@ src/modules/
 
 ### OpenAPI 类型
 
-先按[后端导出步骤](../server/README.md)生成当前 OpenAPI 3.0.4 文件。传入既有 JSON 的完整路径。生成会更新 [v1.generated.ts](src/types/v1.generated.ts)，追加 `--check` 仅比较结果。当前 364 条路径、476 个操作，包含三个健康端点。
+先按[后端导出步骤](../server/README.md)生成当前 OpenAPI 3.0.4 文件。传入既有 JSON 的完整路径。生成会更新 [v1.generated.ts](src/types/v1.generated.ts)，追加 `--check` 仅比较结果。当前 369 条路径、481 个操作，包含三个健康端点。
 
 ```powershell
 $spec = (Resolve-Path -LiteralPath (Read-Host 'OpenAPI JSON 完整路径')).Path
@@ -141,9 +141,9 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 
 | 资源 | 内容 |
 | --- | --- |
-| [localeTexts.ts](src/modules/configuration/model/localeTexts.ts) | 中文 3205 键 |
-| [englishFallbacks.ts](src/modules/configuration/model/englishFallbacks.ts) | 英文 3205 键 |
-| [InterfaceTexts.json](../server/src/LuXiu.Core/SeedData/InterfaceTexts.json) | `zh-CN` 与 `en-US` 各 3205 键，分别与前端逐键逐值一致 |
+| [localeTexts.ts](src/modules/configuration/model/localeTexts.ts) | 中文 3221 键 |
+| [englishFallbacks.ts](src/modules/configuration/model/englishFallbacks.ts) | 英文 3221 键 |
+| [InterfaceTexts.json](../server/src/LuXiu.Core/SeedData/InterfaceTexts.json) | `zh-CN` 与 `en-US` 各 3221 键，分别与前端逐键逐值一致 |
 
 [activeLanguagesStore](src/modules/configuration/composables/activeLanguagesStore.ts) 获取可用语种，个人模式另读账号偏好。选中语种有发布版本时才请求词条包。[localeStore](src/modules/configuration/composables/localeStore.ts) 安装语言、方向与本地偏好。[messageStore](src/modules/configuration/composables/messageStore.ts) 通过 Vue I18n 解析扁平键和命名插值。
 
@@ -163,7 +163,10 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 | 经典单栏 | `classic` | 左侧完整菜单树，支持折叠为图标栏。 |
 | 顶部通栏 | `top` | 横向菜单，空间不足时由 TDesign 收纳溢出项。 |
 
-[登录页](src/modules/tenancy/pages/AccountLoginPage.vue)优先显示企业配置的背景图。无图或加载失败时使用纯色表面。右上角保留主题、明暗和语言控件。桌面卡片按视口顶部留白定位，高度随认证方式自然变化。左侧品牌与右侧登录标题顶端对齐，工作台插画共用主题变量。手机保留品牌与单列表单。图形验证码内嵌在输入框右侧，可点击刷新。域名锁定、企业选择、验证码与外部登录沿用现有认证流程。
+[登录页](src/modules/tenancy/pages/AccountLoginPage.vue)优先显示企业配置的背景图。无图或加载失败时使用纯色表面。右上角保留主题、明暗和语言控件。桌面卡片按视口顶部留白定位，高度随认证方式自然变化。左侧品牌与右侧登录标题顶端对齐，工作台插画共用主题变量。手机保留品牌与单列表单。图形验证码内嵌在输入框右侧，可点击刷新。企业域名决定品牌和验证码策略，登录前无需选择企业。账号与邮箱均可登录。忘记密码只提交账号或邮箱，成功后统一提示用户查收邮件，不显示账号归属或投递结果。
+
+- [登录步骤](src/modules/tenancy/composables/useSignIn.ts)依次处理已验密工作区选择、六位动态口令和正式会话。多个工作区符合时只显示名称。LDAP 和 OAuth 登录同样处理动态口令，OAuth 绑定成功只返回个人中心。两类临时凭证只在内存中保存，最多保留 120 秒，请求发出时取走，不自动重试。仅收到完整的访问令牌、刷新令牌和用户资料后安装会话。
+- [个人中心双因素认证](src/modules/tenancy/components/TotpSettings.vue)使用 [QrCodeCanvas](src/components/QrCodeCanvas.vue) 本地绘制二维码，可手动复制密钥。请在五分钟内输入当前密码和六位动态口令。启用时若密码已通过而口令校验失败，需要重新扫码。关闭弹窗或离开页面即清除绑定信息。代管时须先返回本人工作区。
 
 ### 导航、表格与浮层
 
@@ -195,7 +198,7 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 
 ## 定向验收与构建
 
-以下命令仍在 `web/` 运行。示例覆盖动态表单、流程画布及组件替换。单独核对词条时运行 `node scripts/check_locale_keys.mjs` 即可。改动范围不同须替换为相关 [测试文件](tests/)。当前 56 个 `*.test.ts` 文件含 660 处 `it` 与 142 处 `it.each` 声明，执行数由参数化数据展开。
+以下命令仍在 `web/` 运行。示例覆盖动态表单、流程画布及组件替换。单独核对词条时运行 `node scripts/check_locale_keys.mjs` 即可。改动范围不同须替换为相关 [测试文件](tests/)。当前 58 个 `*.test.ts` 文件含 672 处 `it` 与 147 处 `it.each` 声明，执行数由参数化数据展开。
 
 ```powershell
 # 三端双语键校验 + TypeScript 类型检查

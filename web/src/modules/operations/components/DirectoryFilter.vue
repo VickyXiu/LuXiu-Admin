@@ -7,7 +7,7 @@ import { t } from '../../configuration/composables/messageStore'
 const props = defineProps<{ kind:'tenant'|'user' }>()
 const selected = defineModel<string>()
 const active = ref(false)
-const label = props.kind === 'tenant' ? 'space.tenant' : 'identity.login.username'
+const label = props.kind === 'tenant' ? 'space.tenant' : 'audit.userEntity'
 const { canRead, options, loading, problem } = useDirectoryChoices(props.kind, active)
 </script>
 <template>

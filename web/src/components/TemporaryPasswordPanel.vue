@@ -36,7 +36,7 @@ async function copy(value: string) {
           <dt>{{ t('identity.login.tenantCode') }}</dt>
           <dd>{{ credential.tenant?.code || credential.tenantCode || '—' }}</dd>
         </template>
-        <dt>{{ t('identity.login.username') }}</dt>
+        <dt>{{ t('audit.userEntity') }}</dt>
         <dd>{{ credential.adminUsername || credential.username || credential.user?.username }}</dd>
         <dt>{{ t('credentials.expires') }}</dt>
         <dd>{{ dateTime(credential.expiresAt ?? credential.temporaryExpiresAt) }}</dd>

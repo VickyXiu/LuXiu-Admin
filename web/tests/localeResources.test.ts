@@ -60,8 +60,8 @@ it('一次请求使用已合并的回退链和当前语种方向，缺项仍用�
 
 it('英文登录资源按明确继承的键补译，保留自定义译文及业务回退值', async () => {
   mocks.resource.mockResolvedValue({ direction: 'LTR', fallbackCode: 'zh-CN',
-    fallbackKeys: ['identity.login.enterTenantCode', 'common.cancel', 'billing.label'], texts: {
-    'identity.login.welcome': 'Staff portal', 'identity.login.enterTenantCode': '请输入企业编码',
+    fallbackKeys: ['identity.login.enterUsername', 'common.cancel', 'billing.label'], texts: {
+    'identity.login.welcome': 'Staff portal', 'identity.login.enterUsername': '请输入账号或邮箱',
     'common.cancel': '取消', 'billing.label': '本地账单',
   } })
   await activateLocale('en-US')
@@ -70,7 +70,7 @@ it('英文登录资源按明确继承的键补译，保留自定义译文及业�
   expect(document.documentElement.dir).toBe('ltr')
   expect(t('identity.login.welcome')).toBe('Staff portal')
   expect(t('common.cancel')).toBe('Cancel')
-  expect(t('identity.login.enterTenantCode')).toBe('Enter your company code')
+  expect(t('identity.login.enterUsername')).toBe('Enter your account or email')
   expect(t('billing.label')).toBe('本地账单')
   for (const key of Object.keys(defaultTexts).filter(k => /^(identity\.login\.|entry\.)/.test(k))) {
     expect(t(key).trim(), key).toMatch(/[A-Za-z]/)
@@ -80,7 +80,7 @@ it('英文登录资源按明确继承的键补译，保留自定义译文及业�
 
 it('界面键符合 LocaleRules.messageKey，双语文案和占位符逐一对应', () => {
   const params = (s: string) => (s.match(/\{[\w.-]+\}/g) ?? []).sort()
-  expect(Object.keys(defaultTexts)).toHaveLength(3205)
+  expect(Object.keys(defaultTexts)).toHaveLength(3221)
   expect(Object.keys(englishFallbacks).sort()).toEqual(Object.keys(defaultTexts).sort())
   for (const [key, value] of Object.entries(defaultTexts)) {
     expect(key.length, key).toBeLessThanOrEqual(160)

@@ -771,7 +771,7 @@ it.each([false,true])('loads site branding and restricts upload and versioned sa
 it('previews the uploaded background and persists the new path or null on save',async()=>{
   identity(['settings.manage'],false)
   const session=useSessionStore()
-  session.branding={...session.tenant!,matched:true,allowTenantSelect:false,tenants:[]}
+  session.branding={...session.tenant!,matched:true}
   const path='/api/v1/site-settings/login-background/2-3'
   api.mockImplementation(async (url,opts)=>url.endsWith('/login-background')?{loginBackground:path}:opts?.method?{...opts.body,version:2}:{version:1})
   const view=mount(SiteSettings,{global:{stubs:{TWatermark:true}}})

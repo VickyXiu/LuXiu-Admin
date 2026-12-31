@@ -49,7 +49,7 @@ const { visible, pagination } = useLocalPagination(() => rows.value)
     </form>
     <ListQueryError :error="error" retryable @retry="retry" />
     <AdaptiveTable :data="employee ? visible : rows" row-key="sid" data-card-below="700">
-      <RecordColumn col-key="account" :title="t('identity.login.username')" min-width="166">
+      <RecordColumn col-key="account" :title="t('audit.userEntity')" min-width="166">
         <template #default="{row}">
           <div class="session-account">
             <span>{{ row.account }}</span>

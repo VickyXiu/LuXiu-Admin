@@ -13,7 +13,6 @@ import { isChineseLocale, t } from '../../configuration/composables/messageStore
 
 // external 版不注入内联 Worker，只从构建产物加载服务端签发的算法。
 globalThis.$altcha.algorithms.set('PBKDF2/SHA-256', () => new Worker(workerUrl))
-const props = defineProps<{ tenantCode?: string }>()
 const emit = defineEmits<{ close: []; limited: [error: ApiError]; verified: [pass: Pick<CaptchaPass,'captchaId'|'captchaCode'>] }>()
 const image = shallowRef<CaptchaImage>()
 const state = ref<'loading' | 'ready' | 'checking' | 'unavailable'>('loading')
@@ -55,7 +54,7 @@ async function load(message = '') {
   state.value = 'loading'
   error.value = message
   try {
-    const data = await request<CaptchaImage>('/auth/captcha', { query:{ tenantCode:props.tenantCode }, signal })
+    const data = await request<CaptchaImage>('/auth/captcha', { signal })
     if (signal.aborted) return
     const params = data.challenge?.parameters
     if (data.mode !== 'ALTCHA' || !data.captchaId || !data.challenge?.signature || !params ||
@@ -88,7 +87,7 @@ async function verify(event:CustomEvent<{ payload:string }>) {
   try {
     const body:CaptchaVerification = { captchaId:image.value.captchaId, payload }
     const pass = await request<CaptchaPass>('/auth/captcha/verify', {
-      method:'POST', query:{ tenantCode:props.tenantCode }, signal, body,
+      method:'POST', signal, body,
     })
     if (signal.aborted) return
     if (!pass.captchaId || !pass.captchaCode || !(pass.expiresIn > 0)) return load(t('error.CAPTCHA_INVALID'))

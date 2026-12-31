@@ -35,7 +35,7 @@ const shared: Record<string, string> = {
   packageId:'platform.packages.title', leaderName:'wave.leader', leaderUserId:'wave.leader', posId:'editor.primaryPosition', posIds:'wave.positions', posNames:'wave.positions', isAdmin:'wave.admin', permissionScopes:'wave.scopes',
   name: 'common.name', code: 'common.code', status: 'common.status', remark: 'positions.remark',
   sortNo: 'common.sortOrder', orderNo: 'common.sortOrder', updatedAt: 'audit.updatedAt',
-  account: 'identity.login.username', phone: 'profile.phone', gender: 'profile.gender', email: 'common.email',
+  account: 'audit.userEntity', phone: 'profile.phone', gender: 'profile.gender', email: 'common.email',
   value: 'dictionary.stored', tagType: 'dictionary.listClass', isDefault: 'dictionary.isDefault',
   orgId: 'accounts.department', orgName: 'accounts.department', customOrgIds: 'permissions.chooseOrgs',
 }

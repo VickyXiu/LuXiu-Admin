@@ -3,16 +3,13 @@ import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import { ApiError, isRequestCancelled, getRefreshToken, hasAccessToken, readPaginationConfiguration, request, setAccessToken, siteLogoUrl, type Row } from '../../../utils/apiClient'
 import { brandTitle } from '../model/brand'
-import type { LoginResult, LoginRequest, MeInfo, PasswordRequest } from '../../../types/v1.generated'
+import { useSignIn } from './useSignIn'
+import type { Branding, LoginResult, MeInfo, PasswordRequest } from '../../../types/v1.generated'
 import { loadLanguages, invalidateLanguages } from '../../configuration/composables/activeLanguagesStore'
 import { localeState, t } from '../../configuration/composables/messageStore'
 
 export interface ListSearchState { filters: Row; page: number; size: number; requestedSize?: number }
 export interface Tenant { id: string; name: string; code: string; host?: string; tenantType?: number; status?: number; logo?: string; title?: string; viceTitle?: string; watermark?: string; loginBackground?: string | null }
-export interface Branding extends Omit<Tenant, 'id'> {
-  matched: boolean; tenantId?: string; allowTenantSelect: boolean; tenants: Tenant[]
-  copyright?: string; icp?: string; captchaEnabled?: boolean; captchaMode?: string; siteKey?: string
-}
 export interface Identity extends Pick<MeInfo, 'siteTitle' | 'defaultPageSize' | 'maxPageSize' | 'directPermissions' | 'watermarkConfig'> {
   logoutMode: 'BOTH'|'CURRENT'|'ALL'; sessionAdmin: 'BOTH'|'SELF'|'ALL'
   gender?: number; hasAvatar?: boolean; emailVerified?: boolean
@@ -101,7 +98,12 @@ export const useSessionStore = defineStore('session', () => {
     if (code === 'User') return user.accountType === 777 && !isSuperAdmin.value
     return Array.isArray(user.roleCodes) && user.roleCodes.includes(code)
   }
+  const signIn = useSignIn(install)
   function clear() {
+    signIn.cancelSignIn()
+    resetContext()
+  }
+  function resetContext() {
     epoch.value++
     invalidateLanguages()
     localeState.texts = {}
@@ -114,12 +116,9 @@ export const useSessionStore = defineStore('session', () => {
     listSearch.value = {}
     setAccessToken('')
   }
-  async function loadBranding(signal?: AbortSignal, tenantCode?: string) {
-    const result = await request<Branding>('/auth/tenant-branding', { query: { host: location.hostname, tenantCode }, signal })
-    if (signal?.aborted) return
-    const choices = !result.matched && result.allowTenantSelect
-      ? result.tenants ?? await request<Tenant[]>('/auth/tenants', { signal }) : []
-    if (!signal?.aborted) branding.value = { ...result, tenants: choices.filter(item => item.id && item.id !== '0') }
+  async function loadBranding(signal?: AbortSignal) {
+    const result = await request<Branding>('/auth/tenant-branding', { signal })
+    if (!signal?.aborted) branding.value = result
   }
   function contextQuery<T>(path: '/menus/my' | '/dicts/all') {
     return queryClient.fetchQuery({
@@ -192,14 +191,14 @@ export const useSessionStore = defineStore('session', () => {
       menus.value = tree ? [...tree] : []
       menuUnavailable.value = tree === null
       dicts.value = dictionary
-      branding.value = { ...user.tenant, matched: true, tenantId: user.tenantId, allowTenantSelect: false, tenants: [] }
+      branding.value = { ...user.tenant, matched: true, tenantId: user.tenantId }
       current.value = user
       return user
     })()
     try { return await loading } finally { if (revision === epoch.value) loading = undefined }
   }
   async function install(ticket: Ticket, expected?: string) {
-    clear()
+    resetContext()
     if (!ticket.accessToken) throw new Error(t('client.failed'))
     setAccessToken(ticket.accessToken, ticket.refreshToken ?? '')
     const revision = epoch.value
@@ -208,19 +207,9 @@ export const useSessionStore = defineStore('session', () => {
       if (!user || (expected && user.tenantId !== expected)) throw new Error(t('client.failed'))
       return user
     } catch (error) {
-      if (revision === epoch.value) clear()
+      if (revision === epoch.value) resetContext()
       throw error
     }
-  }
-  async function externalLogin(path:string, body:unknown, signal?:AbortSignal, tenantId?:string) {
-    const result = await request<Ticket>(path, {method:'POST',body,signal,anonymous:true})
-    if (!result.accessToken || signal?.aborted) throw new Error(t('client.failed'))
-    return install(result,tenantId)
-  }
-  async function login(body: LoginRequest & { account: string; password: string }, signal?: AbortSignal) {
-    const result = await request<Ticket>('/auth/login', { method: 'POST', body, signal })
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
-    return install(result, body.tenantId ?? undefined)
   }
   async function changeTenant(tenantId: string, enter?: (user: Identity) => Promise<unknown>) {
     if (!current.value?.canSwitchTenant || !tenantId || tenantId === tenant.value?.id) return
@@ -257,7 +246,7 @@ export const useSessionStore = defineStore('session', () => {
       return true
     } finally { loggingOut.value = false }
   }
-  return { current, tenant, isSystem, isSuperAdmin, actingTenant, inOriginTenant, siteTitle, brand, pagination, refreshDefaults, refreshToken, branding, menus, dicts, epoch, switching, loggingOut, loadBranding, allowed, directlyAllowed, hasRole, clear, login, externalLogin, logout,
+  return { current, tenant, isSystem, isSuperAdmin, actingTenant, inOriginTenant, siteTitle, brand, pagination, refreshDefaults, refreshToken, branding, menus, dicts, epoch, switching, loggingOut, loadBranding, allowed, directlyAllowed, hasRole, clear, ...signIn, logout,
     changeTenant, changePassword, refresh, reloadMenus, menuUnavailable, reloadDictionaries, reloadTranslations,
     listSearch }
 })

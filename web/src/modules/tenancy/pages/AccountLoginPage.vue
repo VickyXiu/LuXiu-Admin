@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import AdaptiveSelect, { matchesNamedOption } from '../../../components/AdaptiveSelect'
-import { relationName } from '../../../utils/displayFormatters'
+import AdaptiveSelect from '../../../components/AdaptiveSelect'
+import LoginVerification from '../components/LoginVerification.vue'
 import { vNativeField } from '../../../components/nativeField'
 import { Option as TOption, Button as TButton, Input as TInput, Dialog as TDialog } from 'tdesign-vue-next'
 import { defineAsyncComponent, h } from 'vue'
@@ -10,7 +10,7 @@ import type { ProviderOptions } from '../../../types/v1.generated'
 import ExternalChallenge from '../components/ExternalChallenge.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BuildingIcon, CloseIcon as Close, KeyIcon as Key, LockOnIcon as Lock, SendIcon as Promotion, RefreshIcon as RefreshRight, ArrowRightIcon as Right, UserIcon as User } from 'tdesign-icons-vue-next'
+import { CloseIcon as Close, KeyIcon as Key, LockOnIcon as Lock, SendIcon as Promotion, RefreshIcon as RefreshRight, ArrowRightIcon as Right, UserIcon as User } from 'tdesign-icons-vue-next'
 import '../styles/login.css'
 import BrandLogo from '../../../components/BrandLogo.vue'
 import { isChineseLocale } from '../../configuration/composables/messageStore'
@@ -19,7 +19,7 @@ import { activeLanguages, loadLanguages, selectLanguage } from '../../configurat
 import type { CaptchaImage, CaptchaPass } from '../../../types/v1.generated'
 import { appearance } from '../../../appearance/useAppearance'
 import AppearanceControls from '../../../components/AppearanceControls.vue'
-import { useSessionStore } from '../composables/sessionStore'
+import { useSessionStore, type Identity } from '../composables/sessionStore'
 import { siteLogoUrl, ApiError, displayError, isRequestCancelled, request } from '../../../utils/apiClient'
 
 type FieldKey = 'username' | 'password' | 'captcha'
@@ -28,12 +28,6 @@ const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
 const brand = computed(() => session.branding && { ...session.branding, ...session.brand })
-const choose = computed(() => brand.value?.allowTenantSelect && !brand.value.matched && brand.value.tenants.length > 0)
-
-const tenantId = ref('')
-const initialCode = typeof route.query.tenantCode === 'string' ? route.query.tenantCode.trim() : undefined
-const selectedTenant = computed(() => brand.value?.tenants?.find(item => item.id === tenantId.value))
-const tenantCode = computed(() => brand.value?.matched ? brand.value.code : selectedTenant.value?.code)
 const providers = ref<ProviderOptions>({})
 const ldap = computed(()=>providers.value.providers?.filter(p=>p.providerType==='LDAP') ?? [])
 const oauth = computed(()=>oauthChoices(providers.value.providers ?? []))
@@ -71,6 +65,7 @@ const captchaError = computed(() => {
 })
 
 const error = computed(() => {
+  if (session.signInFailure) return t(session.signInFailure)
   const state = errorState.value
   if (!state) return ''
   const base = state.apiError ? displayError(state.apiError) : t('client.failed')
@@ -137,7 +132,10 @@ function clearFieldErrors() {
 
 const loading = ref(false)
 const controller = new AbortController()
-onBeforeUnmount(() => controller.abort())
+onBeforeUnmount(() => {
+  controller.abort()
+  session.cancelSignIn()
+})
 const external = computed(() => brand.value?.captchaEnabled && brand.value.captchaMode === 'TURNSTILE')
 const widget = ref<InstanceType<typeof ExternalChallenge>>()
 const forgot = ref(false)
@@ -151,9 +149,8 @@ watch(account, () => {
   accountMissing.value = false
   mailFailure.value = undefined
 })
-const enterprise = computed(() => !!tenantId.value && (brand.value?.matched || !!selectedTenant.value))
 async function forgotPassword() {
-  if (!enterprise.value || sending.value || sent.value) return
+  if (sending.value || sent.value) return
   if (!account.value.trim()) {
     accountMissing.value = true
     recoveryInput.value?.focus()
@@ -162,7 +159,7 @@ async function forgotPassword() {
   sending.value = true
   mailFailure.value = undefined
   try {
-    await request('/auth/forgot',{ method:'POST', body:{ tenantId:tenantId.value, account:account.value.trim() }, signal:controller.signal })
+    await request('/auth/forgot',{ method:'POST', body:{ account:account.value.trim() }, signal:controller.signal })
     sent.value = true
   } catch (e) { if (!isRequestCancelled(e)) mailFailure.value = e as Error }
   finally { sending.value = false }
@@ -209,7 +206,7 @@ async function challenge() {
   clearFieldError('captcha')
   captcha.value = undefined
   try {
-    const image = await request<CaptchaImage>('/auth/captcha', { query:{tenantCode:tenantCode.value || undefined}, signal: controller.signal })
+    const image = await request<CaptchaImage>('/auth/captcha', { signal: controller.signal })
     const { captchaId, imageBase64, expiresIn } = image
     const { captchaMode } = brand.value
     if (!captchaId || !imageBase64 || !expiresIn || !Number.isFinite(expiresIn) || expiresIn <= 0 ||
@@ -228,55 +225,28 @@ async function init() {
   errorState.value = null
   try {
     await session.loadBranding(controller.signal)
-    const initial = choose.value && initialCode
-      ? brand.value?.tenants.find(item => item.code === initialCode) : undefined
-    if (initial) await session.loadBranding(controller.signal, initial.code)
-    tenantId.value = brand.value?.matched ? brand.value.tenantId ?? '' : initial?.id ?? ''
+    if (controller.signal.aborted) return
+    void discoverProviders()
     if (!external.value) await challenge()
-    if (session.epoch > 0) void loadLanguages(controller.signal,tenantId.value,false,tenantCode.value || undefined).catch(() => {})
+    if (session.epoch > 0) void loadLanguages(controller.signal).catch(() => {})
   } catch (e) {
     if (!controller.signal.aborted && !isRequestCancelled(e)) errorState.value = { apiError: e instanceof ApiError ? e : undefined }
   }
   finally { loading.value = false }
 }
-async function selectTenant() {
-  if (!choose.value) return
-  const previous = brand.value?.tenantId
-  loading.value=true
-  errorState.value=null
-  captcha.value=undefined
-  captchaFailure.value=undefined
-  response.value=''
+async function discoverProviders() {
   try {
-    await session.loadBranding(controller.signal,tenantCode.value)
-    void loadLanguages(controller.signal,tenantId.value,false,tenantCode.value).catch(()=>{})
-    if (!external.value) await challenge()
-  } catch (e) {
-    if (!controller.signal.aborted) {
-      tenantId.value = previous && previous !== '0' ? previous : ''
-      errorState.value={apiError:e instanceof ApiError?e:undefined}
-    }
-  } finally { loading.value=false }
+    const data = await request<ProviderOptions>('/auth/providers', { signal: controller.signal })
+    if (!controller.signal.aborted && data) providers.value = data
+  } catch { /* 认证源暂不可用时仍可使用账号密码登录。 */ }
 }
-watch([tenantCode,tenantId],async (_,__,cleanup)=>{
-  providers.value={}
-  method.value=''
-  directory.value=false
-  if (!enterprise.value) return
-  const pending=new AbortController()
-  cleanup(()=>pending.abort())
-  try {
-    const data=await request<ProviderOptions>('/auth/providers',{query:{tenantCode:tenantCode.value || undefined},signal:pending.signal})
-    if (!pending.signal.aborted && data) providers.value=data
-  } catch { /* Password sign-in remains available when discovery is offline. */ }
-})
-watch([directory,method,tenantCode],()=>{
-  verificationOpen.value=false
-  errorState.value=null
+watch([directory, method], () => {
+  verificationOpen.value = false
+  errorState.value = null
+  session.cancelSignIn()
   clearFieldErrors()
-  response.value=''
+  response.value = ''
 })
-// 只有用户主动切换认证方式或 LDAP 源时才清空密码，租户切换引起的认证源重载保留输入。
 function selectDirectory(enabled: boolean) {
   if (directory.value === enabled) return
   password.value = ''
@@ -285,7 +255,7 @@ function selectDirectory(enabled: boolean) {
 async function start(id:string) {
   if (busy.value) return
   busy.value=true
-  try { await authorize(id,tenantCode.value || undefined,false,controller.signal) }
+  try { await authorize(id,undefined,false,controller.signal) }
   catch(e) { if (!controller.signal.aborted) errorState.value={apiError:e instanceof ApiError?e:undefined} }
   finally { busy.value=false }
 }
@@ -306,6 +276,7 @@ async function login(pass?: Pick<CaptchaPass,'captchaId'|'captchaCode'>) {
     return
   }
   clearFieldErrors()
+  session.cancelSignIn()
   errorState.value = null
   if (!username.value.trim()) fieldErrorKeys.username = 'identity.login.enterUsername'
   if (!password.value) fieldErrorKeys.password = 'identity.login.enterPassword'
@@ -323,17 +294,20 @@ async function login(pass?: Pick<CaptchaPass,'captchaId'|'captchaCode'>) {
   }
   busy.value = true
   try {
-    const credentials={account:username.value.trim(),password:password.value,tenantCode:tenantCode.value || undefined}
+    const credentials = { account: username.value.trim(), password: password.value }
     const user = directory.value
-      ? await session.externalLogin('/auth/ldap',{...credentials,providerId:providerId.value},controller.signal,tenantId.value || undefined)
+      ? await session.externalLogin('/auth/ldap', { ...credentials, providerId: providerId.value }, controller.signal)
       : await session.login({
-      account: username.value.trim(), password: password.value, tenantId: tenantId.value || undefined,
-      ...(pass ?? (external.value ? { challengeResponse:response.value } : brand.value.captchaEnabled ? { captchaId: captcha.value?.captchaId, captchaCode: response.value.trim() } : {})),
-    }, controller.signal)
-    const next = route.query.next
-    const safe = typeof next === 'string' && /^\/[a-z]/.test(next) && !next.includes('\\') &&
-      router.resolve(next).matched.some(record => record.meta.titleKey)
-    await router.replace(user.mustChangePassword ? '/account' : safe ? next : '/home')
+          ...credentials,
+          ...(pass ?? (external.value ? { challengeResponse: response.value } : brand.value.captchaEnabled
+            ? { captchaId: captcha.value?.captchaId, captchaCode: response.value.trim() } : {})),
+        }, controller.signal)
+    if (user) await enter(user)
+    else {
+      password.value = ''
+      captcha.value = undefined
+      response.value = ''
+    }
   } catch (e) {
     if (!controller.signal.aborted && !isRequestCancelled(e)) {
       if (!brand.value) await init()
@@ -341,6 +315,34 @@ async function login(pass?: Pick<CaptchaPass,'captchaId'|'captchaCode'>) {
       errorState.value = e instanceof ApiError ? { apiError: e, retryAfter: e.retryAfterSeconds } : {}
     }
   } finally { busy.value = false }
+}
+
+async function enter(user: Identity) {
+  const next = route.query.next
+  const safe = typeof next === 'string' && /^\/[a-z]/.test(next) && !next.includes('\\') &&
+    router.resolve(next).matched.some(record => record.meta.titleKey)
+  await router.replace(user.mustChangePassword ? '/account' : safe ? next : '/home')
+}
+async function continueLogin(value: number | string) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const user = await session.continueSignIn(value, controller.signal)
+    if (user) await enter(user)
+  } finally { busy.value = false }
+}
+async function backToLogin() {
+  if (controller.signal.aborted) return
+  if (!brand.value) await init()
+  else if (!directory.value && !external.value) await challenge()
+  usernameInput.value?.focus?.()
+}
+watch(() => session.signInFailure, failure => {
+  if (failure) void backToLogin()
+})
+function cancelVerification() {
+  session.cancelSignIn()
+  void backToLogin()
 }
 
 </script>
@@ -354,7 +356,7 @@ async function login(pass?: Pick<CaptchaPass,'captchaId'|'captchaCode'>) {
     <header class="login-topbar flex min-w-0 items-center justify-end px-4 sm:px-8">
       <div class="login-utilities flex items-center justify-end gap-3">
         <AppearanceControls />
-        <AdaptiveSelect class="login-language" :disabled="busy" :model-value="localeState.code" :aria-label="t('common.language')" @change="selectLanguage($event,tenantId,controller.signal,tenantCode || undefined)">
+        <AdaptiveSelect class="login-language" :disabled="busy" :model-value="localeState.code" :aria-label="t('common.language')" @change="selectLanguage($event, undefined, controller.signal)">
           <t-option v-for="item in activeLanguages" :key="item.code" :label="item.name" :value="item.code" />
         </AdaptiveSelect>
       </div>
@@ -448,140 +450,131 @@ async function login(pass?: Pick<CaptchaPass,'captchaId'|'captchaCode'>) {
           </div>
         </section>
         <div class="login-panel">
-          <header class="login-heading">
-            <h2>{{ directory ? t('authx.directory') : isChineseLocale() ? '账号登录' : t('identity.login.submit') }}</h2>
-          </header>
-          <form class="login-form grid" novalidate @submit.prevent="login()">
-            <div class="login-fields grid min-w-0">
-              <div v-if="choose" class="login-field feedback-field">
-                <label class="sr-only" for="login-tenant">{{ t('space.tenant') }}</label>
-                <AdaptiveSelect id="login-tenant" v-model="tenantId" clearable value-on-clear="" size="medium" filterable
-                  :prefix-icon="() => h(BuildingIcon)" :filter="matchesNamedOption" :title="relationName(tenantId, selectedTenant?.name)"
-                  :disabled="busy || loading || fetchingCode" :placeholder="t('identity.login.hostHint')" :aria-label="t('space.tenant')"
-                  @change="selectTenant">
-                  <t-option v-for="item in brand?.tenants" :key="item.id" :value="item.id"
-                    :label="relationName(item.id, item.name) || '—'" :data-code="item.code">
-                    {{ relationName(item.id, item.name) || '—' }}<span v-if="item.code" class="option-code"> · {{ item.code }}</span>
-                  </t-option>
-                </AdaptiveSelect>
-              </div>
-              <section v-if="oauth.length" class="other-login" :aria-label="t('authx.other')">
-                <div class="external-buttons">
-                  <t-button v-for="p in oauth" :key="p.id" :disabled="busy" @click="start(p.id!)" variant="outline" theme="default">
-                    <AuthProviderIcon :type="p.providerType" />{{ p.name || t('authx.'+p.providerType) }}
+          <LoginVerification v-if="session.loginStep" :busy="busy" @submit="continueLogin" @back="cancelVerification" />
+          <template v-else>
+            <header class="login-heading">
+              <h2>{{ directory ? t('authx.directory') : isChineseLocale() ? '账号登录' : t('identity.login.submit') }}</h2>
+            </header>
+            <form class="login-form grid" novalidate @submit.prevent="login()">
+              <div class="login-fields grid min-w-0">
+                <section v-if="oauth.length" class="other-login" :aria-label="t('authx.other')">
+                  <div class="external-buttons">
+                    <t-button v-for="p in oauth" :key="p.id" :disabled="busy" @click="start(p.id!)" variant="outline" theme="default">
+                      <AuthProviderIcon :type="p.providerType" />{{ p.name || t('authx.'+p.providerType) }}
+                    </t-button>
+                  </div>
+                  <div class="other-title">{{ t('identity.login.orPassword') }}</div>
+                </section>
+                <div v-if="ldap.length" class="login-method" role="group" :aria-label="t('authx.mode')">
+                  <t-button variant="text" :aria-pressed="!directory" :disabled="busy || fetchingCode" @click="selectDirectory(false)"><template #icon><component :is="Lock" /></template>{{ t('authx.password') }}</t-button>
+                  <t-button variant="text" :aria-pressed="directory" :disabled="busy || fetchingCode" @click="selectDirectory(true)">
+                    <AuthProviderIcon type="LDAP" />{{ t('authx.directory') }}
                   </t-button>
                 </div>
-                <div class="other-title">{{ t('identity.login.orPassword') }}</div>
-              </section>
-              <div v-if="ldap.length" class="login-method" role="group" :aria-label="t('authx.mode')">
-                <t-button variant="text" :aria-pressed="!directory" :disabled="busy || fetchingCode" @click="selectDirectory(false)"><template #icon><component :is="Lock" /></template>{{ t('authx.password') }}</t-button>
-                <t-button variant="text" :aria-pressed="directory" :disabled="busy || fetchingCode" @click="selectDirectory(true)">
-                  <AuthProviderIcon type="LDAP" />{{ t('authx.directory') }}
-                </t-button>
-              </div>
-              <AdaptiveSelect v-if="directory && ldap.length > 1" v-model="method" :disabled="busy" :aria-label="t('authx.select')" :placeholder="t('authx.select')" @change="password = ''">
-                <t-option v-for="p in ldap" :key="p.id" :value="p.id!" :label="p.name?.trim() || '—'" />
-              </AdaptiveSelect>
-              <div class="login-field feedback-field" :class="{ 'has-error': fieldErrors.username }">
-                <t-input
-                  v-native-field="'login-username'"
-                  ref="usernameInput"
-                  v-model="username"
-                  name="username"
-                  type="text"
-                  size="medium"
-                  :prefix-icon="() => h(User)"
-                  :placeholder="t('common.username')"
-                  :maxlength="64" clearable
-                  autocomplete="username"
-                  required
-                  aria-required="true"
-                  :aria-invalid="fieldErrors.username ? 'true' : 'false'"
-                  :aria-describedby="fieldErrors.username ? 'login-username-error' : undefined"
-                  :disabled="busy"
-                  :aria-label="t('identity.login.username')"
-                  @change="clearFieldError('username')"
-                />
-                <Transition name="form-feedback">
-                  <p v-if="fieldErrors.username" id="login-username-error" class="field-error" role="alert">
-                    {{ fieldErrors.username }}
-                  </p>
-                </Transition>
-              </div>
+                <AdaptiveSelect v-if="directory && ldap.length > 1" v-model="method" :disabled="busy" :aria-label="t('authx.select')" :placeholder="t('authx.select')" @change="password = ''">
+                  <t-option v-for="p in ldap" :key="p.id" :value="p.id!" :label="p.name?.trim() || '—'" />
+                </AdaptiveSelect>
+                <div class="login-field feedback-field" :class="{ 'has-error': fieldErrors.username }">
+                  <t-input
+                    v-native-field="'login-username'"
+                    ref="usernameInput"
+                    v-model="username"
+                    name="username"
+                    type="text"
+                    size="medium"
+                    :prefix-icon="() => h(User)"
+                    :placeholder="t('identity.login.username')"
+                    :maxlength="128" clearable
+                    autocomplete="username"
+                    required
+                    aria-required="true"
+                    :aria-invalid="fieldErrors.username ? 'true' : 'false'"
+                    :aria-describedby="fieldErrors.username ? 'login-username-error' : undefined"
+                    :disabled="busy"
+                    :aria-label="t('identity.login.username')"
+                    @change="clearFieldError('username')"
+                  />
+                  <Transition name="form-feedback">
+                    <p v-if="fieldErrors.username" id="login-username-error" class="field-error" role="alert">
+                      {{ fieldErrors.username }}
+                    </p>
+                  </Transition>
+                </div>
 
-              <div
-                class="login-field feedback-field"
-                :class="{ 'has-error': fieldErrors.password }"
-              >
-                <t-input
-                  v-native-field="'login-password'"
-                  ref="passwordInput"
-                  v-model="password"
-                  name="password"
-                  type="password"
-                  size="medium"
-                  :prefix-icon="() => h(Lock)"
-                  :placeholder="t('identity.login.enterPassword')"
-                  autocomplete="current-password"
-                  :aria-label="t('identity.login.password')"
-                  required
-                  aria-required="true"
-                  :aria-invalid="fieldErrors.password ? 'true' : 'false'"
-                  :aria-describedby="fieldErrors.password ? 'login-password-error' : undefined"
-                  :disabled="busy"
-                  @change="clearFieldError('password')"
-                />
-                <Transition name="form-feedback">
-                  <p v-if="fieldErrors.password" id="login-password-error" class="field-error" role="alert">
-                    {{ fieldErrors.password }}
-                  </p>
-                </Transition>
-              </div>
+                <div
+                  class="login-field feedback-field"
+                  :class="{ 'has-error': fieldErrors.password }"
+                >
+                  <t-input
+                    v-native-field="'login-password'"
+                    ref="passwordInput"
+                    v-model="password"
+                    name="password"
+                    type="password"
+                    size="medium"
+                    :prefix-icon="() => h(Lock)"
+                    :placeholder="t('identity.login.enterPassword')"
+                    autocomplete="current-password"
+                    :aria-label="t('identity.login.password')"
+                    required
+                    aria-required="true"
+                    :aria-invalid="fieldErrors.password ? 'true' : 'false'"
+                    :aria-describedby="fieldErrors.password ? 'login-password-error' : undefined"
+                    :disabled="busy"
+                    @change="clearFieldError('password')"
+                  />
+                  <Transition name="form-feedback">
+                    <p v-if="fieldErrors.password" id="login-password-error" class="field-error" role="alert">
+                      {{ fieldErrors.password }}
+                    </p>
+                  </Transition>
+                </div>
 
-              <div v-if="!directory && external" class="login-field feedback-field">
-                <ExternalChallenge v-if="!loading" ref="widget" :site-key="brand?.siteKey" @change="response = $event; clearFieldError('captcha')" />
-                <Transition name="form-feedback">
-                  <p v-if="fieldErrors.captcha" role="alert" class="field-error">{{ fieldErrors.captcha }}</p>
-                </Transition>
+                <div v-if="!directory && external" class="login-field feedback-field">
+                  <ExternalChallenge v-if="!loading" ref="widget" :site-key="brand?.siteKey || undefined" @change="response = $event; clearFieldError('captcha')" />
+                  <Transition name="form-feedback">
+                    <p v-if="fieldErrors.captcha" role="alert" class="field-error">{{ fieldErrors.captcha }}</p>
+                  </Transition>
+                </div>
+                <div v-else-if="!directory && !altcha && brand?.captchaEnabled" class="login-field feedback-field">
+                  <t-input v-native-field="'login-captcha'" ref="captchaInput" v-model="response" class="captcha-row"
+                    :prefix-icon="() => h(Key)" required autocomplete="off" :disabled="busy || !captcha"
+                    :placeholder="brand.captchaMode === 'ARITHMETIC' ? t('identity.login.arithmetic') : isChineseLocale() ? '验证码' : t('identity.login.captcha')"
+                    :aria-label="t('identity.login.captcha')" :aria-invalid="!!fieldErrors.captcha"
+                    :aria-describedby="fieldErrors.captcha ? 'captcha-error' : captcha ? 'captcha-time' : undefined"
+                    @change="clearFieldError('captcha')">
+                    <template #suffix>
+                      <t-button class="captcha-image-btn" type="button" theme="default" variant="text"
+                        :loading="fetchingCode" :disabled="busy || loading || fetchingCode" :aria-busy="fetchingCode"
+                        :aria-label="t('identity.login.refreshCaptcha')"
+                        :title="captcha ? t('identity.login.refreshCaptcha') + ' · ' + captchaTime : t('identity.login.refreshCaptcha')"
+                        @click.stop="challenge()">
+                        <template v-if="!captcha" #icon><RefreshRight /></template>
+                        <img v-if="captcha" :src="captcha.imageBase64" width="140" height="50" alt="" @error="captchaImageFailed" />
+                        <template v-else>{{ t(fetchingCode ? 'common.loading' : 'common.retry') }}</template>
+                      </t-button>
+                      <small v-if="captcha" id="captcha-time" class="sr-only" role="timer">{{ captchaTime }}</small>
+                    </template>
+                  </t-input>
+                  <Transition name="form-feedback">
+                    <p v-if="fieldErrors.captcha" id="captcha-error" role="alert" class="field-error">{{ fieldErrors.captcha }}</p>
+                  </Transition>
+                </div>
               </div>
-              <div v-else-if="!directory && !altcha && brand?.captchaEnabled" class="login-field feedback-field">
-                <t-input v-native-field="'login-captcha'" ref="captchaInput" v-model="response" class="captcha-row"
-                  :prefix-icon="() => h(Key)" required autocomplete="off" :disabled="busy || !captcha"
-                  :placeholder="brand.captchaMode === 'ARITHMETIC' ? t('identity.login.arithmetic') : isChineseLocale() ? '验证码' : t('identity.login.captcha')"
-                  :aria-label="t('identity.login.captcha')" :aria-invalid="!!fieldErrors.captcha"
-                  :aria-describedby="fieldErrors.captcha ? 'captcha-error' : captcha ? 'captcha-time' : undefined"
-                  @change="clearFieldError('captcha')">
-                  <template #suffix>
-                    <t-button class="captcha-image-btn" type="button" theme="default" variant="text"
-                      :loading="fetchingCode" :disabled="busy || loading || fetchingCode" :aria-busy="fetchingCode"
-                      :aria-label="t('identity.login.refreshCaptcha')"
-                      :title="captcha ? t('identity.login.refreshCaptcha') + ' · ' + captchaTime : t('identity.login.refreshCaptcha')"
-                      @click.stop="challenge()">
-                      <template v-if="!captcha" #icon><RefreshRight /></template>
-                      <img v-if="captcha" :src="captcha.imageBase64" width="140" height="50" alt="" @error="captchaImageFailed" />
-                      <template v-else>{{ t(fetchingCode ? 'common.loading' : 'common.retry') }}</template>
-                    </t-button>
-                    <small v-if="captcha" id="captcha-time" class="sr-only" role="timer">{{ captchaTime }}</small>
-                  </template>
-                </t-input>
-                <Transition name="form-feedback">
-                  <p v-if="fieldErrors.captcha" id="captcha-error" role="alert" class="field-error">{{ fieldErrors.captcha }}</p>
-                </Transition>
-              </div>
-            </div>
-            <Transition name="form-feedback">
-              <p v-if="error" class="login-alert field-error" role="alert">{{ error }}</p>
-            </Transition>
-            <t-button v-if="enterprise && !directory" class="login-forgot" variant="text" :disabled="busy"
-              @click="account=username; sent=false; accountMissing=false; mailFailure=undefined; forgot=true">
-              <template #icon><Key /></template>{{ t('wave.forgot') }}{{ isChineseLocale() ? '？' : '?' }}
-            </t-button>
-            <t-button v-if="!brand" class="login-submit" :loading="loading" @click="init" variant="outline" theme="default"><template #icon><component :is="RefreshRight" /></template>{{ t('common.retry') }}</t-button>
-            <t-button v-else theme="primary" type="submit" class="login-submit" :loading="busy" :disabled="busy || loading || (directory ? !providerId : fetchingCode || verificationOpen)"><template #icon><component :is="Right" /></template>
-              {{ t(busy ? 'identity.login.pending' : 'identity.login.submit') }}
-            </t-button>
-          </form>
-          <AltchaVerificationDialog v-if="verificationOpen && altcha && !directory" :key="tenantId" :tenant-code="tenantCode || undefined"
+              <Transition name="form-feedback">
+                <p v-if="error" class="login-alert field-error" role="alert">{{ error }}</p>
+              </Transition>
+              <t-button class="login-forgot" variant="text" :disabled="busy"
+                @click="account=username; sent=false; accountMissing=false; mailFailure=undefined; forgot=true">
+                <template #icon><Key /></template>{{ t('wave.forgot') }}{{ isChineseLocale() ? '？' : '?' }}
+              </t-button>
+              <t-button v-if="!brand" class="login-submit" :loading="loading" @click="init" variant="outline" theme="default"><template #icon><component :is="RefreshRight" /></template>{{ t('common.retry') }}</t-button>
+              <t-button v-else theme="primary" type="submit" class="login-submit" :loading="busy" :disabled="busy || loading || (directory ? !providerId : fetchingCode || verificationOpen)"><template #icon><component :is="Right" /></template>
+                {{ t(busy ? 'identity.login.pending' : 'identity.login.submit') }}
+              </t-button>
+            </form>
+          </template>
+          <AltchaVerificationDialog v-if="verificationOpen && altcha && !directory"
             @close="verificationOpen = false" @limited="verificationLimited" @verified="login" />
           <t-dialog v-if="forgot" attach="body" placement="center" dialog-class-name="page-dialog" v-model:visible="forgot" :header="t('wave.forgot')" width="min(432px,94vw)" :close-on-overlay-click="!sending" :close-on-esc-keydown="!sending" :close-btn="!sending">
             <p v-if="sent" role="status">{{ t('wave.forgotDone') }}</p>

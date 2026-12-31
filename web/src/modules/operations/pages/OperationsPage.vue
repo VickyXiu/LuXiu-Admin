@@ -29,7 +29,7 @@ import TaskExecutionHistory from '../components/TaskExecutionHistory.vue'
 const props = defineProps<{ online?: boolean }>()
 const path = props.online ? '/ops/online-users' : '/ops/tasks'
 const labels: Record<string,string> = props.online ?
-  { account:'identity.login.username', tenantName:'space.tenant', ...clientLabels, loginAt:'operations.onlineUsers.issuedAt', expiresAt:'space.expireTime' } :
+  { account:'audit.userEntity', tenantName:'space.tenant', ...clientLabels, loginAt:'operations.onlineUsers.issuedAt', expiresAt:'space.expireTime' } :
   { name:'common.name', code:'common.code', cronExpression:'operations.schedule.cron', status:'common.status',
     lastRunAt:'operations.lastRun', lastStatus:'monitor.lastStatus', lastDurationMs:'monitor.duration', lastMessage:'monitor.message' }
 const session = useSessionStore()

@@ -73,7 +73,7 @@ onMounted(() => load())
     <ListQueryError :error="error" :retryable="retryable" @retry="retry" />
     <AdaptiveTable :key="String(adding)" :loading="loading" :data="rows" :empty-text="emptyText" row-key="id" @selection-change="selected = $event">
       <RecordColumn v-if="manage" type="multiple" :selectable="selectable" width="46" />
-      <RecordColumn col-key="account" :title="t('identity.login.username')" />
+      <RecordColumn col-key="account" :title="t('audit.userEntity')" />
       <RecordColumn col-key="realName" :title="t('space.realName')" />
       <RecordColumn col-key="orgName" :title="t('imports.departments')" />
       <RecordColumn v-if="manage && !adding" fixed="right" class-name="operation-column" :ellipsis="false" width="78" :title="t('common.actions')">

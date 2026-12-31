@@ -286,7 +286,7 @@ it('uses one local appearance through logout, login page changes and sign-in wit
     if (url.startsWith('/api/v1/auth/tenant-branding')) return response({matched:true,tenantId:'8',title:'Workspace'})
     if (url.startsWith('/api/v1/auth/providers')) return response({providers:[]})
     if (url.startsWith('/api/v1/languages/active') || url === '/api/v1/menus/my') return response([])
-    if (url === '/api/v1/auth/login') return response({accessToken:'test-session',user})
+    if (url === '/api/v1/auth/login') return response({accessToken:'test-session',refreshToken:'test-refresh',user})
     if (url === '/api/v1/auth/logout' || url === '/api/v1/dicts/all') return response({})
     throw new Error('Unexpected request ' + url)
   })

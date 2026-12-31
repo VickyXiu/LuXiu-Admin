@@ -3,7 +3,7 @@ import pagesCss from '../src/assets/styles/pages.css?raw'
 import loginCss from '../src/modules/tenancy/styles/login.css?raw'
 import { Select as TSelect } from 'tdesign-vue-next'
 import AdaptiveSelect from '../src/components/AdaptiveSelect'
-import { openPopup, selectOptions } from './controlQueries'
+import { selectOptions } from './controlQueries'
 import inputCss from 'tdesign-vue-next/es/input/style/index.css?raw'
 import selectCss from 'tdesign-vue-next/es/select/style/index.css?raw'
 import { mockTransport } from './mockTransport'
@@ -69,71 +69,35 @@ describe('AccountLoginPage 登录页重写回归', () => {
     localeState.texts = {}
   })
 
-  it.each([0, 1])('统一登录列出 %i 家真实企业，留空登录系统超管且不发现企业认证源', async count => {
-    branding = { matched:false, allowTenantSelect:true, tenantId:'0', code:'', tenants:[
-      {id:'0', name:'Host'}, ...Array.from({ length:count }, () => ({ id:'11', code:'branch', name:'Branch' })),
-    ] }
-    const { wrapper, fetchMock } = await setupLogin('/login', () => jsonResponse({ code:'INVALID_CREDENTIALS' },401))
-    try {
-      expect(wrapper.find('#login-tenant').exists()).toBe(count > 0)
-      if (count) {
-        const tenant = wrapper.get('.login-form').getComponent(AdaptiveSelect)
-        expect(tenant.props('modelValue')).toBe('')
-        expect(tenant.props('placeholder')).toBe(t('identity.login.hostHint'))
-        expect(selectOptions(tenant).map(item => item.value)).toEqual(['11'])
-      }
-      expect(wrapper.find('.login-forgot').exists()).toBe(false)
-      expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/auth/providers'))).toBe(false)
-      await wrapper.get('#login-username').setValue('operator')
-      await wrapper.get('#login-password').setValue('example')
-      await wrapper.get('form').trigger('submit')
-      await flushPromises()
-      const post = fetchMock.mock.calls.find(([url]) => url === '/api/v1/auth/login')![1]!
-      expect(JSON.parse(String(post.body))).toEqual({account:'operator',password:'example'})
-    } finally { wrapper.unmount() }
-  })
-
-  it('域名已绑定时忽略其他企业参数，只提交绑定企业', async () => {
-    branding = { ...branding, code:'bound', allowTenantSelect:true, tenants:[{id:'11',code:'other',name:'Other'}] }
-    const { wrapper, fetchMock } = await setupLogin('/login?tenantCode=other', url => url.includes('/auth/providers')
-      ? jsonResponse({ data:{providers:[]} }) : jsonResponse({ code:'INVALID_CREDENTIALS' },401))
+  it.each([false, true])('免选租户登录与找回密码均只使用账号，域名匹配 %s', async matched => {
+    branding = { matched, title: 'Portal', tenantId: matched ? '9007199254740993' : '0' }
+    const { wrapper, fetchMock } = await setupLogin('/login?tenantCode=other&tenantId=99', url =>
+      url.endsWith('/auth/forgot') ? jsonResponse({ data: true }) : jsonResponse({ code:'LOGIN_FAILED' }, 401))
     try {
       expect(wrapper.find('#login-tenant').exists()).toBe(false)
-      expect(wrapper.get('.login-hero .brand-name').text()).toBe('Demo')
-      expect(fetchMock.mock.calls.some(([url]) => String(url).includes('tenantCode=other'))).toBe(false)
-      await wrapper.get('#login-username').setValue('member')
+      expect(wrapper.find('.login-form .t-select').exists()).toBe(false)
+      expect(wrapper.get('.login-hero .brand-name').text()).toBe('Portal')
+      expect(wrapper.get('.login-forgot').text()).toBe('忘记密码？')
+      const account = 'employee-' + 'x'.repeat(60) + '@example.org'
+      await wrapper.get('#login-username').setValue('  ' + account)
       await wrapper.get('#login-password').setValue('example')
       await wrapper.get('form').trigger('submit')
       await flushPromises()
       const post = fetchMock.mock.calls.find(([url]) => url === '/api/v1/auth/login')![1]!
-      expect(JSON.parse(String(post.body))).toMatchObject({tenantId:branding.tenantId})
+      expect(JSON.parse(String(post.body))).toEqual({ account, password: 'example' })
+      await wrapper.get('.login-forgot').trigger('click')
+      await flushPromises()
+      document.querySelector('form#forgot')!.dispatchEvent(new Event('submit', { bubbles:true, cancelable:true }))
+      await flushPromises()
+      const forgot = fetchMock.mock.calls.find(([url]) => url === '/api/v1/auth/forgot')![1]!
+      expect(JSON.parse(String(forgot.body))).toEqual({ account })
+      expect(document.body.textContent).toContain(t('wave.forgotDone'))
+      expect(fetchMock.mock.calls.map(([url]) => String(url)).join(' ')).not.toMatch(/auth\/tenants|tenantCode=|tenantId=/)
     } finally { wrapper.unmount() }
   })
 
-  it('企业列表按需独立读取，清除选择后回到宿主且保留凭据输入', async () => {
-    branding = { matched:false, allowTenantSelect:true, tenantId:'0', title:'System' }
-    const { wrapper, fetchMock } = await setupLogin('/login', url => url.endsWith('/auth/tenants')
-      ? jsonResponse({data:[{id:'12',code:'branch',name:'Branch'}]}) : jsonResponse({data:{providers:[]}}))
-    try {
-      expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/auth/tenants'))).toBe(true)
-      const select = wrapper.get('.login-form').getComponent(AdaptiveSelect).getComponent(TSelect)
-      await wrapper.get('#login-username').setValue('member')
-      for (const value of ['12','']) {
-        branding = { ...branding, tenantId:value || '0', code:value ? 'branch' : '', title:value ? 'Branch' : 'System' }
-        select.vm.$emit('update:modelValue',value)
-        select.vm.$emit('change',value)
-        await flushPromises()
-        expect(wrapper.get('.login-hero .brand-name').text()).toBe(branding.title)
-        expect(wrapper.find('.login-forgot').exists()).toBe(!!value)
-      }
-      expect(wrapper.get<HTMLInputElement>('#login-username').element.value).toBe('member')
-      expect(String(fetchMock.mock.calls.filter(([url]) => String(url).includes('/auth/tenant-branding')).at(-1)![0])).not.toContain('tenantCode')
-    } finally { wrapper.unmount() }
-  })
-
-  it('租户标签关联唯一的原生输入框，首个必填账号聚焦且登录三栏等高，长名称可选', async () => {
-    const name = '杭州澄海文化展览运营中心'
-    branding = { matched: false, allowTenantSelect: true, captchaMode:'ALTCHA', tenants: [{ id: '9', code:'chenghai_expo', name }] }
+  it('首个必填账号聚焦，登录输入框与按钮等高并预留单行错误空间', async () => {
+    branding = { matched: false, captchaMode:'ALTCHA' }
     const { wrapper } = await setupLogin('/login', () => jsonResponse({ data: [] }))
     const style = document.createElement('style')
     style.textContent = [controlsCss, pagesCss, inputCss, selectCss, loginCss].join('\n')
@@ -142,13 +106,8 @@ describe('AccountLoginPage 登录页重写回归', () => {
       const language = wrapper.get('.login-topbar').getComponent(AdaptiveSelect)
       expect(language.props('modelValue')).toBe(localeState.code)
       expect(getComputedStyle(language.element).inlineSize).toBe('128px')
-      const tenant = wrapper.get('.login-form').getComponent(AdaptiveSelect)
-      expect(tenant.props('filterable')).toBe(true)
-      expect(tenant.getComponent(TSelect).props('size')).toBe('medium')
-      const input = wrapper.get<HTMLInputElement>('input#login-tenant')
-      expect(wrapper.findAll('#login-tenant')).toHaveLength(1)
-      expect(wrapper.get<HTMLLabelElement>('label[for="login-tenant"]').element.control).toBe(input.element)
-      for (const id of ['login-tenant','login-username','login-password']) {
+      expect(wrapper.find('#login-tenant').exists()).toBe(false)
+      for (const id of ['login-username','login-password']) {
         expect(getComputedStyle(wrapper.get('#' + id).element.closest('.t-input')!).height).toBe('42px')
       }
       expect(getComputedStyle(wrapper.get('.login-submit').element).height).toBe('42px')
@@ -168,19 +127,6 @@ describe('AccountLoginPage 登录页重写回归', () => {
       await wrapper.get('#login-username').setValue('chen')
       await vi.waitFor(() => expect(wrapper.find('#login-username-error').exists()).toBe(false))
       expect(getComputedStyle(field).paddingBlockEnd).toBe(reserved)
-      expect(tenant.props('clearable')).toBe(true)
-      await openPopup(input, () => !!document.querySelector('.adaptive-options .t-select-option'))
-      const option = document.querySelector<HTMLElement>('.adaptive-options .t-select-option')!
-      expect(option.textContent).toBe(name + ' · chenghai_expo')
-      expect(getComputedStyle(option).fontSize).toBe('14px')
-      expect(getComputedStyle(option.querySelector('span')!).whiteSpace).toBe('normal')
-      const select = tenant.getComponent(TSelect)
-      expect(select.props('filter')!('CHENGHAI', select.props('options')![0])).toBe(true)
-      option.click()
-      await flushPromises()
-      expect(tenant.props('modelValue')).toBe('9')
-      expect(input.element.value).toBe(name)
-      expect(tenant.attributes('title')).toBe(name)
     } finally { wrapper.unmount(); style.remove() }
   })
 
@@ -200,67 +146,14 @@ describe('AccountLoginPage 登录页重写回归', () => {
     } finally { wrapper.unmount() }
   })
 
-  it('先填写账号密码再选择租户时，保留输入并更新品牌与标题', async () => {
-    branding = { matched: false, allowTenantSelect: true, title: 'Portal', tenants: [{ id: '9', code: 'alpha', name: 'Alpha' }] }
-    const { wrapper } = await setupLogin('/login', () => jsonResponse({ data: [] }))
-    expect(document.title).toMatch(/ · Portal$/)
-    await wrapper.get('#login-username').setValue('employee')
-    await wrapper.get('#login-password').setValue('sample')
-    expect(wrapper.get('.login-form').getComponent(AdaptiveSelect).props('modelValue')).toBe('')
-    branding = { ...branding, tenantId: '9', title: 'Alpha Workspace', logo: '/api/v1/site-settings/logo/alpha.png' }
-    const select = wrapper.findAllComponents(TSelect).at(-1)!
-    select.vm.$emit('update:modelValue', '9')
-    select.vm.$emit('change', '9')
-    await flushPromises()
-    expect(document.title).toMatch(/ · Alpha Workspace$/)
-    expect(wrapper.get('.login-hero .brand-name').text()).toBe('Alpha Workspace')
-    expect(wrapper.get('.login-hero img.brand-mark').attributes('src')).toBe('/api/v1/site-settings/logo/alpha.png')
-    expect(wrapper.get<HTMLInputElement>('#login-username').element.value).toBe('employee')
-    expect(wrapper.get<HTMLInputElement>('#login-password').element.value).toBe('sample')
-    expect(wrapper.find('.field-error').exists()).toBe(false)
-    wrapper.unmount()
-  })
-
-  it.each(['password', 'LDAP'])('从 %s 模式切换租户保留输入，重新获取认证源和验证码', async mode => {
-    branding = {
-      matched: false, allowTenantSelect: true, code: 'alpha', tenantId: '9',
-      tenants: [{ id: '9', code: 'alpha', name: 'Alpha' }, { id: '10', code: 'beta', name: 'Beta' }],
-      captchaEnabled: true, captchaMode: 'TURNSTILE', siteKey: 'alpha-key',
-    }
-    const render = vi.fn((_el: HTMLElement, _options: { sitekey: string; callback: (value: string) => void }) => 'widget')
-    vi.stubGlobal('turnstile', { render, remove: vi.fn() })
-    const { wrapper, fetchMock } = await setupLogin('/login?tenantCode=alpha', url =>
-      jsonResponse({ data: { providers: url.includes('tenantCode=alpha') ? [{ id: '1', providerType: 'LDAP' }] : [] } }))
-    const select = wrapper.findAllComponents(TSelect).at(-1)!
-    render.mock.calls[0][1].callback('alpha-answer')
-    if (mode === 'LDAP') await wrapper.findAll('.login-method button')[1].trigger('click')
-    await wrapper.get('#login-username').setValue('employee')
-    await wrapper.get('#login-password').setValue('sample')
-
-    branding = { ...branding, code: 'beta', tenantId: '10', siteKey: 'beta-key' }
-    select.vm.$emit('update:modelValue', '10')
-    select.vm.$emit('change', '10')
-    await flushPromises()
-    expect(wrapper.get<HTMLInputElement>('#login-username').element.value).toBe('employee')
-    expect(wrapper.get<HTMLInputElement>('#login-password').element.value).toBe('sample')
-    expect(wrapper.find('.login-method').exists()).toBe(false)
-    expect(render.mock.calls.map(([, options]) => options.sitekey)).toEqual(['alpha-key', 'beta-key'])
-    await wrapper.get('.login-form').trigger('submit')
-    expect(wrapper.find('.field-error').exists()).toBe(true)
-    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/auth/login'))).toBe(false)
-    wrapper.unmount()
-  })
-  it('scopes branding, captcha and discovery to the requested tenant code',async()=>{
-    branding={...branding,code:'demo',captchaEnabled:true,matched:false,allowTenantSelect:true,
-      tenants:[{code:'demo',id:branding.tenantId,name:'Demo'}]}
-    const {wrapper,fetchMock}=await setupLogin('/login?tenantCode=demo',url=>url.includes('/auth/providers')
-      ? jsonResponse({data:{providers:[]}})
-      : jsonResponse({data:{captchaId:'one',imageBase64:'data:image/png;base64,YQ==',expiresIn:60}}))
-    for (const path of ['/auth/providers','/auth/tenant-branding','/auth/captcha']) {
-      const calls=fetchMock.mock.calls.filter(([url])=>String(url).includes(path))
-      expect(calls).toHaveLength(path === '/auth/tenant-branding' ? 2 : 1)
-      if (path === '/auth/tenant-branding') expect(String(calls[0][0])).not.toContain('tenantCode')
-      expect(new URL(String(calls.at(-1)![0]),location.origin).searchParams.get('tenantCode')).toBe('demo')
+  it('品牌、认证源和验证码均按当前域名加载，忽略地址中的租户参数', async () => {
+    branding = { ...branding, code:'demo', captchaEnabled:true, matched:false }
+    const { wrapper, fetchMock } = await setupLogin('/login?tenantCode=demo', url => url.includes('/auth/providers')
+      ? jsonResponse({ data:{ providers:[] } })
+      : jsonResponse({ data:{ captchaId:'one', imageBase64:'data:image/png;base64,YQ==', expiresIn:60 } }))
+    for (const path of ['/auth/providers', '/auth/tenant-branding', '/auth/captcha']) {
+      const calls = fetchMock.mock.calls.filter(([url]) => String(url).includes(path))
+      expect(calls.map(([url]) => url)).toEqual(['/api/v1' + path])
     }
     wrapper.unmount()
   })
@@ -277,7 +170,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     branding.code='demo'
     const calls:string[]=[]
     const {wrapper}=await setupLogin('/login',(url,init)=>{
-      if (url.includes('/auth/providers?tenantCode=demo')) return jsonResponse({data:{providers:[
+      if (url.includes('/auth/providers')) return jsonResponse({data:{providers:[
         {id:'2',providerType:'LDAP',name:'Directory'},{id:'3',providerType:'OIDC',name:'Company SSO'},
       ]}})
       if (init?.body) calls.push(String(init.body))
@@ -294,7 +187,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     await wrapper.get('#login-password').setValue('example')
     await wrapper.get('.login-form').trigger('submit')
     await flushPromises()
-    expect(JSON.parse(calls[0])).toEqual({tenantCode:'demo',account:'employee',password:'example',providerId:'2'})
+    expect(JSON.parse(calls[0])).toEqual({account:'employee',password:'example',providerId:'2'})
     wrapper.unmount()
   })
   afterEach(() => {
@@ -319,7 +212,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     const call = fetchMock.mock.calls.find(([url])=>String(url).endsWith('/auth/login'))
-    expect(JSON.parse(String(call?.[1]?.body))).toEqual({account:'test',password:'sample',tenantId:branding.tenantId,challengeResponse:'answer'})
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({account:'test',password:'sample',challengeResponse:'answer'})
     expect(fetchMock.mock.calls.some(([url])=>String(url).endsWith('/auth/captcha'))).toBe(false)
     expect(render).toHaveBeenCalledTimes(2)
     expect(remove).toHaveBeenCalledWith('widget')
@@ -353,15 +246,15 @@ describe('AccountLoginPage 登录页重写回归', () => {
     form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))
     await flushPromises()
     const call = fetchMock.mock.calls.find(([url])=>String(url).endsWith('/auth/forgot'))
-    expect(JSON.parse(String(call?.[1]?.body))).toEqual({account:'employee',tenantId:branding.tenantId})
-    expect(document.body.textContent).toContain('如账号已绑定验证邮箱')
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({account:'employee'})
+    expect(document.body.textContent).toContain(t('wave.forgotDone'))
     wrapper.unmount()
   })
 
-  it('hides recovery for the platform and shows an unavailable challenge without a key',async () => {
-    branding={...branding,matched:false,tenantId:'0',code:'',allowTenantSelect:true,tenants:[],captchaEnabled:true,captchaMode:'TURNSTILE'}
+  it('shows recovery on the unified entry even when the challenge is unavailable',async () => {
+    branding={...branding,matched:false,tenantId:'0',code:'',captchaEnabled:true,captchaMode:'TURNSTILE'}
     const {wrapper}=await setupLogin('/login',()=>jsonResponse({}))
-    expect(wrapper.text()).not.toContain('忘记密码')
+    expect(wrapper.text()).toContain('忘记密码')
     expect(wrapper.text()).toContain('外部验证暂不可用')
     wrapper.unmount()
   })
@@ -589,7 +482,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     expect(loginCss).toMatch(/\.login-heading h2 \{[^}]*border-block-end: 2px solid var\(--td-brand-color\)/)
     expect(wrapper.find('.login-welcome, .login-subtitle').exists()).toBe(false)
     expect(wrapper.find('label[for="login-username"],label[for="login-password"]').exists()).toBe(false)
-    expect(wrapper.get('#login-username').attributes('placeholder')).toBe(t('common.username'))
+    expect(wrapper.get('#login-username').attributes('placeholder')).toBe(t('identity.login.username'))
     expect(wrapper.get('#login-password').attributes('placeholder')).toBe(t('identity.login.enterPassword'))
     for (const name of ['username','password']) {
       const input = wrapper.get('#login-' + name)
@@ -706,18 +599,18 @@ describe('AccountLoginPage 登录页重写回归', () => {
     await vi.waitFor(()=>expect(document.querySelector('.verification-dialog altcha-widget')).toBeTruthy())
   }
 
-  it('ALTCHA 仅传递原始挑战，失败换题，登录只提交同一企业的一次性通行码',async()=>{
+  it('ALTCHA 仅传递原始挑战，失败换题，只提交一次性通行码',async()=>{
     branding={...branding,code:'demo',captchaEnabled:true,captchaMode:'ALTCHA'}
     const challenges:ReturnType<typeof captchaData>[]=[]
     const checks:unknown[]=[]
     const {wrapper,fetchMock}=await setupLogin('/login',(url,init)=>{
       if(url.includes('/auth/providers')) return jsonResponse({data:{providers:[]}})
-      if(url.endsWith('/auth/captcha/verify?tenantCode=demo')){
+      if(url.endsWith('/auth/captcha/verify')){
         checks.push(JSON.parse(String(init?.body)))
         return checks.length===1 ? jsonResponse({code:'CAPTCHA_INVALID'},400)
           : jsonResponse({data:{captchaId:'pass-id',captchaCode:'pass-code',expiresIn:45}})
       }
-      if(url.endsWith('/auth/captcha?tenantCode=demo')) {
+      if(url.endsWith('/auth/captcha')) {
         const data=captchaData(String(challenges.length+1))
         challenges.push(data)
         return jsonResponse({data})
@@ -746,7 +639,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
       const posts=()=>fetchMock.mock.calls.filter(([url])=>url==='/api/v1/auth/login')
       expect(posts()).toHaveLength(1)
       expect(JSON.parse(String(posts()[0][1]?.body))).toEqual({account:'sample',password:'sample',
-        tenantId:branding.tenantId,captchaId:'pass-id',captchaCode:'pass-code'})
+        captchaId:'pass-id',captchaCode:'pass-code'})
       expect(document.querySelector('.verification-dialog')).toBeNull()
       await startVerification(wrapper)
       expect(challenges).toHaveLength(3)
@@ -759,7 +652,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     } finally { wrapper.unmount() }
   })
   it('ALTCHA 校验限流读取 RateLimit-Reset 倒计时，丢弃原挑战且不自动重试',async()=>{
-    branding={matched:false,captchaEnabled:true,captchaMode:'ALTCHA',tenants:[]}
+    branding={matched:false,captchaEnabled:true,captchaMode:'ALTCHA'}
     let issued = 0
     const {wrapper, fetchMock} = await setupLogin('/login',url=>{
       if(url.endsWith('/auth/captcha')) return jsonResponse({data:captchaData(String(++issued))})
@@ -778,7 +671,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     } finally { wrapper.unmount() }
   })
   it('宿主 ALTCHA 使用 Unix 秒判断过期，旧挑战和关闭后的校验响应均作废',async()=>{
-    branding={matched:false,captchaEnabled:true,captchaMode:'ALTCHA',tenants:[]}
+    branding={matched:false,captchaEnabled:true,captchaMode:'ALTCHA'}
     let issued=0
     let complete!:(r:Response)=>void
     const {wrapper,fetchMock}=await setupLogin('/login',url=>{
@@ -806,8 +699,8 @@ describe('AccountLoginPage 登录页重写回归', () => {
       expect(fetchMock.mock.calls.some(([url])=>String(url).includes('/auth/login'))).toBe(false)
     } finally { wrapper.unmount() }
   })
-  it('域名匹配的白标只提交绑定的长整型字符串 ID，不再提交入口域和企业编码', async () => {
-    branding = { ...branding, viceTitle: 'Custom subtitle', watermark: 'Internal watermark', copyright:'Copyright Demo', icp:'ICP 001', logo: '/brand.png', allowTenantSelect: true }
+  it('域名匹配的白标不提交租户 ID 或编码', async () => {
+    branding = { ...branding, viceTitle: 'Custom subtitle', watermark: 'Internal watermark', copyright:'Copyright Demo', icp:'ICP 001', logo: '/brand.png' }
     const { wrapper, fetchMock } = await setupLogin('/login', () => jsonResponse({ code: 'INVALID_CREDENTIALS' }, 401))
     expect(wrapper.get('h1').text()).toBe('Demo')
     expect(wrapper.text()).toContain('Custom subtitle')
@@ -822,26 +715,25 @@ describe('AccountLoginPage 登录页重写回归', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     const post = fetchMock.mock.calls.find(([url]) => url === '/api/v1/auth/login')![1]!
-    expect(JSON.parse(String(post.body))).toEqual({ account: 'sample', password: 'sample', tenantId: branding.tenantId })
+    expect(JSON.parse(String(post.body))).toEqual({ account: 'sample', password: 'sample' })
     expect(new Headers(post.headers).has('Authorization')).toBe(false)
     expect(wrapper.find('.login-alert').exists()).toBe(true)
     wrapper.unmount()
   })
 
-  it('统一入口选企非必填，按配置加载验证码并携带挑战 ID', async () => {
-    branding = { matched: false, allowTenantSelect: true, captchaEnabled: true, tenants: [{ id: '9', name: 'Sample' }] }
+  it('统一入口按配置加载验证码并携带挑战 ID', async () => {
+    branding = { matched: false, captchaEnabled: true }
     const { wrapper, fetchMock } = await setupLogin('/login', url => url.endsWith('/auth/captcha')
       ? jsonResponse({ data: { captchaId: 'a', imageBase64: 'data:image/png;base64,YQ==', expiresIn: 60 } }) : jsonResponse({ code: 'INVALID_CREDENTIALS' }, 401))
     await wrapper.get('#login-username').setValue('sample')
     await wrapper.get('#login-password').setValue('example')
     await wrapper.get('form').trigger('submit')
     expect(wrapper.findAll('.field-error')).toHaveLength(1)
-    wrapper.findAllComponents(AdaptiveSelect).at(-1)!.vm.$emit('update:modelValue','9')
     await wrapper.get('#login-captcha').setValue('ABCD')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     const post = fetchMock.mock.calls.find(([url]) => url === '/api/v1/auth/login')![1]!
-    expect(JSON.parse(String(post.body))).toMatchObject({ tenantId: '9', captchaId: 'a', captchaCode: 'ABCD' })
+    expect(JSON.parse(String(post.body))).toEqual({ account:'sample', password:'example', captchaId: 'a', captchaCode: 'ABCD' })
     wrapper.unmount()
   })
 
@@ -855,7 +747,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     await flushPromises()
     expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/captcha'))).toHaveLength(0)
     const post = fetchMock.mock.calls.find(([url]) => url === '/api/v1/auth/login')![1]!
-    expect(Object.keys(JSON.parse(String(post.body))).sort()).toEqual(['account','password','tenantId'])
+    expect(Object.keys(JSON.parse(String(post.body))).sort()).toEqual(['account','password'])
     wrapper.unmount()
   })
 
