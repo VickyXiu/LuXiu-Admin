@@ -18,6 +18,10 @@
    - `Api/` 控制器仅负责路由、鉴权与参数绑定，**只能注入并调用 `Services/`**，严禁直接注入 `Database` 或直接调用 `Domain/`；
    - `Domain/` 仅放纯业务规则与状态机，**严禁依赖数据库、IO 或 ASP.NET Core `HttpResponse`/`HttpContext`**；
    - 跨模块联动只允许通过公开服务、Core 抽象接口或事件总线，严禁跨模块直接读写其他模块的实体表。
+4. **前后端模块 1:1 对齐与命名规范**
+   - **顶层业务域严格 10 ↔ 10 同名一一对应**：后端 `Modules/{Tenancy, Organization, Configuration, File, Operations, OpenApi, Devtools, Collaboration, Reporting, Oa}` 与前端 `web/src/modules/{tenancy, organization, configuration, file, operations, openapi, devtools, collaboration, reporting, oa}` 一一对应；跨模块公共能力（含离线图标 `web/src/components/icons/`）归公共层，严禁在 `modules/` 下建立 1～2 文件碎片目录或重复别名目录；
+   - **后端模块内命名一刀切**：`Api/` 统一 `<资源>Controller.cs`；`Services/` 业务服务统一 `<资源>Service.cs`（主服务前缀与对应控制器对齐）、种子 `*Seed.cs`、调度 `*Job.cs`、事件处理 `*Handler.cs`、接口 `I*.cs`；`Domain/` 统一 `*Rules/*Policy/*Flow/*Plan.cs`；`Dto/` 统一 `<资源>Dtos.cs`（严禁混用 `*Input/*Inputs/*Models/*Contracts` 或无语义文件名）；`Entity/` 单数实体名；`Enum/` 单数 `*Enum.cs`；
+   - **前端模块内部分层一刀切**：每个业务模块下按需细分 `pages/`（`*Page.vue`）、`components/`（`*.vue` / `*Dialog.vue`）、`composables/`（`use*.ts` / `*Store.ts`）、`api/`、`model/`、`styles/`（不建空目录），严禁页面、弹窗与纯逻辑混放平铺。
 
 ---
 
