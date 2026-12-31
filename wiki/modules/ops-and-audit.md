@@ -27,7 +27,7 @@ Quartz.NET 根据全局任务定义与当前域覆盖建立计划。任务执行
 | 动作码与标签 | `server/src/LuXiu.Core/Localization/{OutputLabels,BuiltInLabels}.cs`；前端 `web/src/modules/operations/model/logPresentation.ts`、`monitorFormat.ts` |
 | 公告 | `server/src/LuXiu.Application/Modules/Collaboration/Api/{NoticesController,SignedNoticesController,OpenGatewayController}.cs`、`server/src/LuXiu.Application/Modules/Collaboration/Services/{NoticeService,NoticeAudienceService,NoticePublishJob,NoticeContentService,NoticeDistributionHandler,NoticeFileReferenceService,NoticeDictionaryReferenceService,NoticeOrganizationLinkService}.cs`、`server/src/LuXiu.Application/Modules/Collaboration/Domain/{NoticeFlow,AudienceRules,DeliveryRules}.cs`、`server/src/LuXiu.Application/Modules/Collaboration/Entity/{Notice,NoticeRead,NoticeReceipt}.cs` |
 | 通知与站内消息 | `Services/{NotificationService,NotificationRuleService,NotificationTemplateService,NotificationDeliveryJob,NotificationChannelService,InboxChannelService,SmtpEmailChannelService,WebhookChannelService,InboxService,NotificationSeed,NotificationTemplateSeed}.cs`、`Api/{NotificationsController,NotificationRulesController,NotificationTemplatesController,SignedNotificationsController}.cs`、`Entity/{Notification,NotificationRule,NotificationTemplate}.cs` |
-| 前端运维 | `web/src/modules/operations/pages/{OperationsPage,EventLogPage,RuntimeOverviewPage,CacheGroupsPage,SchemaBrowserPage,InterfaceDocsPage}.vue`、`web/src/modules/operations/components/{FleetView,CacheKeys,TaskExecutionHistory,ScheduleEditor,ArchiveControls,AuditTrace,LogDetail,ClientDetails,ClientValue}.vue`、`components/{CacheCharts,MonitorStats}.vue`、`taskSchedule.ts` |
+| 前端运维 | `web/src/modules/operations/pages/{OperationsPage,EventLogPage,RuntimeOverviewPage,CacheGroupsPage,SchemaBrowserPage,InterfaceDocsPage}.vue`、`web/src/modules/operations/components/{FleetView,CacheKeys,TaskExecutionHistory,ScheduleEditor,ArchiveControls,AuditTrace,LogDetail,ClientDetails,ClientValue,SessionIp}.vue`、`components/{CacheCharts,MonitorStats}.vue`、`taskSchedule.ts` |
 | 前端公告与消息 | `web/src/modules/collaboration/pages/{NoticesPage,MessagesPage}.vue`、`web/src/modules/collaboration/components/{NoticeDraft,NoticeDetail,NoticeFiles,NoticeTranslations,ReceiptList,ReceiptSummary,InboxLink,PendingBar,HistoryDialog}.vue`、`collaboration.ts`、`notificationRules.ts`（`web/src/modules/collaboration/pages/NotificationRulesPage.vue`、`NotificationTemplates.vue`） |
 
 ## 2. 定时任务调度与执行日志
@@ -50,7 +50,7 @@ Quartz.NET 根据全局任务定义与当前域覆盖建立计划。任务执行
 
 ### 2.2 调度规则
 
-[TaskActionService](../../server/src/LuXiu.Core/Modules/Operations/Services/TaskActionService.cs) 注册 Quartz 的内存作业存储与服务执行器。每个宿主的调度器并发上限 32，错过触发阈值 1 秒，停机时等待作业结束。计划由业务库重建，不需要单独维护 Quartz 数据库。启动、配置或企业变动、Redis 恢复连接时对齐计划。一个独立库暂不可访问时保留其原计划，其他工作域继续处理。
+[TaskActionService](../../server/src/LuXiu.Core/Modules/Operations/Services/TaskActionService.cs) 通过 Quartz.NET 4.11.0 单包注册内存作业存储与服务执行器。每个宿主的调度器并发上限 32，错过触发阈值 1 秒，停机时通知运行中的作业取消并等待结束。计划由业务库重建，不需要单独维护 Quartz 数据库。启动、配置或企业变动、Redis 恢复连接时对齐计划。一个独立库暂不可访问时保留其原计划，其他工作域继续处理。
 
 ```mermaid
 flowchart TB
@@ -128,17 +128,22 @@ flowchart TB
 | 能力 | 接口（权限） | 说明 |
 | --- | --- | --- |
 | 主机概览 | `GET /api/v1/ops/overview`（`ops.view`） | 运行时版本、机器名、启动时间、运行时长、工作集、GC 次数、主库健康、Redis 模式与延迟 |
-| 在线用户 | `GET /api/v1/ops/online-users`、`GET /api/v1/ops/online-users/{sid}`、`POST /api/v1/ops/online-users/{sid}/kick`（`ops.view` / `ops.manage`） | 按访问令牌有效期展示；Redis 有序集合索引；强退同时吊销刷新资格 |
+| 在线用户 | `GET /api/v1/ops/online-users`、`GET /api/v1/ops/online-users/{sid}` 需 `ops.view`。`POST /api/v1/ops/online-users/{sid}/kick` 需 `ops.manage` | [OnlineUserService](../../server/src/LuXiu.Core/Modules/Operations/Services/OnlineUserService.cs) 复核当前工作域、有效期、账号状态和安全标记。强退撤销刷新资格，不能强退当前会话 |
+| 查看登录 IP | `POST /api/v1/ops/online-users/{sid}/reveal-ip` 需 `audit.ip`，无请求体 | 只读取本域仍有效的会话，缺失或已失效返回 404。`data.ip` 为登录时的连接地址，未记录时为空串。`ApiGuard` 记 `REVEALIP` 审计 |
 | 实例 | `GET /api/v1/ops/instances`、`GET /api/v1/ops/instances/{nodeId}`（`ops.view`） | `sys_instance_pulse` 心跳与实例状态 |
 | 结构直达 | `RuntimeOverviewPage.vue` → `/ops-schema`（`ops.view`） | `SchemaBrowserPage.vue` 由运维监控进入，无独立种子菜单 |
 | 性能 | `GET /api/v1/ops/performance`（`ops.view`） | SQL 分类统计（实例启动后累计）与最近 50 条慢调用（仅操作类型、耗时、结果、请求编号、时间），复用 `Database:SqlDiagnostics:SlowSqlThreshold` |
 | 结构浏览 | `GET /api/v1/operations/schema/tables`（`ops.view`） | [OperationsService.cs](../../server/src/LuXiu.Core/Modules/Operations/Services/OperationsService.cs) 中的 `OperationsService.Tables` 比对当前工作域物理库与对应的实体清单，支持按表名 `keyword` 搜索。宿主、共享库使用主库清单，独立库使用业务清单。显示缺表、缺列、多余列和推断关联，不执行 DDL |
 | 缓存 | `GET /api/v1/ops/cache/groups`、`GET /api/v1/ops/cache/summary`、`GET /api/v1/ops/cache/keys`、`GET /api/v1/ops/cache/keys/{id}`（`ops.view`）；`POST /api/v1/ops/cache/clear`、`DELETE /api/v1/ops/cache/keys/{id}`（`ops.manage`） | 缓存数含本节点业务条目与命名空间内 Redis 条目；字典与译文按全局和本企业的组合修订号失效；敏感值脱敏，普通字符串最多预览 4 KiB，集合仅显示类型；会话组只读 |
-| 接口文档 | `GET /api/v1/ops/interface-docs`、`GET /api/v1/ops/interface-docs/export`（`ops.view`） | 在线接口说明与导出 |
+| 接口文档 | `GET /api/v1/ops/interface-docs`、`GET /api/v1/ops/interface-docs/export`（`ops.view`） | 应用内分组和导出。宿主 `/swagger` 与开发、测试环境 `/scalar` 使用同一份 OpenAPI JSON，入口与此管理页分开 |
 | 健康检查 | `GET /health`、`GET /health/live`、`GET /health/ready`（匿名） | ASP.NET Core Health Checks 探测主库与 Redis。`/health/live` 仅报告进程存活，`/health` 返回综合报告，`/health/ready` 依赖异常时返回 503。`HealthProbeService` 通过 HybridCache 合并本机并发探测，不读写分布式缓存。`Operations:Health:ResultCacheMs` 初值 1000，设为 0 时直接探测 |
 | 管理导出 | `POST /api/v1/exports/{resource}` | 见 [接口契约与错误体系](../foundation/api-and-errors.md) |
 
-[SchemaBrowserPage.vue](../../web/src/modules/operations/pages/SchemaBrowserPage.vue) 通过 `FacetNavigation` 显示可检索的表清单。桌面使用左侧栏，宽度不超过 1030px 时使用选择弹窗。列详情在前端分页，物理列注释为空时使用实体说明。说明列关闭单行省略，长文本自然换行。关联由列名和现有模型推断，不代表数据库外键约束。
+[会话地址组件](../../web/src/modules/operations/components/SessionIp.vue)复用于在线用户详情及员工会话。登录时记录的地址在刷新时保留，列表、详情、员工与部门会话均先返回脱敏值。IPv4 保留前两段，其他非空地址返回 `****`，空地址显示 `—`。即便具备 `audit.ip` 也须主动确认查看。结果仅在当前组件显示，切换记录、身份切换、失权、页面停用或卸载时清除，过期响应不回填。详见[会话测试](../../server/tests/LuXiu.Tests/SessionTests.cs)。
+
+[结构浏览](../../web/src/modules/operations/pages/SchemaBrowserPage.vue)通过 `FacetNavigation` 显示可检索的表清单，窄屏使用选择弹窗。技术树支持名称、中文注释、全拼和首字母本地匹配。结构树检索列说明，[接口文档](../../web/src/modules/operations/pages/InterfaceDocsPage.vue)分组同时检索摘要。原始表名和接口路径不改写。列详情在前端分页，物理列注释为空时使用实体说明。说明可换行，推断关联不代表数据库外键。
+
+请求路径在桌面表格允许省略显示，窄屏关闭省略。[CodeSegments](../../web/src/components/CodeSegments.vue) 按斜杠切分，优先在路径段之间换行，单段过长时允许段内折行。复制文本不带附加空格或换行，见[接口路径用例](../../web/tests/operationsAndTools.test.ts)。
 
 ## 5. 通知、站内消息与公告
 

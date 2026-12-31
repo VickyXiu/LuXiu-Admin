@@ -25,6 +25,7 @@ LuXiu 采用单体 .NET 后端与 Vue 单页应用。宿主身份和目标工作
 | 接口守卫与审计 | `server/src/LuXiu.Web.Entry/Infrastructure/ApiGuard.cs`、`Errors.cs`、`SignatureGateway.cs` | 权限校验 + 审计落库、统一错误体、开放接口验签与幂等 |
 | 身份与权限上下文 | `server/src/LuXiu.Core/Infrastructure/Access.cs` | 租户身份、菜单授权、权限码集合、数据范围计算 |
 | 会话与刷新 | `server/src/LuXiu.Core/Infrastructure/Sessions.cs`、`RefreshTickets.cs`、`Modules/Tenancy/Services/AuthService.cs` | Redis/内存会话、刷新令牌轮换、登录与换发 |
+| 登录路由与双因素 | [AccountDirectoryService](../../server/src/LuXiu.Core/Modules/Tenancy/Services/AccountDirectoryService.cs)、[SignInService](../../server/src/LuXiu.Core/Modules/Tenancy/Services/SignInService.cs)、[TotpService](../../server/src/LuXiu.Core/Modules/Tenancy/Services/TotpService.cs) | 主库定位候选、归属库验密、单次凭证与动态口令 |
 | 租户数据路由 | `server/src/LuXiu.Core/Infrastructure/Database.cs`、`server/src/LuXiu.Core/SqlSugar/Store.cs`、`server/src/LuXiu.Core/SqlSugar/Actor.cs` | 每租户 `Store`、全局过滤器、乐观锁、事务与审计主体 |
 | 结构与种子 | [EntitySchemaPlan](../../server/src/LuXiu.Application/Infrastructure/EntitySchemaPlan.cs)、[EntitySchemaSync](../../server/src/LuXiu.Core/SqlSugar/EntitySchemaSync.cs)、[Bootstrap](../../server/src/LuXiu.Core/Infrastructure/Bootstrap.cs) | 启动锁、模型发现、按差异同步表列与索引、按顺序同步全局基线 |
 | 前端会话与路由 | `web/src/modules/tenancy/composables/sessionStore.ts`、`web/src/router/index.ts`、`web/src/router/adminRouteRegistry.ts` | 令牌、身份、菜单、字典上下文与路由守卫 |
@@ -36,9 +37,9 @@ LuXiu 采用单体 .NET 后端与 Vue 单页应用。宿主身份和目标工作
 flowchart TB
   subgraph Web["web/（Vue 3 SPA + TDesign Vue Next + Tailwind CSS v4）"]
     W1["router/index.ts + adminRouteRegistry.ts<br/>路由守卫 / 权限判定 canOpenRoute"]
-    W2["modules/tenancy/composables/sessionStore.ts<br/>令牌 · 身份 · 菜单 · 字典"]
+    W2["useSignIn.ts + sessionStore.ts<br/>选企 · 二次验证 · 正式会话"]
     W3["utils/apiClient.ts<br/>openapi-fetch + 401 续期 + 错误解析"]
-    W4["layout/AdminLayout.vue<br/>页签 · KeepAlive · 导航布局"]
+    W4["layout/AdminLayout.vue<br/>双栏分列 · 经典单栏 · 顶部通栏"]
   end
 
   subgraph Host["server/src/LuXiu.Web.Entry（宿主）"]
@@ -46,6 +47,7 @@ flowchart TB
     H2["Errors → Swagger → Routing → CORS → RateLimiter → SignatureGateway → AuthN/AuthZ"]
     H3["ApiGuard（Order = -3000）<br/>身份 · 权限 · 分页 · 变更快照 · 审计"]
     H4["Hubs/RealtimeHub.cs（/hubs/realtime）"]
+    H5["Swagger UI 与 Scalar 共用 v1 描述<br/>Scalar 仅开发和测试"]
   end
 
   subgraph App["server/src/LuXiu.Application（企业业务）"]
@@ -59,7 +61,8 @@ flowchart TB
     C1["Modules/Tenancy · Organization · Configuration · File · Operations · OpenApi · Devtools"]
     C2["Infrastructure（Access · Sessions · Database · Captcha · Pagination · Workbooks）"]
     C3["SqlSugar（Store · Actor · EntitySchemaSync）"]
-    C4["Localization · SeedData · CAP 事务消息 · DistributedLock.Redis"]
+    C4["Localization · SeedData · CAP 事务消息 · Quartz.NET 4 · DistributedLock.Redis"]
+    C5["账号路由 · Otp.NET · Mapster · CsvHelper · SkiaSharp"]
   end
 
   subgraph Infra["外部依赖"]
@@ -67,6 +70,7 @@ flowchart TB
     I2[("Redis（会话 · 锁 · 缓存 · Streams · SignalR）")]
     I4["本地文件卷 / S3 兼容对象存储"]
     I3["数据保护密钥环 Storage:Directory 下的 keys 目录"]
+    I5["可选模型客户端与 MQTT Broker"]
   end
 
   Web -->|HTTP /api/v1 + WebSocket| Host
@@ -77,13 +81,15 @@ flowchart TB
 
 依赖方向固定为 `LuXiu.Web.Entry → LuXiu.Application → LuXiu.Core`（`server/README.md` 与 `*.csproj` 一致）；公共模块调用上层业务时在 Core 定义接口（如 `INoticeSchedule`、`IApprovalSchedule`、`IFileReference`、`IDictionaryReferences`），由 Application 提供实现。
 
-模块内部单向调用。`Api/` 绑定请求、执行鉴权并调用 `Services/`。服务访问本模块 `Entity/`、编排事务并调用 `Domain/` 纯规则。领域层不依赖数据库、IO 或 HTTP 上下文。前后端十个业务域按[目录对照表](../../README.md#十个业务域)配对，跨模块协作只通过公开服务、Core 抽象或事件。公共图标位于 [components/icons](../../web/src/components/icons/)。
+模块内部单向调用。`Api/` 绑定请求、执行鉴权并调用 `Services/`。服务访问本模块 `Entity/`、编排事务并调用 `Domain/` 纯规则。领域层不依赖数据库、IO 或 HTTP 上下文。前后端十个业务域按[目录对照表](../../README.md#-十大业务域)配对，跨模块协作只通过公开服务、Core 抽象或事件。公共图标位于 [components/icons](../../web/src/components/icons/)。
 
 | 运行职责 | 装配与调用 |
 | --- | --- |
 | 数据与缓存 | SqlSugar 负责业务事务，FusionCache 保存按修订号分域的业务缓存。HybridCache 供探针和 OIDC 公共元数据使用。共享部署接入 Redis，详见[缓存与消息](backend-and-data.md) |
-| 作业与事件 | Quartz.NET 根据数据库任务定义建立触发器。CAP 与业务库共用物理事务，提交后经 Redis Streams 或单机内存传输消息。任务调度和消息重试各有状态，见[运维与审计](../modules/ops-and-audit.md) |
+| 作业与事件 | Quartz.NET 4.11.0 根据数据库任务定义建立触发器。CAP 与业务库共用物理事务，提交后经 Redis Streams 或单机内存传输消息。任务调度和消息重试各有状态，见[运维与审计](../modules/ops-and-audit.md) |
 | 集成与文件 | OpenID Connect 对接外部身份源，Polly 为命名 HTTP 客户端提供超时和熔断。文件服务按记录定位原存储，云端经 AWSSDK.S3 读写，见[存储约束](../modules/file-and-storage.md) |
+| 数据输入与映射 | CsvHelper 解析组织与员工 CSV。Mapster 在启动时编译显式映射，权限和范围过滤由服务先完成。SkiaSharp 校验头像与站点图片 |
+| 可选连接 | `Microsoft.Extensions.AI` 封装宿主注册的模型客户端。MQTTnet 提供 Broker 连接、发布与订阅。两者默认关闭，分别由 `Ai:Enabled` 和 `Mqtt:Enabled` 控制，见[运行机制](backend-and-data.md) |
 | 业务界面 | TDesign 负责导航、树、表格与浮层，form-create 承载动态字段，LogicFlow 和 Dagre 处理流程画布，Vue I18n 负责文案。前端画布与 Elsa 的业务执行分工见[流程引擎](../modules/oa-workflow.md) |
 
 ## 3. 请求管线与关键流程
@@ -100,10 +106,10 @@ sequenceDiagram
   P->>C: HostConfiguration.ListenUrl（urls/http_ports 优先，否则 Server:Address+Port/DevelopmentPort/TestingPort）
   P->>P: AddStructuredLogging / AddInfrastructure / AddApplicationServices / AddWebApi
   P->>S: SnowIdLease.Acquire()（先抢发号租约，再访问数据库）
-  P->>B: Bootstrap.Initialize()（启动锁 → 主库模型和 CAP 存储 → 全局种子 → 有效独立库模型和 CAP 存储）
+  P->>B: Bootstrap.Initialize()（主库结构和种子 → 宿主目录 → 有效企业库与路由核对）
   P->>P: PreviewOnly / ExitAfterInitialization 时直接 return（不起 HTTP）
   P->>P: Errors → Swagger 与 UI → Routing → CORS → RateLimiter → SignatureGateway → 身份认证与授权
-  P->>P: MapHub("/hubs/realtime") + MapControllers
+  P->>P: MapHub、MapControllers，开发和测试另注册 Scalar
 ```
 
 ### 3.2 一次业务请求的身份与权限链路
@@ -138,7 +144,9 @@ flowchart LR
 
 | 环节 | 实现 | 关键点 |
 | --- | --- | --- |
-| 登录 | `POST /api/v1/auth/login`（`AuthController` 与 `AuthService`） | 实际域名命中时锁定企业。未命中且留空时进入宿主，选择企业则按目标企业校验账号与验证码 |
+| 登录 | `POST /api/v1/auth/login`（`LoginEntryService` 和 `SignInService`） | 绑定域名限定企业。统一入口通过主库 `sys_account_directory` 找出账号或邮箱候选，回到相应库验证。只在多个归属通过时请求选企 |
+| 二次验证 | `POST /api/v1/auth/login/select-tenant`、`POST /api/v1/auth/login/verify-totp` | 按返回标志进入下一步。单次凭证绑定客户端及身份状态，各 120 秒。未完成已启用的 TOTP 时不签发正式会话，详见[认证流程](api-and-errors.md) |
+| 登录地址 | `OnlineUserService` 与 `AuditService.MaskIp` | 会话保留登录时的连接地址。列表和详情默认脱敏，查看本域有效会话原文单独校验 `audit.ip` 并记录操作 |
 | 令牌 | JWT（`ValidIssuer=LuXiu`、`ValidAudience=LuXiu.Web`、HS256、`ClockSkew=Zero`） | 访问令牌 2 小时；刷新令牌 7 天，轮换后旧令牌吊销（`RefreshTickets`） |
 | 会话存储 | `RedisSessions` / `MemorySessions`（`Sessions.cs`） | Redis 键 `{namespace}:{tenantId}:session:{userId}`，在线索引为有序集合 `{namespace}:active-users`；验证码通过 `StringGetDelete` 原子消费，Redis 需支持 `GETDEL` |
 | 会话失效 | `Session.ComputeStamp` | 由来源/目标租户 `session_stamp` 与用户 `SecurityStamp` 计算，停用、改密、到期即失效 |

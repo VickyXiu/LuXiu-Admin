@@ -52,18 +52,18 @@ updated: 2026-12-31
 从 `server/` 执行。先核实目标库、Redis 命名空间和私有数据根目录。以下示例使用本机开发配置，要求已连接且可写的构建与临时目录。不要将运行密钥环或任何凭据写入构建目录。
 
 ```powershell
-$build = Join-Path 'Z:\Codex\Builds\LuXiu' ("local-" + (Get-Date -Format yyyyMMdd-HHmmss))
-$env:TEMP = $env:TMP = $env:TMPDIR = 'Z:\Codex\Temp'
+$build = (Resolve-Path -ErrorAction Stop -LiteralPath (Read-Host '本次开发构建目录')).Path
+$env:TEMP = $env:TMP = $env:TMPDIR = (Resolve-Path -ErrorAction Stop -LiteralPath (Read-Host '进程临时目录')).Path
 dotnet build .\LuXiu.sln --artifacts-path $build
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
-$env:ASPNETCORE_ENVIRONMENT = 'Development'
+$env:DOTNET_ENVIRONMENT = $env:ASPNETCORE_ENVIRONMENT = 'Development'
 $entry = Join-Path $build 'bin\LuXiu.Web.Entry\debug\LuXiu.Web.Entry.dll'
 dotnet $entry --contentRoot (Resolve-Path .\src\LuXiu.Web.Entry).Path
 ```
 
 - `SystemSeed` 初次创建宿主品牌、根组织和超管（`tenantId="0"`、`accountType=999`），企业表初始为空。`Bootstrap__Account`、`Bootstrap__RealName`、`Bootstrap__Password` 提供首次身份，重启不会覆盖已存在的账号资料。
-- 常用地址：Swagger UI `http://127.0.0.1:5180/swagger`、OpenAPI `http://127.0.0.1:5180/swagger/v1/swagger.json`、健康检查 `http://127.0.0.1:5180/health`。
-- `POST /api/v1/auth/login` 提交账号、密码及按挑战方式所需的验证码。命中绑定域名时锁定企业。未命中时留空登录宿主，选定企业登录本域。`PUT /api/v1/account/password` 完成首次改密。超管用 `POST /api/v1/auth/change-tenant` 切到指定企业，传 `"0"` 返回宿主。
+- 开发入口包括 [Swagger UI](http://127.0.0.1:5180/swagger)、[Scalar](http://127.0.0.1:5180/scalar)、[OpenAPI JSON](http://127.0.0.1:5180/swagger/v1/swagger.json) 和[综合健康状态](http://127.0.0.1:5180/health)。Scalar 仅在 Development、Testing 注册。
+- `POST /api/v1/auth/login` 提交账号或邮箱、密码与相应挑战结果。绑定域名限定企业，统一入口经主库账号目录定位归属。多个归属验密成功后才选企，按返回标志继续 TOTP 验证。拿到正式会话后用 `PUT /api/v1/account/password` 完成首次改密。超管使用 `POST /api/v1/auth/change-tenant` 切企，传 `{"tenantId":"0"}` 返回宿主。详见[认证流程](../modules/iam-and-tenant.md)。
 
 ### 2.3 前端启动
 
@@ -88,7 +88,7 @@ pnpm run dev          # 默认 dev 模式，5173
 | 真实 Redis 集成 | 设置 `LUXIU_TEST_REDIS_PORT=6379` | 命名空间 `luxiu:isolated:<GUID>`，结束即清理 |
 | 导出 OpenAPI | 设置 `LUXIU_OPENAPI_OUTPUT` 为已有目录下的 JSON 完整路径，运行 `LoginLogoutAndOpenApi` | `NotificationRulesProtectSecretsAndGovernActualDelivery` 仅在同时使用真实 MySQL、Redis 并指定输出路径时另外写环境证据 |
 | 导出错误目录 | 设置 `LUXIU_ERROR_CATALOG_OUTPUT=<文件>` | 以 `error.<CODE>` 为键 |
-| 前端全量单测 | `pnpm test`（`vitest run`） | 仅负责人明确要求全量时运行，共 54 个测试文件 |
+| 前端全量单测 | `pnpm test`（`vitest run`） | 仅负责人明确要求全量时运行，共 58 个测试文件 |
 | 前端类型与词条校验 | `pnpm typecheck` | `node scripts/check_locale_keys.mjs && vue-tsc --noEmit` |
 | 前端构建 | `pnpm run typecheck` 通过后执行 `pnpm exec vite build --outDir <隔离目录>` | 与 `pnpm run build` 同样先校验再打包，另行指定输出位置 |
 | 契约类型同步 | `pnpm run generate:v1 <openapi.json> [--check]` | 生成/校验 `src/types/v1.generated.ts` |
@@ -96,8 +96,8 @@ pnpm run dev          # 默认 dev 模式，5173
 [空库测试](../../server/tests/LuXiu.Tests/EmptyDatabaseBootstrapTests.cs) 验证主库从零表启动、重复启动和两类企业开户。以下示例按方法名运行，避免漏选分部测试类中的方法。
 
 ```powershell
-$build = Join-Path 'Z:\Codex\Builds\LuXiu' ("bootstrap-" + (Get-Date -Format yyyyMMdd-HHmmss))
-$env:TEMP = $env:TMP = $env:TMPDIR = 'Z:\Codex\Temp'
+$build = (Resolve-Path -ErrorAction Stop -LiteralPath (Read-Host '本次空库验证构建目录')).Path
+$env:TEMP = $env:TMP = $env:TMPDIR = (Resolve-Path -ErrorAction Stop -LiteralPath (Read-Host '进程临时目录')).Path
 dotnet test .\LuXiu.sln --artifacts-path $build --filter 'FullyQualifiedName~EmptyDatabaseBootstrapsOnceAndNewCompaniesUseGlobalBaselinesWithoutCopies'
 ```
 
@@ -140,6 +140,7 @@ dotnet test .\LuXiu.sln --artifacts-path $build --filter 'FullyQualifiedName~Emp
 | `Notifications:DeferredCheckMinutes` / `ChannelTimeoutMs` / `RealtimeTimeoutMs` | `5` / `8000` / `3000` |
 | `Serilog:FileSizeLimit` / `RetentionDays` / `MinimumLevel` | `32MB` / `14` / `Information`（`Microsoft.AspNetCore=Warning`） |
 | `AllowedHosts` | `*`（生产建议改为分号分隔的实际域名，含租户白标域名） |
+| `Ai:Enabled` / `Mqtt:Enabled` | 均默认关闭。模型接入需提供 `IChatClient`，MQTT 需配置可达的 Broker，默认采用 TLS 和端口 8883。网络和身份要求见[配置对照](../../server/配置迁移对照.md) |
 
 ### 4.3 初始化开关
 
@@ -153,17 +154,13 @@ dotnet test .\LuXiu.sln --artifacts-path $build --filter 'FullyQualifiedName~Emp
 
 `StartupChecks` 仅在 `AutoUpgrade=true` 且 `PreviewOnly=false` 时允许常规启动写入。`CreateDatabase` 控制缺失的 MySQL 主库创建，结构和种子还须分别开启。`ExitAfterInitialization` 只决定是否退出。`PreviewOnly=true` 只检查结构并退出，零表库出现缺表冲突属于预期。独立库开户由置备流程单独建库建表。
 
-`Bootstrap.Initialize` 取得分布式锁后处理主库 70 张表，按 `SeedOrder` 依次执行 11 个主库种子模块（含 3 个单表种子），再处理启用且未到期的独立企业库各 61 张业务表。每个物理库还单独检查 [CAP 消息存储](../../server/src/LuXiu.Core/EventBus/CapDatabases.cs)。表、列、索引、MySQL 物理列注释和 CAP 存储均匹配时再次启动不执行 DDL。见[后端与数据](./backend-and-data.md)。
+`Bootstrap.Initialize` 取得分布式锁后处理主库 71 张表，按 `SeedOrder` 依次执行 11 个主库种子模块（含 3 个单表种子），再处理启用且未到期的独立企业库各 61 张业务表。每个物理库还单独检查 [CAP 消息存储](../../server/src/LuXiu.Core/EventBus/CapDatabases.cs)。表、列、索引、MySQL 物理列注释和 CAP 存储均匹配时再次启动不执行 DDL。见[后端与数据](./backend-and-data.md)。
 
 新企业只创建所需的业务记录，不复制全局配置。首次启动核对 5 条通知规则和 20 份模板。分别在共享、独立企业验证规则继承、覆盖与恢复，确认任何企业都不会继承宿主 Webhook 地址或开关。调用方式见[12 个恢复接口](api-and-errors.md)，启动与运行期配置见[配置对照](../../server/配置迁移对照.md)。
 
 ### 4.4 数据目录与多节点
 
-| 环境 | 数据根目录（`server/README.md`） | 运行日志作用域 |
-| --- | --- | --- |
-| 开发 | `E:/LuXiuData/dev` | `dev-db-v3` |
-| 测试 | `E:/LuXiuData/test` | `test-db-v3` |
-| 生产模式联调 | `E:/LuXiuData/prod` | `prod-db-v3` |
+开发、测试、生产分别指定独立的 `Storage:Directory` 和 `RuntimeLog:Scope`。服务运行数据与构建产物分开放置，持久化目录必须限制访问权限。首次启动开启种子写入时，[Bootstrap](../../server/src/LuXiu.Core/Infrastructure/Bootstrap.cs) 在主库补齐 `sys_account_directory`，按宿主、有效共享企业和独立企业分别核对。
 
 本地文件默认位于数据根的 `files`，密钥环在 `keys`，运行日志暂存默认在 `runtime-logs`。多节点共享密钥环、本地文件卷、Redis 命名空间和同一套云存储配置。Redis 同时承载 FusionCache 二级缓存与背板、分布式锁、CAP 消息传输等。切换数据库时核对 `RuntimeLog:Scope` 与补写目录。恢复时密钥环、物理库和对象文件须属于同一批次。
 
@@ -205,9 +202,9 @@ dotnet test .\LuXiu.sln --artifacts-path $build --filter 'FullyQualifiedName~Emp
 | 二.4 | 行政区划 | 空库无区划。按高德 `level` 映射 1–4 级，企业没有本地记录时使用全局数据，独立同步后整套使用本域区划 |
 | 三.1 | 双语零差异 | `localeTexts.ts`、`englishFallbacks.ts`、`InterfaceTexts.json` 100% 同集一致、零重复、零首尾空白 |
 | 三.2 | 桌面与调试授权 | 默认不操作桌面鼠标、键盘或抢占焦点，不动用户原有浏览器标签页。本机 Visual Studio 已打开且后端代码改动需要重启运行中的后端（如 `5180`）时，已获授权直接通过该窗口重启后端调试会话，随后立即释放窗口控制并清理辅助进程。后端构建、定向测试与 OpenAPI 导出在隔离环境后台执行。 |
-| 三.3 | 验收范围与顺序 | 默认只验收改动涉及的模块与关联链路。先跑完对应的前后端测试模块，再启动或复用真实前后端服务，在 Chrome 可见临时标签页联调主流程、次级弹窗与表格，核对选项的网络请求来源、桌面和 390×844 手机视口。范围内全部红线必查。仅负责人明确要求“全量”时才执行全量测试或全量实机联调。结束或中止时关闭并复核临时页，停止额外启动的临时服务并确认端口释放。 |
+| 三.3 | 验收范围与顺序 | 默认只验收改动涉及的模块与关联链路。先跑完对应的前后端测试模块，再直接复用运行中的真实前后端服务，在 Chrome 可见临时标签页联调主流程、次级弹窗与表格，核对选项的网络请求来源、桌面和 390×844 手机视口。范围内全部红线必查。仅负责人明确要求“全量”时才执行全量测试或全量实机联调。结束或中止时关闭并复核临时页，停止额外启动的临时服务并确认端口释放。 |
 | 三.3 | [默认验收门禁与知识库维护](../../AGENTS.md) | 功能、回归都须检查主流程以及次级弹窗、表格、历史详情和缺名称场景，禁止裸 ID 或内部码。核对下拉动态来源、未保存空态、必填拦截、按钮常显、页签分层、弹窗内滚与贴底分页、桌面和 390×844 零溢出零裁切、三端双语。高频项优先自动化，漏检即不通过。 |
-| 三.3 | 实机记录与项目同步 | 实机业务数据默认保留，用自然名称和正常编码，禁止带“测试”“test”等标记。清理隔离自动化库、临时页和额外进程。代码、依赖、架构或目录变化时核对[根说明](../../README.md)、[前端说明](../../web/README.md)、[后端说明](../../server/README.md)与知识库，总控即时记录负责人明确的长期要求 |
+| 三.3 | 实机记录与项目同步 | 自动化测试使用隔离环境。实机联调直接在开发库完成新增、编辑和审批，保留业务数据与审计记录。禁止跳过写入或另建临时库替代实机联调，名称与编码不得带“测试”“test”等标记。代码、依赖、架构或目录变化时核对[根说明](../../README.md)、[前端说明](../../web/README.md)、[后端说明](../../server/README.md)与知识库，总控即时记录负责人明确的长期要求 |
 | 三.3 | 滚动与表单实测 | 无弹窗时确认桌面 `.workspace-main` 未锁为 `overflow: hidden`，把超屏页面实际滚到最底。开关弹窗后复查滚动恢复，弹窗和大画布不得有并排双纵向滚动条。检查下拉面板与输入框等宽齐边、长文本不截断、首错可见且聚焦、控件与多行提示互不重叠 |
 | 三.3 | 视觉与交互实测 | 核对标题与数值、标签左右对齐并留出间距。悬停、聚焦和激活态无尖角灰块或单侧红线，菜单图标无默认白纸。展开折叠、弹层、弹窗、分段滑块、明暗切换连续平滑。排查 `.ring` 等与 Tailwind 冲突的业务类名。接口成功不能代替这些检查 |
 | 三.4 | Git 纪律 | 子 Agent 交由总控核查。每个独立阶段在差异审核与定向验收通过、没有范围外未审核改动后，由总控用中文提交并推送 `origin/main`。未满足条件不得提交或推送 |

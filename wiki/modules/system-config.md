@@ -15,7 +15,7 @@ updated: 2026-12-31
 
 # 系统配置与本地化：业务字典（SysDict）、系统参数、行政区划与三端双语文本
 
-字典、系统参数和内置语言包在主库各维护一份全局基线。企业读取基线并叠加自己的改动。区划按整套数据选择来源，字段译文按目标和语言解析。三端内置目录每种语言各 3205 键。
+字典、系统参数和内置语言包在主库各维护一份全局基线。企业读取基线并叠加自己的改动。区划按整套数据选择来源，字段译文按目标和语言解析。三端内置目录每种语言各 3221 键。
 
 ## 1. 核心代码入口表
 
@@ -179,7 +179,7 @@ updated: 2026-12-31
 | `report` / `print` | `report.default_page_size`(20)、`report.max_page_size`(200)、`report.max_source_rows`(10000)、`report.max_export_rows`(5000)、`report.max_dimensions`(8)、`report.query_timeout_ms`(5000)、`print.max_width`(2000)、`print.max_height`(3000)、`print.max_elements`(100)、`print.max_text_length`(2000) |
 | `log_archive` | `log_archive.batch_size`(250)、`log_archive.max_run_seconds`(1800)、`log_archive.zone`(Asia/Shanghai) |
 | `org` / `dict` / `region` / `tenant` | `org.root_type`(201)、`org.root_sort_no`(0)、`org.dept_disable_members`、`org.dept_disable_children`、`org.transfer_target_scope`、`org.transfer_asset_owner`、`org.merge_asset_owner`、`org.merge_notice_audience`、`dict.allow_disable_referenced`、`region.sync_level`(4)、`region.amap_key`（敏感，租户可覆盖）、`tenant.expiry_reminder_days`(7,1)、`tenant.expiry_reminder_channel`(BOTH) |
-| `branding` / `watermark` / `site` / `web` / `notification` | `branding.allow_tenant_select`(1)、`watermark.enabled`/`gap_x`/`gap_y`/`opacity`/`font_size`、`site.title`(LuXiu)、`web.public_origin`、`notification.allowed_webhook_origins` |
+| `branding` / `watermark` / `site` / `web` / `notification` | `branding.allow_tenant_select`（种子初值 1，仅保留配置项。当前登录页与登录服务均不读取该项，企业候选由验密结果决定）、`watermark.enabled`/`gap_x`/`gap_y`/`opacity`/`font_size`、`site.title`(LuXiu)、`web.public_origin`、`notification.allowed_webhook_origins` |
 | `codegen` | `codegen.in_list`(1)、`codegen.in_form`(1) |
 
 ### 3.3 规则与热更新
@@ -295,9 +295,9 @@ sequenceDiagram
 
 | 端 | 文件 | 实查键数 |
 | --- | --- | --- |
-| 前端中文默认 | `web/src/modules/configuration/model/localeTexts.ts` | 3205 |
-| 前端英文回退 | `web/src/modules/configuration/model/englishFallbacks.ts` | 3205 |
-| 后端种子 | `server/src/LuXiu.Core/SeedData/InterfaceTexts.json` | `zh-CN` 3205 / `en-US` 3205 |
+| 前端中文默认 | `web/src/modules/configuration/model/localeTexts.ts` | 3221 |
+| 前端英文回退 | `web/src/modules/configuration/model/englishFallbacks.ts` | 3221 |
+| 后端种子 | `server/src/LuXiu.Core/SeedData/InterfaceTexts.json` | `zh-CN` 3221 / `en-US` 3221 |
 
 三端键集和对应中英文逐值一致，无重复键或首尾空白。仓库根目录运行 `node web/scripts/check_locale_keys.mjs` 检查引用，另对照 JSON 的两套文本逐值核验。
 

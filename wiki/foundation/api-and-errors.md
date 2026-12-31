@@ -27,7 +27,7 @@ updated: 2026-12-31
 | 分页 | `server/src/LuXiu.Core/Infrastructure/Pagination.cs`（`Query`、`Page<T>`） |
 | 权限与作用域特性 | `server/src/LuXiu.Core/Infrastructure/Http/{Permissions,OpenScopeAttribute}.cs` |
 | 验证码 | `server/src/LuXiu.Core/Infrastructure/{Captcha,RequestLimits}.cs`、`Modules/Tenancy/Api/AuthController.cs` |
-| 认证 | `server/src/LuXiu.Core/Modules/Tenancy/Api/{AuthController,ExternalAuthController,AuthProvidersController}.cs`、`Services/{AuthService,LoginEntryService,CaptchaIssueService,ExternalAuthService,OidcService}.cs`、`Infrastructure/{Sessions,RefreshTickets}.cs` |
+| 认证 | `server/src/LuXiu.Core/Modules/Tenancy/Api/{AuthController,ExternalAuthController,AuthProvidersController,ProfilesController}.cs`、`Services/{AuthService,LoginEntryService,AccountDirectoryService,SignInService,TotpService,CaptchaIssueService,ExternalAuthService,OidcService}.cs`、`Infrastructure/{Sessions,RefreshTickets}.cs` |
 | 导入导出 | `server/src/LuXiu.Core/Infrastructure/Workbooks.cs`、`Modules/Organization/Services/OrganizationImportService.cs`、`Modules/Operations/Services/ManagementListService.cs`、`Api/ExportsController.cs` |
 | 打印 | `server/src/LuXiu.Application/Modules/Reporting/Services/PrintTemplateService.cs`、`server/src/LuXiu.Application/Modules/Reporting/Domain/PrintDocument.cs`、`Api/PrintTemplatesController.cs` |
 | 回调 | `server/src/LuXiu.Application/Modules/Oa/Services/{OaWebhookService,OaDeliveryHandler}.cs`、`server/src/LuXiu.Application/Modules/Collaboration/Services/{NotificationChannelService,WebhookChannelService}.cs` |
@@ -40,14 +40,14 @@ updated: 2026-12-31
 | 事实 | 值 |
 | --- | --- |
 | 业务前缀 | `/api/v1`（控制器 `[Route("api/v1/...")]`；`Signed*Controller.cs` 为同域开放接口分部类，路由写绝对路径 `/api/v1/open/...`） |
-| 控制器 / 动作 | 63 个 `*Controller.cs` 文件，按程序集区分同名类型并合并分部类后为 49 个控制器。475 个动作方法对应 476 个 HTTP 方法与路径组合，`EmployeeAccountController.Disconnect` 同时声明两个 DELETE 路由 |
-| 生成类型 | OpenAPI 3.0.4 与 [v1.generated.ts](../../web/src/types/v1.generated.ts) 的 364 条路径、476 个操作和控制器逐项匹配。接口按 GET 216、POST 147、PUT 67、DELETE 40、PATCH 6 统计 |
+| 控制器 / 动作 | 63 个 `*Controller.cs` 文件，按程序集区分同名类型并合并分部类后为 49 个控制器。481 个动作方法对应 482 个 HTTP 方法与路径组合，`EmployeeAccountController.Disconnect` 同时声明两个 DELETE 路由 |
+| 生成类型 | OpenAPI 3.0.4 与 [v1.generated.ts](../../web/src/types/v1.generated.ts) 的 370 条路径、482 个操作和控制器逐项匹配。接口按 GET 216、POST 153、PUT 67、DELETE 40、PATCH 6 统计 |
 | 报表来源 | `GET /api/v1/report-datasets/source-options`（`datasets.manage`）返回 `data`，`GET /api/v1/reports/options`（`report.view` 或 `report.manage`）返回 `data.sources`。两处均为 `ReportSourceOption[]`，每项含 `value`、`label`、`fields`。字段及筛选候选值见[报表目录与选项](../modules/reporting-and-datasets.md) |
-| 按模块分布（文件 / 类型 / 动作） | Tenancy 11/9/79、Organization 6/4/59、Configuration 12/9/73、File 3/2/30、Operations 7/6/48、OpenApi 4/4/23、Devtools 2/2/18、Collaboration 9/6/55、Oa 4/4/57、Reporting 5/3/33 |
+| 按模块分布（文件 / 类型 / 动作） | Tenancy 11/9/84、Organization 6/4/59、Configuration 12/9/73、File 3/2/30、Operations 7/6/49、OpenApi 4/4/23、Devtools 2/2/18、Collaboration 9/6/55、Oa 4/4/57、Reporting 5/3/33 |
 | 健康检查 | `GET /health`、`GET /health/live`、`GET /health/ready`（`MonitoringController`，`[AllowAnonymous]`） |
 | 公共语言包 | `GET /api/v1/languages/active`、`GET /api/v1/languages/{code}/bundle`（`[AllowAnonymous]`） |
 | 实时 | `/hubs/realtime`（SignalR） |
-| 接口文档 | `/swagger`、`/swagger/v1/swagger.json` |
+| 接口文档 | [Program.cs](../../server/src/LuXiu.Web.Entry/Program.cs) 提供 `/swagger` 与 `/swagger/v1/swagger.json`。Development 和 Testing 另挂载 `/scalar`，Scalar.AspNetCore 3.6.0 读取同一份 v1 JSON，关闭 Agent 与遥测。文档页面及 SignalR 不计入控制器操作 |
 
 ### 2.2 统一成功响应
 
@@ -126,7 +126,7 @@ flowchart LR
 
 | 模式（`captcha.mode`） | 签发与校验 |
 | --- | --- |
-| `ARITHMETIC`（内置初值） | `GET /api/v1/auth/captcha?tenantCode=` 返回动态 GIF 个位数加减算式，填写结果（最多两位数） |
+| `ARITHMETIC`（内置初值） | `GET /api/v1/auth/captcha` 返回动态 GIF 个位数加减算式，填写结果（最多两位数） |
 | `ANIMATED` | 四位动态 GIF，答案不区分大小写 |
 | `ALTCHA` | `GET /api/v1/auth/captcha` 返回 `mode`、`captchaId`、`expiresIn`、`challenge`，`imageBase64` 为空。客户端将签名挑战原样交给本地组件，向 `POST /api/v1/auth/captcha/verify` 提交 `{captchaId, payload}`。`payload` 是组件输出的完整 Base64 字符串，最多 16 384 字符，请求体上限 20 KiB |
 | `TURNSTILE` | 使用 Cloudflare 组件；须先保存 `captcha.site_key`、`captcha.secret`（`captcha.verify_url` 默认官方地址），登录时提交 `challengeResponse` |
@@ -136,52 +136,72 @@ flowchart LR
 | 开关与时效 | `captcha.enabled` 初值 1；`captcha.ttl_seconds` 默认 120 秒 |
 | 签发限流 | [CaptchaIssueService](../../server/src/LuXiu.Core/Modules/Tenancy/Services/CaptchaIssueService.cs) 在生成验证码前按工作域和直连来源 IP 分区，代理共用出口时注意共享额度。`captcha.issue_window_seconds` 和 `captcha.issue_limit` 初值均为 60 |
 | 原子消费 | `ISessions` 分别保存图形答案摘要、受保护的 ALTCHA 验证材料及通行码摘要。ALTCHA 先消费挑战再校验，失败需重新签发。成功返回 `CaptchaPass{captchaId,captchaCode,expiresIn}`，有效期为 `min(60, captcha.ttl_seconds)` 秒，只用于一次登录 |
-| 租户隔离 | 图形答案与通行码键为 `{tenantId}:captcha:{id}`，签名材料键为 `{tenantId}:captcha:altcha:{id}`。签发、校验与登录使用同一域名和企业选择，前两步用查询参数 `tenantCode` |
+| 工作域隔离 | 图形答案与通行码键为 `{tenantId}:captcha:{id}`，签名材料键为 `{tenantId}:captcha:altcha:{id}`。签发、校验和登录使用同一域名与挑战上下文。统一登录不传企业参数，未绑定域名时使用宿主挑战策略。显式按编码限定时，相应请求使用一致的 `tenantCode` |
 | 离线资源 | `CaptchaRenderer` 使用 Lazy.Captcha.Core 的内置字体。[AltchaVerificationDialog](../../web/src/modules/tenancy/components/AltchaVerificationDialog.vue) 通过同源 PBKDF2 Worker 求解，不加载外网脚本。Turnstile 另走外部服务 |
 
-[RequestLimits](../../server/src/LuXiu.Core/Infrastructure/RequestLimits.cs) 按工作域、用途、窗口、额度与资源摘要区分分区。验证码签发、找回密码、邮箱和外部授权使用固定窗口，开放应用与端点使用 60 秒滑动窗口。多节点通过 RedisRateLimiting 共享计数。超限返回 HTTP 429、`Retry-After`、`RateLimit-Limit`、`RateLimit-Remaining` 和 `RateLimit-Reset`（距离恢复的秒数）。
+[RequestLimits](../../server/src/LuXiu.Core/Infrastructure/RequestLimits.cs) 按工作域、用途、窗口、额度与资源摘要区分分区。验证码签发、找回密码、邮箱和外部授权使用固定窗口。TOTP 按域、账号和用途使用 60 秒固定窗口，次数取本域登录限制，开放应用与端点使用 60 秒滑动窗口。多节点通过 RedisRateLimiting 共享计数。超限返回 HTTP 429、`Retry-After`、`RateLimit-Limit`、`RateLimit-Remaining` 和 `RateLimit-Reset`（距离恢复的秒数）。
 
 ### 4.2 认证接口与令牌
 
+`SignInResult` 有三个互斥的下一步。下图省略公共前缀 `/api/v1`，选企和二次验证均按返回标志决定是否进入。
+
 ```mermaid
 sequenceDiagram
-  participant W as 前端
+  participant W as 登录页
   participant A as AuthController
-  participant S as AuthService / Sessions
-  W->>A: GET /auth/tenant-branding?host&tenantCode
-  A-->>W: 品牌 · 验证码开关/模式 · siteKey · 登录背景 · 可选租户列表
-  alt 算术或动态图形
-    W->>A: GET /auth/captcha?tenantCode
-    A-->>W: captchaId + imageBase64 + expiresIn
-  else ALTCHA
-    W->>A: GET /auth/captcha?tenantCode
-    A-->>W: captchaId + challenge + expiresIn
-    W->>A: POST /auth/captcha/verify?tenantCode {captchaId, payload}
-    A-->>W: CaptchaPass {captchaId, captchaCode, expiresIn}
-  else Turnstile
-    W->>W: 取得 challengeResponse
+  participant D as 账号目录和归属库
+  participant S as SignInService
+  W->>A: GET /auth/tenant-branding
+  A-->>W: 品牌、背景与挑战策略
+  opt 需要图形验证码或 ALTCHA
+    W->>A: GET /auth/captcha
+    A-->>W: 图形或本地挑战
+    opt ALTCHA 校验
+      W->>A: POST /auth/captcha/verify
+      A-->>W: 单次通行码
+    end
   end
-  W->>A: POST /auth/login 账号密码、工作域和当前模式的验证凭据
-  A-->>W: accessToken(2h) + refreshToken(7d) + user + 租户与权限
+  W->>A: POST /auth/login
+  A->>S: 经入口策略校验后验密
+  S->>D: 按账号或邮箱定位，核对候选
+  D-->>S: 验证通过的归属
+  opt 多个不同工作域通过
+    S-->>W: requiresTenantSelection、selectionToken、tenantChoices
+    W->>A: POST /auth/login/select-tenant
+    A->>S: 一次性选企凭证与 tenantId
+  end
+  opt 账号已启用动态口令
+    S-->>W: requiresTwoFactor、twoFactorToken
+    W->>A: POST /auth/login/verify-totp
+    A->>S: 一次性凭证与六位 code
+  end
+  S-->>W: 正式令牌对与 user
   W->>A: GET /auth/me
-  A-->>W: 当前用户 · 租户 · 权限码 · siteTitle · 分页 · 水印配置
-  W->>A: POST /auth/refresh {refreshToken}
-  A-->>W: 新令牌对（刷新令牌轮换，重复使用旧令牌将吊销会话）
-  W->>A: POST /auth/change-tenant {tenantId}
-  A-->>W: 新令牌对（新会话编号）
-  W->>A: POST /auth/logout {mode?}
-  A-->>W: 撤销会话（mode 受 auth.logout_mode：CURRENT/ALL/BOTH）
+  W->>A: POST /auth/refresh
+  A-->>W: 轮换后的令牌对
+  W->>A: POST /auth/logout
 ```
+
+| 接口 | 输入、状态与边界 |
+| --- | --- |
+| `POST /api/v1/auth/login` | `account` 为账号或邮箱，另传 `password` 和挑战结果。统一登录页不预选企业。客户端可用 `tenantId` 或 `tenantCode` 限定工作域，两者须一致且符合绑定域名。`GET /api/v1/auth/tenant-branding` 只提供当前域名的品牌与策略 |
+| `POST /api/v1/auth/login/select-tenant` | `requiresTenantSelection=true` 时提交 `selectionToken` 与 `tenantChoices[]` 中的 `tenantId`。候选含 `tenantId`、`code`、`name`，仅来自已验密归属 |
+| `POST /api/v1/auth/login/verify-totp` | `requiresTwoFactor=true` 时提交 `twoFactorToken` 与 `code`（六位数字字符串，保留前导零）。LDAP 和 OAuth 登录亦可能返回该挑战 |
+| `GET /api/v1/account/totp` | 查询本人 `enabled`。仅原始工作域本人可管理，代管时拒绝 |
+| `POST /api/v1/account/totp/setup` | 无请求体，返回 `secret`、`otpauthUri`、`issuer`、`accountName`。五分钟内在当前会话完成绑定，敏感材料不得写入日志或持久化缓存 |
+| `POST /api/v1/account/totp/enable`、`POST /api/v1/account/totp/disable` | 均提交 `currentPassword` 与 `code`，响应为 `TotpStatus`。启用时通过密码验证后消费绑定材料，口令不符需重新获取。无效口令与设置过期分别见 `details.reason` 的 `TOTP_INVALID`、`TOTP_SETUP_EXPIRED` |
+
+[认证请求与返回类型](../../server/src/LuXiu.Core/Modules/Tenancy/Dto/AuthDtos.cs)及[动态口令类型](../../server/src/LuXiu.Core/Modules/Tenancy/Dto/TotpDtos.cs)区分临时凭证和正式令牌。两个阶段的凭证各 120 秒、一次性，绑定客户端和身份状态。中间响应不含有效会话，最终成功才读取 `accessToken`、`refreshToken`、`expiresIn`、`refreshExpiresIn` 和 `user`。`GET /api/v1/auth/me` 获取身份与权限，`POST /api/v1/auth/refresh` 轮换令牌对，旧刷新令牌重放会撤销会话。`POST /api/v1/auth/logout` 的 `mode` 受 `auth.logout_mode` 约束。
 
 | 规则 | 实现 |
 | --- | --- |
-| 域名定位 | 实际请求域名命中时锁定企业，登录页隐藏选择框。企业编码或标识冲突返回 `TENANT_HOST_MISMATCH`。统一入口未选择企业时登录宿主域 `"0"` |
+| 域名定位 | 域名命中时锁定企业，企业编码或标识冲突返回 `TENANT_HOST_MISMATCH`。统一入口通过 `sys_account_directory` 查找账号或邮箱后在归属库验密，联系电话不作登录标识 |
 | 切换工作域 | `GET /api/v1/tenants/switchable` 列出可进入的真实企业。`POST /api/v1/auth/change-tenant` 提交 `tenantId`，超管传目标企业 ID 切入、传 `"0"` 返回。`isSuperAdmin` 保持为真，`originTenantId` 与 `actingTenant` 区分操作人来源和当前企业。详见[身份与审计](../modules/iam-and-tenant.md) |
-| 强制改密 | `mustChangePassword` 时仅允许 `auth/me`、`auth/logout`、`account/password`、`account/profile`（PUT 也会被拦截），其余返回 `PASSWORD_CHANGE_REQUIRED` |
+| 强制改密 | 本人或原账号处于 `mustChangePassword` 状态时，受保护接口限于 `GET /auth/me`、`POST /auth/logout`、`PUT /account/password` 和 `GET /account/profile`。更新资料等其他操作返回 `PASSWORD_CHANGE_REQUIRED` |
 | 登录锁定 | 租户参数 `login.maxAttempts`（默认 5）、`login.lockMinutes`（默认 15）；锁定按已配置的规则通知管理员（`AccountLockService` + `ILockNotification`） |
 | 会话上限与时限 | `auth.session_limit`（初值 0 不限）、`auth.session_idle_minutes`（60）、`auth.session_max_minutes`（720）、`auth.session_limit_apply`、`auth.session_time_apply` |
 | 一次性凭据 | `auth.credential_delivery`（MANUAL/EMAIL）、`auth.temporary_minutes`（30）；创建/重置密码仅一次返回初始密码 |
-| 账号找回 | `auth.recovery_mode`（ADMIN/EMAIL）；`POST /auth/forgot` → `POST /auth/recover`；邮箱确认 `PUT /account/email` → `POST /auth/confirm-email`；链接有效期 `ParameterSeed.AccountLinkMinutes = 30` |
+| 账号找回 | `POST /api/v1/auth/forgot` 接收 `account`，可选 `tenantId` 只收窄范围。唯一有效企业账号还须符合[邮件找回条件](../modules/iam-and-tenant.md)，匿名应答不透露结果。`POST /api/v1/auth/recover` 使用链接重设密码。`PUT /api/v1/account/email` → `POST /api/v1/auth/confirm-email` 确认邮箱。链接有效期 `ParameterSeed.AccountLinkMinutes = 30` 分钟 |
 | 外部认证 | `GET /auth/providers?tenantCode=`。OAuth 通过 `POST /auth/oauth/{providerId}/authorize` 发起，state 5 分钟单次使用。LDAP 登录用 `POST /auth/ldap`，已登录本人绑定用 `POST /account/bindings/ldap`。本人可用 `GET /account/bindings` 查询、`DELETE /account/bindings/{id}` 解绑。未绑定登录返回 403 `EXTERNAL_IDENTITY_UNBOUND`，同名账号不自动关联 |
 | 绑定姓名 | `POST /api/v1/auth/oauth/{providerId}/callback` 绑定成功时读取 `data.binding.externalName`。LDAP 绑定读取 `data.externalName`，本人绑定列表读取 `data[].externalName`。缺少有效姓名时均返回空字符串，见[认证集成](../modules/iam-and-tenant.md) |
 
@@ -193,7 +213,7 @@ sequenceDiagram
 | --- | --- |
 | 模板 | `GET /api/v1/print-templates`、`POST /api/v1/print-templates`、`PUT /api/v1/print-templates/{id}`、`DELETE /api/v1/print-templates/{id}`；`POST /api/v1/print-templates/{id}/publish` 生成 `sys_print_template_version` 快照；`GET /api/v1/print-templates/{id}/versions`；`POST /api/v1/print-templates/{id}/preview`；`POST /api/v1/print-templates/{id}/render`；`POST /api/v1/print-templates/{id}/retire`（退役后仅查看与样例预览） |
 | 绑定 | `GET /print-templates/bindings` 返回业务源（`user`/`org`/`notice`/`file`/`report`）与 OA 审批源（需 `oa.instance.print`；可按已发布流程列出字段）；`binding.type = oa` 时可指定 `definitionId` |
-| 业务记录候选 | `GET /api/v1/print-templates/{id}/record-options` 要求 `print.view` 和来源读取权限，按 `keyword` 分页搜索，返回 `Page<PrintRecordOption>`。`value` 是字符串主键，`label` 是可读名称。省略 `versionId` 时取草稿绑定，传入时使用本模板的发布快照。无绑定或报表绑定返回空页。 见[五类来源与可见范围](../modules/reporting-and-datasets.md) |
+| 业务记录候选 | `GET /api/v1/print-templates/{id}/record-options` 要求 `print.view` 和来源读取权限，按 `keyword` 分页搜索，返回 `Page<PrintRecordOption>`。`value` 是字符串主键，`label` 是可读名称。省略 `versionId` 时取草稿绑定，传入时使用本模板的发布快照。无绑定或报表绑定返回空页。见[五类来源与可见范围](../modules/reporting-and-datasets.md) |
 | 限额 | `GET /print-templates/limits` 返回 `print.max_width`（2000）、`print.max_height`（3000）、`print.max_elements`（100）、`print.max_text_length`（2000）与系统变量 `tenant.name`/`actor.name`/`system.date`；企业可调低 |
 | 布局校验 | `PrintDocument.Validate`：仅接受静态选项（拒绝 `on*`、`formatter`、`styler`、`callback`、`script`、`handler`、`function`、`renderer`、`html`、`href`、`url`、`events`、`tid` 等键），文本拒绝 `<>`、`javascript:`、`url(`、`@import`、`=>`、`function(` 等；元素类型仅 `text/longText/table/image/hline/vline/rect/oval/barcode/qrcode`；面板 1–100 个、布局 ≤ 1,000,000 字符、深度 ≤ 16；内联图片仅 PNG/JPEG/WebP data URL 且需通过内容探测 |
 | OA 打印 | `GET /api/v1/oa/instances/{id}/print`（`oa.instance.print`）按查看人权限重新裁剪字段，输出 `process.*`、`form.*`、`records.*`（含手写签名与佐证附件名） |
@@ -205,7 +225,7 @@ sequenceDiagram
 | --- | --- |
 | 导出 | `POST /api/v1/exports/{resource}`，资源：`users`、`roles`、`orgs`、`positions`、`tenants`、`tenant-packages`、`dict-items`、`parameters`、`audit-logs`；默认 xlsx，可 `format=csv`；表头按请求语言，业务状态/枚举用租户字典译文；忽略分页、上限 10000 行；文本单元格防公式注入（`=`/`+`/`-`/`@`/控制字符前缀加 `'`）；表头重名自动去重；另有 `POST /api/v1/audit/logs/export`（`audit.view`，完整 IP 需 `audit.ip`） |
 | 组织导入 | `GET /api/v1/org-imports/template?kind=orgs`（`kind` 也支持 `users`，可选 `format=xlsx`）；`POST /org-imports/preview`（multipart `kind`/`file`/`mode`，默认 ≤5 MiB、≤500 行，预检令牌 15 分钟、绑定租户与操作人）；`POST /org-imports/commit`（必须携带相同 `mode`、`importToken` 与 `skipErrors`）；`GET /org-imports/limits`；`POST /org-imports/errors` 导出错误回执 |
-| 格式校验 | xlsx：`Workbooks.Import` 检查 zip 条目 ≤512、总长 ≤32MB、禁止公式（`<f>`）、`DtdProcessing.Prohibit`、列数与表头必须与模板一致；csv：`TextFieldParser` + UTF-8 严格解码；其他扩展名 `IMPORT_FORMAT_INVALID` |
+| 格式校验 | XLSX 由 `Workbooks.Import` 校验 ZIP 条目（最多 512）、总长（最多 32 MB）、公式与表头，禁止 DTD。CSV 经 [OrganizationImportService](../../server/src/LuXiu.Core/Modules/Organization/Services/OrganizationImportService.cs) 用 CsvHelper 34.1.0 严格读取 UTF-8（可含 BOM），固定逗号分隔，支持引号转义和字段内换行。列数错误按源文件行号反馈，非法编码或引号错误整批拒绝。其他扩展名返回 `IMPORT_FORMAT_INVALID` |
 | 必填列 | 组织：`code,name,parentCode,orgType,sortNo,remark,status`；账号：`account,realName,orgCode,posCode,phone,email,employeeStatus,employmentType,status`（新增与更新均须填写类型/排序/状态等必填项） |
 
 ### 5.3 回调（Webhook）

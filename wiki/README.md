@@ -22,7 +22,7 @@ LuXiu 是采用 .NET 10、SqlSugar、Vue 3、TDesign Vue Next 和 Tailwind CSS v
 | 业务形态 | 宿主管理企业、套餐、全局菜单和基线。企业使用组织、账号、文件、公告、OA 审批、报表打印和运维等能力 |
 | 运行域 | 宿主 `tenantId="0"`，超管 `accountType=999`。`sys_tenant` 仅登记真实企业。`tenant_type=1` 共享主库并按 `tenant_id` 隔离，`tenant_type=2` 使用独立业务库 |
 | 权限与配置 | 菜单全局一份，企业角色权限与功能授权实时取交集。开户只写必要业务数据，内置配置按全局基线与企业覆盖合并，支持按项恢复 |
-| 使用入口 | 绑定域名锁定对应企业。统一登录时留空进入宿主，选企业进入对应企业。超管代管有常驻横幅，审计保留操作者和目标企业，见[身份与权限](./modules/iam-and-tenant.md) |
+| 使用入口 | 统一登录按账号或邮箱和密码识别归属，绑定域名限定企业。多个归属验密通过后再选择，启用 TOTP 的账号需完成动态口令验证。超管代管显示常驻横幅，审计保留原操作者和目标企业，见[身份与权限](./modules/iam-and-tenant.md) |
 | 交付形态 | 后端 HTTP 服务（Swagger + SignalR），前端 SPA 静态站点；开放接口通过 HMAC 签名网关对外提供 |
 | 工程红线 | [AGENTS.md](../AGENTS.md) 要求模块内 `Api/ → Services/ → Domain/ & Entity/`，界面复用 TDesign 与离线图标，按影响范围验收。不得擅改布局或删减业务种子，由总控审核并按阶段提交 |
 
@@ -34,7 +34,7 @@ LuXiu 是采用 .NET 10、SqlSugar、Vue 3、TDesign Vue Next 和 Tailwind CSS v
 | --- | --- | --- |
 | 零表初始化、独立库与全局配置 | [后端与数据](./foundation/backend-and-data.md) | .NET 10、SqlSugar 实体对比、按序种子、双层缓存修订号 |
 | 分布式部署和消息一致性 | [系统架构](./foundation/architecture.md) | Redis 会话、DistributedLock.Redis、FusionCache 与 HybridCache、CAP 事务发布和消费去重 |
-| 登录与接口安全 | [接口契约](./foundation/api-and-errors.md) | JWT、OpenID Connect、LDAP、ALTCHA、分区限流、签名入口 |
+| 登录与接口安全 | [接口契约](./foundation/api-and-errors.md) | 账号路由、TOTP、JWT、OpenID Connect、LDAP、ALTCHA、分区限流与签名入口 |
 | 上传后找不到文件 | [文件与对象存储](./modules/file-and-storage.md) | 本地卷或 AWSSDK.S3 兼容端点，按上传时的存储配置读取 |
 | 定时任务与消息投递 | [运维、审计与通知](./modules/ops-and-audit.md) | Quartz.NET 触发器、任务互斥、Health Checks、Polly v8、CAP |
 | 审批挂起与恢复 | [OA 工作流](./modules/oa-workflow.md) | 发布版本、Elsa Workflows 3 书签、LogicFlow 布局与业务表单 |
@@ -53,7 +53,7 @@ LuXiu 是采用 .NET 10、SqlSugar、Vue 3、TDesign Vue Next 和 Tailwind CSS v
 | 协作办理：公告（受众/审批/回执/预约）、站内消息、通知规则与多渠道投递、工作台 | `LuXiu.Application/Modules/Collaboration/*` |
 | OA 审批：流程设计发布、8 类节点、子流程、SLA、候选池、加减签、转办委派、监控干预、统计与台账导出、JSON 导入导出/克隆 | `LuXiu.Application/Modules/Oa/*`（10 张 `oa_process_*` 表） |
 | 报表与打印：数据集目录与授权、统计报表查询/导出、hiprint 模板发布快照与渲染 | `LuXiu.Application/Modules/Reporting/*` |
-| 运维与审计：9 个内置任务、审计三分类 + `traceId` 联查、在线用户、缓存分组清理、运行监控、结构浏览、接口文档 | `LuXiu.Core/Modules/Operations/*` |
+| 运维与审计：9 个内置任务、审计三分类 + `traceId` 联查、在线 IP 脱敏与授权查看、缓存清理、运行监控、结构浏览、接口文档 | `LuXiu.Core/Modules/Operations/*` |
 | 开放接口：72 端点目录、签名网关、幂等与重放、调用记录 | `LuXiu.Core/Modules/OpenApi/*`、`SignatureGateway.cs` |
 | 前端工作台：页签 + KeepAlive、三种导航布局、7 套主题 × 明暗、三档密度、紧凑弹窗表格、离线图标、24 栅格表单、三端双语 | `web/src/layout/*`、`web/src/appearance/*`、`web/src/components/formGrid.ts`、`web/src/modules/configuration/*` |
 | 质量体系：后端隔离集成宿主（SQLite/内存默认，真实 MySQL/Redis 可选）、OpenAPI 契约导出、错误目录导出、前端 Vitest + `check_locale_keys` | `server/tests/LuXiu.Tests/*`、`web/tests/*`、`web/scripts/*` |

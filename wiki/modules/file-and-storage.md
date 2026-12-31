@@ -95,6 +95,12 @@ flowchart TB
 | 公告附件 | 公告受众经公告专属地址下载，不需要文件中心查看权限；`CheckAttachment` 区分「文件库选择（`LIBRARY`）」与「作者直传（`DIRECT`）」并逐操作校验数据范围 |
 | 头像 | 使用个人资料的独立对象清理逻辑（`RemoveObject`），不在文件库显示 |
 
+### 图像处理与文件预览的边界
+
+[ProfileService](../../server/src/LuXiu.Core/Modules/Tenancy/Services/ProfileService.cs) 与 [SiteSettingService](../../server/src/LuXiu.Core/Modules/Tenancy/Services/SiteSettingService.cs) 调用 [ImageProcessingService](../../server/src/LuXiu.Core/Modules/File/Services/ImageProcessingService.cs) 校验上传。头像和标志上限 2 MiB，登录背景上限 5 MiB。服务使用 SkiaSharp 核对 PNG、JPEG、WebP 编码及媒体类型，限制压缩内容最多 16 MiB、单边最多 8192 像素且像素总数最多 16,777,216，再完整解码。`Thumbnail` 等比缩小，`Reencode` 负责重编码。普通附件仍按文件中心的上传和预览策略处理。
+
+前端 [VideoPlayer](../../web/src/components/VideoPlayer.vue) 提供 xgplayer 的按需加载能力，媒体与封面由已授权调用方提供。组件仅接受同源地址或同源 Blob，不能据此扩大文件中心预览白名单。
+
 ## 5. 存储配置（`sys_storage_config`）
 
 | 字段 | 说明 |

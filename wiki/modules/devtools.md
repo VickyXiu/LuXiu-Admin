@@ -54,7 +54,7 @@ updated: 2026-12-31
 
 `DevtoolsService.Render` 为即时预览和保存后的生成包准备同一份元数据。`Fill` 从程序集资源加载 Scriban 模板，启用 `StrictVariables`。模板包括 `Model.cs.sbn`、`Service.cs.sbn`、`Controller.cs.sbn`、`Repository.cs.sbn`、`Module.cs.sbn`、`Page.vue.sbn`。菜单 JSON 另由服务序列化。
 
-即时单表预览生成模型、服务、控制器与 Vue 页面。保存后生成时有 `id` 列才输出可写能力，追加仓储、注册扩展和菜单。树表与主子表要求可写。生成页面采用 TDesign Vue Next、离线图标与 Tailwind CSS v4，支持普通表格、树表和主子明细。
+即时单表预览生成模型、服务、控制器与 Vue 页面。保存后生成时有 `id` 列才输出可写能力，追加仓储、注册扩展和菜单。树表与主子表要求可写。生成页面采用 TDesign Vue Next、离线图标与 Tailwind CSS v4，支持普通表格、树表和主子明细。[页面模板](../../server/src/LuXiu.Core/Modules/Devtools/Templates/Page.vue.sbn)按业务域 `pages/` 的目录深度引用公共 [ListPagination](../../web/src/components/ListPagination.vue)、异步 [TiptapEditor](../../web/src/components/TiptapEditor.vue) 和配置域 [messageStore](../../web/src/modules/configuration/composables/messageStore.ts)。
 
 `useCodePreview.ts` 的 `useTemplateCategories` 从 `codegen_template_category` 取选项。前端导入与快速预览只提供单表，树表和主子表的关联在已导入配置中维护。`POST /api/v1/devtools/codegen/preview` 需要 `ops.manage`。后端 `Preview` 和 `Generate` 都进入 `Render`。即时单表预览传入 `previewOnly=true`，`Validate` 先校验当前表与关联表，再由 `Fill` 分别渲染文件。
 

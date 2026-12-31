@@ -14,7 +14,7 @@ updated: 2026-12-31
 
 # 工作台（`/home`）与全局 UX 增强
 
-工作台由后端 `WorkbenchService` 一次聚合「身份、快捷入口、待办分组、告警、近期公告、未读消息、统计、套餐到期、7 日活跃趋势、任务健康度、快捷报表」，前端 `HomePage.vue` 分卡片呈现；全局 UX（页签 KeepAlive、页面查找、锁屏、租户切换、实时待办条、主题与密度）集中在 `web/src/layout/`。
+工作台由 `WorkbenchService` 按当前身份聚合数据。[HomePage.vue](../../web/src/modules/collaboration/pages/HomePage.vue) 先显示身份和指标，再呈现待办与快捷入口。各卡片按权限和数据展示。外层工作区提供三种导航布局、页签、站内消息、锁屏、代管横幅及外观偏好。
 
 ## 1. 核心代码入口表
 
@@ -26,7 +26,7 @@ updated: 2026-12-31
 | 待办模型与跳转 | `server/src/LuXiu.Application/Modules/Collaboration/Dto/WorkbenchDtos.cs`、`Domain/DeliveryRules.cs`、`Services/InboxService.cs` |
 | 工作台页面 | `web/src/modules/collaboration/pages/HomePage.vue`（路由 `/home`，`meta.titleKey = workbench.home.title`） |
 | 工作台子组件 | `web/src/modules/collaboration/components/{WorkbenchCharts,ShortcutCard,ExpiryCard,PendingBar,InboxLink,NoticeDetail,HistoryDialog}.vue`、`collaboration.ts`、`useActivity.ts`、`useRefresh.ts`、`useRealtimeHub.ts` |
-| 全局布局 | `web/src/layout/{AdminLayout,WorkspacePage,WorkspaceTabs,WorkspaceSidebar,WorkspacePreferences,ScreenLock,PageFinder,TenantSwitcher}.vue`、`useWorkspaceTabs.ts`、`useWorkspaceOptions.ts`、`useRecentPages.ts`、`navigation.ts`、`contextMenu.ts`、`useContextMenu.ts`、`workspace.css` |
+| 全局布局 | `web/src/layout/{AdminLayout,DomainRail,WorkspacePage,WorkspaceTabs,WorkspaceSidebar,WorkspacePreferences,ScreenLock,PageFinder,TenantSwitcher}.vue`、`useWorkspaceTabs.ts`、`useWorkspaceOptions.ts`、`useRecentPages.ts`、`navigation.ts`、`contextMenu.ts`、`useContextMenu.ts`、`workspace.css` |
 | 水印与外观 | `web/src/components/{BrandWatermark,AppearanceControls,AccountAvatar,BrandLogo}.vue`、`web/src/appearance/*` |
 
 ## 2. 接口与数据结构
@@ -45,12 +45,12 @@ updated: 2026-12-31
 | `identity` | 用户 ID、姓名、所属组织名、当前工作域名称和 `isSuperAdmin`。切入企业后该身份标志仍为真，是否处于宿主域看 `tenantId` |
 | `shortcuts` | `Shortcuts(language)`：未保存时取前 6 个可用路由菜单（排除 `home`、`account`）；已保存读取 `sys_user_shortcut.menu_codes`；`PUT` 时校验每个编码必须在当前可用菜单内，否则 `SHORTCUT_INVALID` |
 | `todos` | `Tasks(details: true)`：公告待办 + OA 待办；`total` 为可办理总数，列表最多 8 条 |
-| `totals` | 仅宿主域且具备 `system.tenants.view` 时返回企业到期汇总（`TenantExpiryService.Summary`） |
+| `tenantExpiry` | 仅宿主域且具备 `system.tenants.view` 时返回企业到期汇总（`TenantExpiryService.Summary`） |
 | `alerts` | 当前用户 `sys_notification` 中 `channel=INBOX`、未业务办结、非静默时段、且（`businessType=SYSTEM_ALERT` 或 `deliveryState=ATTENTION`）的最新 8 条 |
-| `recent` | 已发布公告按 `publishedAt` 倒序，取 `notice.home_count`（内置 5）条 |
+| `recentNotices` | 已发布公告按 `publishedAt`、ID 降序，取 `notice.home_count`（内置 5）条 |
 | `unread` | `NotificationService.Summary()` 站内未读汇总 |
-| `statistics` | 组织数（需 `dept.view`）、用户总数与启用数（需 `user.view`）、角色数（`role.view`）、岗位数（`position.view`）、在线会话数（按下方开关） |
-| `tenantPackage` | 仅当 `user.view` 数据范围不受限时返回套餐名、到期时间、剩余天数、启用/总账号数 |
+| `statistics` | 最多七项。宿主按企业授权汇总启用与停用企业数，组织数需 `dept.view`，用户总数与启用数需 `user.view`，角色数需 `role.view`，岗位数需 `position.view`，在线会话数按第 3.3 节裁剪 |
+| `tenantPackage` | 仅在企业域且 `user.view` 数据范围不受限时返回套餐名、到期时间、剩余天数、启用/总账号数 |
 | `activityTrend` | 需宿主全局或 `audit.view`：7 日登录/操作次数（在线 + 归档合并） |
 | `taskHealth` | 需 `ops.view`：7 日任务成功/失败数与成功率 |
 | `quickReports` | 需 `report.view`：按本人近 7 日成功查询次数排序的前 6 个报表 |
@@ -86,7 +86,7 @@ flowchart TB
 | --- | --- |
 | 活跃趋势 | 以工作台本地日界线切分 7 天窗口；在线 `sys_audit_log`（`LOGIN`/`OPERATION`）与归档 `sys_log_archive` 合并计数；归档按原始 UTC 时间聚合到 ISO 小时，再按本地偏移归日 |
 | 任务健康度 | 近 7 天 `sys_scheduled_task_log` 中 `SUCCESS`/`FAILED` 计数（在线 + 归档），成功率四舍五入两位 |
-| 快捷报表 | 统计本人 `resource=ReportService`、`action=QUERY`、状态码 2xx 的审计记录按 `requestPath` 计数（在线 + 归档），取前 6 |
+| 快捷报表 | 统计本人 `resource=Reports`、`action=QUERY`、状态码 2xx 的审计记录，按 `requestPath` 合并在线与归档次数。在可用报表中按次数降序取前 6，同频次保留候选的更新时间和标识降序 |
 
 ### 3.3 权限裁剪（`Summary` 实查）
 
@@ -99,14 +99,23 @@ flowchart TB
 
 ### 4.1 工作台页面（`HomePage.vue`）
 
-`layout/workspace.css` 定义 48px 顶栏、220px 展开侧栏与 36px 贴合页签。`HomePage.vue` 的 `.activity-grid` 按 `minmax(0,2fr) minmax(332px,1fr)` 划分主次两栏。工作台容器小于 840px 时改单列，640px 及以下指标区改为两列。首页沿用全站主题、密度与动效设置。
+工作台按可用宽度编排，缺少权限的指标和卡片不占空位。[项目预览](../../README.md#-界面预览)中 `140d593` 的四行布局依次为身份、指标、图表与快捷入口、通栏待办与消息。该版 ECharts 6 方案 A 将登录与操作画成两条带渐变面积的平滑折线，旁列任务健康度。当前首页把办事区前置，接口仍按权限提供活跃趋势，首页仅展示任务健康度图表。
 
-桌面宽度大于 900px 时，主栏 `.workspace-main` 可纵向滚动。锁定式浮层或可见弹窗遮罩关闭后应恢复滚动。健康度环图使用 `WorkbenchCharts.vue` 的 `.health-ring`，避免冲突。菜单由 TDesign 管理展开，待办条用 Vue `Transition` 和 `grid-fold`。明暗支持圆形扩散或淡入淡出，见[工作区交互](../foundation/frontend-and-ui.md)。
+| 顺序 | 页面内容 | 收窄与权限边界 |
+| --- | --- | --- |
+| 第一行 | 头像、分时问候、企业与组织、账号、个人中心、刷新及按权限出现的投递历史 | 组织和企业同名时只显示一次。问候按浏览器本地时段计算 |
+| 第二行 | 企业、组织、账号、启用账号、角色、岗位和在线会话 | `visibleMetrics` 跳过空值，保留真实的 0。启用占比要求总数大于 0。仅有统计权限而无 `ops.view` 时，在线数字不可跳转 |
+| 办事区主栏 | 待办和告警，企业另有公告。可进入消息中心 | 待办显示总数，公告显示近期未确认数，告警显示本次返回条数 |
+| 办事区副栏 | 常用入口、任务健康度、快捷报表、宿主到期卡或企业套餐卡 | `.overview-grid` 在容器达到 `62rem` 时按 2∶1 分栏，与图表权限无关。窄屏先主栏后副栏 |
+
+[任务健康度](../../web/src/modules/collaboration/components/WorkbenchCharts.vue)用 ECharts 6 无指针圆环仪表呈现最近七天数据。中心显示服务端成功率，旁列总数、成功数和失败数。0% 隐藏进度端点，缺失成功率显示 `—`。有权限但无任务时显示空态，无健康度数据则不渲染卡片。分栏和窄屏重排见[工作台用例](../../web/tests/collaboration.test.ts)。
+
+工作区宽度超过 900px 时 `.workspace-main` 可纵向滚动。锁定式浮层关闭后恢复主区滚动，健康度使用 `.health-ring` 避开工具类冲突。菜单展开、待办条折叠与明暗过渡见[工作区交互](../foundation/frontend-and-ui.md)。
 
 | 区块 | 组件 / 行为 |
 | --- | --- |
 | 问候与身份 | 按本地时段显示 `dashboard.*` 问候语，展示账号头像与组织 |
-| 待办页签 | `role="tablist"` + 键盘左右键切换（`moveTab`）；空态提示 `dashboard.emptyPending` |
+| 待办页签 | `role="tablist"` 支持左右方向键和 Home、End，`moveTab` 同步焦点。无待办显示 `dashboard.emptyPending` |
 | 告警 | 无告警时显示 `workbench.noAlerts`；点击按 `resolveNotificationAction` 跳转 |
 | 公告与投递历史 | `NoticeDetail.vue` 打开本人视角的公告详情。有权限时，页头历史按钮打开 `HistoryDialog.vue`，分页查看到期提醒投递，企业缺名显示 `—` |
 | 快捷报表 | `workbench.quickReports` 导航区 |
@@ -120,7 +129,8 @@ flowchart TB
 | 能力 | 实现 |
 | --- | --- |
 | 页签与缓存 | `useWorkspaceTabs`：固定页签（`/home` 与 `affixTab`）、`cachePage(tab) = menu.keepAlive === true` 才启用 `<KeepAlive>`；切页保留草稿，关闭/刷新/同页新意图丢弃并走放弃确认 |
-| 导航与页签菜单 | `WorkspaceSidebar.vue` 和 `AdminLayout.vue` 分别承载 TDesign Menu、HeadMenu，`MenuTree.vue` 与 `TopMenuItems.vue` 递归处理子菜单。`WorkspaceTabs.vue` 用 `useContextMenu.ts` 和 Floating UI 处理右键、长按、定位及键盘焦点 |
+| 导航布局 | [DomainRail](../../web/src/layout/DomainRail.vue) 和 [WorkspaceSidebar](../../web/src/layout/WorkspaceSidebar.vue) 组成默认风格 1（`split`），云雾浅灰一级域栏旁显示当前域二级菜单。经典单栏（`classic`）显示完整菜单树，顶部通栏（`top`）使用 TDesign HeadMenu |
+| 页签菜单 | `MenuTree.vue` 与 `TopMenuItems.vue` 递归处理子菜单。`WorkspaceTabs.vue` 用 `useContextMenu.ts` 和 Floating UI 处理右键、长按、定位及键盘焦点 |
 | 待办条 | `PendingBar.vue`：读取 `/workbench/pending-summary`，展示总数与分组链接，支持「稍后提醒」（`__LUXIU_PENDING_SNOOZE_MS__`，默认 900000ms）；失败时显示重试按钮 |
 | 站内消息入口 | `InboxLink.vue`：未读角标来自 `activity.inbox` / `inboxBadge` |
 | 实时刷新 | `useRealtimeHub.ts`：SignalR 连接 `/hubs/realtime`，处理 `forceLogout`（派发 `luxiu:expired` + 提示）、`notificationChanged`（更新未读数）、`pendingChanged`（按租户匹配后触发待办刷新）；断线按 `__LUXIU_RECONNECT_INITIAL_MS__ * 2^n` 退避至 `__LUXIU_HUB_RECONNECT_MAX_MS__`；401 不再重连；令牌/租户/会话代次变化时重建连接 |
@@ -128,7 +138,7 @@ flowchart TB
 | 页面查找与最近访问 | `PageFinder.vue` + `useRecentPages.ts` |
 | 锁屏 | `ScreenLock.vue`（`sessionStorage` 键 `luxiu:lock:[userId,tenantId]`，解锁调用 `POST /account/verify-password`） |
 | 企业切换 | `TenantSwitcher.vue` 通过 `GET /api/v1/tenants/switchable` 读取候选。确认后 `POST /api/v1/auth/change-tenant` 发送目标 `tenantId`，超管返回宿主传 `"0"`。会话仓库的 `changeTenant` 核对目标域并重载身份、菜单和字典，强制改密进入 `/account`，其余进入 `/home`。代管期间顶栏下方常驻展示超管身份、完整企业名和审计提示，手机返回按钮独立成行。超管保留管理权限，审计区分操作者和目标企业 |
-| 外观与密度 | `AppearanceControls.vue` + `WorkspacePreferences.vue`（主题/明暗/布局/页签样式/内容宽度/表格密度/动效），按 `luxiu:workspace:[userId,tenantId]` 持久化 |
+| 外观与密度 | `AppearanceControls.vue` 管理浏览器共用的主题与明暗，持久化键为 `luxiu.login.appearance`。`WorkspacePreferences.vue` 的布局、页签、内容宽度、密度和动效按 `luxiu:workspace:` 加用户与租户标识组成的 JSON 数组分别保存 |
 | 水印 | `BrandWatermark.vue`（租户 `watermark` 文本 + `watermark.*` 参数控制间距、透明度、字号） |
 | 全屏与移动端 | `useFullscreen`、`useMediaQuery('(max-width: 900px)')` 切换抽屉式侧栏 |
 

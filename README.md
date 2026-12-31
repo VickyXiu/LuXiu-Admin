@@ -28,69 +28,70 @@
 
 ## 📖 项目简介
 
-**LuXiu Admin** 是一套面向企业级多租户场景的全栈后台管理系统，采用 `.NET 10` 与 `Vue 3 + TypeScript` 前后端分离架构。系统内置宿主超管与共享库/独立库双模式企业隔离、反射自动建表与确定性种子同步、全局基线与租户增量覆盖、OA 审批工作流、可视化动态表单、报表与打印、开放接口网关、审计运维与代码生成器等核心能力，帮助团队快速构建可扩展的企业级 SaaS 或私有化中后台系统。
+**LuXiu Admin** 面向需要同时管理多家企业的 SaaS 与私有化部署团队。宿主超管统一维护企业、套餐和公共配置，企业管理员在授权范围内管理组织、员工、角色与业务。共享库和独立库可以并存。新企业沿用全局基线，只保存本企业的差异。
+
+系统采用 .NET 10 与 Vue 3 + TypeScript 前后端分离架构。从员工登录、发起审批到消息回执、报表打印和操作追溯，十个业务域共享统一的身份、权限与接口契约。开发者可在同一套工程中扩展表单、生成业务代码并对接开放接口。
 
 ---
 
 ## ✨ 核心特性
 
 ### 认证与安全
-- **统一身份认证** — JWT Bearer 令牌与刷新续期、账号锁定与登录审计、OIDC（Discovery / JWKS 验签）、OAuth2 与 LDAP 外部认证绑定
+- **免选企业登录** — 输入账号或邮箱和密码，系统按账号目录确定归属。绑定域名限定企业，多个归属通过验证时才提示选择。个人中心可扫码启用 TOTP 双因素认证
+- **身份与会话** — JWT Bearer 与刷新令牌轮换、账号锁定、登录审计、OIDC / OAuth2 与 LDAP 绑定。在线用户默认显示脱敏 IP，查看原文须有 `audit.ip` 权限
 - **多模式人机校验** — 支持自托管 ALTCHA v2（Proof-of-Work）、动态算术/字符图形验证码及按需启用的 Cloudflare Turnstile
 - **多租户权限体系** — 宿主超管（`TenantId = 0`）+ 真实企业租户（共享库/独立库），角色菜单与企业套餐授权实时取交集，支持数据权限范围与超管切企双主体审计
 - **开放接口治理** — 应用密钥、签名验签、端点级授权、分布式限流配额（`RateLimiting` + `RedisRateLimiting`）、请求幂等与调用链路追踪
 
 ### 系统与框架
-- **多数据库与反射自动同步** — 基于 SqlSugarCore 支持 MySQL / SQLite / SQL Server / PostgreSQL / Oracle，启动持分布式锁反射扫描实体自动同步表、列、索引与 MySQL 注释，二次启动零 DDL
+- **多数据库与反射自动同步** — SqlSugarCore 支持 MySQL、SQLite、SQL Server、PostgreSQL 与 Oracle。开启初始化写入后，系统持锁比对表、列、索引与 MySQL 注释，结构一致时跳过 DDL
 - **零拷贝开户与增量覆盖** — 十类全局配置主库单份维护，企业开户零元数据拷贝，修改仅存增量并支持一键恢复默认，配合 `(globalRev, tenantRev)` 双层缓存修订号自动失效
-- **主流基础设施底座** — 二级缓存（`HybridCache` + `FusionCache` + Redis Backplane）、分布式锁（`Medallion.Threading`）、集群定时调度（`Quartz.NET 3`）、事务发件箱事件总线（`DotNetCore.CAP 10`）、弹性 HTTP（`Polly v8`）
-- **契约驱动与双语零差异** — 服务端自动导出 OpenAPI 3.0.4 驱动前端 `v1.generated.ts` 类型生成；前后端三端 3,205 键中英文词库自动校验 100% 一致
+- **调度与可靠投递** — Quartz.NET 4 触发作业，分布式锁协调多实例执行，DotNetCore.CAP 10 保持业务写入与事件发布的一致性。HybridCache 与 FusionCache 通过 Redis 同步缓存失效
+- **契约与双语资源** — OpenAPI 3.0.4 覆盖 370 条路径、482 个操作，前端从同一份契约生成类型。前端中文、英文词库与后端语言种子逐值对齐，每种语言 3,221 键
 
 ### 业务能力
 - **OA 审批工作流** — 基于 `Elsa Workflows 3` + `LogicFlow / Dagre` 自动布局，支持会签、或签、加减签、退回、转办、抄送、离岗代理、超时 SLA 与签名回调
-- **低代码表单与代码生成** — 基于 `@form-create/tdesign` 实现 24 栅格动态表单（设计器 / 预览 / 发起 / 详情四处一致）；基于 `Scriban` 模板引擎支持单表、树表、主子表代码预览与下载
+- **低代码表单与代码生成** — `@form-create/tdesign` 统一设计、预览、发起与详情的 24 栅格布局，Scriban 支持单表、树表、主子表代码预览与下载
 - **报表与打印设计** — 数据集目录授权、可视化统计报表查询、`vue-plugin-hiprint` 打印模板设计与快照预览
-- **文件与多云存储** — 基于 `AWSSDK.S3` 统一支持本地磁盘与 S3 / MinIO / 阿里云 OSS / 腾讯云 COS，内置在线预览、授权转交与回收站
+- **文件与多云存储** — 支持本地私有卷，通过 AWSSDK.S3 接入 S3、MinIO、阿里云 OSS 与腾讯云 COS 兼容端点，提供在线预览、授权转交与回收站
 - **实时协作与运维** — SignalR 实时站内消息、公告发布与回执、五类通知规则与双语消息模板、操作/运行日志归档、在线用户、缓存监控、接口文档与数据库结构浏览
 
 ### UI / UX
-- **现代设计体系** — TDesign Vue Next + Tailwind CSS v4 + 4px 栅格，支持明暗主题、多色板与中英文即时切换
-- **静态资源自托管** — 图标集（Iconify 全量离线包）、字体样式、ALTCHA Worker 与 IP2Region 地区库均随包自托管，零公网 CDN 依赖
-- **双端自适应** — 完整适配桌面端（`1920 × 911`）与移动端（`390 × 844`），单滚无双滚动条、零横向溢出
+- **三种导航布局** — 默认风格 1 采用云雾浅灰双栏分列，也可切换经典单栏或顶部通栏。7 套浅色色板的实心主按钮使用纯白文字，深色模式采用低眩光表面与独立前景色
+- **工作台** — 身份概览和业务指标下方，待办、公告与提醒占据主栏。右栏按权限提供快捷入口、ECharts 6 任务健康度、常用报表和到期或套餐信息，窄屏自动排成单列
+- **双端与资源交付** — 桌面和手机按容器宽度重排。图标、ALTCHA Worker 等随应用交付。外部身份源、在线区划同步、Turnstile 等按需配置网络访问
 
 ---
 
 ## 🎨 界面预览
 
-### 登录页
-![统一登录入口](docs/screenshots/login.jpg)
+工作台截图展示 `140d593` 的四行布局和 ECharts 6 方案 A，包含七日登录与操作趋势。当前[工作台](wiki/modules/home-workspace.md)将待办与常用入口并排，保留任务健康度仪表。
 
-### 桌面工作台（`1920 × 911`）
+### 桌面端（`1920 × 911`）
 
-| 功能 | 截图 |
-| --- | --- |
-| 工作台总览 | ![宿主工作台](docs/screenshots/workbench.jpg) |
-| 通知规则（全局基线与覆盖） | ![通知规则](docs/screenshots/notification-rules.jpg) |
-| Quartz.NET 定时任务调度 | ![定时任务](docs/screenshots/scheduled-tasks.jpg) |
-| 数据库结构浏览 | ![结构浏览](docs/screenshots/schema-browser.jpg) |
-| 在线接口文档（476 操作） | ![接口文档](docs/screenshots/interface-docs.jpg) |
-| 24 栅格可视化表单构建器 | ![表单构建器](docs/screenshots/form-builder.jpg) |
+| 统一登录 · 账号或邮箱 | 工作台 · 风格 1 双栏分列 | 在线用户 · 登录 IP 脱敏 |
+| :---: | :---: | :---: |
+| ![居中白色登录面板](docs/screenshots/login.png) | ![浅灰双栏工作台与活动趋势](docs/screenshots/workbench.png) | ![在线会话与脱敏登录 IP](docs/screenshots/online-users.png) |
+| **接口文档 · 482 个操作** | **Scalar · 交互式 API 文档** | **数据库 · 结构浏览** |
+| ![按分组浏览系统接口](docs/screenshots/interface-docs.png) | ![Scalar 查看 OpenAPI 契约](docs/screenshots/scalar-api.png) | ![数据库表与字段详情](docs/screenshots/schema-browser.jpg) |
+| **通知规则 · 渠道配置** | **定时任务 · 调度管理** | **表单构建 · 字段配置** |
+| ![通知规则与投递渠道](docs/screenshots/notification-rules.jpg) | ![定时任务执行状态](docs/screenshots/scheduled-tasks.jpg) | ![可视化表单构建器](docs/screenshots/form-builder.jpg) |
 
 ### 手机端（`390 × 844`）
 
-| 移动登录 | 移动工作台 | 移动业务配置 |
+| 统一登录 | 移动工作台 | 接口文档 |
 | :---: | :---: | :---: |
-| ![移动登录](docs/screenshots/mobile-login.jpg) | ![移动工作台](docs/screenshots/mobile-workbench.jpg) | ![移动通知规则](docs/screenshots/mobile-rules.jpg) |
+| ![手机端登录](docs/screenshots/mobile-login.png) | ![手机端工作台](docs/screenshots/mobile-workbench.png) | ![手机端接口文档](docs/screenshots/mobile-interface-docs.png) |
 
 ---
 
 ## 🧩 十大业务域
 
-前后端严格 **10 ↔ 10 同名一一对应**，后端模块内严格单向 `Api → Services → Domain & Entity`，前端模块内统一按 `pages / components / composables / api / model / styles` 分层：
+前后端 **10 ↔ 10 同名对应**。后端模块遵循 `Api → Services → Domain & Entity`，前端模块按需划分 `pages / components / composables / api / model / styles`。
 
 | 业务域 | 前端目录 | 后端目录 | 核心能力 |
 | --- | --- | --- | --- |
-| **租户与身份** | [`web/src/modules/tenancy`](web/src/modules/tenancy/) | [`Core/Modules/Tenancy`](server/src/LuXiu.Core/Modules/Tenancy/) | 统一登录、企业开户与套餐授权、域名绑定、超管切企代管、个人中心与外部绑定 |
+| **租户与身份** | [`web/src/modules/tenancy`](web/src/modules/tenancy/) | [`Core/Modules/Tenancy`](server/src/LuXiu.Core/Modules/Tenancy/) | 账号自动路由、TOTP、企业开户与套餐授权、域名绑定、超管切企代管、个人中心与外部绑定 |
 | **组织与权限** | [`web/src/modules/organization`](web/src/modules/organization/) | [`Core/Modules/Organization`](server/src/LuXiu.Core/Modules/Organization/) | 组织架构树、岗位、角色与数据范围、账号管理、CSV 批量导入与在线会话 |
 | **系统配置** | [`web/src/modules/configuration`](web/src/modules/configuration/) | [`Core/Modules/Configuration`](server/src/LuXiu.Core/Modules/Configuration/) | 全局菜单、数据字典、系统参数、行政区划、多语言与词条包、品牌与认证集成 |
 | **文件与存储** | [`web/src/modules/file`](web/src/modules/file/) | [`Core/Modules/File`](server/src/LuXiu.Core/Modules/File/) | 本地卷与 S3 兼容多云存储、上传下载、在线预览、授权转交与回收站 |
@@ -105,7 +106,7 @@
 
 ## 🛠 技术栈
 
-> 完整依赖包清单与细节见 [后端工程手册](server/README.md) 与 [前端工程手册](web/README.md)。
+> 后端通过 [Directory.Packages.props](server/Directory.Packages.props) 统一管理版本，前端由 [pnpm-lock.yaml](web/pnpm-lock.yaml) 锁定依赖。完整清单见[后端工程手册](server/README.md)与[前端工程手册](web/README.md)。
 
 ### 后端核心依赖（`.NET 10`）
 
@@ -114,13 +115,16 @@
 | [.NET / ASP.NET Core](https://dotnet.microsoft.com/) | `10.0` | 高性能跨平台 Web API 运行时 |
 | [SqlSugarCore](https://www.donet5.com/) | `5.1.4.222` | 多数据库 ORM、租户过滤与反射自动同步 |
 | [Elsa Workflows](https://v3.elsaworkflows.io/) | `3.11.3` | OA 审批工作流编排与书签持久化引擎 |
-| [Quartz.NET](https://www.quartz-scheduler.net/) | `3.22.17` | 集群定时任务调度与多租户巡检 |
+| [Quartz.NET](https://www.quartz-scheduler.net/) | `4.11.0` | 定时任务触发与多租户巡检 |
 | [DotNetCore.CAP](https://cap.dotnetcore.xyz/) | `10.1.1` | 事务性发件箱事件总线与可靠投递 |
-| [FusionCache](https://github.com/ZiggyCreatures/FusionCache) | `2.10.0` | HybridCache 二级缓存与 Redis Backplane 失效 |
+| [FusionCache](https://github.com/ZiggyCreatures/FusionCache) | `2.11.0` | HybridCache 二级缓存与 Redis Backplane 失效 |
 | [DistributedLock.Redis](https://github.com/madelson/DistributedLock) | `1.1.1` | Redis 分布式锁与自动续租 |
 | [AWSSDK.S3](https://aws.amazon.com/sdk-for-net/) | `4.1.100.3` | 标准 S3 协议多云对象存储（S3 / MinIO / OSS / COS） |
 | [Scriban](https://github.com/scriban/scriban) | `7.7.0` | 代码生成器模板渲染引擎 |
 | [Swashbuckle.AspNetCore](https://github.com/domaindrivendev/Swashbuckle.AspNetCore) | `11.0.1` | OpenAPI 3.0.4 契约与 Swagger UI |
+| Scalar.AspNetCore / Otp.NET | `3.6.0` / `1.4.1` | 交互式接口文档与 TOTP 动态口令 |
+| CsvHelper / Mapster / SkiaSharp | `34.1.0` / `10.0.16` / `4.159.0` | CSV 导入、对象映射与图像处理 |
+| Microsoft.Extensions.AI / MQTTnet | `11.1.0` / `5.2.0.1603` | 可选模型客户端与消息代理接入，默认关闭 |
 
 ### 前端核心依赖（`Vue 3 + TypeScript`）
 
@@ -134,16 +138,18 @@
 | [@form-create/tdesign](https://www.form-create.com/) | `3.3.8` | 24 栅格动态表单渲染、校验与联动引擎 |
 | [LogicFlow](https://site.logic-flow.cn/) | `2.2.5` | 审批流程图画布与 `@logicflow/layout` Dagre 自动布局 |
 | [ECharts](https://echarts.apache.org/) / [Tiptap](https://tiptap.dev/) | `6.1.0` / `3.35.3` | 数据可视化图表与富文本编辑器 |
-| [vue-plugin-hiprint](https://github.com/CcSimple/vue-plugin-hiprint) / [Cropper.js](https://fengyuanchen.github.io/cropperjs/) | `0.0.62` / `2.1.0` | 打印模板设计与头像裁剪 |
+| [vue-plugin-hiprint](https://github.com/CcSimple/vue-plugin-hiprint) / [Cropper.js](https://fengyuanchen.github.io/cropperjs/) | `0.0.62` / `2.3.1` | 打印模板设计与头像裁剪 |
+| nprogress / pinyin-pro | `0.2.0` / `3.29.5` | 导航进度与技术树中文注释拼音检索 |
+| qrcode / xgplayer | `1.5.4` / `3.0.27` | 本地生成验证器二维码与视频播放 |
 
 ---
 
 ## 🔧 环境要求
 
 - **.NET SDK** >= `10.0`
-- **Node.js** >= `24.15`（推荐 `pnpm 12.x`）
-- **数据库**：MySQL 8.0+ / SQLite / SQL Server / PostgreSQL / Oracle（本地速启可直接用 SQLite，零外部依赖）
-- **缓存**：Redis 6.2+（本地速启可开启 `Redis__InMemory=true`）
+- **Node.js** 建议 24.15+ 的 24.x 或 26.x，项目指定 `pnpm@12.25.1`
+- **数据库** 可选 MySQL 8、SQLite、SQL Server、PostgreSQL 或 Oracle。下方开发示例使用 SQLite
+- **缓存** 生产使用共享 Redis，开发和测试可用 `Redis__InMemory=true` 在单进程内运行
 
 ---
 
@@ -153,42 +159,56 @@
 
 ```powershell
 git clone https://github.com/VickyXiu/LuXiu-Admin.git
-cd LuXiu-Admin
+Set-Location LuXiu-Admin
 ```
 
 ### 2. 启动后端（默认 `http://127.0.0.1:5180`）
 
 **方式 A · Visual Studio 调试（推荐）**
-1. 打开 `server/LuXiu.sln`，将 `LuXiu.Web.Entry` 设为启动项目；
-2. 配置 `server/src/LuXiu.Web.Entry/appsettings.Development.json`（详见 [server/README.md](server/README.md)）；
-3. 按 `F5` 启动，自动建表并初始化内置种子，访问 `http://127.0.0.1:5180/swagger`。
+1. 打开 [server/LuXiu.sln](server/LuXiu.sln)，将 `LuXiu.Web.Entry` 设为启动项目。
+2. 参照[后端配置说明](server/配置迁移对照.md)在宿主目录准备 `appsettings.Development.json`，明确指定开发数据库、缓存和首次开户信息。环境文件不入库。
+3. 选择 `http` 启动配置，按 `F5`。首次使用空库时开启建表与种子写入，后续可按需关闭。
 
-**方式 B · 零外部依赖命令行速启（SQLite + 内存模式）**
+**方式 B · 命令行速启（SQLite + 进程内缓存）**
+
+在仓库根目录打开独立的 PowerShell 7.1 或更高版本终端。首次本地开发请准备两个不同的可写目录，构建产物与持久数据分开存放。后续启动复用原数据目录。已有开发服务时，联调直接使用该服务与开发库。
 
 ```powershell
-cd server/src/LuXiu.Web.Entry
-$env:ASPNETCORE_ENVIRONMENT = "Development"
-$env:ASPNETCORE_URLS = "http://127.0.0.1:5180"
-$env:DataSource__DbType = "2"
-$env:DataSource__Url = "Data Source=data/main.db"
-$env:Redis__InMemory = "true"
-$env:Database__Initialization__AutoUpgrade = "true"
-$env:Database__Initialization__InitializeTables = "true"
-$env:Database__Initialization__InitializeSeedData = "true"
-$env:Bootstrap__Account = "admin"
-$env:Bootstrap__Password = "ChangeMe@2026"
-dotnet run
+$build = (Resolve-Path -ErrorAction Stop -LiteralPath (Read-Host '构建产物目录')).Path
+$env:Storage__Directory = (Resolve-Path -ErrorAction Stop -LiteralPath (Read-Host '开发数据目录')).Path
+$env:DOTNET_ENVIRONMENT = $env:ASPNETCORE_ENVIRONMENT = 'Development'
+$env:ASPNETCORE_URLS = 'http://127.0.0.1:5180'
+$env:DataSource__DbType = '2'
+$env:ConnectionStrings__Main = 'Data Source=data/main.db'
+$env:Redis__InMemory = 'true'
+$env:Database__Initialization__AutoUpgrade = 'true'
+$env:Database__Initialization__PreviewOnly = 'false'
+$env:Database__Initialization__ExitAfterInitialization = 'false'
+$env:Database__Initialization__InitializeTables = 'true'
+$env:Database__Initialization__InitializeSeedData = 'true'
+$env:Bootstrap__Account = Read-Host '初始宿主账号'
+$env:Bootstrap__RealName = Read-Host '管理员姓名'
+try {
+    $env:Bootstrap__Password = Read-Host '初始强密码' -MaskInput
+    dotnet run --project server/src/LuXiu.Web.Entry/LuXiu.Web.Entry.csproj --no-launch-profile --artifacts-path $build
+} finally {
+    Remove-Item Env:Bootstrap__Password -ErrorAction SilentlyContinue
+}
 ```
+
+首次创建宿主时读取初始账号资料。重复启动不会重设现有密码。服务就绪后可打开 [Swagger UI](http://127.0.0.1:5180/swagger) 或 [Scalar](http://127.0.0.1:5180/scalar)，两者共用 [OpenAPI JSON](http://127.0.0.1:5180/swagger/v1/swagger.json)。Scalar 仅在 Development 与 Testing 启用。
 
 ### 3. 启动前端（默认 `http://127.0.0.1:5173`）
 
+在仓库根目录另开终端，保留后端进程运行。
+
 ```powershell
-cd web
+Set-Location web
 pnpm install --frozen-lockfile
 pnpm run dev
 ```
 
-浏览器打开 `http://127.0.0.1:5173/login` 即可访问系统（开发代理自动转发 `/api`、`/hubs/realtime` 与 `/health` 到 `5180`）。
+打开[登录页](http://127.0.0.1:5173/login)，使用首次创建的宿主账号登录。开发代理将 `/api`、`/hubs/realtime`、`/health/live` 与 `/health/ready` 转发至 `5180`。新库进入宿主工作台后即可创建企业并授权。
 
 ---
 
@@ -198,6 +218,7 @@ pnpm run dev
 LuXiu/
 ├── server/                     # .NET 10 后端解决方案
 │   ├── LuXiu.sln
+│   ├── Directory.Packages.props  # NuGet 中央版本与传递依赖约束
 │   ├── src/
 │   │   ├── LuXiu.Core/         # 7 个平台域 + SqlSugar/缓存/锁/事件/种子底座
 │   │   ├── LuXiu.Application/  # 3 个企业域（Collaboration / Reporting / Oa）
@@ -221,7 +242,7 @@ LuXiu/
 ## 📐 设计原则
 
 1. **严格单向分层** — 跨工程 `Web.Entry → Application → Core`，模块内 `Api → Services → Domain & Entity`，严禁反向依赖或控制器直碰数据库
-2. **前后端对称治理** — 10 个业务域前后端同名 1:1 对齐，OpenAPI 3.0.4 自动生成类型，杜绝前后端两张皮
+2. **前后端契约** — 10 个业务域同名对应，类型由 OpenAPI 3.0.4 生成，接口变动后同步校验前端调用方
 3. **主流框架优先** — 优先复用成熟主流开源框架，拒绝重复手写调度、工作流、缓存、锁、动态表单等底层轮子
 4. **空库自动就绪** — 所有结构与基线种子均以全新零表空库直接启动可用为唯一基准，无历史迁移包袱
 
@@ -229,20 +250,21 @@ LuXiu/
 
 ## 🌍 浏览器支持
 
-支持所有现代浏览器（Chrome / Edge / Firefox / Safari 最新稳定版）及移动端主流浏览器，不支持 IE。
+面向支持现代 JavaScript 与 CSS 容器查询的桌面和手机浏览器。发布前按目标环境验证登录、导航、弹窗和表格滚动，尤其关注 390px 宽的窄屏布局。
 
 ---
 
 ## 📦 构建部署
 
-```powershell
-# 后端发布
-cd server
-dotnet publish .\src\LuXiu.Web.Entry\LuXiu.Web.Entry.csproj -c Release -o .\publish\service
+在仓库根目录执行，选择本次发布专用的空目录，分别输出服务与站点。
 
-# 前端构建（产物输出至 web/dist/）
-cd web
-pnpm run build
+```powershell
+$out = (Resolve-Path -ErrorAction Stop -LiteralPath (Read-Host '发布输出根目录')).Path
+dotnet publish server/src/LuXiu.Web.Entry/LuXiu.Web.Entry.csproj -c Release --artifacts-path "$out/build" -o "$out/service"
+if ($LASTEXITCODE -ne 0) { throw '后端发布失败' }
+pnpm --dir web run typecheck
+if ($LASTEXITCODE -ne 0) { throw '前端类型检查失败' }
+pnpm --dir web exec vite build --outDir "$out/site"
 ```
 
 生产环境配置、空库维护初始化与密钥环备份恢复详见 [部署与恢复手册](ops/部署与恢复.md)。
@@ -256,5 +278,6 @@ pnpm run build
 | [server/README.md](server/README.md) | 后端完整技术栈、分层与命名规范、多租户与自动同步、配置与测试指南 |
 | [web/README.md](web/README.md) | 前端完整技术栈、10 域目录树、类型生成、双语同步、离线图标与构建指南 |
 | [wiki/README.md](wiki/README.md) | 深度架构知识库（[架构总览](wiki/foundation/architecture.md) · [数据底座](wiki/foundation/backend-and-data.md) · [接口契约](wiki/foundation/api-and-errors.md) · [全模块索引](wiki/INDEX.md)） |
-| [ops/部署与恢复.md](ops/部署与恢复.md) | 生产部署、空库初始化、备份恢复与工程验收对照 |
+| [部署与恢复](ops/部署与恢复.md) | 生产配置、空库初始化、备份与恢复演练 |
+| [工程对照与验收](ops/工程对照与验收.md) | 契约、分层和双端联调的定向核验清单 |
 | [AGENTS.md](AGENTS.md) | 项目开发红线、前后端 1:1 命名标准、测试门禁与 Git 提交纪律 |

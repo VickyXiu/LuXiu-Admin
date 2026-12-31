@@ -24,8 +24,8 @@ updated: 2026-12-31
 | --- | --- |
 | 租户与套餐 | `server/src/LuXiu.Core/Modules/Tenancy/Api/{TenantsController,TenantPackagesController,SignedTenantsController,SignedTenantPackagesController}.cs`、`Services/{TenantService,TenantFeatureService,TenantExpiryService,ExpiryReminderService}.cs`、`Domain/{TenantRules,FeaturePolicy,ExpiryCalendar,ProviderConfig}.cs`、`Entity/{Tenant,TenantPackage,TenantFeatureGrant,TenantFeatureGrantHistory,ExpiryPlan}.cs`（`ExpiryDelivery` 也定义在 `ExpiryPlan.cs`） |
 | 宿主与开户 | [SystemBranding](../../server/src/LuXiu.Core/Modules/Tenancy/Entity/SystemBranding.cs)、[SystemSeed](../../server/src/LuXiu.Core/SeedData/SystemSeed.cs)、[TenantService](../../server/src/LuXiu.Core/Modules/Tenancy/Services/TenantService.cs)、[TenantFeatureService](../../server/src/LuXiu.Core/Modules/Tenancy/Services/TenantFeatureService.cs) |
-| 认证与账号 | `server/src/LuXiu.Core/Modules/Tenancy/Api/{AuthController,ExternalAuthController,AuthProvidersController,ProfilesController,PreferencesController,EmployeeAccountController,SiteSettingsController}.cs`、`Services/{LoginEntryService,AuthService,AuthProviderService,ExternalAuthService,AccountLinkService,LdapAuthenticatorService,OAuthProviderService,OidcService,ProfileService,EmployeeSessionService,SiteSettingService,ReminderSettingService}.cs`、`Entity/{AuthProvider,UserIdentity}.cs` |
-| 组织与账号 | `server/src/LuXiu.Core/Modules/Organization/Api/{OrganizationsController,RbacController,RoleMembersController,ImportsController,SignedOrganizationsController,SignedRbacController}.cs`、`Services/{OrganizationService,OrganizationDictionaryReferenceService,UserService,UserCredentialService,RoleService,RoleMemberService,AccountLockService,AccountPreferenceService,OrganizationImportService,ImportCacheService}.cs`、`Domain/{OrganizationRules,LoginPolicy}.cs`、`server/src/LuXiu.Core/Modules/Organization/Enum/{DataScopeEnum,GenderEnum}.cs` |
+| 认证与账号 | `server/src/LuXiu.Core/Modules/Tenancy/Api/{AuthController,ExternalAuthController,AuthProvidersController,ProfilesController,PreferencesController,EmployeeAccountController,SiteSettingsController}.cs`、`Services/{LoginEntryService,AccountDirectoryService,SignInService,TotpService,AuthService,AuthProviderService,ExternalAuthService,AccountLinkService,LdapAuthenticatorService,OAuthProviderService,OidcService,ProfileService,EmployeeSessionService,SiteSettingService,ReminderSettingService}.cs`、`Entity/{AccountDirectory,AuthProvider,UserIdentity}.cs`、`Dto/{AuthDtos,TotpDtos}.cs` |
+| 组织与账号 | `server/src/LuXiu.Core/Modules/Organization/Api/{OrganizationsController,RbacController,RoleMembersController,ImportsController,SignedOrganizationsController,SignedRbacController}.cs`、`Services/{OrganizationService,OrganizationDictionaryReferenceService,UserService,UserCredentialService,RoleService,RoleMemberService,AccountLockService,AccountPreferenceService,OrganizationImportService,OrganizationMappingService,ImportCacheService}.cs`、`Domain/{OrganizationRules,LoginPolicy}.cs`、`server/src/LuXiu.Core/Modules/Organization/Enum/{DataScopeEnum,GenderEnum}.cs` |
 | 菜单与权限矩阵 | `server/src/LuXiu.Core/SeedData/{ModuleMenuSeed,MenuSeed}.cs`、`Modules/Configuration/Api/MenusController.cs`、`Modules/Configuration/Services/MenuService.cs`、`Modules/Configuration/Entity/Menu.cs`、`Infrastructure/Access.cs` |
 | 前端统一目录 | `web/src/modules/organization/pages/DirectoryPage.vue`、`web/src/modules/organization/components/{RecordEditor,RecordEditorGroups,RecordDetails,PermissionScopes,RoleMembers,EmployeeActions,EmployeeSessions,ImportCsvDialog,TreeTitle}.vue`、`web/src/modules/configuration/components/{MenuChoices,MenuTypeBadge}.vue`、`web/src/modules/tenancy/components/FeatureGrants.vue`、`web/src/modules/configuration/pages/EmbeddedMenuPage.vue`、`web/src/modules/configuration/model/menuRows.ts`、`web/src/modules/organization/model/resources.ts` |
 | 前端身份 | `web/src/modules/tenancy/pages/{AccountLoginPage,EmailLinkPage,OAuthCallbackPage,ProfilePage}.vue`、`web/src/modules/tenancy/components/`、`web/src/modules/tenancy/api/oauth.ts`、`web/src/modules/tenancy/model/brand.ts`、`web/src/modules/tenancy/composables/sessionStore.ts`、`web/src/router/tenancyRoutes.ts`、`web/src/layout/TenantSwitcher.vue`、`web/src/modules/configuration/pages/AuthProvidersPage.vue` |
@@ -42,12 +42,26 @@ updated: 2026-12-31
 | 超管切入企业 | 目标企业 ID | `"0"` | true | 目标企业的 `Space` 对象 |
 | 企业账号直登 | 企业 ID | 企业 ID | false | null |
 
-1. [AuthController](../../server/src/LuXiu.Core/Modules/Tenancy/Api/AuthController.cs) 的 `GET /api/v1/auth/tenant-branding` 优先解析请求域名。命中绑定域名时 `matched=true` 且 `allowTenantSelect=false`，登录页隐藏选择框并锁定该企业。与请求域名冲突的企业编码或 ID 会触发 `TENANT_HOST_MISMATCH`。
-2. 未命中时，`branding.allow_tenant_select` 控制是否开放选择。`GET /api/v1/auth/tenants` 返回可选的真实企业，宿主不占选项。统一入口未指定企业时由宿主超管登录，选择企业时由对应企业账号登录。`POST /api/v1/auth/login` 在目标域校验验证码和账号。同名账号跨域隔离。
+1. [AuthController](../../server/src/LuXiu.Core/Modules/Tenancy/Api/AuthController.cs) 的 `GET /api/v1/auth/tenant-branding` 只读取实际请求域名。命中时 `matched=true`，品牌、验证策略和身份候选限于该企业。与域名冲突的企业编码或 ID 返回 `TENANT_HOST_MISMATCH`。未绑定入口展示宿主品牌，首屏不提供企业列表。
+2. `POST /api/v1/auth/login` 接收账号或邮箱、密码与挑战结果。未限定工作域时以宿主策略校验挑战，再由[账号目录](../../server/src/LuXiu.Core/Modules/Tenancy/Services/AccountDirectoryService.cs)定位候选，回到归属库校验密码。单一匹配直接继续，多个不同工作域验密成功才返回选企凭证。若同一工作域有多个通过者则拒绝登录。已启用 TOTP 的用户须继续验证动态口令。
 3. `GET /api/v1/tenants/switchable` 只列可进入的有效企业。超管向 `POST /api/v1/auth/change-tenant` 提交 `{"tenantId":"企业ID"}` 切入，提交 `{"tenantId":"0"}` 返回。企业普通账号如有显式配置的 `Memberships` 映射，则按 `Access.CanEnter` 和目标成员身份进入获准企业，不能获得超管身份。
 4. `TenantSwitcher.vue` 先确认离开，`sessionStore.ts` 安装响应中的新凭据与身份，重载语言、菜单和字典。超管切入后仍为 999，可管理目标数据。`ApiGuard` 以 `CHANGE_TENANT` 记录切换，`operatorId`、`operatorAccount` 取原账号，`targetTenantId` 取目标域。验证见[双主体审计测试](../../server/tests/LuXiu.Tests/SystemIdentityTests.cs)。
 
 [AdminLayout.vue](../../web/src/layout/AdminLayout.vue) 在非受限代管状态下，把 [TenantSwitcher.vue](../../web/src/layout/TenantSwitcher.vue) 从顶栏移到其下方。超管可跨页查看代管横幅。横幅展示超管身份、可用的真实姓名、完整企业名和审计提示，返回操作单独发起切换，手机窄屏允许换行。`isSuperAdmin` 表示身份，`isSystem` 表示所处工作域。代管保留管理权限，个人绑定和 OA 发起等原账号操作仍须满足 `inOriginTenant`。
+
+#### 账号目录与找回密码
+
+主库 [sys_account_directory](../../server/src/LuXiu.Core/Modules/Tenancy/Entity/AccountDirectory.cs) 以 `(tenant_id, user_id)` 唯一，另建账号和邮箱索引。账号、邮箱去首尾空白并转小写，电话只作联系信息。目录不保存口令。`UserService.RoutingAccounts` 只纳入启用账号，宿主仅纳入超管，企业排除超管。候选查询再次检查企业有效性、实际用户和登录标识，不遍历无关独立库。
+
+启用种子写入时，[Bootstrap](../../server/src/LuXiu.Core/Infrastructure/Bootstrap.cs) 对宿主及所有有效共享、独立企业执行 `Reconcile`。日常开户、用户维护、批量导入、停用和重新启用分别由 [Store](../../server/src/LuXiu.Core/SqlSugar/Store.cs) 与 [TenantService](../../server/src/LuXiu.Core/Modules/Tenancy/Services/TenantService.cs) 协调同步。验证见[账号路由测试](../../server/tests/LuXiu.Tests/LoginRoutingTests.cs)。
+
+`POST /api/v1/auth/forgot` 支持只传 `account`，也可传 `tenantId` 收窄匹配范围。绑定域名优先。无匹配、多个企业归属、域名与指定企业冲突或宿主账号均不发信。仅当唯一企业账号有效、已验证邮箱、不是企业指定管理员且 `auth.recovery_mode=EMAIL` 时才尝试发信。匿名响应不披露命中或投递状态。`POST /api/v1/auth/recover` 用单次链接重设密码。
+
+#### 选企、动态口令与会话
+
+[SignInService](../../server/src/LuXiu.Core/Modules/Tenancy/Services/SignInService.cs) 按阶段签发独立的单次凭证，选企和二次验证各有效 120 秒。消费时复核请求 Host、连接地址、User-Agent、用户版本与安全状态。中间状态没有访问令牌，审计标为 `LOGIN_CHALLENGE`。LDAP 及 OAuth 登录同样进入已启用的二次验证，身份绑定回调另行处理。请求字段见[认证契约](../foundation/api-and-errors.md)。
+
+[TotpService](../../server/src/LuXiu.Core/Modules/Tenancy/Services/TotpService.cs) 限本人原登录域操作。个人中心用本地二维码或手工密钥绑定，临时材料绑定会话和用户版本，五分钟有效。启停均须当前密码和六位数字字符串。Otp.NET 校验当前或前一个 30 秒时间步，`UserService.ConsumeTotp` 仅允许时间步向前推进，避免并发重用。`sys_user` 的 `totp_enabled`、`encrypted_totp_secret`、`totp_last_step` 不随用户实体序列化，密钥按租户与用户隔离保护，关闭时清空。详见[动态口令测试](../../server/tests/LuXiu.Tests/TotpTests.cs)。
 
 ### 2.2 企业模型（`sys_tenant`）
 
@@ -105,7 +119,7 @@ sequenceDiagram
 | 提醒 | `ExpiryReminderService`（`GET /api/v1/expiry-reminders`、`PUT /api/v1/expiry-reminders`、`GET /api/v1/expiry-reminders/deliveries`）；参数 `tenant.expiry_reminder_days`（初值 `7,1`）、`tenant.expiry_reminder_channel`（`IN_APP`/`EMAIL`/`BOTH`） |
 | 指定租户续期 | `PUT /api/v1/tenants/{id}/expire-time`，携带 `expireTime` 和 `version`，需 `system.tenants.manage` |
 | 指定租户提醒 | `GET /api/v1/tenants/{id}/expiry-plan`、`GET /api/v1/tenants/{id}/expiry-deliveries` 需 `system.tenants.view` 或 `system.tenants.manage`。`PUT /api/v1/tenants/{id}/expiry-plan` 仅管理权限。`ExpiryReminderService` 仅在实际入队成功后写 `QueuedAt` |
-| 到期投递名称 | `ExpiryDelivery.tenantName` 是到期企业的当前名称。`ExpiryReminderService.Deliveries` 先过滤分页，再按当页 `tenantId` 批量查名。该字段只读、不入库，企业已删除时可为空。 指定租户查询按 `TenantId` 过滤，提醒设置页按当前接收域过滤，企业接收域还要求到期企业为本企业。`HistoryDialog.vue` 缺名显示 `—` |
+| 到期投递名称 | `ExpiryDelivery.tenantName` 是到期企业的当前名称。`ExpiryReminderService.Deliveries` 先过滤分页，再按当页 `tenantId` 批量查名。该字段只读、不入库，企业已删除时可为空。指定租户查询按 `TenantId` 过滤，提醒设置页按当前接收域过滤，企业接收域还要求到期企业为本企业。`HistoryDialog.vue` 缺名显示 `—` |
 | 授权历史 | `GET /api/v1/tenants/{id}/feature-grants/history/{historyId}` 需 `system.tenants.view` 或 `system.tenants.manage`，同时匹配租户和历史记录主键。未匹配返回 404。`FeatureGrants.vue` 显示操作人名称，名称缺失显示 `—` |
 | 调度 | `tenant_expiry` 在宿主域运行。企业到期结算以当前有效状态与实际截止时刻为准 |
 
@@ -152,8 +166,8 @@ sequenceDiagram
 | 下线范围 | `DELETE /api/v1/users/{id}/sessions/{sid}` 仅下线指定终端，需 `BOTH`。`DELETE /api/v1/users/{id}/sessions` 省略 `sid` 会下线目标账号所有终端，允许 `ALL` 或 `BOTH`。`SELF` 禁止管理端下线，两种操作都不能下线本人。非管理员仅可操作范围内的普通账号，指定会话不存在返回 404 |
 | 锁定 | `login.maxAttempts`（5）、`login.lockMinutes`（15）；`AccountLockService` + `ILockNotification` 按已配置规则通知管理员；`GET /api/v1/users/lock-history` |
 | 密码 | 最小长度 `password.minLength`（8–128）；一次性口令 `auth.temporary_minutes`（30）；强度分 `auth.minimum_score`（0–4，默认 3）、`auth.check_score_on_login`；创建/重置仅一次返回初始密码，首次登录强制改密 |
-| 头像 | PNG/JPEG/WebP，最大 2 MiB（`POST /api/v1/users/{id}/avatar`、`DELETE /api/v1/users/{id}/avatar`、`/api/v1/account/avatar`） |
-| 脱敏 | 本人资料显示真实手机号；列表与登录信息使用掩码 |
+| 头像 | PNG、JPEG、WebP，最大 2 MiB。`POST /api/v1/users/{id}/avatar` 和 `DELETE /api/v1/users/{id}/avatar` 管理员工头像。上传由 [ProfileService](../../server/src/LuXiu.Core/Modules/Tenancy/Services/ProfileService.cs) 调用 SkiaSharp 服务校验实际图像 |
+| 脱敏 | 本人资料可显示手机号，列表与登录信息使用掩码。员工与部门会话的登录 IP 默认脱敏，查看原文须另有 `audit.ip` 并确认。见[在线用户](ops-and-audit.md) |
 | 导入 | 见 [接口契约与错误体系](../foundation/api-and-errors.md) 的组织导入章节 |
 
 ### 3.4 角色与数据范围（`sys_role` / `sys_role_menu` / `sys_role_org`）
@@ -239,7 +253,7 @@ sequenceDiagram
 | 账号 UI | `EmployeeActions.vue`（分配角色/重置密码/解锁）、`EmployeeSessions.vue`（会话下线）、`ImportCsvDialog.vue`（CSV/XLSX 导入） |
 | 套餐与授权 | `FeatureGrants.vue`（租户功能授权、预览、历史）。`DirectoryPage.vue` 传入的租户名称与授权弹窗标题均去除首尾空白，缺名显示 `—`，不回退到租户 ID |
 | 授权与会话弹窗 | `FeatureGrants.vue`、`EmployeeSessions.vue`、`RoleMembers.vue` 使用紧凑表格与贴底分页。企业到期筛选取 `tenant_expiry_bucket`，导入模式取 `import_mode`，缺默认值不自动选择 |
-| 身份页 | `AccountLoginPage.vue` 按域名选择企业、切换验证码或外部认证。`AltchaVerificationDialog.vue` 在本地求解并交换通行码。`OAuthCallbackPage.vue` 与 `EmailLinkPage.vue` 处理回调。`ProfileAvatar.vue` 用 Cropper.js 将头像裁成 384 × 384 后再上传 |
+| 身份页 | `AccountLoginPage.vue` 按域名加载品牌与认证方式。`AltchaVerificationDialog.vue` 在本地求解。`useSignIn.ts` 和 `LoginVerification.vue` 处理验密后的选企、动态口令与会话安装。`OAuthCallbackPage.vue` 与 `EmailLinkPage.vue` 处理回调。`ProfileAvatar.vue` 用 Cropper.js 裁剪头像，`TotpSettings.vue` 管理动态口令 |
 | 当前身份与权限 | `sessionStore.ts` 的 `allowed` 检查会话、强制改密状态和权限码，非超管不能使用 `system.*` 或 `menus.manage`。`ProfilePage.vue` 在有当前身份和企业信息、无需强制改密且 `inOriginTenant` 为真时显示绑定区，超管切入企业时隐藏。见[当前身份测试](../../web/tests/currentIdentity.test.ts) |
 
 ## 7. 常见注意事项与 `AGENTS.md` 红线关联

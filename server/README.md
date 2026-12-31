@@ -2,7 +2,7 @@
 
 [项目总览](../README.md) · [配置与生效条件](配置迁移对照.md) · [接口契约](../wiki/foundation/api-and-errors.md) · [部署与恢复](../ops/部署与恢复.md)
 
-服务以 .NET 10、ASP.NET Core 和 SqlSugar 为基础。一个宿主同时装配管理接口、签名开放接口、SignalR、后台作业、事务消息和 OA 工作流。本文面向开发、联调和发布人员。第一次在隔离环境启动可直接使用[零表示例](../README.md#本地快速上手)。
+服务以 .NET 10、ASP.NET Core 和 SqlSugar 为基础。一个宿主同时装配管理接口、签名开放接口、SignalR、后台作业、事务消息和 OA 工作流。本文面向开发、联调和发布人员。第一次在隔离环境启动可直接使用[零表示例](../README.md#-快速开始)。
 
 ## 工程依赖
 
@@ -22,7 +22,7 @@ flowchart LR
 
 ### 技术栈与依赖版本
 
-[Directory.Build.props](Directory.Build.props) 统一 `net10.0`、可空检查、隐式引用和 XML 文档生成。[Directory.Packages.props](Directory.Packages.props) 启用 [NuGet 中央包管理](https://learn.microsoft.com/nuget/consume-packages/central-package-management)。四个工程仅在 `.csproj` 声明引用和资产范围，版本集中维护。下表合并列出 55 个直接依赖。另启用间接版本锁定，将 NSwag 依赖链上的 `YamlDotNet` 固定为 18.1.2，修复 [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h)。
+[Directory.Build.props](Directory.Build.props) 统一 `net10.0`、可空检查、隐式引用和 XML 文档生成。[Directory.Packages.props](Directory.Packages.props) 启用 NuGet 中央包管理与传递依赖版本固定。四个工程的 57 条 `PackageReference` 去重后共 56 个直接依赖，下表按用途合并列出。另有一个中央版本项 `YamlDotNet` 18.1.2，仅约束传递依赖。新增包时在中央文件声明版本，在需要的工程引用包名和资产范围。
 
 ASP.NET Core Rate Limiting、Health Checks、Data Protection 和 SignalR 服务端来自共享框架。Polly v8 通过 HTTP 弹性组件接入。
 
@@ -53,7 +53,7 @@ ASP.NET Core Rate Limiting、Health Checks、Data Protection 和 SignalR 服务�
 
 ## 模块边界与开发约定
 
-十个领域的目录和前端入口见[业务矩阵](../README.md#十个业务域)。模块只建立有实际实现的子目录。以通知规则为例，控制器绑定请求并鉴权，服务加载生效配置，领域策略执行纯校验，服务再提交覆盖记录。
+十个领域的目录和前端入口见[业务矩阵](../README.md#-十大业务域)。模块只建立有实际实现的子目录。以通知规则为例，控制器绑定请求并鉴权，服务加载生效配置，领域策略执行纯校验，服务再提交覆盖记录。
 
 ```mermaid
 flowchart LR
@@ -75,7 +75,7 @@ flowchart LR
 | `Entity/` | 单数实体名，声明表、列、索引与租户归属 | [NotificationRule](src/LuXiu.Application/Modules/Collaboration/Entity/NotificationRule.cs) |
 | `Enum/` | 单数 `*Enum.cs`，用字典元数据提供业务选项 | [公共枚举](src/LuXiu.Core/Enum/) |
 
-生产代码共 465 个 C# 文件。`Api/` 下 63 份控制器文件合并为 48 个控制器类型，含 481 个动作方法。`Services/` 下 140 份文件包括 109 份服务与映射配置、16 份接口、7 份作业、4 份事件处理器及 4 份种子。私有 Quartz 作业通过分部类保持访问边界。46 份 `*Dtos.cs` 归集 274 个类型。分层静态核验未发现控制器直调领域类型或注入数据库。
+生产代码共 465 个 C# 文件。`Api/` 下 63 份文件合并分部声明后得到 49 个控制器类型、481 个动作方法。按短名统计是 48 个，两个 `OpenGatewayController` 分属 [Core](src/LuXiu.Core/Modules/OpenApi/Api/OpenGatewayController.cs) 与 [Application](src/LuXiu.Application/Modules/Collaboration/Api/OpenGatewayController.cs)。`Services/` 下 140 份文件包括 109 份服务与映射配置、16 份接口、7 份作业、4 份事件处理器及 4 份种子。46 份 `*Dtos.cs` 归集 274 个类型。
 
 新增对象映射时，在对应模块的 `Services/` 中实现 Mapster 的 `IRegister`，参考 [站点品牌](src/LuXiu.Core/Modules/Tenancy/Services/SiteBrandMappingService.cs) 和[组织选项](src/LuXiu.Core/Modules/Organization/Services/OrganizationMappingService.cs)。[ServiceRegistration](src/LuXiu.Web.Entry/Infrastructure/ServiceRegistration.cs) 扫描 Core、Application 两个程序集并在启动时编译显式映射。服务注入作用域内的 `MapsterMapper.IMapper`，先完成授权、筛选和排序，再映射已取出的对象。敏感字段和业务权限由服务处理。
 
@@ -91,11 +91,11 @@ OpenAPI 3.0.4 有 370 条路径、482 项操作。断开账号会话的同一个
 
 `sys_tenant` 仅登记企业。宿主采用 `TenantId=0` 和 `AccountType=999`。统一入口按账号或邮箱和密码识别归属，绑定域名锁定企业。`POST /api/v1/auth/change-tenant` 传企业 ID 进入代管，传 `{"tenantId":"0"}` 返回。代管保留超管权限，`originTenantId` 与当前域分开，审计保留原操作人与目标企业。
 
-- [账号目录](src/LuXiu.Core/Modules/Tenancy/Services/AccountDirectoryService.cs) 仅在主库维护 `sys_account_directory`，记录归一化账号、邮箱、电话和归属标识。自动初始化补齐已有账号，开户、用户维护、批量导入和企业状态变更同步更新。登录仅在路由命中的可用数据域校验身份和密码。
-- `GET /api/v1/auth/tenant-branding` 只按请求域名提供企业或宿主品牌与验证码策略。匿名接口不提供企业目录。`POST /api/v1/auth/forgot` 支持只传 `account`。仅当唯一企业归属符合邮箱找回策略时发信，匿名响应不披露命中情况。
+- [账号目录](src/LuXiu.Core/Modules/Tenancy/Services/AccountDirectoryService.cs) 在主库维护 [sys_account_directory](src/LuXiu.Core/Modules/Tenancy/Entity/AccountDirectory.cs)，保存归属标识、归一化账号与邮箱、联系号码。电话不作登录标识，目录不含凭据。启用种子写入时，启动流程核对宿主及可用共享库、独立库企业。开户、用户维护、导入和企业状态变更同步路由。登录回到命中的归属库复核用户及密码。
+- `GET /api/v1/auth/tenant-branding` 按域名提供企业或宿主品牌与验证码策略。匿名入口不公开企业目录。`POST /api/v1/auth/forgot` 接收账号或邮箱 `account`，可用 `tenantId` 收窄范围。只对唯一匹配、启用邮件找回、邮箱已验证且非企业指定管理员的有效企业账号发信，统一响应不披露命中情况。
 - `POST /api/v1/auth/login` 先校验验证码和密码。多家同时通过时，将 `selectionToken` 与候选 `tenantId` 发给 `POST /api/v1/auth/login/select-tenant`。若 `requiresTwoFactor` 为真，将 `twoFactorToken` 和六位字符串 `code` 发给 `POST /api/v1/auth/login/verify-totp`。两种凭证均绑定客户端和身份状态，限时 120 秒且只能使用一次。LDAP 和 OAuth 登录也须完成已启用的动态口令验证。只有最终成功才签发正式令牌。
 - [动态口令](src/LuXiu.Core/Modules/Tenancy/Services/TotpService.cs) 只允许在本人原始登录域管理。`GET /api/v1/account/totp` 查状态，`POST /api/v1/account/totp/setup` 生成五分钟有效的临时绑定信息，仅供当前会话在本地生成二维码。`POST /api/v1/account/totp/enable` 和 `POST /api/v1/account/totp/disable` 均要求 `currentPassword` 与 `code`。设置密钥不写日志，确认后用 ASP.NET Core Data Protection 按租户和用户加密入库，关闭时清空。每个 30 秒时间步只能使用一次，允许当前和前一个时间步。多节点部署须共享 Redis 和数据保护密钥环，并保持时钟同步。
-- [在线会话](src/LuXiu.Core/Modules/Operations/Services/OnlineUserService.cs) 在登录时记录连接地址，刷新时保留原值。在线用户列表、详情、个人和部门会话的 `ip` 一律脱敏，地址缺失时返回空串。持有 `audit.ip` 权限者可通过 `POST /api/v1/ops/online-users/{sid}/reveal-ip` 查看当前租户有效会话的登录地址。接口无需请求体，结果位于 `data.ip`，操作记为 `REVEALIP`。
+- [RefreshTickets](src/LuXiu.Core/Infrastructure/RefreshTickets.cs) 在登录时保存客户端连接地址，轮换令牌时沿用原值。[在线用户服务](src/LuXiu.Core/Modules/Operations/Services/OnlineUserService.cs) 对列表、详情、个人和部门会话的 `ip` 统一脱敏，地址缺失时返回空串。持有 `audit.ip` 权限者可通过 `POST /api/v1/ops/online-users/{sid}/reveal-ip` 查看当前租户有效会话的登录地址。接口无需请求体，结果位于 `data.ip`，操作记为 `REVEALIP`。
 - 共享企业使用主库。每个 [Store](src/LuXiu.Core/SqlSugar/Store.cs) 绑定租户与软删除过滤器。独立企业按加密连接路由到专库，仍使用租户过滤。
 - 主库全局菜单按 `superAdminOnly` 区分超管专属节点。普通企业账号的可用菜单受角色与企业功能授权共同约束。多语言标签、组织范围和数据权限在当前域解析。
 - 开户创建企业、授权和本域根组织、管理员与本地存储，不复制配置目录。外部认证只允许已绑定账号登录，绑定关系按企业与认证源一一对应。
@@ -103,7 +103,7 @@ OpenAPI 3.0.4 有 370 条路径、482 项操作。断开账号会话的同一个
 ### 空库与重复启动
 
 1. [SnowIdLease](src/LuXiu.Web.Entry/Infrastructure/SnowIdLease.cs) 在写业务数据前占用节点号。[Bootstrap](src/LuXiu.Core/Infrastructure/Bootstrap.cs) 获取 `schema:bootstrap` 锁后先准备主库，再执行主库种子，最后处理启用且有效的独立企业库。
-2. [EntitySchemaPlan](src/LuXiu.Application/Infrastructure/EntitySchemaPlan.cs) 扫描两个产品程序集中的非抽象 `[SugarTable]` 实体。主库 70 表、79 个声明索引，独立库仅同步实现 `ITenantIdFilter` 的 61 表、70 个声明索引。CAP 自身收发与可选锁表另计。
+2. [EntitySchemaPlan](src/LuXiu.Application/Infrastructure/EntitySchemaPlan.cs) 扫描两个产品程序集中的非抽象 `[SugarTable]` 实体。主库 71 表、82 个声明索引。其中 10 表仅在主库建立，包括账号目录及其 3 个索引。独立库仅同步实现 `ITenantIdFilter` 的 61 表、70 个声明索引。CAP 收发与可选锁表另计。
 3. [EntitySchemaSync.InitTable](src/LuXiu.Core/SqlSugar/EntitySchemaSync.cs) 比对表与列，按名称补缺索引，处理 MySQL 物理列注释。保留未映射列，结构相同时无 DDL。预检发现差异时按 `MIGRATION_CONFLICT` 的 `table`、`kind`、`name` 定位。
 4. `Bootstrap.InitSeedData` 在主库事务中执行 11 个种子模块。先按 `SeedOrder`、再按完整类型名排序。三个单表种子通过 [ISqlSugarEntitySeedData<T>](src/LuXiu.Core/SeedData/ISqlSugarEntitySeedData.cs) 接入同一流程，以稳定业务键生成确定性主键，补齐缺项。初始仅创建一个宿主超管，企业列表和行政区划为空。
 
@@ -159,7 +159,7 @@ OpenAPI 3.0.4 有 370 条路径、482 项操作。断开账号会话的同一个
 
 ### 代码生成
 
-[DevtoolsService](src/LuXiu.Core/Modules/Devtools/Services/DevtoolsService.cs) 从程序集加载六个 [Scriban 模板](src/LuXiu.Core/Modules/Devtools/Templates/)，启用严格变量检查。即时预览与生成包使用同一渲染逻辑，Vue 页面放在目标业务域的 `pages/` 下。生产环境不开放代码生成器。接入前须审核范围过滤、字段、权限、模块注册、菜单及[生成页面的相对导入](../wiki/modules/devtools.md)。
+[DevtoolsService](src/LuXiu.Core/Modules/Devtools/Services/DevtoolsService.cs) 从程序集加载六个 [Scriban 模板](src/LuXiu.Core/Modules/Devtools/Templates/)，启用严格变量检查。预览与下载复用渲染逻辑，Vue 页面从目标业务域的 `pages/` 引用公共组件及配置域词库。生产环境不开放代码生成器。接入前按[生成规则](../wiki/modules/devtools.md)核对范围过滤、字段、权限、模块注册、菜单和路由。
 
 ## 启动与配置
 
@@ -186,16 +186,18 @@ OpenAPI 3.0.4 有 370 条路径、482 项操作。断开账号会话的同一个
 
 ## 开发、定向验证与发布
 
-以下命令在 `server/` 目录执行。开发运行以本机 `appsettings.Development.json` 为前提；无外部数据库时可参考[根目录 SQLite 速启示例](../README.md#-快速开始)。
+以下命令从 `server/` 启动，在同一个 PowerShell 7 终端依次执行。`$out` 指向本次验证专用的空目录。开发运行需要显式的开发库与缓存配置，也可参考[根目录 SQLite 速启](../README.md#-快速开始)。
 
 ### 构建与本地运行
 
 ```powershell
 # 构建解决方案
-dotnet build .\LuXiu.sln
+$out = (Resolve-Path -ErrorAction Stop -LiteralPath (Read-Host '产物和验证输出根目录')).Path
+dotnet build .\LuXiu.sln --artifacts-path "$out/build"
+if ($LASTEXITCODE -ne 0) { throw '构建失败' }
 
 # 以 Development 环境启动宿主（默认监听 http://127.0.0.1:5180）
-dotnet run --project .\src\LuXiu.Web.Entry\LuXiu.Web.Entry.csproj --launch-profile http
+dotnet run --project .\src\LuXiu.Web.Entry\LuXiu.Web.Entry.csproj --launch-profile http --artifacts-path "$out/build"
 ```
 
 使用 Visual Studio 时打开 [LuXiu.sln](LuXiu.sln)，将 `LuXiu.Web.Entry` 设为启动项目按 `F5` 即可，启动后访问 [Swagger UI](http://127.0.0.1:5180/swagger) 与 [OpenAPI JSON](http://127.0.0.1:5180/swagger/v1/swagger.json)。Development 和 Testing 还提供 [Scalar](http://127.0.0.1:5180/scalar)（`/scalar`），复用同一份 `/swagger/v1/swagger.json`。脚本由宿主本地提供，关闭遥测和 Scalar Agent。生产环境不挂载 Scalar。
@@ -209,18 +211,22 @@ $filter = @(
     'FullyQualifiedName~LoginLogoutAndOpenApi'
 ) -join '|'
 
-# 按需指定 OpenAPI 导出路径，不设置时仅执行断言
-$env:LUXIU_OPENAPI_OUTPUT = ".\openapi-3.0.4.json"
-dotnet test .\tests\LuXiu.Tests\LuXiu.Tests.csproj --filter $filter
-Remove-Item Env:LUXIU_OPENAPI_OUTPUT -ErrorAction SilentlyContinue
+# 停止上一步的开发进程后执行。按需导出，未设置输出变量时只做断言。
+try {
+    $env:LUXIU_OPENAPI_OUTPUT = Join-Path $out 'openapi-3.0.4.json'
+    dotnet test .\tests\LuXiu.Tests\LuXiu.Tests.csproj --filter $filter --artifacts-path "$out/build" --results-directory "$out/results"
+    if ($LASTEXITCODE -ne 0) { throw '定向测试失败' }
+} finally {
+    Remove-Item Env:LUXIU_OPENAPI_OUTPUT -ErrorAction SilentlyContinue
+}
 ```
 
-`LoginLogoutAndOpenApi` 在设置 `LUXIU_OPENAPI_OUTPUT` 时导出最新 OpenAPI 3.0.4 契约。改动调度、消息、对象存储或工作流时，按[定向验收清单](../ops/工程对照与验收.md)选择关联测试类运行。
+`LoginLogoutAndOpenApi` 读取 `LUXIU_OPENAPI_OUTPUT` 并导出 OpenAPI 3.0.4。[登录路由](tests/LuXiu.Tests/LoginRoutingTests.cs)、[双因素认证](tests/LuXiu.Tests/TotpTests.cs)和[在线会话](tests/LuXiu.Tests/SessionTests.cs)都在 `ApiTests` 分部类中。定向执行请按方法名筛选，例如 `FullyQualifiedName~OnlineSessionsMaskLoginIpAcrossRefreshAndRevealOnlyWithAudit`。其余链路按[定向验收清单](../ops/工程对照与验收.md)选择。
 
 ### 生产发布
 
 ```powershell
-dotnet publish .\src\LuXiu.Web.Entry\LuXiu.Web.Entry.csproj -c Release -o .\publish\service
+dotnet publish .\src\LuXiu.Web.Entry\LuXiu.Web.Entry.csproj -c Release --artifacts-path "$out/build" -o "$out/service"
 ```
 
 生产环境在目标服务目录提供配置与密钥，按[部署与恢复](../ops/部署与恢复.md)预检、维护并核查就绪探针。发布物不应包含开发凭据、业务文件或密钥环。
