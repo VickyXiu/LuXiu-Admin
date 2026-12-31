@@ -174,14 +174,14 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 以下命令仍在 `web/` 运行。示例覆盖动态表单、流程画布及组件替换。单独核对词条时运行 `node scripts/check_locale_keys.mjs` 即可。改动范围不同须替换为相关 [测试文件](tests/)。当前 54 个 `*.test.ts` 文件含 648 处 `it` 与 139 处 `it.each` 声明，执行数由参数化数据展开。
 
 ```powershell
-$env:TEMP = $env:TMP = $env:TMPDIR = 'Z:\Codex\Temp'
+# 三端双语键校验 + TypeScript 类型检查
 pnpm run typecheck
-if ($LASTEXITCODE -ne 0) { throw '类型检查失败' }
+
+# 按改动范围执行定向单测
 pnpm exec vitest run tests/formCreate.test.ts tests/oaCanvas.test.ts tests/waveOneA.test.ts
-if ($LASTEXITCODE -ne 0) { throw '定向测试失败' }
-$site = Join-Path 'Z:\Codex\Builds\LuXiu' ('web-' + (Get-Date -Format yyyyMMdd-HHmmss))
-pnpm exec vite build --outDir $site
-if ($LASTEXITCODE -ne 0) { throw '构建失败' }
+
+# 生产构建（输出至 dist/）
+pnpm run build
 ```
 
 `typecheck` 依次执行语言检查和 `vue-tsc --noEmit`。构建输出目录须独立可写。发布前核对配置、异步资源、图标许可与代理路径。在相同模式的真实服务上按[定向验收流程](../ops/工程对照与验收.md)检查主页面、二级弹窗、失败与空态、双语及双端视口。只有负责人明确要求时才跑全量。完整约束见 [AGENTS.md](../AGENTS.md)。

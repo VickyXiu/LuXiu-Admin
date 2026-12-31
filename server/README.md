@@ -161,52 +161,41 @@ OpenAPI 3.0.4 有 364 条路径、476 项操作。断开账号会话的同一个
 
 ## 开发、定向验证与发布
 
-以下 PowerShell 从 `server/` 运行。构建和报告目录需可写且与业务数据分离。开发运行示例以已核准的本机 Development 配置为前提。没有环境文件时使用[根目录的空库示例](../README.md#本地快速上手)。
+以下命令在 `server/` 目录执行。开发运行以本机 `appsettings.Development.json` 为前提；无外部数据库时可参考[根目录 SQLite 速启示例](../README.md#-快速开始)。
 
-### 构建与调试
+### 构建与本地运行
 
 ```powershell
-$tag = Get-Date -Format 'yyyyMMdd-HHmmss'
-$build = Join-Path 'Z:\Codex\Builds\LuXiu' "server-$tag"
-$results = Join-Path 'Z:\Codex\Tests\LuXiu' "server-$tag"
-$env:TEMP = $env:TMP = $env:TMPDIR = 'Z:\Codex\Temp'
-dotnet build .\LuXiu.sln --artifacts-path $build
-if ($LASTEXITCODE -ne 0) { throw '构建失败' }
-$env:DOTNET_ENVIRONMENT = $env:ASPNETCORE_ENVIRONMENT = 'Development'
-$entry = Join-Path $build 'bin\LuXiu.Web.Entry\debug\LuXiu.Web.Entry.dll'
-dotnet $entry --contentRoot (Resolve-Path .\src\LuXiu.Web.Entry).Path
+# 构建解决方案
+dotnet build .\LuXiu.sln
+
+# 以 Development 环境启动宿主（默认监听 http://127.0.0.1:5180）
+dotnet run --project .\src\LuXiu.Web.Entry\LuXiu.Web.Entry.csproj --launch-profile http
 ```
 
-Visual Studio 可打开 [LuXiu.sln](LuXiu.sln)，将 LuXiu.Web.Entry 设为启动项目。[Swagger UI](http://127.0.0.1:5180/swagger) 与 [JSON 契约](http://127.0.0.1:5180/swagger/v1/swagger.json) 使用实际监听端口。停止调试后可沿用同一终端的输出变量。
+使用 Visual Studio 时打开 [LuXiu.sln](LuXiu.sln)，将 `LuXiu.Web.Entry` 设为启动项目按 `F5` 即可，启动后访问 [Swagger UI](http://127.0.0.1:5180/swagger) 与 [OpenAPI JSON](http://127.0.0.1:5180/swagger/v1/swagger.json)。
 
-### 按方法执行测试并导出契约
+### 定向测试与导出 OpenAPI 契约
 
 ```powershell
-New-Item -ItemType Directory -Path $results -Force | Out-Null
 $filter = @(
     'FullyQualifiedName~EmptyDatabaseBootstrapsOnceAndNewCompaniesUseGlobalBaselinesWithoutCopies'
     'FullyQualifiedName~SystemLoginAndBoundCompaniesKeepAccountsAndActingAuditSeparate'
     'FullyQualifiedName~LoginLogoutAndOpenApi'
 ) -join '|'
-$previous = $env:LUXIU_OPENAPI_OUTPUT
-try {
-    $env:LUXIU_OPENAPI_OUTPUT = Join-Path $results 'OpenAPI-3.0.4.json'
-    dotnet test .\tests\LuXiu.Tests\LuXiu.Tests.csproj --artifacts-path $build --results-directory $results --filter $filter
-    if ($LASTEXITCODE -ne 0) { throw '定向测试失败' }
-    if (!(Test-Path -LiteralPath $env:LUXIU_OPENAPI_OUTPUT)) { throw '缺少导出契约' }
-} finally {
-    $env:LUXIU_OPENAPI_OUTPUT = $previous
-}
+
+# 按需指定 OpenAPI 导出路径，不设置时仅执行断言
+$env:LUXIU_OPENAPI_OUTPUT = ".\openapi-3.0.4.json"
+dotnet test .\tests\LuXiu.Tests\LuXiu.Tests.csproj --filter $filter
+Remove-Item Env:LUXIU_OPENAPI_OUTPUT -ErrorAction SilentlyContinue
 ```
 
-`LoginLogoutAndOpenApi` 在指定输出时写出契约。改动调度、消息、对象存储或工作流时，按[定向验收清单](../ops/工程对照与验收.md)选择关联测试及真实服务联调。测试文件常使用分部类型，筛选以实际方法名为准。
+`LoginLogoutAndOpenApi` 在设置 `LUXIU_OPENAPI_OUTPUT` 时导出最新 OpenAPI 3.0.4 契约。改动调度、消息、对象存储或工作流时，按[定向验收清单](../ops/工程对照与验收.md)选择关联测试类运行。
 
-### 独立发布包
+### 生产发布
 
 ```powershell
-$release = Join-Path 'Z:\Codex\Builds\LuXiu' ("publish-" + (Get-Date -Format yyyyMMdd-HHmmss))
-dotnet publish .\src\LuXiu.Web.Entry\LuXiu.Web.Entry.csproj -c Release --artifacts-path "$release\artifacts" -o "$release\service"
-if ($LASTEXITCODE -ne 0) { throw '发布失败' }
+dotnet publish .\src\LuXiu.Web.Entry\LuXiu.Web.Entry.csproj -c Release -o .\publish\service
 ```
 
 生产环境在目标服务目录提供配置与密钥，按[部署与恢复](../ops/部署与恢复.md)预检、维护并核查就绪探针。发布物不应包含开发凭据、业务文件或密钥环。
