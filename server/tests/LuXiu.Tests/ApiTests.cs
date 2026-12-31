@@ -221,6 +221,26 @@ public partial class ApiTests : IClassFixture<Host>
         return status >= 400 ? result : result["data"]!;
     }
 
+    private async Task<JsonNode> BrandFor(JsonNode tenant)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "auth/tenant-branding");
+        request.Headers.Host = tenant["host"]!.ToString();
+        using var response = await api.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        var brand = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["data"]!;
+        Assert.Equal(Id(tenant), brand["tenantId"]!.ToString());
+        Assert.True(brand["matched"]!.GetValue<bool>());
+        Assert.False(brand.AsObject().ContainsKey("tenants"));
+        Assert.False(brand.AsObject().ContainsKey("allowTenantSelect"));
+        return brand;
+    }
+
+    private async Task AssertNoPublicTenants()
+    {
+        using var response = await api.GetAsync("auth/tenants");
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     private async Task<string> CreatePosition(string? code = null)
     {
         code ??= "job" + Guid.NewGuid().ToString("N")[..10];
@@ -307,8 +327,8 @@ public partial class ApiTests : IClassFixture<Host>
         await probe.Call("users", new { status = 1, employeeStatus = "ACTIVE", employmentType = "FULL_TIME", sortNo = 0, posId = await probe.CreatePosition(), account, realName = "李明", orgId, initialPassword = isolated.Password }, 201);
         var owner = client.DefaultRequestHeaders.Authorization;
         client.DefaultRequestHeaders.Authorization = null;
-        Assert.Equal("企业门户", (await probe.Call("auth/tenant-branding?host=" + a["host"]))["title"]!.ToString());
-        Assert.Equal("全局门户", (await probe.Call("auth/tenant-branding?host=" + b["host"]))["title"]!.ToString());
+        Assert.Equal("企业门户", (await probe.BrandFor(a))["title"]!.ToString());
+        Assert.Equal("全局门户", (await probe.BrandFor(b))["title"]!.ToString());
         var employee = await probe.Call("auth/login", new { account, tenantId = Id(a), password = isolated.Password });
         probe.Token(employee);
         Assert.Equal("企业门户", employee["user"]!["siteTitle"]!.ToString());
@@ -343,8 +363,8 @@ public partial class ApiTests : IClassFixture<Host>
         Assert.Equal(Id(t), Id(item));
         Assert.Null(item["isPlatform"]);
         Assert.Null((await Call("tenants/" + Id(t)))["isPlatform"]);
-        Assert.DoesNotContain((await Call("auth/tenants")).AsArray(), row => Id(row!) == "0");
-        var brand = await Call("auth/tenant-branding?host=" + t["host"]);
+        await AssertNoPublicTenants();
+        var brand = await BrandFor(t);
         Assert.Equal(Id(t), brand["tenantId"]!.ToString());
         var change = new { expireTime = DateTimeOffset.UtcNow.AddYears(1), version = 0 };
         var path = "tenants/" + Id(t) + "/expire-time";

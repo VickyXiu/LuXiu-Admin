@@ -79,18 +79,6 @@ public sealed class AuthService(Database db, Access access, ISessions sessions, 
         };
     }
 
-    /// <summary>验证账号并创建会话。</summary>
-    public LoginResult Login(LoginRequest input, IWorkspace tenant)
-    {
-        originTenant = tenant;
-        RequestTenant = tenant.Id;
-        CheckTenant(tenant);
-        var store = db.For(tenant);
-        var account = input.Account.Trim();
-        var user = locks.Check(store, account, input.Password);
-        return CompleteLogin(tenant, user);
-    }
-
     internal void SetRequestTenant(long id) => RequestTenant = id;
 
     internal LoginResult CompleteLogin(IWorkspace tenant, User user)

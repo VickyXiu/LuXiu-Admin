@@ -33,15 +33,15 @@ public sealed class AccountLinkService(Database db, Access access, IAccountMail 
         throw new Fault(ErrorCodes.MailUnavailable);
     }
 
-    internal async Task Forgot(Tenant tenant, string account, bool english, CancellationToken ct)
+    internal async Task Forgot(Tenant tenant, User user, bool english, CancellationToken ct)
     {
         if (tenant.Id == Store.System) throw Fault.Denied();
         if (!Enabled(tenant)) return;
-        db.SelectTenant(tenant);
-        var store = db.Context;
+        var store = db.For(tenant);
+        using var context = db.Enter(store);
         if (ParameterService.Resolve(db.Main, cfg, store, "auth.recovery_mode") != "EMAIL") return;
-        var user = store.Rows<User>().First(u => u.Account == account && u.Status == 1 && u.EmailVerified);
-        if (user == null || user.Email.Length == 0 || user.Id == tenant.AdminUserId) return;
+        if (user.TenantId != tenant.Id || user.Status != 1 || !user.EmailVerified || user.Email.Length == 0 ||
+            user.Id == tenant.AdminUserId) return;
         try { await Send(store, user, user.Email, true, english, ct); }
         catch (Fault ex) when (ex.Code == ErrorCodes.MailUnavailable)
         {

@@ -132,6 +132,7 @@ public sealed class TenantService(Database db, RefreshTickets tickets, IConfigur
                 Insert(StorageSeed.Local(true));
                 return true;
             });
+            AccountDirectoryService.AddAdministrator(Main, t, admin);
             return t;
         });
     }
@@ -150,6 +151,7 @@ public sealed class TenantService(Database db, RefreshTickets tickets, IConfigur
             var tenant = Main.Get<Tenant>(id);
             var grant = Main.Rows<TenantFeatureGrant>().First(g => g.TenantId == id);
             if (grant != null) Main.Remove(grant);
+            AccountDirectoryService.Remove(Main, id);
             Main.Remove(tenant);
             return true;
         });
@@ -177,7 +179,13 @@ public sealed class TenantService(Database db, RefreshTickets tickets, IConfigur
             checks.Prepare(db.For(tenant), lease.Lost);
         }
         if (!wasEnabled || !Enabled(tenant)) tenant.SessionStamp = Guid.NewGuid().ToString("N");
-        var saved = Main.Save(tenant, version);
+        var saved = Main.Atomic(() =>
+        {
+            Main.Save(tenant, version);
+            if (!Enabled(tenant)) AccountDirectoryService.Remove(Main, tenant.Id);
+            else if (!wasEnabled) AccountDirectoryService.Reconcile(Main, tenant.TenantType == 2 ? db.For(tenant) : Main, tenant.Id);
+            return tenant;
+        });
         if (wasEnabled && !Enabled(saved)) tickets.Invalidate(tenantId: saved.Id);
         return saved;
     }

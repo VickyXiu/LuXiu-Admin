@@ -111,7 +111,7 @@ public partial class ApiTests
             captchaId = third.Id, captchaCode = systemPass["captchaCode"]!.ToString() };
         var rejected = await probe.Call("auth/login", tenantLogin, 400);
         Assert.Equal(ErrorCodes.CaptchaExpired, rejected["code"]!.ToString());
-        var tenantBrand = await probe.Call("auth/tenant-branding?tenantCode=" + tenant["code"]);
+        var tenantBrand = await probe.BrandFor(tenant);
         Assert.Equal("ALTCHA", tenantBrand["captchaMode"]!.ToString());
         var query = "?tenantCode=" + tenant["code"];
         var fourth = await ChallengeForLogin(query);
@@ -134,7 +134,7 @@ public partial class ApiTests
         await probe.Login();
         await probe.EditSetting("captcha.mode", "TURNSTILE");
         var tenant = await probe.CreateTenant(kind);
-        var brand = await probe.Call("auth/tenant-branding?tenantCode=" + tenant["code"]);
+        var brand = await probe.BrandFor(tenant);
         Assert.Equal("TURNSTILE", brand["captchaMode"]!.ToString());
         Assert.Equal((await probe.Call("auth/tenant-branding"))["siteKey"]?.ToString(), brand["siteKey"]?.ToString());
         Assert.Equal("TURNSTILE", (await probe.Call("auth/tenant-branding"))["captchaMode"]!.ToString());

@@ -52,7 +52,9 @@ public partial class ApiTests
     public async Task ExternalAuthDirectorySecretsAndExplicitBinding()
     {
         var key = Guid.NewGuid().ToString("N");
-        using var isolated = new Host { TestServices = s => s.AddSingleton<ILdapAuthenticator>(new StubDirectory(key)) };
+        var clock = new TestClock();
+        using var isolated = new Host { TestServices = s => s.AddSingleton<TimeProvider>(clock)
+            .AddSingleton<ILdapAuthenticator>(new StubDirectory(key)) };
         var p = new ApiTests(isolated);
         var tenant = await p.NewOwner(2);
         var tenantCode = tenant["code"]!.ToString();
@@ -97,11 +99,12 @@ public partial class ApiTests
         Assert.Equal("bound", signed["user"]!["account"]!.ToString());
         Assert.NotNull(signed["refreshToken"]);
         await p.Call("auth/ldap", login);
+        var generator = await member.EnrollForExternalSignIn(clock);
         var uid = long.Parse(signed["user"]!["userId"]!.ToString());
         var user = store.Get<User>(uid);
         user.PasswordHash = "";
         store.Save(user, user.Version);
-        member.Token(await member.Call("auth/ldap", login));
+        await member.CompleteExternalTotp(await member.Call("auth/ldap", login), generator, clock);
         var unavailable = await member.Call("account/verify-password", new { password = isolated.Password }, 400);
         Assert.Equal(ErrorCodes.LocalPasswordUnavailable, unavailable["code"]!.ToString());
         // 锁定列禁止常规资料更新，与 AccountLocks 使用相同的定向写入方式。
@@ -123,7 +126,8 @@ public partial class ApiTests
     public async Task ExternalAuthOAuthReplayAndBinding()
     {
         using var authority = new OidcFixture(ExternalSubject);
-        using var isolated = new Host { TestServices = s => s.AddHttpClient<OidcService>()
+        var clock = new TestClock();
+        using var isolated = new Host { TestServices = s => s.AddSingleton<TimeProvider>(clock).AddHttpClient<OidcService>()
             .ConfigurePrimaryHttpMessageHandler(() => authority) };
         var p = new ApiTests(isolated);
         var tenant = await p.NewOwner();
@@ -201,6 +205,8 @@ public partial class ApiTests
         var ownerLogin = await p.Call(action, await Callback("ownerlink"));
         Assert.Equal("owner", ownerLogin["user"]!["account"]!.ToString());
         p.Token(ownerLogin);
+        var generator = await p.EnrollForExternalSignIn(clock);
+        await p.CompleteExternalTotp(await p.Call(action, await Callback("ownerlink")), generator, clock);
         await p.Call("account/bindings/" + binding, method: "DELETE");
         Assert.Empty((await p.Call("account/bindings")).AsArray());
         var edit = "auth-providers/" + Id(row);

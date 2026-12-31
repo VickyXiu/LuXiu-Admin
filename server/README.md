@@ -36,6 +36,7 @@ ASP.NET Core Rate Limiting、Health Checks、Data Protection 和 SignalR 服务�
 | 跨平台图片处理 | `SkiaSharp` 4.159.0、`SkiaSharp.NativeAssets.Linux.NoDependencies` 4.159.0 |
 | 可选模型客户端 | `Microsoft.Extensions.AI` 11.1.0、`Microsoft.Extensions.AI.Abstractions` 11.1.0 |
 | 可选 MQTT 客户端 | `MQTTnet` 5.2.0.1603 |
+| 离线动态口令 | [`Otp.NET` 1.4.1](https://www.nuget.org/packages/Otp.NET/1.4.1)（MIT），TOTP 验证和验证器绑定地址 |
 | 流程执行与活动管理 | `Elsa.Workflows.Core` 3.11.3、`Elsa.Workflows.Management` 3.11.3 |
 | 任务调度 | `Quartz` 4.11.0，单包提供调度、依赖注入及托管服务 |
 | 事务消息与共享传输 | `DotNetCore.CAP` 10.1.1、`DotNetCore.CAP.RedisStreams` 10.1.1、`Savorboard.CAP.InMemoryMessageQueue` 10.0.0 |
@@ -82,14 +83,18 @@ flowchart LR
 
 [宿主入口](src/LuXiu.Web.Entry/Program.cs) 在初始化完成后启用异常处理、Swagger、路由、CORS、限流和签名网关，再进入认证与授权。管理端使用 Bearer 令牌，开放端点按应用签名和策略检查。`/hubs/realtime` 在认证到期时关闭连接。常规成功 JSON 响应提供 `data` 与 `traceId`，错误按稳定业务码分支，下载和预览使用对应的流契约。
 
-OpenAPI 3.0.4 有 364 条路径、476 项操作。断开账号会话的同一个方法处理全部会话与指定终端两条 DELETE 路径。接口变化后按[契约核验](../ops/工程对照与验收.md)导出 JSON，再由[前端手册](../web/README.md)给出的命令生成并核对类型。
+OpenAPI 3.0.4 有 369 条路径、481 项操作。断开账号会话的同一个方法处理全部会话与指定终端两条 DELETE 路径。接口变化后按[契约核验](../ops/工程对照与验收.md)导出 JSON，再由[前端手册](../web/README.md)给出的命令生成并核对类型。
 
 ## 宿主、企业与数据生命周期
 
 ### 登录与隔离
 
-`sys_tenant` 仅登记企业。宿主采用 `TenantId=0` 和 `AccountType=999`。绑定域名锁定企业，统一入口留空访问宿主。`POST /api/v1/auth/change-tenant` 传企业 ID 进入代管，传 `{"tenantId":"0"}` 返回。代管保留超管权限，`originTenantId` 与当前域分开，审计保留原操作人与目标企业。
+`sys_tenant` 仅登记企业。宿主采用 `TenantId=0` 和 `AccountType=999`。统一入口按账号或邮箱和密码识别归属，绑定域名锁定企业。`POST /api/v1/auth/change-tenant` 传企业 ID 进入代管，传 `{"tenantId":"0"}` 返回。代管保留超管权限，`originTenantId` 与当前域分开，审计保留原操作人与目标企业。
 
+- [账号目录](src/LuXiu.Core/Modules/Tenancy/Services/AccountDirectoryService.cs) 仅在主库维护 `sys_account_directory`，记录归一化账号、邮箱、电话和归属标识。自动初始化补齐已有账号，开户、用户维护、批量导入和企业状态变更同步更新。登录仅在路由命中的可用数据域校验身份和密码。
+- `GET /api/v1/auth/tenant-branding` 只按请求域名提供企业或宿主品牌与验证码策略。匿名接口不提供企业目录。`POST /api/v1/auth/forgot` 支持只传 `account`。仅当唯一企业归属符合邮箱找回策略时发信，匿名响应不披露命中情况。
+- `POST /api/v1/auth/login` 先校验验证码和密码。多家同时通过时，将 `selectionToken` 与候选 `tenantId` 发给 `POST /api/v1/auth/login/select-tenant`。若 `requiresTwoFactor` 为真，将 `twoFactorToken` 和六位字符串 `code` 发给 `POST /api/v1/auth/login/verify-totp`。两种凭证均绑定客户端和身份状态，限时 120 秒且只能使用一次。LDAP 和 OAuth 登录也须完成已启用的动态口令验证。只有最终成功才签发正式令牌。
+- [动态口令](src/LuXiu.Core/Modules/Tenancy/Services/TotpService.cs) 只允许在本人原始登录域管理。`GET /api/v1/account/totp` 查状态，`POST /api/v1/account/totp/setup` 生成五分钟有效的临时绑定信息，仅供当前会话在本地生成二维码。`POST /api/v1/account/totp/enable` 和 `POST /api/v1/account/totp/disable` 均要求 `currentPassword` 与 `code`。设置密钥不写日志，确认后用 ASP.NET Core Data Protection 按租户和用户加密入库，关闭时清空。每个 30 秒时间步只能使用一次，允许当前和前一个时间步。多节点部署须共享 Redis 和数据保护密钥环，并保持时钟同步。
 - 共享企业使用主库。每个 [Store](src/LuXiu.Core/SqlSugar/Store.cs) 绑定租户与软删除过滤器。独立企业按加密连接路由到专库，仍使用租户过滤。
 - 主库全局菜单按 `superAdminOnly` 区分超管专属节点。普通企业账号的可用菜单受角色与企业功能授权共同约束。多语言标签、组织范围和数据权限在当前域解析。
 - 开户创建企业、授权和本域根组织、管理员与本地存储，不复制配置目录。外部认证只允许已绑定账号登录，绑定关系按企业与认证源一一对应。

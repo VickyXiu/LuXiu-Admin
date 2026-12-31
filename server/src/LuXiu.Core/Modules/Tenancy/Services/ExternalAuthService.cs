@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.WebUtilities;
 namespace LuXiu.Core;
 
 /// <summary>外部身份、一次性授权状态和本人绑定。</summary>
-public sealed class ExternalAuthService(Database db, Access access, AuthService auth,
+public sealed class ExternalAuthService(Database db, Access access, AuthService auth, SignInService signIn,
     ISessions sessions, ILdapAuthenticator ldap, IOAuthProviderClient oauth, OidcService oidc, IDistributedLock locks, RequestLimits limits, RuntimeSettingService settings)
 {
     private sealed record Pending(long TenantId, long ProviderId, int Version, string Verifier, string Nonce, long? UserId, string? Sid);
@@ -42,7 +42,7 @@ public sealed class ExternalAuthService(Database db, Access access, AuthService 
         return new(available);
     }
 
-    internal async Task<LoginResult> DirectoryLogin(IWorkspace tenant, LdapLoginInput input, CancellationToken ct)
+    internal async Task<SignInResult> DirectoryLogin(IWorkspace tenant, LdapLoginInput input, CancellationToken ct)
     {
         var (provider, profile) = await DirectoryIdentity(tenant, input, ct);
         return SignIn(db.Workspace(tenant.Id), provider, profile);
@@ -131,7 +131,8 @@ public sealed class ExternalAuthService(Database db, Access access, AuthService 
             return new(true, store.Atomic(() => Bind(store, provider, profile, pending.UserId.Value)));
         }
         var result = SignIn(tenant, provider, profile);
-        return new(false, null, result.AccessToken, result.RefreshToken, result.ExpiresIn, result.RefreshExpiresIn, result.User);
+        return new(false, null, result.AccessToken, result.RefreshToken, result.ExpiresIn, result.RefreshExpiresIn, result.User,
+            result.RequiresTwoFactor, result.TwoFactorToken);
     }
 
     private ILockLease Lock(Store store, AuthProvider provider)
@@ -153,7 +154,7 @@ public sealed class ExternalAuthService(Database db, Access access, AuthService 
             BoundAt = DateTime.UtcNow });
     }
 
-    private LoginResult SignIn(IWorkspace tenant, AuthProvider provider, ExternalProfile profile)
+    private SignInResult SignIn(IWorkspace tenant, AuthProvider provider, ExternalProfile profile)
     {
         CheckTenant(tenant);
         var store = db.For(tenant);
@@ -169,7 +170,7 @@ public sealed class ExternalAuthService(Database db, Access access, AuthService 
         if (user.WaitUntil > now) throw new Fault(ErrorCodes.LoginWait, ("retryAfter", (long)Math.Ceiling((user.WaitUntil.Value - now).TotalSeconds)));
         if (user.MustChangePassword && user.TemporaryUntil <= now) throw new Fault(ErrorCodes.TemporaryExpired);
         if (user.FailedLoginCount > 0 || user.LockedUntil != null) AccountLockService.Reset(store, user.Id);
-        return auth.CompleteLogin(tenant, user);
+        return signIn.Continue(tenant, user);
     }
 
     private void RequireOwnAccount()
@@ -179,7 +180,7 @@ public sealed class ExternalAuthService(Database db, Access access, AuthService 
 
     internal ProviderOptions Options(string host, string? code) => Available(Resolve(host, code));
 
-    internal async Task<LoginResult> LoginDirectory(string host, string? address, LdapLoginInput input, CancellationToken ct)
+    internal async Task<SignInResult> LoginDirectory(string host, string? address, LdapLoginInput input, CancellationToken ct)
     {
         var tenant = Resolve(host, input.TenantCode);
         await limits.Issue(settings, "ldap:" + address, ct);

@@ -14,6 +14,7 @@ public abstract class Api : ControllerBase
 
     /// <summary>判断请求是否创建资源。</summary>
     public static bool CreatesResource(string path) =>
+        !path.StartsWith("/api/v1/account/totp/", StringComparison.OrdinalIgnoreCase) &&
         !path.TrimEnd('/').Equals("/api/v1/account/verify-password", StringComparison.OrdinalIgnoreCase) &&
         !path.TrimEnd('/').Equals("/api/v1/open/users/batch-transfer", StringComparison.OrdinalIgnoreCase) &&
         !path.StartsWith("/api/v1/open/notices/", StringComparison.OrdinalIgnoreCase) &&

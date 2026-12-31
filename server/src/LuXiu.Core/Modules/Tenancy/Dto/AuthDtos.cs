@@ -1,15 +1,60 @@
-/// <summary>登录账号、目标租户及验证码信息。</summary>
-/// <param name="Account">登录账号。</param>
+using System.ComponentModel.DataAnnotations;
+
+/// <summary>使用登录账号或邮箱自动识别归属，统一入口无需指定企业。</summary>
+/// <param name="Account">登录账号或邮箱。</param>
 /// <param name="Password">登录密码。</param>
-/// <param name="TenantId">租户标识。</param>
+/// <param name="TenantId">可选的指定企业，仅可收窄查找范围。</param>
 /// <param name="CaptchaId">一次性验证码标识。</param>
 /// <param name="CaptchaCode">ALTCHA 离线校验签发的通行码、动态图形字符或算术结果。</param>
-public record LoginRequest(string Account, string Password, long? TenantId, string? CaptchaId, string? CaptchaCode)
+public record LoginRequest(string Account, string Password, long? TenantId = null, string? CaptchaId = null, string? CaptchaCode = null)
 {
-    /// <summary>企业编码，未指定企业时进入宿主域。</summary>
+    /// <summary>可选的指定企业编码，绑定域名优先。</summary>
     public string? TenantCode { get; init; }
     /// <summary>外部验证响应。</summary>
     public string? ChallengeResponse { get; init; }
+}
+
+/// <summary>已验密的候选归属。宿主标识为 0。</summary>
+/// <param name="TenantId">已通过验证的归属标识。</param>
+/// <param name="Code">企业编码，宿主为空字符串。</param>
+/// <param name="Name">企业名称或宿主站点标题。</param>
+public sealed record SignInChoice([Required] long TenantId, [Required(AllowEmptyStrings = true)] string Code,
+    [Required(AllowEmptyStrings = true)] string Name);
+
+/// <summary>选择本次已验密的归属，凭证有效期 120 秒，仅能使用一次。</summary>
+public sealed record SelectTenantRequest([Required] string SelectionToken, [Required] long? TenantId);
+
+/// <summary>登录结果。仅完成全部验证后才包含正式会话与用户资料。</summary>
+public sealed record SignInResult
+{
+    /// <summary>需要选择已通过密码校验的账号归属。</summary>
+    [Required]
+    public bool RequiresTenantSelection { get; init; }
+    /// <summary>绑定当前客户端的单次选企凭证，有效期 120 秒。</summary>
+    public string? SelectionToken { get; init; }
+    /// <summary>仅返回已验密的归属选项。</summary>
+    public SignInChoice[]? TenantChoices { get; init; }
+    /// <summary>需要验证动态口令。</summary>
+    [Required]
+    public bool RequiresTwoFactor { get; init; }
+    /// <summary>绑定当前客户端的单次动态口令验证凭证，有效期 120 秒。</summary>
+    public string? TwoFactorToken { get; init; }
+    /// <summary>签发的访问令牌。</summary>
+    public string? AccessToken { get; init; }
+    /// <summary>签发的刷新令牌。</summary>
+    public string? RefreshToken { get; init; }
+    /// <summary>访问令牌有效秒数。</summary>
+    public int? ExpiresIn { get; init; }
+    /// <summary>刷新令牌有效秒数。</summary>
+    public int? RefreshExpiresIn { get; init; }
+    /// <summary>已登录的用户资料。</summary>
+    public MeInfo? User { get; init; }
+
+    internal static SignInResult Signed(LoginResult result) => new()
+    {
+        AccessToken = result.AccessToken, RefreshToken = result.RefreshToken, ExpiresIn = result.ExpiresIn,
+        RefreshExpiresIn = result.RefreshExpiresIn, User = result.User
+    };
 }
 
 /// <summary>目标租户选择。</summary>
@@ -24,7 +69,7 @@ public record VerifyPasswordRequest([System.ComponentModel.DataAnnotations.Requi
 /// <param name="NewPassword">新密码。</param>
 public record PasswordRequest(string? OldPassword, string NewPassword);
 
-/// <summary>登录或切换时的租户选项。</summary>
+/// <summary>登录后有权切换的租户选项。</summary>
 /// <param name="Id">唯一标识，接口以十进制字符串传输。</param>
 /// <param name="Code">业务编码。</param>
 /// <param name="Name">名称。</param>
@@ -44,11 +89,9 @@ public record TenantChoice(long Id, string Code, string Name, string Host, int T
 /// <param name="Watermark">水印文本。</param>
 /// <param name="Copyright">版权信息。</param>
 /// <param name="Icp">备案信息。</param>
-/// <param name="AllowTenantSelect">是否允许选择租户。</param>
 /// <param name="CaptchaEnabled">登录是否要求验证码。</param>
-/// <param name="Tenants">可选租户列表。</param>
 public record Branding(bool Matched, long TenantId, string Code, string Name, string Logo, string Title, string ViceTitle,
-    string Watermark, string Copyright, string Icp, bool AllowTenantSelect, bool CaptchaEnabled, TenantChoice[] Tenants)
+    string Watermark, string Copyright, string Icp, bool CaptchaEnabled)
 {
     /// <summary>本站登录背景图，没有配置时为空。</summary>
     public string? LoginBackground { get; init; }
@@ -146,8 +189,10 @@ public record RefreshRequest(string? RefreshToken);
 /// <param name="RefreshExpiresIn">刷新令牌有效期，单位为秒。</param>
 public record TokenPair(string AccessToken, string RefreshToken, int ExpiresIn, int RefreshExpiresIn);
 
-/// <summary>企业账户找回请求。</summary>
-public record ForgotRequest(long TenantId, string Account);
+/// <summary>企业账户找回请求。按账号或邮箱识别唯一归属，不公开命中结果。</summary>
+/// <param name="Account">账号或邮箱。</param>
+/// <param name="TenantId">可选企业标识，仅能收窄归属范围。</param>
+public record ForgotRequest(string Account, long? TenantId = null);
 
 /// <summary>确认链接并按需设置新密码。</summary>
 public record LinkRequest(string Token, string? NewPassword = null);

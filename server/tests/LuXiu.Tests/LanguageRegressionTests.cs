@@ -545,7 +545,21 @@ public partial class ApiTests
         var groups = (await Call("ops/interface-docs")).AsArray();
         Assert.Contains(groups, group => group!["group"]!.ToString() == "UserAccounts");
         var docs = groups.SelectMany(g => g!["items"]!.AsArray()).ToList();
-        Assert.Equal(476, docs.Count);
+        Assert.Equal(481, docs.Count);
+        Assert.DoesNotContain(docs, d => d!["path"]!.ToString() == "/api/v1/auth/tenants");
+        foreach (var (path, english, chinese) in new[]
+        {
+            ("auth/login/select-tenant", "Select a verified sign-in destination", "使用一次性选企凭证，在已通过密码验证的归属中选择一个。"),
+            ("auth/login/verify-totp", "Complete sign-in with an authenticator code", "凭一次性登录凭证和六位动态口令完成二次验证。"),
+            ("account/totp", "Get two-factor authentication status", "获取本人动态口令启用状态。"),
+            ("account/totp/setup", "Set up an authenticator app", "为当前会话生成临时动态口令密钥，五分钟内验证后生效。"),
+            ("account/totp/enable", "Enable two-factor authentication", "校验本人密码和六位动态口令，启用双因素认证。"),
+            ("account/totp/disable", "Disable two-factor authentication", "校验本人密码和六位动态口令，关闭双因素认证并清除密钥。")
+        })
+        {
+            var operation = Assert.Single(docs, d => d!["path"]!.ToString() == "/api/v1/" + path)!;
+            Assert.Equal(en ? english : chinese, operation["summary"]!.ToString());
+        }
         var resetRule = Assert.Single(docs, d => d!["path"]!.ToString() == "/api/v1/notification-rules/{businessType}/reset")!;
         Assert.Equal("POST", resetRule["method"]!.ToString());
         Assert.Equal("settings.manage", Assert.Single(resetRule["permissions"]!.AsArray())!.ToString());

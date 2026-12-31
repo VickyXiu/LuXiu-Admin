@@ -25,9 +25,9 @@ public partial class ApiTests
     {
         var tenant = await NewOwner();
         var tenantId = Id(tenant);
-        var branding = await Call("auth/tenant-branding?host=" + tenant["host"]);
+        var branding = await BrandFor(tenant);
         Assert.Null(branding["isPlatform"]);
-        Assert.Equal(tenantId, Id(Assert.Single(branding["tenants"]!.AsArray())!));
+        Assert.Equal(tenantId, branding["tenantId"]!.ToString());
         var admin = api.DefaultRequestHeaders.Authorization;
         await Call("users", new { status = 1, employeeStatus = "ACTIVE", employmentType = "FULL_TIME", sortNo = 0, posId = await CreatePosition(), account = "ordinary", realName = "Staff", initialPassword = host.Password }, 201);
         await OverridePolicy("auth.session_admin", "NO", 400);

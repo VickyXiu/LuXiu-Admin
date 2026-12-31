@@ -29,7 +29,7 @@ public partial class ApiTests
         Assert.DoesNotContain("sys_schema_migration", tables);
         if (!main)
             foreach (var global in new[] { typeof(Tenant), typeof(Menu), typeof(TenantPackage), typeof(TenantFeatureGrant),
-                         typeof(TenantFeatureGrantHistory), typeof(ExpiryPlan), typeof(ExpiryDelivery), typeof(InstancePulse), typeof(SystemBranding) })
+                         typeof(TenantFeatureGrantHistory), typeof(ExpiryPlan), typeof(ExpiryDelivery), typeof(InstancePulse), typeof(SystemBranding), typeof(AccountDirectory) })
                 Assert.DoesNotContain(db.EntityMaintenance.GetEntityInfo(global).DbTableName, tables);
         var allIndexes = db.CurrentConnectionConfig.DbType == DbType.Sqlite
             ? db.Ado.SqlQuery<string>("SELECT name FROM sqlite_master WHERE type='index'")
@@ -150,8 +150,14 @@ public partial class ApiTests
             services.GetRequiredService<ISqlSugarEntitySeedData<ReportDataset>>());
         CheckPhysicalModels(main, true);
         Assert.Empty(main.Rows<Tenant>().ToList());
-        Assert.Empty((await system.Call("auth/tenants")).AsArray());
-        Assert.Empty((await system.Call("auth/tenant-branding"))["tenants"]!.AsArray());
+        await system.AssertNoPublicTenants();
+        var brand = (await system.Call("auth/tenant-branding")).AsObject();
+        Assert.False(brand.ContainsKey("tenants"));
+        Assert.False(brand.ContainsKey("allowTenantSelect"));
+        var directory = Assert.Single(main.Rows<AccountDirectory>().ToList());
+        Assert.Equal(Store.System, directory.TenantId);
+        Assert.Equal(SystemBranding.AdministratorId, directory.UserId);
+        Assert.Equal(isolated.SuperAccount.ToLowerInvariant(), directory.Account);
         await system.Login();
         Assert.Equal(0, Number(await system.Call("tenants"), "total"));
         var me = await system.Call("auth/me");
@@ -208,6 +214,12 @@ public partial class ApiTests
             Assert.Equal(root.Id, owner.OrgId);
             Assert.Equal(888, owner.AccountType);
             Assert.Equal(id, owner.TenantId);
+            var route = Assert.Single(main.Rows<AccountDirectory>().Where(x => x.TenantId == id).ToList());
+            Assert.Equal(owner.Id, route.UserId);
+            Assert.Equal(owner.Account.ToLowerInvariant(), route.Account);
+            Assert.False(owner.TotpEnabled);
+            Assert.Null(owner.EncryptedTotpSecret);
+            Assert.Null(owner.TotpLastStep);
             var storage = Assert.Single(store.Rows<StorageConfig>().ToList());
             Assert.Equal("LOCAL", storage.Provider);
             Assert.True(storage.IsDefault);
@@ -228,6 +240,10 @@ public partial class ApiTests
         }
         Assert.Equal(2, main.Rows<Tenant>().Count());
         Assert.Equal(2, main.Rows<TenantFeatureGrant>().Count());
+        // 从只缺路由主表的存量数据恢复，再次启动不得重写已一致记录。
+        Assert.Equal(3, main.Db.Deleteable<AccountDirectory>().Where(x => x.TenantId >= 0).ExecuteCommand());
+        services.GetRequiredService<Bootstrap>().Initialize();
+        Assert.Equal(stores.Select(s => s.Owner).Order(), main.Rows<AccountDirectory>().ToList().Select(x => x.TenantId).Order());
         var writes = new List<string>();
         foreach (var store in stores)
             store.Db.Aop.OnLogExecuting = (sql, _) =>

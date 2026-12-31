@@ -24,9 +24,9 @@ public partial class ApiTests
         using var http = client.api;
         await client.Login();
         var branding = "auth/tenant-branding";
-        Assert.True((await client.Call(branding))["allowTenantSelect"]!.GetValue<bool>());
+        Assert.False((await client.Call(branding)).AsObject().ContainsKey("allowTenantSelect"));
         await client.EditSetting("branding.allow_tenant_select", "0");
-        Assert.False((await client.Call(branding))["allowTenantSelect"]!.GetValue<bool>());
+        Assert.False((await client.Call(branding)).AsObject().ContainsKey("allowTenantSelect"));
         await client.EditSetting("captcha.enabled", "1");
         Assert.True((await client.Call(branding))["captchaEnabled"]!.GetValue<bool>());
         var rejected = await client.Call("auth/login", new { account = isolated.SuperAccount, password = isolated.Password }, 400);

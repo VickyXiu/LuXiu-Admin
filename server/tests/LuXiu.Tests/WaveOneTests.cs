@@ -270,8 +270,10 @@ public partial class ApiTests
     public async Task WaveOneEmailConfirmationAndRecovery()
     {
         await Login();
-        await Call("auth/forgot", new { tenantId = Store.System.ToString(), account = host.SuperAccount }, 403);
-        var tenantId = Id(await CreateTenant(1, host.Password));
+        Assert.True((await Call("auth/forgot", new { tenantId = Store.System.ToString(), account = host.SuperAccount })).GetValue<bool>());
+        var admin = api.DefaultRequestHeaders.Authorization;
+        var tenant = await CreateTenant(1, host.Password);
+        var tenantId = Id(tenant);
         Token(await Call("auth/login", new { account = "owner", tenantId, password = host.Password }));
         await OverridePolicy("auth.recovery_mode", "EMAIL");
         var account = "recoverable";
@@ -290,7 +292,27 @@ public partial class ApiTests
         await Call("auth/confirm-email", confirm);
         await Call("auth/confirm-email", confirm, 400);
         Assert.True((await Call("account/profile"))["emailVerified"]!.GetValue<bool>());
-        await Call("auth/forgot", new { tenantId, account });
+        // 第二家企业同名账号不应触发任一家邮件。仅输入已验证邮箱时可定位到唯一归属。
+        api.DefaultRequestHeaders.Authorization = admin;
+        var second = await CreateTenant(2, host.Password);
+        await Switch(Id(second));
+        await Call("users", new { status = 1, employeeStatus = "ACTIVE", employmentType = "FULL_TIME", sortNo = 0,
+            posId = await CreatePosition(), account, realName = "Colleague", initialPassword = host.Password }, 201);
+        api.DefaultRequestHeaders.Authorization = null;
+        var signIn = await Call("auth/login", new { account = email.ToUpperInvariant(), password = host.Password });
+        Assert.Equal(tenantId, signIn["user"]!["tenantId"]!.ToString());
+        foreach (var value in new[] { host.SuperAccount, account, "missing@example.org" })
+            Assert.True((await Call("auth/forgot", new { account = value })).GetValue<bool>());
+        api.DefaultRequestHeaders.Host = second["host"]!.ToString();
+        Assert.True((await Call("auth/forgot", new { account = email })).GetValue<bool>());
+        api.DefaultRequestHeaders.Host = null;
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Database>();
+        var store = db.For(long.Parse(tenantId));
+        Assert.False(store.Rows<AccountChallenge>().Any(c => c.Purpose == "recover"));
+        Assert.True((await Call("auth/forgot", new { account = "  " + email.ToUpperInvariant() + " " })).GetValue<bool>());
+        Assert.True(store.Rows<AccountChallenge>().Any(c => c.Purpose == "recover"));
+        Token(signIn);
         var password = Guid.NewGuid().ToString("N") + "a1!";
         var recover = new { token = Link("/recover"), newPassword = password };
         await Call("auth/recover", recover);

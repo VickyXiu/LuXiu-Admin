@@ -55,7 +55,8 @@ public sealed class ApiContract(IConfiguration cfg) : IOperationFilter
         }
         foreach (var status in new[] { 400, 401, 403, 404, 405, 409, 415, 423, 429, 500 })
         {
-            if (status == 423 && action.RelativePath is not ("api/v1/auth/login" or "api/v1/account/verify-password")) continue;
+            if (status == 423 && action.RelativePath is not ("api/v1/auth/login" or "api/v1/account/verify-password"
+                or "api/v1/account/totp/enable" or "api/v1/account/totp/disable")) continue;
             operation.Responses?.TryAdd(status.ToString(), new OpenApiResponse
             {
                 Description = Microsoft.AspNetCore.WebUtilities.ReasonPhrases.GetReasonPhrase(status),
@@ -71,7 +72,8 @@ public sealed class ApiContract(IConfiguration cfg) : IOperationFilter
         // 只对实际计入签发窗口或签名配额的端点声明限流响应头。
         if ((action.ActionDescriptor.EndpointMetadata.OfType<OpenScopeAttribute>().Any() ||
              action.RelativePath is "api/v1/auth/captcha" or "api/v1/auth/forgot" or "api/v1/auth/ldap" or
-                 "api/v1/auth/oauth/{providerId}/authorize" or "api/v1/account/bindings/ldap" or "api/v1/account/email") &&
+                 "api/v1/auth/login/verify-totp" or "api/v1/account/totp/setup" or "api/v1/account/totp/enable" or
+                 "api/v1/account/totp/disable" or "api/v1/auth/oauth/{providerId}/authorize" or "api/v1/account/bindings/ldap" or "api/v1/account/email") &&
             operation.Responses?["429"] is OpenApiResponse limited)
         {
             static OpenApiHeader Count(string description) => new()

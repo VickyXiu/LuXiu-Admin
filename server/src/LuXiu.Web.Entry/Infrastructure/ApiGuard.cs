@@ -56,6 +56,11 @@ public sealed class ApiGuard(AuthService auth, Access access, Database db, Runti
                 ctx.RequestServices.GetRequiredService<OpenExecutionService>().Batch(batch.UserIds);
             if (!HttpMethods.IsGet(ctx.Request.Method)) changes = db.TrackChanges();
             var result = await next();
+            if (result.Result is ObjectResult { Value: Result<SignInResult> { Data.User: null } or
+                Result<CallbackResult> { Data.RequiresTwoFactor: true } })
+                action = "LOGIN_CHALLENGE";
+            else if (context.Controller is AuthController && action is nameof(AuthController.SelectTenant) or nameof(AuthController.VerifyTotp))
+                action = nameof(AuthController.Login);
             if (localized && !ctx.Response.HasStarted) RequestLanguage.Resolve(ctx.Request);
             errorType = result.Exception?.GetType().Name;
             // 探活和导入预检可在成功响应中包含本地化失败原因。

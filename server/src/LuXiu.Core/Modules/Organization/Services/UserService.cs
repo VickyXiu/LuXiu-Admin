@@ -6,6 +6,23 @@ namespace LuXiu.Core;
 public sealed class UserService(Access access, RoleService roles, OrganizationService orgs, DictionaryService dictionaries, RefreshTickets tickets, ParameterService parameters, LanguageService languages)
 {
     private Store Current => access.Current;
+
+    // 主库按指定归属读取共享库账号，独立库仍受当前租户过滤。不把凭据读入路由目录。
+    internal static List<User> RoutingAccounts(Store store, long owner, long? userId = null)
+    {
+        var rows = store.Rows<User>();
+        if (store.Owner == Store.System) rows = rows.ClearFilter<ITenantIdFilter>();
+        return rows.Where(u => u.TenantId == owner && u.Status == 1)
+            .WhereIF(userId.HasValue, u => u.Id == userId)
+            .WhereIF(owner == Store.System, u => u.AccountType == 999)
+            .WhereIF(owner != Store.System, u => u.AccountType != 999)
+            .Select(u => new User { Id = u.Id, TenantId = u.TenantId, Account = u.Account, Email = u.Email, Phone = u.Phone })
+            .ToList();
+    }
+
+    internal static User? LoginAccount(Store store, long userId) =>
+        store.Rows<User>().First(u => u.Id == userId && u.Status == 1);
+
     /// <summary>查询数据范围内的员工。</summary>
     public ISugarQueryable<User> Visible(string action = "user.view")
     {
@@ -335,6 +352,24 @@ public sealed class UserService(Access access, RoleService roles, OrganizationSe
     /// <summary>只加载原始登录域内仍有效的账号。</summary>
     public static User SessionAccount(Store origin, long id) =>
         origin.Rows<User>().First(u => u.Id == id && u.Status == 1) ?? throw Fault.Login();
+
+    // 保留已用时间步，防止跨凭证、跨节点和重启后的并发重放。资料编辑不回写该列。
+    internal static bool ConsumeTotp(Store store, User user, long step) =>
+        store.Db.Ado.ExecuteCommand(
+            "UPDATE sys_user SET totp_last_step=@step WHERE tenant_id=@owner AND id=@id AND version=@version " +
+            "AND status=1 AND is_deleted=0 AND totp_enabled=1 AND (totp_last_step IS NULL OR totp_last_step<@step)",
+            new { step, owner = store.Owner, id = user.Id, version = user.Version }) == 1;
+
+    internal static void ChangeTotp(Store store, User user, string? encryptedSecret, long? initialStep) =>
+        store.Atomic(() =>
+        {
+            user.TotpEnabled = encryptedSecret != null;
+            user.EncryptedTotpSecret = encryptedSecret;
+            store.Save(user, user.Version);
+            store.Db.Ado.ExecuteCommand("UPDATE sys_user SET totp_last_step=@step WHERE tenant_id=@owner AND id=@id",
+                new { step = initialStep, owner = store.Owner, id = user.Id });
+            return true;
+        });
 
     /// <summary>仅写入本次认证的登录时间。</summary>
     public static void RecordLogin(Store store, long userId)

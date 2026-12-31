@@ -67,6 +67,10 @@ public static class ServiceRegistration
         services.AddScoped<RefreshTickets>();
         services.AddScoped<AuthService>();
         services.AddScoped<LoginEntryService>();
+        services.AddScoped<AccountDirectoryService>();
+        services.AddScoped<SignInService>();
+        services.AddScoped<TotpService>();
+        services.AddScoped<AccountDirectoryService>();
         services.AddScoped<AuthProviderService>();
         services.AddScoped<ExternalAuthService>();
         services.AddScoped<ILdapAuthenticator, LdapAuthenticatorService>();

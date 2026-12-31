@@ -27,7 +27,19 @@ public sealed partial class Store : IDisposable
     internal Action<long>? ScheduleChanged { get; init; }
     private readonly HashSet<long> reschedule = [];
 
-    // 计划、归档开关或租户状态变化只在事务提交后通知调度器。执行摘要不走配置写入路径。
+    // 账号目录随用户生命周期同步。调度配置和租户状态的更改在提交后通知调度器。
+    private void NotifyWrite(EntityBase row)
+    {
+        if (row is User user)
+        {
+            var id = user.Id;
+            if (committed != null && !Equals(Db.CurrentConnectionConfig.ConfigId, MainConfigId))
+                AfterCommit(() => AccountDirectoryService.Synchronize(this, id));
+            else AccountDirectoryService.Synchronize(this, id);
+        }
+        NotifySchedule(row);
+    }
+
     private void NotifySchedule(EntityBase row)
     {
         if (row is not (ScheduledTask or LogArchiveSetting or Tenant or Parameter { Code: "log_archive.zone" })) return;
@@ -99,7 +111,7 @@ public sealed partial class Store : IDisposable
             foreach (var row in batch) PrepareInsert(row);
             Db.Insertable(batch).ExecuteCommand();
             if (batch[0] is BaselineEntry or InterfacePack or Menu or Region) Invalidate();
-            foreach (var row in batch) NotifySchedule(row);
+            foreach (var row in batch) NotifyWrite(row);
         }
     }
 
@@ -110,7 +122,7 @@ public sealed partial class Store : IDisposable
         Db.Insertable(row).ExecuteCommand();
         Changes?.Capture(null, row);
         if (row is BaselineEntry or InterfacePack or Menu or Region) Invalidate();
-        NotifySchedule(row);
+        NotifyWrite(row);
         return row;
     }
 
@@ -129,7 +141,7 @@ public sealed partial class Store : IDisposable
         if (cmd.ExecuteCommand() != 1) throw Fault.Conflict();
         Changes?.Capture(original, row);
         if (row is BaselineEntry or InterfacePack or Menu or Region) Invalidate();
-        NotifySchedule(row);
+        NotifyWrite(row);
         return row;
     }
 

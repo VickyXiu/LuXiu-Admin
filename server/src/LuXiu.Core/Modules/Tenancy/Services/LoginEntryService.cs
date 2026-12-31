@@ -1,28 +1,18 @@
 namespace LuXiu.Core;
 
-/// <summary>解析域名、企业选择、公开品牌与验证码，确保认证使用同一数据域。</summary>
-public sealed class LoginEntryService(Database db, Access access, AuthService auth, Captchas captchas, RuntimeSettingService settings,
+/// <summary>按实际域名锁定品牌和验证码策略，统一入口在验密后确定归属。</summary>
+public sealed class LoginEntryService(Database db, Access access, SignInService signIn, AccountDirectoryService directory, Captchas captchas, RuntimeSettingService settings,
     RequestLimits limits, ParameterService parameters, IHttpClientFactory clients, AccountLinkService links)
 {
     private static TenantChoice Choice(Tenant t) => new(t.Id, t.Code, t.Name, t.Host, t.TenantType, t.Status);
 
-    internal TenantChoice[] Tenants(string host)
+    internal Branding Brand(string requestHost)
     {
-        if (db.BoundTenant(host) is { } bound) return Enabled(bound) ? [Choice(bound)] : [];
-        return settings.Number("branding.allow_tenant_select") == 1
-            ? db.Main.Rows<Tenant>().ToList().Where(Enabled).Select(Choice).ToArray() : [];
-    }
-
-    internal Branding Brand(string requestHost, string? host, string? tenantCode)
-    {
-        var match = db.BoundTenant(requestHost) ?? db.BoundTenant(host);
-        var t = Target(match, tenantCode);
+        var match = db.BoundTenant(requestHost);
+        var t = match ?? db.Workspace(Store.System);
         db.SelectTenant(t);
-        bool select = match == null && settings.Number("branding.allow_tenant_select") == 1;
         return new Branding(match != null, t.Id, t.Code, t.Name, t.Logo,
-            parameters.BrandTitle(t), t.ViceTitle,
-            t.Watermark, t.Copyright, t.Icp, select, captchas.Enabled, select ?
-                db.Main.Rows<Tenant>().ToList().Where(Enabled).Select(Choice).ToArray() : t is Tenant current ? [Choice(current)] : [])
+            parameters.BrandTitle(t), t.ViceTitle, t.Watermark, t.Copyright, t.Icp, captchas.Enabled)
         {
             LoginBackground = t.LoginBackground,
             CaptchaMode = captchas.Mode,
@@ -67,14 +57,20 @@ public sealed class LoginEntryService(Database db, Access access, AuthService au
         return captchas.Verify(input);
     }
 
-    internal async Task<LoginResult> Login(string host, LoginRequest input, CancellationToken ct)
+    internal async Task<SignInResult> Login(string host, LoginRequest input, CancellationToken ct)
     {
         var match = db.BoundTenant(host);
         if (match != null && input.TenantId is long requested && requested != match.Id) throw new Fault(ErrorCodes.TenantHostMismatch);
-        var target = Target(match, input.TenantCode, input.TenantId);
-        db.SelectTenant(target);
+        IWorkspace? target = match;
+        if (input.TenantId.HasValue || !string.IsNullOrWhiteSpace(input.TenantCode))
+        {
+            try { target = Target(match, input.TenantCode, input.TenantId); }
+            catch (Fault error) when (error.Status == 404) { throw new Fault(ErrorCodes.LoginFailed); }
+        }
+        if (target != null && !Enabled(target)) throw new Fault(ErrorCodes.LoginFailed);
+        db.SelectTenant(target ?? db.Workspace(Store.System));
         await captchas.Check(input, clients, ct);
-        return auth.Login(input, target);
+        return signIn.Password(input, target, ct);
     }
 
     internal TenantChoice[] Switchable() =>
@@ -83,9 +79,8 @@ public sealed class LoginEntryService(Database db, Access access, AuthService au
     internal async Task Forgot(string host, string? address, ForgotRequest input, bool english, CancellationToken ct)
     {
         await limits.Issue(settings, "forgot:" + address, ct);
-        if (db.BoundTenant(host) is { } t && t.Id != input.TenantId) throw Fault.Denied();
-        if (input.TenantId == Store.System) throw Fault.Denied();
-        await links.Forgot(db.Main.Get<Tenant>(input.TenantId), Required(input.Account, 64), english, ct);
+        if (directory.Recovery(input.Account, db.BoundTenant(host), input.TenantId) is { } match)
+            await links.Forgot(match.Tenant, match.User, english, ct);
     }
 
     internal async Task Bind(EmailRequest input, bool english, CancellationToken ct)

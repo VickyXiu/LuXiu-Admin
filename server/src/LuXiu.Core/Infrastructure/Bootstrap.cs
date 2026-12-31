@@ -25,8 +25,16 @@ public sealed class Bootstrap(Database db, IConfiguration cfg, IDistributedLock 
         Prepare(main);
         lease.Lost.ThrowIfCancellationRequested();
         if (checks.Seed) InitSeedData(main, checks, lease.Lost);
-        foreach (var tenant in main.Rows<Tenant>().Where(t => t.Status == 1 && t.TenantType == 2).ToList().Where(Enabled))
-            Prepare(db.For(tenant));
+        if (checks.Seed) AccountDirectoryService.Reconcile(main, main, Store.System);
+        foreach (var tenant in main.Rows<Tenant>().Where(t => t.Status == 1).ToList().Where(Enabled))
+        {
+            var physical = tenant.TenantType == 2 ? db.For(tenant) : main;
+            if (tenant.TenantType == 2) Prepare(physical);
+            if (!checks.Seed) continue;
+            lease.Lost.ThrowIfCancellationRequested();
+            checks.Checkpoint();
+            AccountDirectoryService.Reconcile(main, physical, tenant.Id);
+        }
         return true;
     });
 

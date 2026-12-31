@@ -20,7 +20,42 @@ public sealed class AccountLockService(Database db, TimeProvider clock, ILockNot
         Check(store, origin.Account, password, origin.Id);
     }
 
-    private User Check(Store store, string account, string password, long? expectedId)
+    /// <summary>独立验密。同名账号有密码匹配时，不给其他企业的用户累积失败次数。</summary>
+    internal List<(IWorkspace Tenant, User User)> Match((IWorkspace Tenant, User User)[] candidates,
+        string password, CancellationToken ct)
+    {
+        var verified = candidates.Where(pair =>
+        {
+            ct.ThrowIfCancellationRequested();
+            var row = pair.User;
+            var now = clock.GetUtcNow().UtcDateTime;
+            return LoginPolicy.RetryAfter(row, now) == 0 && !(row.WaitUntil > now) &&
+                row.PasswordHash.Length > 0 && Valid(row, password);
+        }).ToArray();
+        var attempts = verified.Length > 0 ? verified : candidates;
+        List<(IWorkspace Tenant, User User)> accepted = [];
+        foreach (var (tenant, candidate) in attempts)
+        {
+            ct.ThrowIfCancellationRequested();
+            var store = db.For(tenant);
+            using var context = db.Enter(store);
+            try
+            {
+                var row = Check(store, candidate.Account, password, null, candidate, verified.Length > 0);
+                accepted.Add((tenant, row));
+            }
+            catch (Fault error) when (attempts.Length > 1 && error.Code is
+                ErrorCodes.LoginFailed or ErrorCodes.LoginWait or ErrorCodes.AccountLocked or ErrorCodes.TemporaryExpired)
+            {
+                // 同时匹配多个归属时，不向匿名请求披露单个账号的状态和剩余次数。
+            }
+        }
+        if (accepted.Count == 0) throw new Fault(ErrorCodes.LoginFailed);
+        return accepted;
+    }
+
+    private User Check(Store store, string account, string password, long? expectedId,
+        User? candidate = null, bool verified = false)
     {
         var policy = Policy(store);
         int Setting(string key) => int.Parse(ParameterService.Resolve(db.Main, cfg, store, key));
@@ -33,13 +68,17 @@ public sealed class AccountLockService(Database db, TimeProvider clock, ILockNot
                 .Where(u => u.TenantId == store.TenantId && u.Account == account && !u.IsDeleted).ExecuteCommand();
             var row = store.Rows<User>().First(u => u.Account == account && u.Status == 1);
             if (row == null || expectedId.HasValue && row.Id != expectedId) return (null, new Fault(ErrorCodes.LoginFailed));
+            // 已验密的候选必须仍是同一身份和凭据版本。目录过期、并发修改或密码重置均拒绝登录。
+            if (candidate != null && (row.Id != candidate.Id || row.Version != candidate.Version ||
+                row.SecurityStamp != candidate.SecurityStamp || row.PasswordHash != candidate.PasswordHash))
+                return (null, new Fault(ErrorCodes.LoginFailed));
             var retry = LoginPolicy.RetryAfter(row, now);
             if (retry > 0) return (null, new Fault(ErrorCodes.AccountLocked, ("retryAfter", retry)));
             if (row.WaitUntil > now)
                 return (null, new Fault(ErrorCodes.LoginWait, ("retryAfter", (long)Math.Ceiling((row.WaitUntil.Value - now).TotalSeconds))));
             if (string.IsNullOrWhiteSpace(row.PasswordHash))
                 return (null, new Fault(expectedId.HasValue ? ErrorCodes.LocalPasswordUnavailable : ErrorCodes.LoginFailed));
-            if (Valid(row, password))
+            if (candidate == null ? Valid(row, password) : verified)
             {
                 if (row.MustChangePassword && row.TemporaryUntil <= now) return (null, new Fault(ErrorCodes.TemporaryExpired));
                 if (row.FailedLoginCount > 0 || row.LockedUntil != null) Reset(store, row.Id);

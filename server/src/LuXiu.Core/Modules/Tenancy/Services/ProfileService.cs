@@ -2,9 +2,13 @@ namespace LuXiu.Core;
 
 /// <summary>按当前生效用户的实际归属维护个人资料和头像。</summary>
 public sealed class ProfileService(Database db, Access access, AuthService auth, FileService files,
-    IImageProcessingService images)
+    IImageProcessingService images, TotpService totp)
 {
     private Store Home => db.For(access.User.TenantId);
+
+    internal TotpStatus TotpStatus() => totp.Status();
+    internal Task<TotpSetup> SetupTotp(CancellationToken ct) => totp.Setup(ct);
+    internal Task<TotpStatus> ChangeTotp(TotpChange input, bool enable, CancellationToken ct) => totp.Change(input, enable, ct);
 
     /// <summary>仅本人资料接口返回未掩码联系电话。</summary>
     public MeInfo Profile() => auth.Me() with { Phone = access.User.Phone };

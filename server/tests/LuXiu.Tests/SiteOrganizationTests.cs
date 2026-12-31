@@ -59,11 +59,10 @@ public partial class ApiTests
         Assert.Equal(version + 1, Number(saved, "version"));
         await probe.Call(path, input, 409, "PUT");
         Assert.Equal("Agency", (await probe.Call("auth/me"))["tenant"]!["title"]!.ToString());
-        Assert.Equal(logo, (await probe.Call("auth/tenant-branding?host=" + tenant["host"]))["logo"]!.ToString());
+        Assert.Equal(logo, (await probe.BrandFor(tenant))["logo"]!.ToString());
         Assert.Equal(background, (await probe.Call(path))["loginBackground"]!.ToString());
         Assert.Equal(background, (await probe.Call("auth/me"))["tenant"]!["loginBackground"]!.ToString());
-        var brand = "auth/tenant-branding?host=" + tenant["host"];
-        Assert.Equal(background, (await probe.Call(brand))["loginBackground"]!.ToString());
+        Assert.Equal(background, (await probe.BrandFor(tenant))["loginBackground"]!.ToString());
         var ownerToken = probe.api.DefaultRequestHeaders.Authorization;
         probe.api.DefaultRequestHeaders.Authorization = token;
         await probe.Call(path, new { version = Number(system, "version"), loginBackground = background }, 400, "PUT");
@@ -71,7 +70,7 @@ public partial class ApiTests
         saved["loginBackground"] = null;
         saved = await probe.Call(path, saved, method: "PUT");
         Assert.Null(saved["loginBackground"]);
-        Assert.Null((await probe.Call(brand))["loginBackground"]);
+        Assert.Null((await probe.BrandFor(tenant))["loginBackground"]);
         var role = await probe.Call("roles", new { dataScope = 4, sortNo = 0, status = 1, code = "reader", name = "Reader", permissionCodes = new[] { "settings.view" } }, 201);
         await probe.Call("users", new { status = 1, employeeStatus = "ACTIVE", employmentType = "FULL_TIME", sortNo = 0, posId = await probe.CreatePosition(), account = "reader", realName = "Reader", initialPassword = isolated.Password, roleIds = new[] { Id(role) } }, 201);
         probe.Token(await probe.Call("auth/login", new { tenantId = Id(tenant), account = "reader", password = isolated.Password }));

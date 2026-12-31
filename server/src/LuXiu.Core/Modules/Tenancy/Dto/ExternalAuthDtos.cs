@@ -29,9 +29,10 @@ public record AuthorizationLink(string AuthorizeUrl, string State);
 /// <summary>外部授权回调。</summary>
 public record CallbackInput(string Code, string State);
 
-/// <summary>登录时返回令牌和用户，绑定时仅返回绑定结果。</summary>
+/// <summary>登录时按需返回单次动态口令验证凭证，验证全部完成后才签发令牌。绑定时仅返回绑定结果。</summary>
 public record CallbackResult(bool Bound, UserIdentity? Binding = null, string? AccessToken = null, string? RefreshToken = null,
-    int? ExpiresIn = null, int? RefreshExpiresIn = null, MeInfo? User = null);
+    int? ExpiresIn = null, int? RefreshExpiresIn = null, MeInfo? User = null,
+    bool RequiresTwoFactor = false, string? TwoFactorToken = null);
 
 /// <summary>适配器验证后的外部身份。</summary>
 public record ExternalProfile(string ExternalId, string Account, string Name, string? Email = null);

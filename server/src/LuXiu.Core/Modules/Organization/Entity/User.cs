@@ -81,6 +81,15 @@ public sealed class User : EntityBaseTenantOrg
     /// <summary>最近登录时间。</summary>
     [SugarColumn(ColumnName = "last_login_at", IsNullable = true)]
     public DateTime? LastLoginAt { get; set; }
+    /// <summary>是否已启用动态口令。</summary>
+    [JsonIgnore, SugarColumn(ColumnName = "totp_enabled", DefaultValue = "0")]
+    public bool TotpEnabled { get; set; }
+    /// <summary>按租户和用户隔离保护的动态口令密钥。</summary>
+    [JsonIgnore, SugarColumn(ColumnName = "encrypted_totp_secret", Length = 512, IsNullable = true)]
+    public string? EncryptedTotpSecret { get; set; }
+    /// <summary>已消费的最近时间步，普通资料编辑不得覆盖。</summary>
+    [JsonIgnore, SugarColumn(ColumnName = "totp_last_step", IsNullable = true, IsOnlyIgnoreUpdate = true)]
+    public long? TotpLastStep { get; set; }
     /// <summary>用户身份安全标记。</summary>
     [JsonIgnore]
     [SugarColumn(ColumnName = "security_stamp", Length = 64)]

@@ -12,7 +12,7 @@ public partial class ApiTests
         var member = new ApiTests(isolated);
         using var rootClient = root.api;
         using var memberClient = member.api;
-        Assert.Empty((await member.Call("auth/tenants")).AsArray());
+        await member.AssertNoPublicTenants();
         await root.Login();
         var me = await root.Call("auth/me");
         Assert.True(me["isSuperAdmin"]!.GetValue<bool>());
@@ -24,7 +24,7 @@ public partial class ApiTests
         var shared = await root.CreateTenant(1, isolated.Password);
         var dedicated = await root.CreateTenant(2, secondPassword);
         var expected = new[] { Id(shared), Id(dedicated) }.Order();
-        Assert.Equal(expected, (await member.Call("auth/tenants")).AsArray().Select(t => Id(t!)).Order());
+        await member.AssertNoPublicTenants();
         Assert.Equal(expected, (await root.Call("tenants"))["items"]!.AsArray().Select(t => Id(t!)).Order());
         var sharedCode = shared["code"]!.ToString();
         var boundCode = dedicated["code"]!.ToString();
@@ -35,9 +35,10 @@ public partial class ApiTests
         memberClient.DefaultRequestHeaders.Host = dedicated["host"]!.ToString().ToUpperInvariant() + ".";
         var brand = await member.Call("auth/tenant-branding?host=" + shared["host"]);
         Assert.True(brand["matched"]!.GetValue<bool>());
-        Assert.False(brand["allowTenantSelect"]!.GetValue<bool>());
+        Assert.False(brand.AsObject().ContainsKey("allowTenantSelect"));
+        Assert.False(brand.AsObject().ContainsKey("tenants"));
         Assert.Equal(Id(dedicated), brand["tenantId"]!.ToString());
-        Assert.Equal(Id(dedicated), Id(Assert.Single((await member.Call("auth/tenants")).AsArray())!));
+        await member.AssertNoPublicTenants();
         foreach (var wrong in new object[]
         {
             new { account = "owner", password = isolated.Password, tenantId = Id(shared) },

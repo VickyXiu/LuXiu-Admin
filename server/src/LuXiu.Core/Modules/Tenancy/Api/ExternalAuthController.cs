@@ -11,16 +11,16 @@ public sealed class ExternalAuthController(ExternalAuthService accounts) : Api
     [AllowAnonymous, HttpGet("auth/providers")]
     public Result<ProviderOptions> Providers(string? tenantCode) => Send(accounts.Options(Request.Host.Host, tenantCode));
 
-    /// <summary>验证目录身份并签发会话。</summary>
+    /// <summary>验证目录身份，按账号设置返回动态口令挑战或登录会话。</summary>
     [AllowAnonymous, HttpPost("auth/ldap")]
-    public async Task<Result<LoginResult>> LdapLogin(LdapLoginInput input, CancellationToken ct) => Send(await accounts.LoginDirectory(Request.Host.Host, Address, input, ct));
+    public async Task<Result<SignInResult>> LdapLogin(LdapLoginInput input, CancellationToken ct) => Send(await accounts.LoginDirectory(Request.Host.Host, Address, input, ct));
 
     /// <summary>开始授权。绑定时须携带登录令牌。</summary>
     [AllowAnonymous, HttpPost("auth/oauth/{providerId:long}/authorize")]
     public async Task<Result<AuthorizationLink>> Authorize(long providerId, AuthorizeInput? input = null, CancellationToken ct = default) =>
         Send(await accounts.Authorize(Request.Host.Host, Address, providerId, input, User, ct));
 
-    /// <summary>单次消费授权状态。绑定时须携带原登录令牌。</summary>
+    /// <summary>单次消费授权状态。登录时按需验证动态口令，绑定时须携带原登录令牌。</summary>
     [AllowAnonymous, HttpPost("auth/oauth/{providerId:long}/callback")]
     public async Task<Result<CallbackResult>> OAuthCallback(long providerId, CallbackInput input, CancellationToken ct) =>
         Send(await accounts.Finish(Request.Host.Host, providerId, input, User, ct));

@@ -3,15 +3,11 @@ using Microsoft.AspNetCore.RateLimiting;
 
 /// <summary>身份认证与个人账户接口。</summary>
 [Route("api/v1")]
-public sealed class AuthController(LoginEntryService entry, AuthService auth) : Api
+public sealed class AuthController(LoginEntryService entry, AuthService auth, SignInService signIn) : Api
 {
-    /// <summary>按访问域名和登录设置列出可选企业。</summary>
-    [AllowAnonymous, HttpGet("auth/tenants")]
-    public Result<TenantChoice[]> Tenants() => Send(entry.Tenants(Request.Host.Host));
-
-    /// <summary>根据域名及企业编码解析品牌。</summary>
+    /// <summary>按请求域名返回企业或宿主的登录品牌与验证码策略。</summary>
     [AllowAnonymous, HttpGet("auth/tenant-branding")]
-    public Result<Branding> Brand(string? host, string? tenantCode) => Send(entry.Brand(Request.Host.Host, host, tenantCode));
+    public Result<Branding> Brand() => Send(entry.Brand(Request.Host.Host));
 
     /// <summary>获取一次性图形验证码或 ALTCHA v2 离线挑战。</summary>
     /// <param name="tenantCode">企业编码，须与校验和登录请求的企业一致。</param>
@@ -28,9 +24,18 @@ public sealed class AuthController(LoginEntryService entry, AuthService auth) : 
     [AllowAnonymous, HttpPost("auth/refresh")]
     public Result<TokenPair> Refresh(RefreshRequest? input) => Send(auth.Refresh(input?.RefreshToken));
 
-    /// <summary>验证账号并签发登录令牌。</summary>
+    /// <summary>按登录账号或邮箱识别归属并验证密码，按需返回下一步验证信息。</summary>
     [AllowAnonymous, HttpPost("auth/login")]
-    public async Task<Result<LoginResult>> Login(LoginRequest input) => Send(await entry.Login(Request.Host.Host, input, HttpContext.RequestAborted));
+    public async Task<Result<SignInResult>> Login(LoginRequest input) => Send(await entry.Login(Request.Host.Host, input, HttpContext.RequestAborted));
+
+    /// <summary>使用一次性选企凭证，在已通过密码验证的归属中选择一个。</summary>
+    [AllowAnonymous, HttpPost("auth/login/select-tenant")]
+    public Result<SignInResult> SelectTenant(SelectTenantRequest input) => Send(signIn.SelectTenant(input));
+
+    /// <summary>凭一次性登录凭证和六位动态口令完成二次验证。</summary>
+    [AllowAnonymous, HttpPost("auth/login/verify-totp")]
+    public async Task<Result<SignInResult>> VerifyTotp(VerifyTotpRequest input, CancellationToken ct) =>
+        Send(await signIn.VerifyTotp(input, ct));
 
     /// <summary>获取当前用户、租户及有效权限。</summary>
     [HttpGet("auth/me")]
@@ -63,7 +68,7 @@ public sealed class AuthController(LoginEntryService entry, AuthService auth) : 
     /// <summary>修改本人密码并换发令牌。</summary>
     [HttpPut("account/password")]
     public Result<LoginResult> ChangePassword(PasswordRequest input) => Send(auth.ChangePassword(input));
-    /// <summary>发送企业账户重设链接。</summary>
+    /// <summary>按账号或邮箱申请企业账户重设链接，不披露账号或企业是否存在。</summary>
     [AllowAnonymous, HttpPost("auth/forgot")]
     public async Task<Result<bool>> Forgot(ForgotRequest input, CancellationToken ct)
     {

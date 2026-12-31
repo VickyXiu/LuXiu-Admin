@@ -63,6 +63,9 @@ public sealed class RequestLimits : IDisposable, IAsyncDisposable
     internal ValueTask Issue(RuntimeSettingService settings, string source, CancellationToken ct) =>
         Accept(Issuance(settings, source), ct);
 
+    internal ValueTask Totp(long tenant, long userId, string purpose, int attempts, CancellationToken ct) =>
+        Accept(Create(tenant, $"totp:{purpose}:{userId}", attempts, 60, false), ct);
+
     internal ValueTask Signed(long tenant, string key, int limit, CancellationToken ct) =>
         Accept(Create(tenant, key, limit, 60, true), ct);
 

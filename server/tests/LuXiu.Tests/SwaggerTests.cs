@@ -25,8 +25,8 @@ public partial class ApiTests
         Assert.Contains("Swagger UI", await api.GetStringAsync("/swagger"));
         var document = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!;
         Assert.Equal("3.0.4", document["openapi"]!.ToString());
-        Assert.Equal(364, document["paths"]!.AsObject().Count);
-        Assert.Equal(476, document["paths"]!.AsObject().Sum(p => p.Value!.AsObject().Count));
+        Assert.Equal(369, document["paths"]!.AsObject().Count);
+        Assert.Equal(481, document["paths"]!.AsObject().Sum(p => p.Value!.AsObject().Count));
     }
 
     [Fact]
@@ -96,13 +96,58 @@ public partial class ApiTests
     }
 
     [Fact]
+    public async Task SwaggerDocumentsAutomaticRoutingTotpAndPrivateAccountSetup()
+    {
+        var document = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!;
+        var paths = document["paths"]!;
+        var schemas = document["components"]!["schemas"]!;
+        Assert.Null(paths["/api/v1/auth/tenants"]);
+        Assert.Null(schemas["Branding"]!["properties"]!["tenants"]);
+        Assert.Null(schemas["Branding"]!["properties"]!["allowTenantSelect"]);
+        foreach (var input in new[] { "LoginRequest", "ForgotRequest" })
+            Assert.True(schemas[input]!["properties"]!["tenantId"]!["nullable"]!.GetValue<bool>());
+        foreach (var route in new[] { "auth/login", "auth/login/select-tenant", "auth/login/verify-totp", "auth/ldap" })
+        {
+            var op = paths["/api/v1/" + route]!["post"]!;
+            Assert.Empty(op["security"]!.AsArray());
+            Assert.Equal("#/components/schemas/SignInResultResult",
+                op["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]!.ToString());
+        }
+        foreach (var (suffix, model) in new[] { ("", "TotpStatus"), ("/setup", "TotpSetup"),
+                     ("/enable", "TotpStatus"), ("/disable", "TotpStatus") })
+        {
+            var op = paths["/api/v1/account/totp" + suffix]![suffix == "" ? "get" : "post"]!;
+            Assert.Null(op["security"]); // 继承全局 Bearer 认证。
+            Assert.Equal($"#/components/schemas/{model}Result",
+                op["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]!.ToString());
+            Assert.NotNull(op["responses"]!["401"]);
+            if (suffix != "") Assert.NotNull(op["responses"]!["429"]!["headers"]!["Retry-After"]);
+        }
+        string[] Fields(string name) => schemas[name]!["properties"]!.AsObject().Select(p => p.Key).Order().ToArray();
+        Assert.Equal(new[] { "code", "name", "tenantId" }, Fields("SignInChoice"));
+        Assert.Equal(new[] { "accountName", "issuer", "otpauthUri", "secret" }, Fields("TotpSetup"));
+        Assert.Equal(new[] { "enabled" }, Fields("TotpStatus"));
+        Assert.Equal(new[] { "code", "currentPassword" }, Fields("TotpChange"));
+        Assert.Equal(new[] { "code", "twoFactorToken" }, Fields("VerifyTotpRequest"));
+        Assert.Equal(new[] { "selectionToken", "tenantId" }, Fields("SelectTenantRequest"));
+        foreach (var key in new[] { "requiresTenantSelection", "selectionToken", "tenantChoices", "requiresTwoFactor", "twoFactorToken" })
+            Assert.Contains(key, Fields("SignInResult"));
+        foreach (var model in new[] { "User", "MeInfo" })
+        {
+            Assert.DoesNotContain("encryptedTotpSecret", Fields(model));
+            Assert.DoesNotContain("totpLastStep", Fields(model));
+        }
+        Assert.Null(schemas["AccountDirectory"]);
+    }
+
+    [Fact]
     public async Task SwaggerDocumentsSystemIdentitySignedRoutesAndTenantResets()
     {
         var document = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!;
         Assert.Equal("3.0.4", document["openapi"]!.ToString());
         var paths = document["paths"]!.AsObject();
         var schemas = document["components"]!["schemas"]!;
-        Assert.NotNull(paths["/api/v1/auth/tenants"]!["get"]);
+        Assert.Null(paths["/api/v1/auth/tenants"]);
         Assert.NotNull(paths["/api/v1/operations/schema/tables"]!["get"]);
         Assert.DoesNotContain(paths, p => p.Key.StartsWith("/api/v1/open/platform/", StringComparison.Ordinal));
         var system = LuXiu.Core.OpenCatalogSeed.All.Where(e => e.Realm == "SYSTEM").ToList();
