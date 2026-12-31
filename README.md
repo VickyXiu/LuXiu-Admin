@@ -1,204 +1,172 @@
-<div align="center">
+<h1 align="center">LuXiu Admin</h1>
 
-# LuXiu Admin
-
-**企业级多租户全栈后台管理平台**
-
-基于 **.NET 10 + Vue 3 + TDesign Vue Next + Tailwind CSS v4** 构建<br/>
-宿主超管与双模式企业隔离 · 反射自动建表与种子同步 · 全局基线与租户增量覆盖 · 全栈主流开源框架
-
-<p>
-  <img src="https://img.shields.io/badge/.NET_10-512BD4?style=flat-square&logo=dotnet&logoColor=white" alt=".NET 10" />
-  <img src="https://img.shields.io/badge/Vue_3.5-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue 3.5" />
-  <img src="https://img.shields.io/badge/TypeScript_6-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 6" />
-  <img src="https://img.shields.io/badge/Vite_8-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 8" />
-  <img src="https://img.shields.io/badge/Tailwind_CSS_v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
-  <img src="https://img.shields.io/badge/MySQL_8-4479A1?style=flat-square&logo=mysql&logoColor=white" alt="MySQL 8" />
-  <img src="https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis" />
-  <img src="https://img.shields.io/badge/OpenAPI_3.0.4-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white" alt="OpenAPI 3.0.4" />
+<p align="center">
+  <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/.NET_10-512BD4?style=flat-square&logo=dotnet&logoColor=white" alt=".NET 10" /></a>
+  <a href="https://vuejs.org/"><img src="https://img.shields.io/badge/Vue_3.5-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue 3.5" /></a>
+  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript_6-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 6" /></a>
+  <a href="https://vitejs.dev/"><img src="https://img.shields.io/badge/Vite_8-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 8" /></a>
+  <a href="https://tailwindcss.com/"><img src="https://img.shields.io/badge/Tailwind_CSS_v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" /></a>
+  <a href="https://www.mysql.com/"><img src="https://img.shields.io/badge/MySQL_8-4479A1?style=flat-square&logo=mysql&logoColor=white" alt="MySQL 8" /></a>
+  <a href="https://redis.io/"><img src="https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis" /></a>
+  <a href="https://www.openapis.org/"><img src="https://img.shields.io/badge/OpenAPI_3.0.4-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white" alt="OpenAPI 3.0.4" /></a>
 </p>
 
-[快速开始](#-快速开始) · [核心特性](#-核心特性) · [界面预览](#-界面实机预览) · [业务模块](#-十大业务域前后端-11-对齐) · [后端手册](server/README.md) · [前端手册](web/README.md) · [知识库](wiki/README.md)
+<p align="center">
+  <b>企业级多租户全栈后台管理平台</b> — 基于 .NET 10 + Vue 3.5 + TDesign Vue Next + Tailwind CSS v4，前后端分离架构。
+</p>
 
-</div>
+<p align="center">
+  <a href="#-快速开始">快速开始</a> ｜
+  <a href="#-界面预览">界面预览</a> ｜
+  <a href="#-十大业务域">业务模块</a> ｜
+  <a href="server/README.md">后端手册</a> ｜
+  <a href="web/README.md">前端手册</a> ｜
+  <a href="wiki/README.md">架构知识库</a>
+</p>
+
+---
+
+## 📖 项目简介
+
+**LuXiu Admin** 是一套面向企业级多租户场景的全栈后台管理系统，采用 `.NET 10` 与 `Vue 3 + TypeScript` 前后端分离架构。系统内置宿主超管与共享库/独立库双模式企业隔离、反射自动建表与确定性种子同步、全局基线与租户增量覆盖、OA 审批工作流、可视化动态表单、报表与打印、开放接口网关、审计运维与代码生成器等核心能力，帮助团队快速构建可扩展的企业级 SaaS 或私有化中后台系统。
 
 ---
 
 ## ✨ 核心特性
 
-- **🏢 真实多租户双模式隔离**：摒弃伪“平台租户”，以宿主超管（`AccountType = 999`，`TenantId = 0`）统管全局；同一套实例同时支持**共享库**与**独立库**企业租户，支持企业域名自动识别、一键切企代管与双主体操作审计。
-- **⚡ 零拷贝开户与全局基线增量覆盖**：全局菜单与十类内置配置（字典、参数、多语言词条包、区划、通知规则、消息模板、报表数据集、开放策略、归档策略、定时任务）主库单份维护，企业开户零元数据拷贝，修改仅存增量并支持一键恢复默认，配合 `(globalRev, tenantRev)` 双层缓存修订号自动失效。
-- **🔄 反射自动建表与确定性种子同步**：启动持有分布式锁，自动反射扫描全部 SqlSugar 实体比对物理表、列定义、索引与 MySQL 注释，仅执行差异 DDL（二次启动零写入），彻底告别手写版本迁移脚本。
-- **🛡️ 静态资源自托管（零外网 CDN 依赖）**：前端组件、图标集、3,205 键双语词库、IP2Region 地区库与 ALTCHA v2 人机校验均随包自托管，无外网 CDN 依赖；高德区划同步、外部 OIDC/OAuth/LDAP、Turnstile、SMTP 邮件、Webhook 与云对象存储等外部能力均按需启用。
-- **🧩 全栈主流成熟框架驱动**：工作流引擎（`Elsa Workflows 3`）、定时调度（`Quartz.NET`）、事务事件总线（`DotNetCore.CAP`）、多级缓存（`HybridCache` + `FusionCache`）、分布式锁（`Medallion.Threading`）、多云对象存储（`AWSSDK.S3`）、动态表单（`@form-create/tdesign`）、流程画布（`LogicFlow` + `Dagre`）、打印设计（`vue-plugin-hiprint`）、富文本（`Tiptap 3`）、图表（`ECharts 6`）、头像裁剪（`Cropper.js`）全面拥抱主流开源生态。
-- **📐 前后端 10 ↔ 10 对称工程规范**：前后端 10 个业务域严格同名一一对应；后端严守 `Web.Entry → Application → Core` 与模块内 `Api → Services → Domain` 单向分层；OpenAPI 3.0.4 自动生成前端 TypeScript 类型，中英文三端词库 100% 零差异。
+### 认证与安全
+- **统一身份认证** — JWT Bearer 令牌与刷新续期、账号锁定与登录审计、OIDC（Discovery / JWKS 验签）、OAuth2 与 LDAP 外部认证绑定
+- **多模式人机校验** — 支持自托管 ALTCHA v2（Proof-of-Work）、动态算术/字符图形验证码及按需启用的 Cloudflare Turnstile
+- **多租户权限体系** — 宿主超管（`TenantId = 0`）+ 真实企业租户（共享库/独立库），角色菜单与企业套餐授权实时取交集，支持数据权限范围与超管切企双主体审计
+- **开放接口治理** — 应用密钥、签名验签、端点级授权、分布式限流配额（`RateLimiting` + `RedisRateLimiting`）、请求幂等与调用链路追踪
+
+### 系统与框架
+- **多数据库与反射自动同步** — 基于 SqlSugarCore 支持 MySQL / SQLite / SQL Server / PostgreSQL / Oracle，启动持分布式锁反射扫描实体自动同步表、列、索引与 MySQL 注释，二次启动零 DDL
+- **零拷贝开户与增量覆盖** — 十类全局配置主库单份维护，企业开户零元数据拷贝，修改仅存增量并支持一键恢复默认，配合 `(globalRev, tenantRev)` 双层缓存修订号自动失效
+- **主流基础设施底座** — 二级缓存（`HybridCache` + `FusionCache` + Redis Backplane）、分布式锁（`Medallion.Threading`）、集群定时调度（`Quartz.NET 3`）、事务发件箱事件总线（`DotNetCore.CAP 10`）、弹性 HTTP（`Polly v8`）
+- **契约驱动与双语零差异** — 服务端自动导出 OpenAPI 3.0.4 驱动前端 `v1.generated.ts` 类型生成；前后端三端 3,205 键中英文词库自动校验 100% 一致
+
+### 业务能力
+- **OA 审批工作流** — 基于 `Elsa Workflows 3` + `LogicFlow / Dagre` 自动布局，支持会签、或签、加减签、退回、转办、抄送、离岗代理、超时 SLA 与签名回调
+- **低代码表单与代码生成** — 基于 `@form-create/tdesign` 实现 24 栅格动态表单（设计器 / 预览 / 发起 / 详情四处一致）；基于 `Scriban` 模板引擎支持单表、树表、主子表代码预览与下载
+- **报表与打印设计** — 数据集目录授权、可视化统计报表查询、`vue-plugin-hiprint` 打印模板设计与快照预览
+- **文件与多云存储** — 基于 `AWSSDK.S3` 统一支持本地磁盘与 S3 / MinIO / 阿里云 OSS / 腾讯云 COS，内置在线预览、授权转交与回收站
+- **实时协作与运维** — SignalR 实时站内消息、公告发布与回执、五类通知规则与双语消息模板、操作/运行日志归档、在线用户、缓存监控、接口文档与数据库结构浏览
+
+### UI / UX
+- **现代设计体系** — TDesign Vue Next + Tailwind CSS v4 + 4px 栅格，支持明暗主题、多色板与中英文即时切换
+- **静态资源自托管** — 图标集（Iconify 全量离线包）、字体样式、ALTCHA Worker 与 IP2Region 地区库均随包自托管，零公网 CDN 依赖
+- **双端自适应** — 完整适配桌面端（`1920 × 911`）与移动端（`390 × 844`），单滚无双滚动条、零横向溢出
 
 ---
 
-## 🏗️ 系统架构
+## 🎨 界面预览
 
-```mermaid
-flowchart TB
-  subgraph Client["前端层 · Vue 3 + TypeScript + TDesign Vue Next + Tailwind CSS v4"]
-    UI["10 大对称业务域（pages / components / composables / api / model）<br/>vue-i18n · Pinia · Vue Query · FormCreate · LogicFlow · ECharts · Tiptap · Hiprint · ALTCHA"]
-  end
+### 登录页
+![统一登录入口](docs/screenshots/login.jpg)
 
-  subgraph Server["后端层 · .NET 10（严格单向：Web.Entry → Application → Core）"]
-    ENTRY["LuXiu.Web.Entry<br/>ASP.NET Core API · JWT / OIDC / LDAP · RateLimiting · SignalR · OpenAPI 3.0.4"]
-    APP["LuXiu.Application<br/>Collaboration · Reporting · Oa"]
-    CORE["LuXiu.Core<br/>Tenancy · Organization · Configuration · File · Operations · OpenApi · Devtools"]
-  end
+### 桌面工作台（`1920 × 911`）
 
-  subgraph Infra["基础设施与主流引擎底座"]
-    SQL["SqlSugarCore<br/>MySQL / SQLite / PG / MSSQL / Oracle<br/>共享主库 + 独立企业库"]
-    CACHE["HybridCache + FusionCache<br/>Redis Backplane · DistributedLock.Redis"]
-    JOB["Quartz.NET 3.x<br/>集群计划与多租户巡检"]
-    MSG["DotNetCore.CAP 10.x<br/>事务发件箱与可靠订阅"]
-    FLOW["Elsa Workflows 3.x<br/>审批流程编排与书签恢复"]
-    OBJ["AWSSDK.S3 + Local<br/>S3 / MinIO / OSS / COS / 本地卷"]
-  end
+| 功能 | 截图 |
+| --- | --- |
+| 工作台总览 | ![宿主工作台](docs/screenshots/workbench.jpg) |
+| 通知规则（全局基线与覆盖） | ![通知规则](docs/screenshots/notification-rules.jpg) |
+| Quartz.NET 定时任务调度 | ![定时任务](docs/screenshots/scheduled-tasks.jpg) |
+| 数据库结构浏览 | ![结构浏览](docs/screenshots/schema-browser.jpg) |
+| 在线接口文档（476 操作） | ![接口文档](docs/screenshots/interface-docs.jpg) |
+| 24 栅格可视化表单构建器 | ![表单构建器](docs/screenshots/form-builder.jpg) |
 
-  UI <-->|"/api/v1 · /hubs/realtime"| ENTRY
-  ENTRY --> APP
-  ENTRY --> CORE
-  APP --> CORE
-  APP --> FLOW
-  CORE --> SQL
-  CORE --> CACHE
-  CORE --> JOB
-  CORE --> MSG
-  CORE --> OBJ
-```
+### 手机端（`390 × 844`）
 
-> 模块内部统一单向依赖：**`Api/（控制器） → Services/（应用服务） → Domain/（纯规则） & Entity/（实体）`**，详细请求链路与设计说明见 [架构总览](wiki/foundation/architecture.md)。
+| 移动登录 | 移动工作台 | 移动业务配置 |
+| :---: | :---: | :---: |
+| ![移动登录](docs/screenshots/mobile-login.jpg) | ![移动工作台](docs/screenshots/mobile-workbench.jpg) | ![移动通知规则](docs/screenshots/mobile-rules.jpg) |
 
 ---
 
-## 📸 界面实机预览
+## 🧩 十大业务域
 
-> 以下均为桌面端（`1920 × 911`）实机运行截图，支持深浅主题、多色板与中英文即时切换，同时完整适配移动端（`390 × 844`）。点击图片可查看原图。
+前后端严格 **10 ↔ 10 同名一一对应**，后端模块内严格单向 `Api → Services → Domain & Entity`，前端模块内统一按 `pages / components / composables / api / model / styles` 分层：
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/login.jpg" alt="统一登录页" /><br/>
-      <sub><b>统一登录入口</b> · 域名自动锁定企业，统一入口留空直登宿主</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/workbench.jpg" alt="宿主工作台" /><br/>
-      <sub><b>工作台总览</b> · ECharts 趋势图表、待办办理与快捷入口</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/notification-rules.jpg" alt="通知规则全局基线" /><br/>
-      <sub><b>通知规则</b> · 五类全局基线 + 企业增量覆盖与一键恢复默认</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/scheduled-tasks.jpg" alt="定时任务调度中心" /><br/>
-      <sub><b>Quartz.NET 定时任务</b> · Cron 可读解析、集群防重入与执行历史</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/schema-browser.jpg" alt="数据库结构浏览" /><br/>
-      <sub><b>数据库结构浏览</b> · 桌面左树检索、表列定义与注释核对</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/interface-docs.jpg" alt="在线接口文档" /><br/>
-      <sub><b>在线接口文档</b> · 364 路径 / 476 操作按分组检索与权限对照</sub>
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">
-      <img src="docs/screenshots/form-builder.jpg" alt="24 栅格表单构建器" width="75%" /><br/>
-      <sub><b>可视化表单构建器</b> · 基于 @form-create/tdesign，设计器 / 预览 / OA 发起 / 详情四处 24 栅格 100% 一致</sub>
-    </td>
-  </tr>
-</table>
-
----
-
-## 🧩 十大业务域（前后端 1:1 对齐）
-
-| 业务域 | 前端模块（`web/src/modules/`） | 后端模块（`server/src/`） | 核心能力 |
+| 业务域 | 前端目录 | 后端目录 | 核心能力 |
 | --- | --- | --- | --- |
-| **租户与身份** | [`tenancy`](web/src/modules/tenancy/) | [`Core/Modules/Tenancy`](server/src/LuXiu.Core/Modules/Tenancy/) | 统一登录、ALTCHA/图形/Turnstile 校验、企业开户与套餐授权、域名绑定、超管切企代管、个人资料与外部认证绑定 |
-| **组织与权限** | [`organization`](web/src/modules/organization/) | [`Core/Modules/Organization`](server/src/LuXiu.Core/Modules/Organization/) | 组织架构树、岗位、角色与数据范围、账号管理、CSV 批量导入、账号锁定与在线会话 |
-| **系统配置** | [`configuration`](web/src/modules/configuration/) | [`Core/Modules/Configuration`](server/src/LuXiu.Core/Modules/Configuration/) | 全局菜单、数据字典、系统参数、行政区划（高德同步）、多语言与 3,205 键增量词条包、品牌与 OIDC/LDAP 认证源 |
-| **文件与存储** | [`file`](web/src/modules/file/) | [`Core/Modules/File`](server/src/LuXiu.Core/Modules/File/) | 本地卷与 S3/MinIO/OSS/COS 多云存储（`AWSSDK.S3`）、上传下载、在线预览、授权转交与回收站 |
-| **审计与运维** | [`operations`](web/src/modules/operations/) | [`Core/Modules/Operations`](server/src/LuXiu.Core/Modules/Operations/) | 操作/登录审计、运行日志、日志归档、Quartz 定时任务、在线用户、FusionCache 缓存监控、接口文档与结构浏览 |
-| **开放接口** | [`openapi`](web/src/modules/openapi/) | [`Core/Modules/OpenApi`](server/src/LuXiu.Core/Modules/OpenApi/) | 开放应用、签名密钥、端点授权与限流配额、请求幂等、调用链路日志与失败重试 |
-| **开发工具** | [`devtools`](web/src/modules/devtools/) | [`Core/Modules/Devtools`](server/src/LuXiu.Core/Modules/Devtools/) | Scriban 代码生成器（单表/树表/主子表预览与 ZIP 下载）、24 栅格表单构建器、全量离线图标库 |
-| **工作台与协作** | [`collaboration`](web/src/modules/collaboration/) | [`Application/Modules/Collaboration`](server/src/LuXiu.Application/Modules/Collaboration/) | 工作台仪表盘、待办提醒、公告发布与回执、SignalR 站内消息、通知规则与双语消息模板 |
-| **报表与打印** | [`reporting`](web/src/modules/reporting/) | [`Application/Modules/Reporting`](server/src/LuXiu.Application/Modules/Reporting/) | 数据集目录与权限授权、可视化统计报表设计与查询、Hiprint 打印模板设计与快照预览 |
-| **OA 审批** | [`oa`](web/src/modules/oa/) | [`Application/Modules/Oa`](server/src/LuXiu.Application/Modules/Oa/) | Elsa Workflows 3 流程编排、LogicFlow + Dagre 自动布局、会签/或签/加减签/退回/转办/抄送/代理、超时 SLA 与签名回调 |
+| **租户与身份** | [`web/src/modules/tenancy`](web/src/modules/tenancy/) | [`Core/Modules/Tenancy`](server/src/LuXiu.Core/Modules/Tenancy/) | 统一登录、企业开户与套餐授权、域名绑定、超管切企代管、个人中心与外部绑定 |
+| **组织与权限** | [`web/src/modules/organization`](web/src/modules/organization/) | [`Core/Modules/Organization`](server/src/LuXiu.Core/Modules/Organization/) | 组织架构树、岗位、角色与数据范围、账号管理、CSV 批量导入与在线会话 |
+| **系统配置** | [`web/src/modules/configuration`](web/src/modules/configuration/) | [`Core/Modules/Configuration`](server/src/LuXiu.Core/Modules/Configuration/) | 全局菜单、数据字典、系统参数、行政区划、多语言与词条包、品牌与认证集成 |
+| **文件与存储** | [`web/src/modules/file`](web/src/modules/file/) | [`Core/Modules/File`](server/src/LuXiu.Core/Modules/File/) | 本地卷与 S3 兼容多云存储、上传下载、在线预览、授权转交与回收站 |
+| **审计与运维** | [`web/src/modules/operations`](web/src/modules/operations/) | [`Core/Modules/Operations`](server/src/LuXiu.Core/Modules/Operations/) | 审计中心、运行日志与归档、Quartz 定时任务、在线用户、缓存监控、接口文档与结构浏览 |
+| **开放接口** | [`web/src/modules/openapi`](web/src/modules/openapi/) | [`Core/Modules/OpenApi`](server/src/LuXiu.Core/Modules/OpenApi/) | 开放应用、签名密钥、端点授权与配额、请求幂等、调用链路与重试 |
+| **开发工具** | [`web/src/modules/devtools`](web/src/modules/devtools/) | [`Core/Modules/Devtools`](server/src/LuXiu.Core/Modules/Devtools/) | Scriban 代码生成器、24 栅格表单构建器、离线图标库 |
+| **工作台与协作** | [`web/src/modules/collaboration`](web/src/modules/collaboration/) | [`Application/Modules/Collaboration`](server/src/LuXiu.Application/Modules/Collaboration/) | 工作台仪表盘、待办提醒、公告与回执、SignalR 站内消息、通知规则与模板 |
+| **报表与打印** | [`web/src/modules/reporting`](web/src/modules/reporting/) | [`Application/Modules/Reporting`](server/src/LuXiu.Application/Modules/Reporting/) | 数据集目录与授权、可视化统计报表设计、Hiprint 打印模板与预览 |
+| **OA 审批** | [`web/src/modules/oa`](web/src/modules/oa/) | [`Application/Modules/Oa`](server/src/LuXiu.Application/Modules/Oa/) | Elsa Workflows 3 流程编排、LogicFlow 流程图、审批中心、代理、超时与回调 |
 
 ---
 
-## 🛠️ 核心技术栈总览
+## 🛠 技术栈
 
-> 完整依赖包清单与精确版本号请分别查看 [后端工程手册](server/README.md) 与 [前端工程手册](web/README.md)。
+> 完整依赖包清单与细节见 [后端工程手册](server/README.md) 与 [前端工程手册](web/README.md)。
 
-| 维度 | 后端（.NET 10） | 前端（Vue 3 + TS） |
+### 后端核心依赖（`.NET 10`）
+
+| 技术 | 版本 | 说明 |
 | --- | --- | --- |
-| **基础框架** | ASP.NET Core Web API（`net10.0`） | Vue 3.5 · TypeScript 6 · Vite 8 · Vue Router 5 · Pinia 4 |
-| **UI 与样式** | Swashbuckle / OpenAPI 3.0.4 | TDesign Vue Next · Tailwind CSS v4 · 纯离线 Iconify 图标集 |
-| **数据与缓存** | SqlSugarCore · HybridCache + FusionCache · StackExchange.Redis | openapi-typescript + openapi-fetch · TanStack Vue Query |
-| **核心引擎** | Elsa Workflows 3 · Quartz.NET 3 · DotNetCore.CAP 10 · Scriban | `@form-create/tdesign` · LogicFlow + `@logicflow/layout` |
-| **协作与存储** | AWSSDK.S3 · SignalR · MailKit · MiniExcel | ECharts 6 · Tiptap 3 · DOMPurify · vue-plugin-hiprint · Cropper.js |
-| **安全与校验** | JwtBearer · OpenIdConnect · LDAP · ALTCHA · RateLimiting · Polly v8 | vue-i18n · ALTCHA v2 Worker · cron-parser · cronstrue · `@floating-ui/vue` |
+| [.NET / ASP.NET Core](https://dotnet.microsoft.com/) | `10.0` | 高性能跨平台 Web API 运行时 |
+| [SqlSugarCore](https://www.donet5.com/) | `5.1.4.222` | 多数据库 ORM、租户过滤与反射自动同步 |
+| [Elsa Workflows](https://v3.elsaworkflows.io/) | `3.11.3` | OA 审批工作流编排与书签持久化引擎 |
+| [Quartz.NET](https://www.quartz-scheduler.net/) | `3.22.17` | 集群定时任务调度与多租户巡检 |
+| [DotNetCore.CAP](https://cap.dotnetcore.xyz/) | `10.1.1` | 事务性发件箱事件总线与可靠投递 |
+| [FusionCache](https://github.com/ZiggyCreatures/FusionCache) | `2.10.0` | HybridCache 二级缓存与 Redis Backplane 失效 |
+| [DistributedLock.Redis](https://github.com/madelson/DistributedLock) | `1.1.1` | Redis 分布式锁与自动续租 |
+| [AWSSDK.S3](https://aws.amazon.com/sdk-for-net/) | `4.1.100.3` | 标准 S3 协议多云对象存储（S3 / MinIO / OSS / COS） |
+| [Scriban](https://github.com/scriban/scriban) | `7.7.0` | 代码生成器模板渲染引擎 |
+| [Swashbuckle.AspNetCore](https://github.com/domaindrivendev/Swashbuckle.AspNetCore) | `11.0.1` | OpenAPI 3.0.4 契约与 Swagger UI |
+
+### 前端核心依赖（`Vue 3 + TypeScript`）
+
+| 技术 | 版本 | 说明 |
+| --- | --- | --- |
+| [Vue](https://vuejs.org/) / [Vite](https://vitejs.dev/) | `3.5.48` / `8.4.5` | Vue 3 组合式框架与新一代构建工具 |
+| [TDesign Vue Next](https://tdesign.tencent.com/vue-next/) | `1.21.1` | 企业级 Vue 3 组件库 |
+| [Tailwind CSS](https://tailwindcss.com/) | `4.3.5` | 原子化 CSS v4 样式引擎 |
+| [Vue Router](https://router.vuejs.org/) / [Pinia](https://pinia.vuejs.org/) | `5.7.6` / `4.1.1` | 动态菜单路由与状态管理 |
+| [vue-i18n](https://vue-i18n.intlify.dev/) | `11.7.3` | 运行时中英文国际化与热合并服务端词库 |
+| [@form-create/tdesign](https://www.form-create.com/) | `3.3.8` | 24 栅格动态表单渲染、校验与联动引擎 |
+| [LogicFlow](https://site.logic-flow.cn/) | `2.2.5` | 审批流程图画布与 `@logicflow/layout` Dagre 自动布局 |
+| [ECharts](https://echarts.apache.org/) / [Tiptap](https://tiptap.dev/) | `6.1.0` / `3.35.3` | 数据可视化图表与富文本编辑器 |
+| [vue-plugin-hiprint](https://github.com/CcSimple/vue-plugin-hiprint) / [Cropper.js](https://fengyuanchen.github.io/cropperjs/) | `0.0.62` / `2.1.0` | 打印模板设计与头像裁剪 |
 
 ---
 
-## 📂 仓库结构
+## 🔧 环境要求
 
-```text
-LuXiu/
-├── server/                     # .NET 10 后端解决方案
-│   ├── LuXiu.sln
-│   ├── src/
-│   │   ├── LuXiu.Core/         # 7 个基础业务域 + SqlSugar/缓存/锁/事件/种子底座
-│   │   ├── LuXiu.Application/  # 3 个企业业务域（Collaboration / Reporting / Oa）
-│   │   └── LuXiu.Web.Entry/    # 宿主启动、鉴权、OpenAPI、SignalR、多环境配置
-│   └── tests/LuXiu.Tests/      # xUnit 领域单测与集成测试
-├── web/                        # Vue 3 + TypeScript 前端工程
-│   ├── scripts/                # OpenAPI 类型生成、三端双语键校验
-│   ├── src/
-│   │   ├── components/         # 跨模块公共组件与离线图标体系（components/icons/）
-│   │   ├── layout/             # 主壳层、顶栏、侧栏、多页签、切企横幅
-│   │   └── modules/            # 与后端 1:1 同名的 10 个业务域（内置 pages/components/composables/api/model）
-│   └── tests/                  # Vitest 组件与交互测试
-├── docs/screenshots/           # 项目实机预览截图
-├── wiki/                       # 架构、数据模型、接口契约与各模块知识库
-├── ops/                        # 部署恢复手册与工程验收对照
-└── AGENTS.md                   # 全栈工程红线、分层边界与协作规范
-```
+- **.NET SDK** >= `10.0`
+- **Node.js** >= `24.15`（推荐 `pnpm 12.x`）
+- **数据库**：MySQL 8.0+ / SQLite / SQL Server / PostgreSQL / Oracle（本地速启可直接用 SQLite，零外部依赖）
+- **缓存**：Redis 6.2+（本地速启可开启 `Redis__InMemory=true`）
 
 ---
 
 ## 🚀 快速开始
 
-### 环境要求
+### 1. 克隆仓库
 
-| 工具 | 推荐版本 | 说明 |
-| --- | --- | --- |
-| **.NET SDK** | `10.0+` | 编译运行 `server/` 后端工程 |
-| **Node.js / pnpm** | Node `24.15+` · pnpm `12.x` | 编译运行 `web/` 前端工程 |
-| **数据库 & Redis** | MySQL 8.0+ / SQLite · Redis 6.2+ | 本地零依赖联调可直接使用 SQLite + 内存缓存模式 |
+```powershell
+git clone https://github.com/VickyXiu/LuXiu-Admin.git
+cd LuXiu-Admin
+```
 
-### 1. 启动后端（默认 `http://127.0.0.1:5180`）
+### 2. 启动后端（默认 `http://127.0.0.1:5180`）
 
 **方式 A · Visual Studio 调试（推荐）**
 1. 打开 `server/LuXiu.sln`，将 `LuXiu.Web.Entry` 设为启动项目；
-2. 在 `server/src/LuXiu.Web.Entry/appsettings.Development.json` 配置本地 MySQL 与 Redis（模板与字段说明见 [server/README.md](server/README.md)）；
-3. 按 `F5` 启动，自动完成建表与种子初始化，访问 [Swagger UI](http://127.0.0.1:5180/swagger) 与 [健康检查](http://127.0.0.1:5180/health)。
+2. 配置 `server/src/LuXiu.Web.Entry/appsettings.Development.json`（详见 [server/README.md](server/README.md)）；
+3. 按 `F5` 启动，自动建表并初始化内置种子，访问 `http://127.0.0.1:5180/swagger`。
 
 **方式 B · 零外部依赖命令行速启（SQLite + 内存模式）**
 
 ```powershell
 cd server/src/LuXiu.Web.Entry
-
 $env:ASPNETCORE_ENVIRONMENT = "Development"
 $env:ASPNETCORE_URLS = "http://127.0.0.1:5180"
 $env:DataSource__DbType = "2"
@@ -209,11 +177,10 @@ $env:Database__Initialization__InitializeTables = "true"
 $env:Database__Initialization__InitializeSeedData = "true"
 $env:Bootstrap__Account = "admin"
 $env:Bootstrap__Password = "ChangeMe@2026"
-
 dotnet run
 ```
 
-### 2. 启动前端（默认 `http://127.0.0.1:5173`）
+### 3. 启动前端（默认 `http://127.0.0.1:5173`）
 
 ```powershell
 cd web
@@ -221,16 +188,73 @@ pnpm install --frozen-lockfile
 pnpm run dev
 ```
 
-浏览器打开 `http://127.0.0.1:5173/login`，租户框留空即可使用上方配置的宿主超管账号登录系统（开发代理自动转发 `/api`、`/hubs/realtime` 与 `/health` 到 `5180`）。
+浏览器打开 `http://127.0.0.1:5173/login` 即可访问系统（开发代理自动转发 `/api`、`/hubs/realtime` 与 `/health` 到 `5180`）。
+
+---
+
+## 📁 目录结构
+
+```text
+LuXiu/
+├── server/                     # .NET 10 后端解决方案
+│   ├── LuXiu.sln
+│   ├── src/
+│   │   ├── LuXiu.Core/         # 7 个平台域 + SqlSugar/缓存/锁/事件/种子底座
+│   │   ├── LuXiu.Application/  # 3 个企业域（Collaboration / Reporting / Oa）
+│   │   └── LuXiu.Web.Entry/    # 宿主入口、鉴权、OpenAPI、SignalR、多环境配置
+│   └── tests/LuXiu.Tests/      # xUnit 领域单测与集成测试
+├── web/                        # Vue 3 + TypeScript 前端工程
+│   ├── scripts/                # OpenAPI 类型生成、三端双语键校验
+│   ├── src/
+│   │   ├── components/         # 公共组件与离线图标体系（components/icons/）
+│   │   ├── layout/             # 主壳层、顶栏、侧栏、多页签、切企横幅
+│   │   └── modules/            # 与后端 1:1 同名的 10 个业务域
+│   └── tests/                  # Vitest 组件与交互测试
+├── docs/screenshots/           # 项目实机预览截图（桌面 + 移动）
+├── wiki/                       # 架构、数据模型、接口契约与各模块知识库
+├── ops/                        # 部署恢复手册与工程验收对照
+└── AGENTS.md                   # 全栈工程红线、分层边界与协作规范
+```
+
+---
+
+## 📐 设计原则
+
+1. **严格单向分层** — 跨工程 `Web.Entry → Application → Core`，模块内 `Api → Services → Domain & Entity`，严禁反向依赖或控制器直碰数据库
+2. **前后端对称治理** — 10 个业务域前后端同名 1:1 对齐，OpenAPI 3.0.4 自动生成类型，杜绝前后端两张皮
+3. **主流框架优先** — 优先复用成熟主流开源框架，拒绝重复手写调度、工作流、缓存、锁、动态表单等底层轮子
+4. **空库自动就绪** — 所有结构与基线种子均以全新零表空库直接启动可用为唯一基准，无历史迁移包袱
+
+---
+
+## 🌍 浏览器支持
+
+支持所有现代浏览器（Chrome / Edge / Firefox / Safari 最新稳定版）及移动端主流浏览器，不支持 IE。
+
+---
+
+## 📦 构建部署
+
+```powershell
+# 后端发布
+cd server
+dotnet publish .\src\LuXiu.Web.Entry\LuXiu.Web.Entry.csproj -c Release -o .\publish\service
+
+# 前端构建（产物输出至 web/dist/）
+cd web
+pnpm run build
+```
+
+生产环境配置、空库维护初始化与密钥环备份恢复详见 [部署与恢复手册](ops/部署与恢复.md)。
 
 ---
 
 ## 📚 文档导航
 
-| 文档 | 内容说明 |
+| 文档 | 说明 |
 | --- | --- |
-| [server/README.md](server/README.md) | 后端完整技术栈、三工程与模块分层规范、多租户与自动同步机制、配置表与发布命令 |
-| [web/README.md](web/README.md) | 前端完整技术栈、10 域目录树、OpenAPI 类型生成、双语与离线图标规范、测试与构建命令 |
-| [wiki/README.md](wiki/README.md) | 深度架构知识库（[架构总览](wiki/foundation/architecture.md) · [数据与模型](wiki/foundation/backend-and-data.md) · [接口与错误码](wiki/foundation/api-and-errors.md) · [全模块索引](wiki/INDEX.md)） |
-| [ops/部署与恢复.md](ops/部署与恢复.md) | 生产环境部署、空库初始化维护、密钥环配对备份与故障恢复 |
-| [AGENTS.md](AGENTS.md) | 全栈通用工程红线、前后端 1:1 命名规范、测试门禁与 Git 提交纪律 |
+| [server/README.md](server/README.md) | 后端完整技术栈、分层与命名规范、多租户与自动同步、配置与测试指南 |
+| [web/README.md](web/README.md) | 前端完整技术栈、10 域目录树、类型生成、双语同步、离线图标与构建指南 |
+| [wiki/README.md](wiki/README.md) | 深度架构知识库（[架构总览](wiki/foundation/architecture.md) · [数据底座](wiki/foundation/backend-and-data.md) · [接口契约](wiki/foundation/api-and-errors.md) · [全模块索引](wiki/INDEX.md)） |
+| [ops/部署与恢复.md](ops/部署与恢复.md) | 生产部署、空库初始化、备份恢复与工程验收对照 |
+| [AGENTS.md](AGENTS.md) | 项目开发红线、前后端 1:1 命名标准、测试门禁与 Git 提交纪律 |
