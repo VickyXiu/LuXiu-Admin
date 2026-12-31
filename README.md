@@ -1,6 +1,6 @@
 <div align="center">
 
-# LuXiu Admin · 陆修企业多租户管理平台
+# LuXiu Admin
 
 **面向私有化与纯内网部署的企业级多租户全栈管理平台**
 
