@@ -1,6 +1,6 @@
 /// <summary>打印模板接口。</summary>
 [Route("api/v1/print-templates")]
-public sealed partial class PrintTemplatesController(Templates service) : Api
+public sealed partial class PrintTemplatesController(PrintTemplateService service) : Api
 {
     /// <summary>分页查询打印模板。</summary>
     [HttpGet, RequirePermission("print.view")]

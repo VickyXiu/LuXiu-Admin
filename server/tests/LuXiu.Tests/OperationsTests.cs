@@ -103,7 +103,7 @@ public partial class ApiTests
         var services = scope.ServiceProvider;
         var main = services.GetRequiredService<Database>().Main;
         var origin = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 2 * 2 + 60);
-        Operations At(DateTimeOffset at) => ActivatorUtilities.CreateInstance<Operations>(services, new Future(at));
+        OperationsService At(DateTimeOffset at) => ActivatorUtilities.CreateInstance<OperationsService>(services, new Future(at));
         main.Db.Updateable<ScheduledTask>().SetColumns(t => t.Status == 2)
             .Where(t => t.Code != code).ExecuteCommand();
         var task = main.Rows<ScheduledTask>().Single(t => t.Code == code);
@@ -158,7 +158,7 @@ public partial class ApiTests
         store.Db.Insertable(new ScheduledTaskLog
         {
             Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = tenantId, TaskId = task.Id, TaskCode = task.Code,
-            NodeId = Operations.Node, TriggerType = "SCHEDULED", Status = "SUCCESS", TraceId = traceId,
+            NodeId = OperationsService.Node, TriggerType = "SCHEDULED", Status = "SUCCESS", TraceId = traceId,
             StartedAt = now, FinishedAt = now
         }).ExecuteCommand();
         var entry = Assert.Single((await Call($"{path}?keyword={traceId}"))["items"]!.AsArray())!;
@@ -188,11 +188,11 @@ public partial class ApiTests
         var rows = Enumerable.Range(0, 12).Select(i => new ScheduledTaskLog
         {
             Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = tenant.Id, TaskId = task.Id, TaskCode = task.Code,
-            TraceId = trace, NodeId = Operations.Node, TriggerType = "SCHEDULED", Status = "SUCCESS",
+            TraceId = trace, NodeId = OperationsService.Node, TriggerType = "SCHEDULED", Status = "SUCCESS",
             StartedAt = DateTime.UtcNow.AddSeconds(-i), FinishedAt = DateTime.UtcNow.AddSeconds(-i)
         }).ToList();
         main.Db.Insertable(rows).ExecuteCommand();
-        var service = services.GetRequiredService<Operations>();
+        var service = services.GetRequiredService<OperationsService>();
         var query = new ExecutionQuery { Keyword = trace };
         query.ConfigureSize(rows.Count, rows.Count);
         var lookups = 0;
@@ -217,7 +217,7 @@ public partial class ApiTests
         var services = scope.ServiceProvider;
         var main = services.GetRequiredService<Database>().Main;
         var start = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 60);
-        Operations At(int seconds) => ActivatorUtilities.CreateInstance<Operations>(services, new Future(start.AddSeconds(seconds)));
+        OperationsService At(int seconds) => ActivatorUtilities.CreateInstance<OperationsService>(services, new Future(start.AddSeconds(seconds)));
         main.Db.Updateable<ScheduledTask>().SetColumns(t => t.Status == 2)
             .Where(t => t.Code != ScheduledTaskSeed.Replay && t.Code != ScheduledTaskSeed.Presence).ExecuteCommand();
         var local = main.Rows<ScheduledTask>().ToList().Where(t => t.InstanceLocal).ToArray();
@@ -267,7 +267,7 @@ public partial class ApiTests
         var failed = main.Rows<ScheduledTaskLog>().Single(l => l.TaskId == replay.Id && l.Status == "FAILED");
         Assert.Equal(start.AddSeconds(80).UtcDateTime, failed.StartedAt);
         var locks = services.GetRequiredService<IDistributedLock>();
-        using (var lease = locks.TryAcquire($"task:{replay.TenantId}:{replay.Code}:{Operations.Node}"))
+        using (var lease = locks.TryAcquire($"task:{replay.TenantId}:{replay.Code}:{OperationsService.Node}"))
         {
             Assert.NotNull(lease);
             var error = Assert.Throws<Fault>(() => At(90).Trigger(replay.Id, default));
@@ -329,7 +329,7 @@ public partial class ApiTests
         {
             var sp = scope.ServiceProvider;
             var pausedId = long.Parse(Id(paused));
-            sp.GetRequiredService<Operations>().Fire(pausedId, pausedId, Number(paused, "version"), null, default);
+            sp.GetRequiredService<OperationsService>().Fire(pausedId, pausedId, Number(paused, "version"), null, default);
             var store = sp.GetRequiredService<Database>().Main;
             Assert.Equal(Number(paused, "version"), store.Get<ScheduledTask>(long.Parse(Id(paused))).Version);
         }
@@ -424,7 +424,7 @@ public partial class ApiTests
             "server/office/Staff.cs",
             "server/office/StaffService.cs",
             "server/office/StaffController.cs",
-            "web/src/modules/office/StaffPage.vue"
+            "web/src/modules/office/pages/StaffPage.vue"
         }, files.Select(f => f!["path"]!.GetValue<string>()));
         Assert.All(files, f => Assert.NotEmpty(f!["content"]!.ToString()));
         Assert.Contains("tenant_id", files[1]!["content"]!.ToString());

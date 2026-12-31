@@ -148,7 +148,9 @@ public record TokenPair(string AccessToken, string RefreshToken, int ExpiresIn, 
 
 /// <summary>企业账户找回请求。</summary>
 public record ForgotRequest(long TenantId, string Account);
+
 /// <summary>确认链接并按需设置新密码。</summary>
 public record LinkRequest(string Token, string? NewPassword = null);
+
 /// <summary>绑定邮箱。</summary>
 public record EmailRequest(string Email);

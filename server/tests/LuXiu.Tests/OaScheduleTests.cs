@@ -27,7 +27,7 @@ public partial class ApiTests
         var db = OaDatabase(scope, team);
         var store = db.Context;
         var job = store.Effective<ScheduledTask>().Single(t => t.Code == ScheduledTaskSeed.Approval);
-        var operations = scope.ServiceProvider.GetRequiredService<Operations>();
+        var operations = scope.ServiceProvider.GetRequiredService<OperationsService>();
         var rows = new Dictionary<string, long>();
         foreach (string action in new[] { "REMIND", "ESCALATE", "AUTO_APPROVE", "AUTO_REJECT", "USER" })
         {
@@ -90,7 +90,7 @@ public partial class ApiTests
 
     private static Host CallbackHost(OaReceiver fake) => new()
     {
-        TestServices = services => services.AddHttpClient(OaDispatcher.ClientName).ConfigurePrimaryHttpMessageHandler(() => fake)
+        TestServices = services => services.AddHttpClient(OaDeliveryHandler.ClientName).ConfigurePrimaryHttpMessageHandler(() => fake)
     };
 
     [Theory]
@@ -123,7 +123,7 @@ public partial class ApiTests
         // 固定在秒的后半段，复现 MySQL 将小数秒四舍五入到下一秒的边界。
         var instant = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()).AddMilliseconds(875);
         var clock = new Future(instant);
-        var processes = ActivatorUtilities.CreateInstance<OaProcesses>(services, clock);
+        var processes = ActivatorUtilities.CreateInstance<OaProcessService>(services, clock);
         var input = new OaStartInput(long.Parse(Id(definition)), 1, "回调测试",
             new() { ["amount"] = JsonSerializer.SerializeToElement(1) }, null, null, null);
         var sent = MessageTable(store, true);

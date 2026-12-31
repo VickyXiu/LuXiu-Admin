@@ -1,6 +1,6 @@
 /// <summary>当前企业拥有的菜单与字典内容译文。</summary>
 [Route("api/v1/content-translations")]
-public sealed class ContentTranslationsController(ContentTranslations translations) : Api
+public sealed class ContentTranslationsController(ContentTranslationService translations) : Api
 {
     /// <summary>读取本企业内容的译文。</summary>
     [HttpGet]

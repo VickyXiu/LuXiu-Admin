@@ -48,7 +48,7 @@ public partial class ApiTests
         {
             var at = start.AddMilliseconds(index * 2500);
             var next = at.AddMilliseconds(2500).UtcDateTime;
-            var operations = ActivatorUtilities.CreateInstance<Operations>(services, new Future(at));
+            var operations = ActivatorUtilities.CreateInstance<OperationsService>(services, new Future(at));
             operations.Fire(task.Id, task.Id, task.Version, next, default);
             operations.Fire(task.Id, task.Id, task.Version, next, default);
             Assert.Equal(index + 1, main.Rows<ScheduledTaskLog>().Count(x => x.TaskId == task.Id && x.Status == "SUCCESS"));

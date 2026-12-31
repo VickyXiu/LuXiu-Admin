@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 /// <summary>匿名外部登录及已登录账号的身份绑定。</summary>
 [Route("api/v1")]
 [ResponseCache(NoStore = true)]
-public sealed class ExternalAuthController(ExternalAccounts accounts) : Api
+public sealed class ExternalAuthController(ExternalAuthService accounts) : Api
 {
     private string? Address => HttpContext.Connection.RemoteIpAddress?.ToString();
 

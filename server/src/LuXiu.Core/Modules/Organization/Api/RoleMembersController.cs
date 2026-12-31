@@ -1,6 +1,6 @@
 /// <summary>角色成员管理与账号解锁。</summary>
 [Route("api/v1")]
-public sealed class RoleMembersController(RoleMembers members, Users users) : Api
+public sealed class RoleMembersController(RoleMemberService members, UserService users) : Api
 {
     /// <summary>查询已授权成员。</summary>
     [HttpGet("roles/{id:long}/users"), RequirePermission("role.view")]

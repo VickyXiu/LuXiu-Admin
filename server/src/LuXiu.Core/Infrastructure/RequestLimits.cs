@@ -26,7 +26,7 @@ public sealed class RequestLimits : IDisposable, IAsyncDisposable
         limits = PartitionedRateLimiter.Create<Window, string>(Partition);
     }
 
-    internal Window Issuance(RuntimeSettings settings, string source) => Create(settings.TenantId, source,
+    internal Window Issuance(RuntimeSettingService settings, string source) => Create(settings.TenantId, source,
         settings.Number("captcha.issue_limit"), settings.Number("captcha.issue_window_seconds"), false);
 
     private Window Create(long tenant, string resource, int limit, int seconds, bool sliding)
@@ -60,7 +60,7 @@ public sealed class RequestLimits : IDisposable, IAsyncDisposable
             });
     }
 
-    internal ValueTask Issue(RuntimeSettings settings, string source, CancellationToken ct) =>
+    internal ValueTask Issue(RuntimeSettingService settings, string source, CancellationToken ct) =>
         Accept(Issuance(settings, source), ct);
 
     internal ValueTask Signed(long tenant, string key, int limit, CancellationToken ct) =>

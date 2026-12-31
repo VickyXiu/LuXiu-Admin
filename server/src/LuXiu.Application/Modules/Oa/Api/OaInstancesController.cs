@@ -1,6 +1,6 @@
 /// <summary>审批申请单接口。</summary>
 [Route("api/v1/oa/instances")]
-public sealed class OaInstancesController(OaProcesses service) : Api
+public sealed class OaInstancesController(OaProcessService service) : Api
 {
     /// <summary>分页查询我的申请或本租户流程监控列表。</summary>
     /// <remarks>省略 scope 或传 MINE 查询本人发起的申请。scope=ALL 仅限持有 oa.monitor 权限的当前租户账号。</remarks>

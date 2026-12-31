@@ -18,5 +18,5 @@ public sealed class OaComment : EntityBaseTenant
     public string MentionsJson { get; set; } = "";
     /// <summary>被提醒的参与人。</summary>
     [SugarColumn(IsIgnore = true)]
-    public OaPerson[] Mentions => OaFlow.Read<OaPerson[]>(MentionsJson);
+    public OaPerson[] Mentions => OaFlowService.Read<OaPerson[]>(MentionsJson);
 }

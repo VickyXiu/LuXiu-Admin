@@ -1,6 +1,6 @@
 /// <summary>站内通知接口。</summary>
 [Route("api/v1/notifications")]
-public sealed partial class NotificationsController(Notifications messages) : Api
+public sealed partial class NotificationsController(NotificationService messages) : Api
 {
     /// <summary>分页查询本人站内通知。</summary>
     [HttpGet]

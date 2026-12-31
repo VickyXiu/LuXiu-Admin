@@ -84,7 +84,7 @@ public partial class ApiTests
                 var row = services.GetRequiredService<Database>().Main.Get<Parameter>(long.Parse(Id(saved)));
                 Assert.True(row.IsSecret && row.IsTenantOverridable == (code == "region.amap_key") && row.BuiltIn);
                 Assert.True(row.DefaultValue.Length > 0 && !row.DefaultValue.Contains(raw));
-                Assert.True(services.GetRequiredService<SecretValues>().Reveal($"{Store.System}:parameter:{code}", row.DefaultValue) == raw);
+                Assert.True(services.GetRequiredService<SecretValueService>().Reveal($"{Store.System}:parameter:{code}", row.DefaultValue) == raw);
                 return row.DefaultValue;
             }
             var cipher = Stored();
@@ -107,7 +107,7 @@ public partial class ApiTests
         using var http = client.api;
         await client.Login();
         using var scope = isolated.Services.CreateScope();
-        var sender = ActivatorUtilities.CreateInstance<SmtpEmailChannelSender>(scope.ServiceProvider);
+        var sender = ActivatorUtilities.CreateInstance<SmtpEmailChannelService>(scope.ServiceProvider);
         Task<bool> Deliver() => sender.SendAsync(new(), new User { Email = "user@example.org" }, "Info", "/action", default);
         await client.EditSetting("mail.mode", "SMTP");
         Assert.False(await Deliver());

@@ -1,6 +1,6 @@
 /// <summary>离岗审批代理接口。</summary>
 [Route("api/v1/oa/delegates")]
-public sealed class OaDelegatesController(OaDelegates service) : Api
+public sealed class OaDelegatesController(OaDelegateService service) : Api
 {
     /// <summary>查询我的离岗代理。</summary>
     [HttpGet, RequirePermission("oa.delegate.manage")]

@@ -9,7 +9,7 @@ public sealed class SignatureGateway(RequestDelegate next)
     private const int MaxBody = 1024 * 1024;
 
     /// <summary>已注册的开放网关端点仅接受应用签名。</summary>
-    public async Task InvokeAsync(HttpContext context, SignatureAuth auth, OpenExecution execution, IConfiguration cfg)
+    public async Task InvokeAsync(HttpContext context, SignatureAuthService auth, OpenExecutionService execution, IConfiguration cfg)
     {
         var request = context.Request;
         var scope = context.GetEndpoint()?.Metadata.GetMetadata<OpenScopeAttribute>();
@@ -21,7 +21,7 @@ public sealed class SignatureGateway(RequestDelegate next)
         }
         var start = Stopwatch.GetTimestamp();
         var log = new OpenApiCallLog { CalledAt = DateTime.UtcNow, HttpMethod = request.Method,
-            Endpoint = OpenCatalog.All.Single(e => e.Code == scope.Code).Path, Scope = scope.Code,
+            Endpoint = OpenCatalogSeed.All.Single(e => e.Code == scope.Code).Path, Scope = scope.Code,
             TraceId = Errors.Trace(context), Ip = context.Connection.RemoteIpAddress?.ToString() ?? "" };
         var signed = false;
         try

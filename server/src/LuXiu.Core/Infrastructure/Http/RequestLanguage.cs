@@ -38,7 +38,7 @@ public static class RequestLanguage
             .OrderByDescending(x => x.Quality ?? 1).Select(x => x.Value.ToString()).ToArray();
         try
         {
-            var translations = ctx.RequestServices.GetRequiredService<Translations>();
+            var translations = ctx.RequestServices.GetRequiredService<TranslationService>();
             var tenant = ctx.RequestServices.GetService<Access>()?.Tenant;
             if (tenant == null && ctx.RequestServices.GetService<Database>() is { } database && database.Context.TenantId != 0)
                 tenant = database.Workspace(database.Context.Owner);

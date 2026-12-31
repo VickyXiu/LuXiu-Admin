@@ -5,13 +5,13 @@ namespace LuXiu.Core;
 
 // A separate filtered handle for each tenant, including tenants sharing the main database.
 /// <summary>请求内的租户数据库路由与审计主体管理。</summary>
-public sealed class Database(IConfiguration cfg, IDataProtectionProvider protection, ISchemaPlan plan, Microsoft.Extensions.Logging.ILogger<Database> logger, IDictionaryRevision revision, TaskRegistry plans) : IDisposable
+public sealed class Database(IConfiguration cfg, IDataProtectionProvider protection, ISchemaPlan plan, Microsoft.Extensions.Logging.ILogger<Database> logger, IDictionaryRevision revision, TaskRegistryService plans) : IDisposable
 {
     private readonly Dictionary<long, Store> stores = [];
     private readonly IDataProtector protector = protection.CreateProtector("LuXiu.Db.v1");
-    private AuditChanges? changes;
+    private AuditChangeService? changes;
     /// <summary>仅请求期间记录变更，覆盖主库及独立租户库。</summary>
-    public AuditChanges TrackChanges()
+    public AuditChangeService TrackChanges()
     {
         changes = new();
         foreach (var store in stores.Values) store.Changes = changes;
@@ -117,7 +117,7 @@ public sealed class Database(IConfiguration cfg, IDataProtectionProvider protect
             var elapsed = client.Ado.SqlExecutionTime;
             var operation = sql.TrimStart().Split(' ', 2)[0].ToUpperInvariant();
             if (operation is not ("SELECT" or "UPDATE" or "INSERT" or "DELETE")) operation = "OTHER";
-            if (slow && elapsed >= threshold) Operations.Sample(store.Owner, operation, elapsed.TotalMilliseconds);
+            if (slow && elapsed >= threshold) OperationsService.Sample(store.Owner, operation, elapsed.TotalMilliseconds);
             if (slow && elapsed >= threshold) logger.LogWarning("Slow SQL {Operation} {ElapsedMs}ms", operation, elapsed.TotalMilliseconds);
             else if (enabled) logger.LogInformation("SQL {Operation} {ElapsedMs}ms", operation, elapsed.TotalMilliseconds);
         };

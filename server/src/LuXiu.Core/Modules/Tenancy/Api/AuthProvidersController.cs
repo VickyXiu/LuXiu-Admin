@@ -1,7 +1,7 @@
 /// <summary>当前租户认证集成设置。</summary>
 [Route("api/v1/auth-providers")]
 [ResponseCache(NoStore = true)]
-public sealed class AuthProvidersController(AuthProviders providers) : Api
+public sealed class AuthProvidersController(AuthProviderService providers) : Api
 {
     /// <summary>列出认证源，密钥只返回掩码。</summary>
     [HttpGet]

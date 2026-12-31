@@ -201,7 +201,7 @@ public partial class ApiTests
         }
 
         var businessKeys = texts.Select(p => p.Key).Where(k => k.StartsWith("business.OA_", StringComparison.Ordinal));
-        Assert.Equal(Inbox.ApprovalTypes.Select(type => "business." + type).Order(), businessKeys.Order());
+        Assert.Equal(InboxService.ApprovalTypes.Select(type => "business." + type).Order(), businessKeys.Order());
     }
 
     [Fact]

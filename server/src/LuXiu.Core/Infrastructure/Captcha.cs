@@ -63,7 +63,7 @@ public sealed class CaptchaRenderer : ICaptchaRenderer
 }
 
 /// <summary>按租户签发挑战，离线验证并一次性消费登录凭证。</summary>
-public sealed class Captchas(RuntimeSettings settings, ISessions sessions, ICaptchaRenderer renderer,
+public sealed class Captchas(RuntimeSettingService settings, ISessions sessions, ICaptchaRenderer renderer,
     IDataProtectionProvider protection, TimeProvider clock)
 {
     /// <summary>是否启用。</summary>

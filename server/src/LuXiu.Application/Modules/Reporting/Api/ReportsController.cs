@@ -1,6 +1,6 @@
 /// <summary>租户报表接口。</summary>
 [Route("api/v1/reports")]
-public sealed partial class ReportsController(Reports reports) : Api
+public sealed partial class ReportsController(ReportService reports) : Api
 {
     /// <summary>查询可用数据集与可见组织。</summary>
     [HttpGet("options"), RequirePermission("report.view", "report.manage")]

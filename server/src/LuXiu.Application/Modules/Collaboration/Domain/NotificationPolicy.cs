@@ -37,7 +37,7 @@ public static class NotificationPolicy
         if (string.IsNullOrWhiteSpace(input.TimeZoneId) || input.TimeZoneId.Length > 64 ||
             !TimeZoneInfo.TryFindSystemTimeZoneById(input.TimeZoneId, out _))
             throw new Fault(ErrorCodes.RuleZoneInvalid);
-        if (SecretValues.Keep(input.WebhookUrl) ? webhook && (!configured || input.ClearWebhook) : !ValidUrl(input.WebhookUrl))
+        if (SecretValueService.Keep(input.WebhookUrl) ? webhook && (!configured || input.ClearWebhook) : !ValidUrl(input.WebhookUrl))
             throw new Fault(ErrorCodes.RuleWebhookInvalid);
     }
 

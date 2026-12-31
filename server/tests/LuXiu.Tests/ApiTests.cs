@@ -119,7 +119,7 @@ public sealed class Host : WebApplicationFactory<Program>
             if (!UseDefaultCaptcha) services.AddSingleton<IModuleSeed>(new DisableChallengeForFixture());
             // 默认仅阻止周期计划注册。手动执行、区划同步仍使用真实 Quartz 作业和作用域。
             if (!AutomaticTasks)
-                foreach (var service in services.Where(s => s.ImplementationType == typeof(TaskPlanHost)).ToArray())
+                foreach (var service in services.Where(s => s.ImplementationType == typeof(TaskPlanHostedService)).ToArray())
                     services.Remove(service);
             Assert.Equal(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory),
                 Path.TrimEndingDirectorySeparator(context.HostingEnvironment.ContentRootPath));
@@ -158,7 +158,7 @@ public sealed class Host : WebApplicationFactory<Program>
         using var scope = provider.CreateScope();
         var service = scope.ServiceProvider;
         var row = service.GetRequiredService<Database>().Main.Rows<Parameter>().First(p => p.Code == code);
-        service.GetRequiredService<Parameters>().Save(row.Id, new ParameterInput(row.Code, row.Name, row.GroupCode,
+        service.GetRequiredService<ParameterService>().Save(row.Id, new ParameterInput(row.Code, row.Name, row.GroupCode,
             row.ValueType, value, row.IsTenantOverridable, row.IsSecret, row.Description, row.Version));
     }
 

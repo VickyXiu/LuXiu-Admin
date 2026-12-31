@@ -34,12 +34,12 @@ public partial class ApiTests
             ValidateScopes = true, ValidateOnBuild = true
         });
         await using var engine = provider.CreateAsyncScope();
-        var workflows = engine.ServiceProvider.GetRequiredService<OaWorkflows>();
+        var workflows = engine.ServiceProvider.GetRequiredService<OaWorkflowService>();
         using var scope = host.Services.CreateScope();
         var db = OaDatabase(scope, team);
         var store = db.Context;
         scope.ServiceProvider.GetRequiredService<Access>().Load(store.Get<User>(team.Owner), db.Main.Get<Tenant>(store.Owner));
-        var processes = ActivatorUtilities.CreateInstance<OaProcesses>(scope.ServiceProvider, workflows);
+        var processes = ActivatorUtilities.CreateInstance<OaProcessService>(scope.ServiceProvider, workflows);
 
         OaInstance Read() => store.Get<OaInstance>(id);
         var initial = Read();
@@ -94,7 +94,7 @@ public partial class ApiTests
         var id = Id(row);
         using var scope = host.Services.CreateScope();
         var store = OaDatabase(scope, team).Context;
-        var workflows = scope.ServiceProvider.GetRequiredService<OaWorkflows>();
+        var workflows = scope.ServiceProvider.GetRequiredService<OaWorkflowService>();
         OaCheckpoint Read() => workflows.Read(store.Get<OaInstance>(long.Parse(id)));
         var before = Read().Bookmarks.ToArray();
         Assert.Equal(2, before.Length);
@@ -145,7 +145,7 @@ public partial class ApiTests
         var id = Id(await StartOa(def));
         using var scope = host.Services.CreateScope();
         var app = OaDatabase(scope, team).Context.Get<OaInstance>(long.Parse(id));
-        var state = scope.ServiceProvider.GetRequiredService<OaWorkflows>().Read(app);
+        var state = scope.ServiceProvider.GetRequiredService<OaWorkflowService>().Read(app);
         Assert.Equal(new[] { "check", "legal" }, state.Current.Order());
         Assert.All(state.Workflow!.ActivityExecutionContexts,
             activity => Assert.False(activity.ActivityState?.ContainsKey("Cases") == true));

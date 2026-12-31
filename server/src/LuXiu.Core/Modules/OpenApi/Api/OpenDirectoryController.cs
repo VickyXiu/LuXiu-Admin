@@ -1,6 +1,6 @@
 /// <summary>开放接口与调用记录接口。</summary>
 [Route("api/v1/open-api"), RequirePermission("openapi.view")]
-public sealed class OpenDirectoryController(OpenApps service) : Api
+public sealed class OpenDirectoryController(OpenAppService service) : Api
 {
     /// <summary>查询开放端点目录。</summary>
     [HttpGet("endpoints")]

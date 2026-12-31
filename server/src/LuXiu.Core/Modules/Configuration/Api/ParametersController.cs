@@ -1,6 +1,6 @@
 /// <summary>租户系统参数接口。</summary>
 [Route("api/v1/parameters")]
-public sealed class ParametersController(Parameters service, ParameterManagement management) : Api
+public sealed class ParametersController(ParameterService service, ParameterManagementService management) : Api
 {
     private OutputLabels Labels => management.Labels(RequestLanguage.Resolve(Request));
 

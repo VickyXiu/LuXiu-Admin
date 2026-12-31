@@ -41,7 +41,7 @@ public partial class ApiTests
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Database>();
         var task = db.Main.Rows<ScheduledTask>().First(t => t.Code == ScheduledTaskSeed.Expiry);
-        var ops = scope.ServiceProvider.GetRequiredService<Operations>();
+        var ops = scope.ServiceProvider.GetRequiredService<OperationsService>();
         Assert.Throws<OperationCanceledException>(() => ops.Trigger(task.Id, new CancellationToken(true)));
         var query = new Query();
         query.ConfigureSize(1, 1);

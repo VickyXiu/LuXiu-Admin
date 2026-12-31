@@ -1,6 +1,6 @@
 /// <summary>全局通知规则、企业覆盖及渠道试投递接口。</summary>
 [Route("api/v1/notification-rules")]
-public sealed class NotificationRulesController(NotificationRules rules) : Api
+public sealed class NotificationRulesController(NotificationRuleService rules) : Api
 {
     /// <summary>查询当前租户各业务的通知规则。</summary>
     [HttpGet, RequirePermission("settings.view", "settings.manage")]

@@ -14,7 +14,7 @@ public sealed class Errors(RequestDelegate next, ILogger<Errors> logger)
         var language = RequestLanguage.Resolve(ctx.Request);
         var localizer = ctx.RequestServices.GetRequiredService<IErrorMessageLocalizer>();
         var message = localizer.Localize(f.Code, language, f.Details);
-        ctx.Response.Headers.ContentLanguage = (localizer as LocalizedErrors)?.RenderedLanguage ?? language;
+        ctx.Response.Headers.ContentLanguage = (localizer as LocalizedErrorService)?.RenderedLanguage ?? language;
         return new(f.Code, message, f.Details, Trace(ctx));
     }
     /// <summary>将异常转换为业务错误。</summary>

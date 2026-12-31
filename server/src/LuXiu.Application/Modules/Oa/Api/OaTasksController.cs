@@ -1,6 +1,6 @@
 /// <summary>审批办理与抄送接口。</summary>
 [Route("api/v1/oa/tasks")]
-public sealed class OaTasksController(OaProcesses service) : Api
+public sealed class OaTasksController(OaProcessService service) : Api
 {
     /// <summary>分页查询个人审批任务。</summary>
     [HttpGet, RequirePermission("oa.task.view")]

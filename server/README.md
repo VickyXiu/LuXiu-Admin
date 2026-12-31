@@ -15,7 +15,7 @@
 | 业务缓存与节点失效 | `Microsoft.Extensions.Caching.Hybrid 11.1.0`、`Microsoft.Extensions.Caching.StackExchangeRedis 10.0.16`、`ZiggyCreatures.FusionCache 2.11.0`、`ZiggyCreatures.FusionCache.Backplane.StackExchangeRedis 2.11.0`、`ZiggyCreatures.FusionCache.Serialization.SystemTextJson 2.11.0` |
 | 流量与健康检查 | `Microsoft.AspNetCore.App` 内置 `Microsoft.AspNetCore.RateLimiting`、`HealthChecks`、`IHttpClientFactory`，另用 `RedisRateLimiting 1.2.1`、`Microsoft.Extensions.Http.Resilience 11.1.0`（`Polly.Core 8.7.0`） |
 | OIDC 认证源 | `Microsoft.IdentityModel.Protocols.OpenIdConnect 8.26.0`（发现文档、JWKS、ID 令牌校验） |
-| 代码生成 | `Scriban 7.7.0`，模板随程序集嵌入，预览与 ZIP 下载共用同一渲染流程 |
+| 代码生成 | `Scriban 7.7.0`，模板随程序集嵌入，预览与 ZIP 下载共用同一渲染流程。Vue 页面路径为 `web/src/modules/{module}/pages/{entity}Page.vue` |
 | 认证、安全与目录 | `Microsoft.AspNetCore.Authentication.JwtBearer 10.0.16`、`System.DirectoryServices.Protocols 11.0.1`（LDAP）、`Microsoft.Bcl.Cryptography 10.0.16`、`zxcvbn-core 7.0.92`、`HtmlSanitizer 11.0.103` |
 | 验证码与客户端识别 | `Lazy.Captcha.Core 2.2.11`、`Altcha 1.2.0`（ALTCHA v2 离线人机校验，已移除 `Lazy.SlideCaptcha.Core 2.0.1`）、`UAParser 3.1.47`、`IP2Region.Net 3.0.2`（纯离线 IP 地区库） |
 | 文档、日志与工具 | `Swashbuckle.AspNetCore 11.0.1`（OpenAPI 3.0.4）、`Serilog.AspNetCore 11.0.1`（Console/File）、`Yitter.IdGenerator 1.0.15`（雪花 ID）、`MiniExcel 2.0.1`、`MailKit 5.2.0`、`AngleSharp 1.11.3` |
@@ -55,11 +55,17 @@
 Modules/<模块>/
 ├── Api/       HTTP 控制器与路由（继承 Api，仅注入并调用 Services/，严禁直调 Domain/ 或注入 Database）
 ├── Domain/    纯业务规则与状态机（严禁依赖数据库、IO 或 HttpResponse/HttpContext，配独立单测）
-├── Dto/       请求与响应模型（带中文 XML 文档注释）
+├── Dto/       按业务资源归集请求与响应模型，文件名为 <资源>Dtos.cs，保留中文 XML 文档注释
 ├── Entity/    数据表实体（[SugarTable] + [SugarColumn]）
 ├── Enum/      模块专属枚举
 └── Services/  应用服务、事件处理器与任务调度（唯一调用 Domain/ 与读写本模块 Entity/）
 ```
+
+### 模块内命名
+
+- 控制器沿用 `<资源>Controller.cs`。应用服务的文件名与类名一致，以业务资源命名，例如 `NoticesController` 调用 `NoticeService`，`PrintTemplatesController` 调用 `PrintTemplateService`。运维模块的主服务为 `OperationsService`。
+- `Services/` 中的种子、调度任务和事件处理器分别使用 `*Seed.cs`、`*Job.cs`、`*Handler.cs`。跨模块接口单独存放在 `I*.cs` 中。Quartz 私有作业通过分部类保留原有的访问范围。
+- `Dto/` 按资源归集输入、查询和返回模型。例如 `TenantDtos.cs` 包含开户、启停和续期模型，`NotificationRuleDtos.cs` 包含保存、试投递和规则视图。文件分组不改变公开类型名、路由或 JSON 字段。
 
 ---
 

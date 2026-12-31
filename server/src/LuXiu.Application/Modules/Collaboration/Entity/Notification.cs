@@ -58,7 +58,7 @@ public sealed class Notification : EntityBaseTenant
     public string? LastResult { get; set; }
     /// <summary>旧消息分类。</summary>
     [SugarColumn(IsIgnore = true)]
-    public string Category => Notifications.Category(BusinessType);
+    public string Category => NotificationService.Category(BusinessType);
     /// <summary>跳转业务类型。</summary>
     [SugarColumn(IsIgnore = true)]
     public string TargetType => BusinessType;

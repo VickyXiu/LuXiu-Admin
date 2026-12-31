@@ -1,6 +1,6 @@
 /// <summary>企业套餐和功能授权。</summary>
 [Route("api/v1"), AllowCrossTenant]
-public sealed partial class TenantPackagesController(TenantFeatures features, Translations translations) : Api
+public sealed partial class TenantPackagesController(TenantFeatureService features, TranslationService translations) : Api
 {
     private const string Packages = "system.packages.view";
     private const string Manage = "system.packages.manage";

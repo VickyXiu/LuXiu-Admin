@@ -16,7 +16,7 @@ public sealed record Ticket(long OriginId, long UserId, long TenantId, string Si
 // An authenticated, opaque ticket retains the session ID for replay detection. Only the
 // digest of the current ticket is persisted, so rotation requires no growing blacklist.
 /// <summary>刷新令牌签发与轮换校验。</summary>
-public sealed class RefreshTickets(IDataProtectionProvider provider, TimeProvider clock, ISessions sessions, IRealtime realtime, Parameters parameters, Lazy<ClientMetadata> client)
+public sealed class RefreshTickets(IDataProtectionProvider provider, TimeProvider clock, ISessions sessions, IRealtime realtime, ParameterService parameters, Lazy<ClientMetadata> client)
 {
     /// <summary>刷新令牌有效秒数。</summary>
     public const int Lifetime = 7 * 24 * 60 * 60;

@@ -4,7 +4,7 @@ namespace LuXiu.Core;
 
 /// <summary>租户开户与生命周期管理。</summary>
 public sealed class TenantService(Database db, RefreshTickets tickets, IConfiguration cfg, IDistributedLock locks,
-    TenantFeatures features, Users users, Parameters parameters, CapDatabases messages)
+    TenantFeatureService features, UserService users, ParameterService parameters, CapDatabases messages)
 {
     private Store Main => db.Main;
 
@@ -86,8 +86,8 @@ public sealed class TenantService(Database db, RefreshTickets tickets, IConfigur
         {
             Id = t.Id == Store.System ? SeedId.For<Organization>("system") : Yitter.IdGenerator.YitIdHelper.NextId(),
             TenantId = t.Id, ParentId = 0,
-            Code = t.Id == Store.System ? "system" : t.Code, Name = t.Name, OrgType = Parameters.Resolve(main, cfg, null, "org.root_type"),
-            SortNo = int.Parse(Parameters.Resolve(main, cfg, null, "org.root_sort_no")),
+            Code = t.Id == Store.System ? "system" : t.Code, Name = t.Name, OrgType = ParameterService.Resolve(main, cfg, null, "org.root_type"),
+            SortNo = int.Parse(ParameterService.Resolve(main, cfg, null, "org.root_sort_no")),
             Status = (int)CommonStatusEnum.Enabled
         };
     }
@@ -102,8 +102,8 @@ public sealed class TenantService(Database db, RefreshTickets tickets, IConfigur
         var admin = new User { Id = Yitter.IdGenerator.YitIdHelper.NextId(), AccountType = 888, SortNo = 0, Status = (int)CommonStatusEnum.Enabled,
             Account = Key(input.AdminAccount), RealName = Required(input.AdminRealName, 64) };
         t.InitialPassword = Password(admin, input.AdminPassword, string.IsNullOrWhiteSpace(input.AdminPassword), minimum,
-            int.Parse(Parameters.Resolve(db.Main, cfg, null, "auth.minimum_score")),
-            int.Parse(Parameters.Resolve(db.Main, cfg, null, "auth.temporary_minutes")));
+            int.Parse(ParameterService.Resolve(db.Main, cfg, null, "auth.minimum_score")),
+            int.Parse(ParameterService.Resolve(db.Main, cfg, null, "auth.temporary_minutes")));
         t.AdminUserId = admin.Id;
         t.Id = Yitter.IdGenerator.YitIdHelper.NextId();
         var root = CreateRoot(Main, cfg, t);
@@ -214,7 +214,7 @@ public sealed class TenantService(Database db, RefreshTickets tickets, IConfigur
     }
 
     internal Page<ExpiryDelivery> Deliveries(long id, Query query) =>
-        ExpiryReminders.Deliveries(Main, query, x => x.TenantId == id);
+        ExpiryReminderService.Deliveries(Main, query, x => x.TenantId == id);
 
     /// <summary>按宿主目录核对全部授权企业。</summary>
     public static bool AllExist(Store main, long[] ids) =>

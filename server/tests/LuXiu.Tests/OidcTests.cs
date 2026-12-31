@@ -12,7 +12,7 @@ public sealed class OidcTests
     {
         var services = new ServiceCollection();
         services.AddHybridCache();
-        services.AddHttpClient<OidcClient>().ConfigurePrimaryHttpMessageHandler(() => authority);
+        services.AddHttpClient<OidcService>().ConfigurePrimaryHttpMessageHandler(() => authority);
         return services.BuildServiceProvider();
     }
 
@@ -21,7 +21,7 @@ public sealed class OidcTests
     {
         using var authority = new OidcFixture("account-23");
         using var services = Services(authority);
-        var oidc = services.GetRequiredService<OidcClient>();
+        var oidc = services.GetRequiredService<OidcService>();
         var settings = new
         {
             issuer = OidcFixture.Issuer, clientId = "example", scope = "openid profile",
@@ -31,7 +31,7 @@ public sealed class OidcTests
         var config = ProviderConfig.Parse("OIDC", JsonSerializer.Serialize(settings));
         var formatted = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
         Assert.True(config.SamePublicKeys(ProviderConfig.Parse("OIDC", formatted)));
-        authority.Nonce = OidcClient.Nonce();
+        authority.Nonce = OidcService.Nonce();
         var link = await oidc.Authorize(config, "state", "verifier", authority.Nonce, default);
         authority.ExpectedChallenge = QueryHelpers.ParseQuery(new Uri(link).Query)["code_challenge"].ToString();
         var profile = await oidc.Exchange(config, "local", "code", "verifier", authority.Nonce, default);
@@ -47,13 +47,13 @@ public sealed class OidcTests
     {
         using var authority = new OidcFixture("profile-82");
         using var services = Services(authority);
-        var oidc = services.GetRequiredService<OidcClient>();
+        var oidc = services.GetRequiredService<OidcService>();
         var config = ProviderConfig.Parse("OIDC", JsonSerializer.Serialize(new
         {
             issuer = OidcFixture.Issuer, clientId = "example", scope = "openid",
             redirectUri = "https://client.example.org/auth"
         }));
-        authority.Nonce = OidcClient.Nonce();
+        authority.Nonce = OidcService.Nonce();
         var link = await oidc.Authorize(config, "state", "verifier", authority.Nonce, default);
         authority.ExpectedChallenge = QueryHelpers.ParseQuery(new Uri(link).Query)["code_challenge"].ToString();
         Assert.Equal(1, authority.PublicKeyRequests);
@@ -74,13 +74,13 @@ public sealed class OidcTests
     {
         using var authority = new OidcFixture("account") { Scenario = scenario };
         using var services = Services(authority);
-        var oidc = services.GetRequiredService<OidcClient>();
+        var oidc = services.GetRequiredService<OidcService>();
         var config = ProviderConfig.Parse("OIDC", JsonSerializer.Serialize(new
         {
             issuer = OidcFixture.Issuer, clientId = "example", scope = "openid", metadataAddress = OidcFixture.Issuer + "/custom/discovery",
             redirectUri = "https://client.example.org/auth"
         }));
-        var error = await Assert.ThrowsAsync<Fault>(() => oidc.Authorize(config, "state", "verifier", OidcClient.Nonce(), default));
+        var error = await Assert.ThrowsAsync<Fault>(() => oidc.Authorize(config, "state", "verifier", OidcService.Nonce(), default));
         Assert.Equal(ErrorCodes.ExternalAuthFailed, error.Code);
         Assert.Equal(1, authority.DiscoveryRequests);
         Assert.Equal(0, authority.TokenRequests + authority.UserInfoRequests);

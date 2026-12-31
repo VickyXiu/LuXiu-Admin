@@ -1,6 +1,6 @@
 /// <summary>统一工作台接口。</summary>
 [Route("api/v1/workbench")]
-public sealed partial class WorkbenchController(Workbench workbench) : Api
+public sealed partial class WorkbenchController(WorkbenchService workbench) : Api
 {
     /// <summary>获取身份、快捷入口、待办和提醒。</summary>
     [HttpGet("summary")]

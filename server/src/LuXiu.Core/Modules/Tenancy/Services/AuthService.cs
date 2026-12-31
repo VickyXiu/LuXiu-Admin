@@ -3,8 +3,8 @@ using System.Security.Claims;
 using Microsoft.IdentityModel.Tokens;
 
 /// <summary>登录身份和会话管理。</summary>
-public sealed class AuthService(Database db, Access access, ISessions sessions, SymmetricSecurityKey key, RefreshTickets tickets, AccountLocks locks,
-    Parameters parameters, RuntimeSettings settings)
+public sealed class AuthService(Database db, Access access, ISessions sessions, SymmetricSecurityKey key, RefreshTickets tickets, AccountLockService locks,
+    ParameterService parameters, RuntimeSettingService settings)
 {
     private const int Lifetime = 7200;
     private Session? active;
@@ -29,7 +29,7 @@ public sealed class AuthService(Database db, Access access, ISessions sessions, 
         RequestTenant = tenantId;
         originTenant = db.Workspace(originId);
         CheckTenant(originTenant);
-        var user = Users.SessionAccount(db.For(originTenant), id);
+        var user = UserService.SessionAccount(db.For(originTenant), id);
         access.Load(user, tenantId == originId ? originTenant : db.Workspace(tenantId));
         if (stamp != Stamp()) throw Fault.Login();
         active = tickets.Touch(id, active!);
@@ -62,7 +62,7 @@ public sealed class AuthService(Database db, Access access, ISessions sessions, 
         var t = access.Tenant;
         var u = access.User;
         long orgId = u.TenantId == t.Id ? u.OrgId : 0;
-        string name = orgId == 0 ? "" : Organizations.Name(access.Current, orgId);
+        string name = orgId == 0 ? "" : OrganizationService.Name(access.Current, orgId);
         var maximum = parameters.MaximumPageSize;
         return new(u.Id, u.Account, u.RealName, u.NickName, u.Avatar, Mask(u.Phone), u.Email, u.AccountType, access.Super,
             u.MustChangePassword || access.Origin.MustChangePassword, orgId, name,
@@ -101,7 +101,7 @@ public sealed class AuthService(Database db, Access access, ISessions sessions, 
         var store = db.For(tenant);
         if (user.TenantId != tenant.Id || user.Status != 1 || (tenant.Id == Store.System) != (user.AccountType == 999)) throw new Fault(ErrorCodes.LoginFailed);
         access.Load(user, tenant);
-        Users.RecordLogin(store, user.Id);
+        UserService.RecordLogin(store, user.Id);
         return Issue();
     }
 
@@ -145,7 +145,7 @@ public sealed class AuthService(Database db, Access access, ISessions sessions, 
     internal LoginResult ChangePassword(PasswordRequest input)
     {
         var user = access.User;
-        Users.ChangePassword(db.For(user.TenantId), parameters, user, input);
+        UserService.ChangePassword(db.For(user.TenantId), parameters, user, input);
         access.Load(access.Origin, access.Tenant);
         return Issue();
     }

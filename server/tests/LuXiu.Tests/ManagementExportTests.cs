@@ -97,7 +97,7 @@ public partial class ApiTests
             Action = "REVIEW", StatusCode = 200, CreatedAt = DateTime.UtcNow.AddSeconds(-i)
         }).ToList();
         db.Main.Db.Insertable(rows).ExecuteCommand();
-        var audits = scope.ServiceProvider.GetRequiredService<Audits>();
+        var audits = scope.ServiceProvider.GetRequiredService<AuditService>();
         var lookups = 0;
         db.Main.Db.Aop.OnLogExecuting = (sql, _) =>
         {

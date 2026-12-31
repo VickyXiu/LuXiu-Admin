@@ -1,6 +1,6 @@
 /// <summary>到期提醒的默认设置及企业实际送达记录。</summary>
 [Route("api/v1/expiry-reminders")]
-public sealed class ReminderSettingsController(ReminderPreferences preferences) : Api
+public sealed class ReminderSettingsController(ReminderSettingService preferences) : Api
 {
     /// <summary>读取全局默认或本企业生效的提醒阈值与通知渠道。</summary>
     [HttpGet, RequirePermission("settings.view", "settings.manage")]

@@ -27,7 +27,7 @@ public sealed class ApiContract(IConfiguration cfg) : IOperationFilter
             operation.Description = $"签名范围 {scope.Code}。时间戳为 Unix 秒，正文摘要与签名使用十六进制。";
             operation.Parameters ??= [];
             var headers = new List<string> { "X-App-Key", "X-Timestamp", "X-Nonce", "X-Signature", "X-Key-Id" };
-            if (OpenCatalog.All.Single(x => x.Code == scope.Code).Payload is not ("READ" or "BINARY"))
+            if (OpenCatalogSeed.All.Single(x => x.Code == scope.Code).Payload is not ("READ" or "BINARY"))
                 headers.Add("Idempotency-Key");
             foreach (var name in headers)
                 operation.Parameters.Add(new OpenApiParameter

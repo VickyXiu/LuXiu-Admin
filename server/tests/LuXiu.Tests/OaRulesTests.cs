@@ -22,7 +22,7 @@ public sealed class OaRulesTests
     [InlineData("https://hooks.example.org/?query=field", false)]
     [InlineData("https://hooks.example.org/\r\n", false)]
     public void CallbacksRequireAnUnambiguousPublicHttpsAddress(string url, bool allowed) =>
-        Assert.Equal(allowed, OaHooks.ValidUrl(url));
+        Assert.Equal(allowed, OaWebhookService.ValidUrl(url));
 
     [Theory]
     [InlineData("[11,\"11\"]")]
@@ -36,7 +36,7 @@ public sealed class OaRulesTests
     public void FormPeopleRejectInvalidIdsAndDuplicateUsersRegardlessOfRepresentation(string json)
     {
         var value = JsonSerializer.Deserialize<JsonElement>(json);
-        var fault = Assert.Throws<Fault>(() => OaForm.UserIds(value));
+        var fault = Assert.Throws<Fault>(() => OaFormService.UserIds(value));
         Assert.Equal(ErrorCodes.OaAssigneeInvalid, fault.Code);
     }
 
@@ -59,9 +59,9 @@ public sealed class OaRulesTests
         using var host = services.BuildServiceProvider();
         using var scope = host.CreateScope();
         List<int> selected = [];
-        var gate = OaGateways.Build(node, new() { ["amount"] = JsonSerializer.SerializeToElement(amount) },
+        var gate = OaGatewayService.Build(node, new() { ["amount"] = JsonSerializer.SerializeToElement(amount) },
             new(), index => new Capture(index, selected) { Id = $"lane:{index}" });
-        scope.ServiceProvider.GetRequiredService<OaWorkflows>().Run(0, new OaInstance { ProcessVersion = 1 }, gate);
+        scope.ServiceProvider.GetRequiredService<OaWorkflowService>().Run(0, new OaInstance { ProcessVersion = 1 }, gate);
         Assert.Equal(indexes, string.Join(',', selected));
     }
 

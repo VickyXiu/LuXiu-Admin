@@ -1,6 +1,6 @@
 /// <summary>个人资料和头像。</summary>
 [Route("api/v1/account")]
-public sealed class ProfilesController(Profiles profiles) : Api
+public sealed class ProfilesController(ProfileService profiles) : Api
 {
     /// <summary>查看个人资料和本人完整手机号。</summary>
     [HttpGet("profile"), ResponseCache(NoStore = true)]

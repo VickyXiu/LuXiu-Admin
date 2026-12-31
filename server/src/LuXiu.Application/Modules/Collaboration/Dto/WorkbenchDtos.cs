@@ -91,6 +91,7 @@ public record WorkSummary(WorkIdentity Identity, List<Shortcut> Shortcuts, Todos
     /// <summary>本人可查询的常用报表，最多六份，无报表查看权限时为空。</summary>
     public List<QuickReport>? QuickReports { get; init; }
 }
+
 /// <summary>工作台指标，无权项为空。</summary>
 public record WorkStatistics(int? Tenants, int? Orgs, int? Users, int? EnabledUsers, int? Roles, int? Positions)
 {
@@ -125,3 +126,7 @@ public record WorkTenantPackage(string PackageName, DateTime? ExpiresAt, int? Da
 /// <param name="Name">报表名称。</param>
 /// <param name="Description">所绑定数据集的说明。</param>
 public record QuickReport(long Id, string Code, string Name, string Description);
+
+/// <summary>按展示顺序保存的快捷菜单。</summary>
+/// <param name="MenuCodes">按展示顺序排列的菜单编码。</param>
+public record ShortcutInput(string[] MenuCodes);

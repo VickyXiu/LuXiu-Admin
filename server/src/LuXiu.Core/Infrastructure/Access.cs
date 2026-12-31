@@ -63,7 +63,7 @@ public sealed class Access(Database db, IConfiguration cfg)
         if (endpoint.Permission.Length > 0 && !menus.Contains(endpoint.Permission)) throw new Fault(ErrorCodes.OpenScope);
         var allowed = app.AllowedScopes.ToHashSet();
         var enabled = Current.Effective<EndpointPolicy>().Where(x => x.Enabled && !x.Maintenance).Select(x => x.Code).ToList().ToHashSet();
-        foreach (var e in OpenCatalog.All.Where(e => allowed.Contains(e.Code) && enabled.Contains(e.Code)
+        foreach (var e in OpenCatalogSeed.All.Where(e => allowed.Contains(e.Code) && enabled.Contains(e.Code)
                      && (e.Realm == "SYSTEM") == IsSystem && menus.Contains(e.Permission)))
         {
             // 报表、打印、角色分配等组合操作不能扩大底层数据权限。

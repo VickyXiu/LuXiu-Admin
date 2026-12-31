@@ -1,6 +1,6 @@
 /// <summary>运行监控与定时任务接口。</summary>
 [Route("api/v1/ops")]
-public sealed class OperationsController(Operations service, OnlineUsers users) : Api
+public sealed class OperationsController(OperationsService service, OnlineUserService users) : Api
 {
     /// <summary>查看主机、运行时、数据库及缓存状态。</summary>
     [HttpGet("overview"), RequirePermission("ops.view")]
@@ -27,14 +27,14 @@ public sealed class OperationsController(Operations service, OnlineUsers users) 
     [ProducesResponseType<ErrorBody>(StatusCodes.Status503ServiceUnavailable)]
     [HttpPost("tasks/{id:long}/trigger"), RequirePermission("ops.manage")]
     public async Task<Result<ScheduledTask>> Trigger(long id, CancellationToken cancellation) =>
-        Send(Operations.Display(await service.Submit(id, null, cancellation), English));
+        Send(OperationsService.Display(await service.Submit(id, null, cancellation), English));
     /// <summary>启用或停用定时任务。</summary>
     [HttpPut("tasks/{id:long}/status"), RequirePermission("ops.manage")]
-    public Result<ScheduledTask> Status(long id, TaskStatusInput input) => Send(Operations.Display(service.SetStatus(id, input), English));
+    public Result<ScheduledTask> Status(long id, TaskStatusInput input) => Send(OperationsService.Display(service.SetStatus(id, input), English));
 
     /// <summary>更新定时任务计划。</summary>
     [HttpPut("tasks/{id:long}/schedule"), RequirePermission("ops.manage")]
-    public Result<ScheduledTask> Schedule(long id, ScheduleInput input) => Send(Operations.Display(service.Schedule(id, input), English));
+    public Result<ScheduledTask> Schedule(long id, ScheduleInput input) => Send(OperationsService.Display(service.Schedule(id, input), English));
 
     /// <summary>读取单次任务执行详情。</summary>
     [HttpGet("tasks/{id:long}/logs/{logId:long}"), RequirePermission("ops.view")]
@@ -43,11 +43,11 @@ public sealed class OperationsController(Operations service, OnlineUsers users) 
     /// <summary>对本实例失败的运行日志补写重试一次。</summary>
     [HttpPost("tasks/{id:long}/logs/{logId:long}/retry"), RequirePermission("ops.manage")]
     public async Task<Result<ScheduledTask>> Retry(long id, long logId, CancellationToken stop) =>
-        Send(Operations.Display(await service.Submit(id, logId, stop), English));
+        Send(OperationsService.Display(await service.Submit(id, logId, stop), English));
 
     /// <summary>重放该次执行的运行日志时间线，不重新执行任务。</summary>
     [HttpGet("tasks/{id:long}/logs/{logId:long}/replay"), RequirePermission("ops.view")]
-    public Result<List<AuditLog>> Replay(long id, long logId, [FromServices] Audits audit) =>
+    public Result<List<AuditLog>> Replay(long id, long logId, [FromServices] AuditService audit) =>
         Send(audit.Runtime(service.FindExecution(id, logId)));
 
     /// <summary>查看仍有效的在线会话。</summary>
@@ -72,5 +72,5 @@ public sealed class OperationsController(Operations service, OnlineUsers users) 
 
     /// <summary>恢复企业巡检任务的全局计划和开关。</summary>
     [HttpPost("tasks/{id:long}/reset"), RequirePermission("ops.manage")]
-    public Result<ScheduledTask> ResetTask(long id) => Send(Operations.Display(service.Reset(id), English));
+    public Result<ScheduledTask> ResetTask(long id) => Send(OperationsService.Display(service.Reset(id), English));
 }

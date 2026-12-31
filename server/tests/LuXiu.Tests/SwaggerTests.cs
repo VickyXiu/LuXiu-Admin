@@ -79,7 +79,7 @@ public partial class ApiTests
         Assert.NotNull(paths["/api/v1/auth/tenants"]!["get"]);
         Assert.NotNull(paths["/api/v1/operations/schema/tables"]!["get"]);
         Assert.DoesNotContain(paths, p => p.Key.StartsWith("/api/v1/open/platform/", StringComparison.Ordinal));
-        var system = LuXiu.Core.OpenCatalog.All.Where(e => e.Realm == "SYSTEM").ToList();
+        var system = LuXiu.Core.OpenCatalogSeed.All.Where(e => e.Realm == "SYSTEM").ToList();
         Assert.Equal(11, system.Count);
         foreach (var endpoint in system)
         {

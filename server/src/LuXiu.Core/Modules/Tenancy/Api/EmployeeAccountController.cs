@@ -1,7 +1,7 @@
 /// <summary>管理账号头像和在线终端。</summary>
 [Tags("UserAccounts")]
 [Route("api/v1/users/{id:long}")]
-public sealed class EmployeeAccountController(Users users, Profiles profiles, EmployeeSessions sessions) : Api
+public sealed class EmployeeAccountController(UserService users, ProfileService profiles, EmployeeSessionService sessions) : Api
 {
     /// <summary>读取账号头像。</summary>
     [HttpGet("avatar"), RequirePermission("user.view")]

@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace LuXiu.Core;
 
 /// <summary>语种与字段译文维护。</summary>
-public sealed partial class LanguageService(Database db, Translations translations, RuntimeSettings settings, IDistributedLock locks, Access access)
+public sealed class LanguageService(Database db, TranslationService translations, RuntimeSettingService settings, IDistributedLock locks, Access access)
 {
     private Store Main => db.Context;
 
@@ -310,4 +310,98 @@ public sealed partial class LanguageService(Database db, Translations translatio
     internal LanguageSet Selected() => new(access.Tenant.LanguageCodes ?? []);
 
     internal LanguageSet Set(LanguageSet input) => Configure(access.Tenant as Tenant ?? throw Fault.Denied(), input);
+
+    #region 业务译文目标
+
+    // 代管时超管自身的导航不受限，翻译目标仍须遵循目标企业的功能授权。
+    private bool AllMenus => access.IsSystem && access.Super;
+    private List<Menu> TranslationMenus => AllMenus ? db.Main.Rows<Menu>().ToList() : access.Grantable;
+    private bool CanTranslateMenu(long id) => AllMenus || access.Grantable.Any(m => m.Id == id);
+
+    internal IEnumerable<LangText> Texts()
+    {
+        var rows = Main.Effective<LangText>();
+        if (AllMenus) return rows;
+        var allowed = access.Grantable.Select(m => m.Id).ToHashSet();
+        return rows.Where(t => t.EntityName != "SysMenu" || allowed.Contains(t.EntityId));
+    }
+
+    internal LangText Text(long id) => Texts().SingleOrDefault(t => t.Id == id) ?? throw Fault.Missing();
+
+    internal TranslationMenuOption[] MenuOptions(string language) =>
+        translations.Menus(TranslationMenus, language).OrderBy(m => m.SortNo).ThenBy(m => m.Id)
+            .Select(m => new TranslationMenuOption(m.Id, m.ParentId, m.Title, m.SortNo)).ToArray();
+
+    // 按当前页包含的目标类型批量解析，原始译文及其语种不参与目标名称的选择。
+    internal void LabelTargets(IEnumerable<LangText> rows, string language, DictionaryService dictionaries)
+    {
+        foreach (var group in rows.GroupBy(t => t.EntityName))
+        {
+            var ids = group.Select(t => t.EntityId).ToHashSet();
+            Dictionary<long, string> labels;
+            switch (group.Key)
+            {
+                case "SysMenu":
+                    var menus = TranslationMenus.Where(m => ids.Contains(m.Id)).ToList();
+                    labels = translations.Menus(menus, language).ToDictionary(m => m.Id, m => m.Title);
+                    break;
+                case "SysDictType":
+                    var types = dictionaries.Types().Where(t => ids.Contains(t.Id)).ToList();
+                    translations.Types(types, language);
+                    labels = types.ToDictionary(t => t.Id, t => t.Name);
+                    break;
+                case "SysDictData":
+                    labels = dictionaries.ItemLabels(language, ids);
+                    break;
+                case "SysErrorCode":
+                    var english = RequestLanguage.IsEnglish(language);
+                    foreach (var text in group)
+                        if (ErrorCatalog.All.TryGetValue(text.FieldName, out var error))
+                            text.TargetLabel = english ? error.English : error.Chinese;
+                    continue;
+                default:
+                    continue;
+            }
+            foreach (var text in group) text.TargetLabel = labels.GetValueOrDefault(text.EntityId);
+        }
+    }
+
+    #endregion
+}
+
+// 删除以键记录，不把缺失等同于删除。新发布的全局键因而可直接被企业继承。
+internal sealed record InterfaceDelta(Dictionary<string, string> Changed, HashSet<string> Removed)
+{
+    internal static Dictionary<string, string> Texts(string json) =>
+        JsonSerializer.Deserialize<Dictionary<string, string>>(json)!;
+
+    internal static InterfaceDelta Parse(string? json) => string.IsNullOrWhiteSpace(json) || json == "{}"
+        ? new([], []) : JsonSerializer.Deserialize<InterfaceDelta>(json, JsonSerializerOptions.Web)!;
+
+    internal string Encode() => JsonSerializer.Serialize(this, JsonSerializerOptions.Web);
+    internal bool Empty => Changed.Count == 0 && Removed.Count == 0;
+    internal IEnumerable<string> Keys => Changed.Keys.Concat(Removed);
+
+    internal static string Merge(string source, string? edits)
+    {
+        var delta = Parse(edits);
+        return delta.Empty ? source : JsonSerializer.Serialize(delta.Apply(source));
+    }
+
+    internal Dictionary<string, string> Apply(string source)
+    {
+        var result = Texts(source);
+        foreach (var key in Removed) result.Remove(key);
+        foreach (var (key, value) in Changed) result[key] = value;
+        return result;
+    }
+
+    internal static InterfaceDelta Between(string source, Dictionary<string, string> target)
+    {
+        var baseline = Texts(source);
+        return new(target.Where(p => baseline.GetValueOrDefault(p.Key) != p.Value).ToDictionary(),
+            baseline.Keys.Except(target.Keys).ToHashSet());
+    }
+
+    internal bool Restore(string key) => Changed.Remove(key) | Removed.Remove(key);
 }

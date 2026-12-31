@@ -1,6 +1,6 @@
 /// <summary>租户管理接口。</summary>
 [Route("api/v1/tenants"), AllowCrossTenant]
-public sealed partial class TenantsController(TenantExpiry expiry, ManagementLists lists, TenantService tenants) : Api
+public sealed partial class TenantsController(TenantExpiryService expiry, ManagementListService lists, TenantService tenants) : Api
 {
     private const string View = "system.tenants.view";
     private const string Manage = "system.tenants.manage";
@@ -46,11 +46,11 @@ public sealed partial class TenantsController(TenantExpiry expiry, ManagementLis
     }
     /// <summary>读取到期提醒计划。</summary>
     [HttpGet("{id:long}/expiry-plan"), RequirePermission(View, Manage)]
-    public Result<ExpiryPlan> Plan(long id, [FromServices] ExpiryReminders reminders) => Send(reminders.Get(id));
+    public Result<ExpiryPlan> Plan(long id, [FromServices] ExpiryReminderService reminders) => Send(reminders.Get(id));
 
     /// <summary>更新到期提醒计划。</summary>
     [HttpPut("{id:long}/expiry-plan"), RequirePermission(Manage)]
-    public Result<ExpiryPlan> Plan(long id, ReminderInput input, [FromServices] ExpiryReminders reminders) => Send(reminders.Save(id, input));
+    public Result<ExpiryPlan> Plan(long id, ReminderInput input, [FromServices] ExpiryReminderService reminders) => Send(reminders.Save(id, input));
 
     /// <summary>查询到期提醒入队记录。</summary>
     [HttpGet("{id:long}/expiry-deliveries"), RequirePermission(View, Manage)]

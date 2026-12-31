@@ -1,6 +1,6 @@
 /// <summary>代码生成接口。</summary>
 [Route("api/v1/devtools")]
-public sealed class DevtoolsController(DevelopmentTools tools) : Api
+public sealed class DevtoolsController(DevtoolsService tools) : Api
 {
     /// <summary>获取主库表及列元数据。</summary>
     [HttpGet("tables"), RequirePermission("ops.view")]

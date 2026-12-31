@@ -1,6 +1,6 @@
 /// <summary>面向已授权业务应用的签名网关。</summary>
 [Route("api/v1/open")]
-public sealed class OpenGatewayController(Organizations orgs, Users users) : Api
+public sealed class OpenGatewayController(OrganizationService orgs, UserService users) : Api
 {
     /// <summary>按应用所属租户分页查询组织。</summary>
     [HttpGet("orgs"), OpenScope("orgs.read")]

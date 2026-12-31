@@ -1,6 +1,6 @@
 /// <summary>管理列表下载。</summary>
 [Route("api/v1")]
-public sealed class ExportsController(ManagementLists lists) : Api
+public sealed class ExportsController(ManagementListService lists) : Api
 {
     /// <summary>按资源查看权限与当前数据范围导出管理列表。</summary>
     [HttpPost("exports/{resource}"), Produces(Workbooks.Excel, "text/csv")]

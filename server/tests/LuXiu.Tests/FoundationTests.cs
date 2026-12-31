@@ -218,8 +218,8 @@ public partial class ApiTests
             row["defaultValue"] = value;
             await Call("parameters/" + Id(row), row, method: "PUT");
         }
-        await Set(Parameters.MaxUpload, "1");
-        await Set(Parameters.PasswordMinimum, "36");
+        await Set(ParameterService.MaxUpload, "1");
+        await Set(ParameterService.PasswordMinimum, "36");
         try
         {
             var tenant = await CreateTenant();
@@ -236,8 +236,8 @@ public partial class ApiTests
         finally
         {
             await Switch(Store.System.ToString());
-            await Set(Parameters.MaxUpload, "10");
-            await Set(Parameters.PasswordMinimum, "8");
+            await Set(ParameterService.MaxUpload, "10");
+            await Set(ParameterService.PasswordMinimum, "8");
         }
     }
 }

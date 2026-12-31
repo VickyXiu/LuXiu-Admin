@@ -1,6 +1,6 @@
 /// <summary>开放应用接口。</summary>
 [Route("api/v1/open-api/apps")]
-public sealed class OpenAppsController(OpenApps service) : Api
+public sealed class OpenAppsController(OpenAppService service) : Api
 {
     /// <summary>分页查询开放应用。</summary>
     [HttpGet, RequirePermission("openapi.view")]

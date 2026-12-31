@@ -1,6 +1,6 @@
 /// <summary>菜单与权限接口。</summary>
 [Route("api/v1/menus")]
-public sealed partial class MenusController(Menus menus, Translations translations) : Api
+public sealed partial class MenusController(MenuService menus, TranslationService translations) : Api
 {
     private const string Manage = "menus.manage";
 

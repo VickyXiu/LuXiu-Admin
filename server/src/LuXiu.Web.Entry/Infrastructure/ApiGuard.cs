@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using System.Diagnostics;
 
 /// <summary>接口身份、权限与审计过滤器。</summary>
-public sealed class ApiGuard(AuthService auth, Access access, Database db, RuntimeLogSpool spool, Parameters parameters, Lazy<ClientMetadata> metadataSnapshot) : IAsyncActionFilter, IOrderedFilter
+public sealed class ApiGuard(AuthService auth, Access access, Database db, RuntimeLogSpool spool, ParameterService parameters, Lazy<ClientMetadata> metadataSnapshot) : IAsyncActionFilter, IOrderedFilter
 {
     /// <summary>执行顺序。</summary>
     public int Order => -3000;
@@ -19,7 +19,7 @@ public sealed class ApiGuard(AuthService auth, Access access, Database db, Runti
         var started = Stopwatch.GetTimestamp();
         var failure = 0;
         string? errorType = null;
-        AuditChanges? changes = null;
+        AuditChangeService? changes = null;
         if (context.Controller is AuditController or MonitoringController or ArchiveController or DevtoolsController) ctx.Response.Headers.CacheControl = "no-store";
         try
         {
@@ -53,14 +53,14 @@ public sealed class ApiGuard(AuthService auth, Access access, Database db, Runti
             }
             if (metadata.GetMetadata<OpenScopeAttribute>() != null &&
                 context.ActionArguments.Values.OfType<TransferInput>().FirstOrDefault() is { } batch)
-                ctx.RequestServices.GetRequiredService<OpenExecution>().Batch(batch.UserIds);
+                ctx.RequestServices.GetRequiredService<OpenExecutionService>().Batch(batch.UserIds);
             if (!HttpMethods.IsGet(ctx.Request.Method)) changes = db.TrackChanges();
             var result = await next();
             if (localized && !ctx.Response.HasStarted) RequestLanguage.Resolve(ctx.Request);
             errorType = result.Exception?.GetType().Name;
             // 探活和导入预检可在成功响应中包含本地化失败原因。
             if (!ctx.Response.HasStarted && context.Controller is ImportsController or StorageController &&
-                ctx.RequestServices.GetRequiredService<IErrorMessageLocalizer>() is LocalizedErrors { RenderedLanguage: { } rendered })
+                ctx.RequestServices.GetRequiredService<IErrorMessageLocalizer>() is LocalizedErrorService { RenderedLanguage: { } rendered })
                 ctx.Response.Headers.ContentLanguage = rendered;
             if (result.Exception != null) failure = Errors.Convert(result.Exception).Status;
             else if (result.Result is ObjectResult { StatusCode: int code }) failure = code;
@@ -80,7 +80,7 @@ public sealed class ApiGuard(AuthService auth, Access access, Database db, Runti
                 var entry = new AuditLog
                 {
                     DurationMs = (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds,
-                    LogType = Audits.Category(action.ToUpperInvariant(), status),
+                    LogType = AuditService.Category(action.ToUpperInvariant(), status),
                     Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = access.Tenant?.Id ?? auth.RequestTenant,
                     TargetTenantId = access.Tenant?.Id ?? 0, OperatorId = access.Origin?.Id ?? 0,
                     OperatorAccount = access.Origin?.Account ?? "", Action = action == "ChangeTenant" ? "CHANGE_TENANT" : action.ToUpperInvariant(),
@@ -89,7 +89,7 @@ public sealed class ApiGuard(AuthService auth, Access access, Database db, Runti
                     HttpMethod = ctx.Request.Method, StatusCode = status, Ip = ctx.Connection.RemoteIpAddress?.ToString() ?? "",
                     Browser = client.Browser, OperatingSystem = client.OperatingSystem,
                     IpRegion = client.IpRegion, IsIntranet = client.IsIntranet,
-                    InstanceId = Operations.Node, ExceptionType = errorType, ChangesJson = status < 400 ? changes?.Snapshot() : null,
+                    InstanceId = OperationsService.Node, ExceptionType = errorType, ChangesJson = status < 400 ? changes?.Snapshot() : null,
                     Detail = context.ActionArguments.Values.OfType<ExportQuery>().Any(q => q.FullIp) ? "FULL_IP_EXPORT" : "{}", TraceId = Errors.Trace(ctx), CreatedAt = DateTime.UtcNow
                 };
                 if (entry.TenantId == 0) entry.TenantId = db.Context.Owner;

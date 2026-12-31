@@ -1,6 +1,6 @@
 /// <summary>审批流程设计与发布接口。</summary>
 [Route("api/v1/oa/definitions")]
-public sealed class OaDefinitionsController(OaDefinitions service, OaProcesses processes) : Api
+public sealed class OaDefinitionsController(OaDefinitionService service, OaProcessService processes) : Api
 {
     /// <summary>查询审批流程草稿。</summary>
     [HttpGet, RequirePermission("oa.definition.view")]

@@ -1,6 +1,6 @@
 /// <summary>组织与岗位接口。</summary>
 [Route("api/v1")]
-public sealed partial class OrganizationsController(Organizations orgs, ManagementLists lists) : Api
+public sealed partial class OrganizationsController(OrganizationService orgs, ManagementListService lists) : Api
 {
     /// <summary>分页查询可见组织。</summary>
     [HttpGet("orgs"), RequirePermission("dept.view", "dept.manage")]

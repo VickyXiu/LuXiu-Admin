@@ -7,16 +7,16 @@ public static class ServiceRegistration
     public static void AddApplicationServices(this IServiceCollection services)
     {
         services.AddBusinessModules();
-        services.AddScoped<IErrorMessageLocalizer, LocalizedErrors>();
-        services.AddScoped<Translations>();
-        services.AddScoped<SecretValues>();
-        services.AddScoped<RuntimeSettings>();
-        services.AddScoped<Parameters>();
-        services.AddScoped<ParameterManagement>();
-        services.AddSingleton<RegionSyncWorker>();
-        services.AddScoped<RegionSync>();
-        services.AddScoped<RegionDirectory>();
-        services.AddHttpClient<AmapDistrictClient>((sp, client) =>
+        services.AddScoped<IErrorMessageLocalizer, LocalizedErrorService>();
+        services.AddScoped<TranslationService>();
+        services.AddScoped<SecretValueService>();
+        services.AddScoped<RuntimeSettingService>();
+        services.AddScoped<ParameterService>();
+        services.AddScoped<ParameterManagementService>();
+        services.AddSingleton<RegionSyncSchedulerService>();
+        services.AddScoped<RegionSyncService>();
+        services.AddScoped<RegionService>();
+        services.AddHttpClient<AmapDistrictService>((sp, client) =>
         {
             var cfg = sp.GetRequiredService<IConfiguration>();
             var uri = new Uri(cfg.RequiredText("Amap:BaseUrl"), UriKind.Absolute);
@@ -29,18 +29,18 @@ public static class ServiceRegistration
         {
             AllowAutoRedirect = false, UseCookies = false
         });
-        services.AddScoped<LocalFiles>();
-        S3Objects.Register(services);
-        services.AddScoped<StorageConfigs>();
-        services.AddScoped<TenantFiles>();
-        services.AddScoped<FilePreviews>();
-        services.AddScoped<OrganizationImports>();
-        services.AddSingleton<ImportCache>();
+        services.AddScoped<LocalFileService>();
+        S3ObjectService.Register(services);
+        services.AddScoped<StorageConfigService>();
+        services.AddScoped<FileService>();
+        services.AddScoped<FilePreviewService>();
+        services.AddScoped<OrganizationImportService>();
+        services.AddSingleton<ImportCacheService>();
         services.AddScoped<LanguageService>();
-        services.AddScoped<ContentTranslations>();
+        services.AddScoped<ContentTranslationService>();
         services.AddScoped<Database>();
         services.AddScoped<TenantService>();
-        services.AddScoped<SiteSettings>();
+        services.AddScoped<SiteSettingService>();
         services.AddScoped<Access>();
         services.AddScoped<Bootstrap>();
         services.AddSingleton(TimeProvider.System);
@@ -56,16 +56,16 @@ public static class ServiceRegistration
         }));
         services.AddScoped<RefreshTickets>();
         services.AddScoped<AuthService>();
-        services.AddScoped<LoginEntry>();
-        services.AddScoped<AuthProviders>();
-        services.AddScoped<ExternalAccounts>();
-        services.AddScoped<ILdapAuthenticator, LdapAuthenticator>();
-        services.AddHttpClient<IOAuthProviderClient, OAuthProviderClient>(client =>
+        services.AddScoped<LoginEntryService>();
+        services.AddScoped<AuthProviderService>();
+        services.AddScoped<ExternalAuthService>();
+        services.AddScoped<ILdapAuthenticator, LdapAuthenticatorService>();
+        services.AddHttpClient<IOAuthProviderClient, OAuthProviderService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(10);
             client.MaxResponseContentBufferSize = 262144;
         }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(PublicHttp.Handler);
-        services.AddHttpClient<OidcClient>(client =>
+        services.AddHttpClient<OidcService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(10);
             client.MaxResponseContentBufferSize = 262144;
@@ -73,40 +73,40 @@ public static class ServiceRegistration
             .AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods())
             .SelectPipelineByAuthority();
         services.AddScoped<DictionaryService>();
-        services.AddScoped<IDictionaryReferences, OrganizationReferences>();
-        services.AddScoped<Organizations>();
-        services.AddScoped<Roles>();
-        services.AddScoped<Users>();
-        services.AddScoped<UserCredentials>();
-        services.AddScoped<AccountPreferences>();
-        services.AddScoped<FormSchemas>();
-        services.AddScoped<Audits>();
-        services.AddScoped<OpenApps>();
-        services.AddScoped<OpenGovernance>();
-        services.AddScoped<OnlineUsers>();
-        services.AddScoped<EmployeeSessions>();
-        services.AddScoped<Operations>();
-        services.AddScoped<ScheduleSettings>();
-        services.AddScoped<DevelopmentTools>();
-        services.AddSingleton<HealthProbe>();
+        services.AddScoped<IDictionaryReferences, OrganizationDictionaryReferenceService>();
+        services.AddScoped<OrganizationService>();
+        services.AddScoped<RoleService>();
+        services.AddScoped<UserService>();
+        services.AddScoped<UserCredentialService>();
+        services.AddScoped<AccountPreferenceService>();
+        services.AddScoped<FormSchemaService>();
+        services.AddScoped<AuditService>();
+        services.AddScoped<OpenAppService>();
+        services.AddScoped<OpenPolicyService>();
+        services.AddScoped<OnlineUserService>();
+        services.AddScoped<EmployeeSessionService>();
+        services.AddScoped<OperationsService>();
+        services.AddScoped<ScheduleSettingService>();
+        services.AddScoped<DevtoolsService>();
+        services.AddSingleton<HealthProbeService>();
         services.AddTaskScheduling();
-        services.AddScoped<TenantExpiry>();
-        services.AddScoped<TenantFeatures>();
-        services.AddScoped<AccountLocks>();
-        services.AddScoped<RoleMembers>();
-        services.AddScoped<Profiles>();
-        services.AddScoped<ExpiryReminders>();
-        services.AddScoped<ReminderPreferences>();
-        services.AddScoped<AccountLinks>();
+        services.AddScoped<TenantExpiryService>();
+        services.AddScoped<TenantFeatureService>();
+        services.AddScoped<AccountLockService>();
+        services.AddScoped<RoleMemberService>();
+        services.AddScoped<ProfileService>();
+        services.AddScoped<ExpiryReminderService>();
+        services.AddScoped<ReminderSettingService>();
+        services.AddScoped<AccountLinkService>();
         services.AddHttpClient("challenge", c => c.Timeout = TimeSpan.FromSeconds(5))
             .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
             .AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods())
             .SelectPipelineByAuthority();
-        services.AddScoped<ManagementLists>();
-        services.AddScoped<Menus>();
-        services.AddScoped<LogArchives>();
+        services.AddScoped<ManagementListService>();
+        services.AddScoped<MenuService>();
+        services.AddScoped<LogArchiveService>();
         services.AddScoped<IInterfaceDocs, InterfaceDocs>();
-        services.AddScoped<CacheGroups>();
+        services.AddScoped<CacheGroupService>();
         services.AddMemoryCache();
     }
 }

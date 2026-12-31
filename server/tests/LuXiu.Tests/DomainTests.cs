@@ -50,8 +50,8 @@ public class DomainTests
     [InlineData(true, "Auto-skipped (duplicate)", "Automatically approved")]
     public void OaPrintDistinguishesSkippedAndApprovedActions(bool english, string skipped, string approved)
     {
-        Assert.Equal(skipped, OaOutput.Action("AUTO_SKIP", english));
-        Assert.Equal(approved, OaOutput.Action("AUTO_APPROVE", english));
+        Assert.Equal(skipped, OaOutputService.Action("AUTO_SKIP", english));
+        Assert.Equal(approved, OaOutputService.Action("AUTO_APPROVE", english));
     }
 
     [Fact]

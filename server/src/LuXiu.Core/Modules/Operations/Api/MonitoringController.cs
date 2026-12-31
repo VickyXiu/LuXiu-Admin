@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 
 /// <summary>健康探针、受控缓存以及在线接口目录。</summary>
 [Route("api/v1/ops")]
-public sealed class MonitoringController(HealthProbe probe, CacheGroups cache, IInterfaceDocs docs) : Api
+public sealed class MonitoringController(HealthProbeService probe, CacheGroupService cache, IInterfaceDocs docs) : Api
 {
     /// <summary>检查数据库与缓存连通性。</summary>
     [AllowAnonymous, HttpGet("/health")]

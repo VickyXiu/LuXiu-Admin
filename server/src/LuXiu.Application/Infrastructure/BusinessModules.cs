@@ -24,51 +24,51 @@ public static class BusinessModules
         }
 
         services.Subscribe<NoticeDistribution, NoticeDistributionHandler>();
-        services.AddScoped<Inbox>();
-        services.AddScoped<IExpiryQueue>(sp => sp.GetRequiredService<Inbox>());
-        services.AddScoped<ILockNotification>(sp => sp.GetRequiredService<Inbox>());
-        services.AddScoped<IFileReference, NoticeFiles>();
-        services.AddScoped<IFileReference, OaEvidence>();
-        services.AddScoped<IDictionaryReferences, NoticeReferences>();
-        services.AddScoped<INoticeSchedule>(sp => sp.GetRequiredService<NoticeScheduler>());
-        services.AddScoped<Notices>();
-        services.AddScoped<IOrganizationLink, NoticeOrganizationLink>();
-        services.AddScoped<Reports>();
-        services.AddScoped<IMenuReports>(sp => sp.GetRequiredService<Reports>());
-        services.AddScoped<Templates>();
-        services.AddScoped<Workbench>();
+        services.AddScoped<InboxService>();
+        services.AddScoped<IExpiryQueue>(sp => sp.GetRequiredService<InboxService>());
+        services.AddScoped<ILockNotification>(sp => sp.GetRequiredService<InboxService>());
+        services.AddScoped<IFileReference, NoticeFileReferenceService>();
+        services.AddScoped<IFileReference, OaEvidenceService>();
+        services.AddScoped<IDictionaryReferences, NoticeDictionaryReferenceService>();
+        services.AddScoped<INoticeSchedule>(sp => sp.GetRequiredService<NoticePublishJob>());
+        services.AddScoped<NoticeService>();
+        services.AddScoped<IOrganizationLink, NoticeOrganizationLinkService>();
+        services.AddScoped<ReportService>();
+        services.AddScoped<IMenuReports>(sp => sp.GetRequiredService<ReportService>());
+        services.AddScoped<PrintTemplateService>();
+        services.AddScoped<WorkbenchService>();
         services.AddOaWorkflows();
-        services.AddScoped<OaCandidates>();
-        services.AddScoped<OaDefinitions>();
-        services.AddScoped<OaHooks>();
-        services.AddScoped<IApprovalSchedule, OaSchedule>();
-        services.SubscribeDelivery<OaDeliveryRequested, OaDispatcher>();
+        services.AddScoped<OaCandidateService>();
+        services.AddScoped<OaDefinitionService>();
+        services.AddScoped<OaWebhookService>();
+        services.AddScoped<IApprovalSchedule, OaSlaJob>();
+        services.SubscribeDelivery<OaDeliveryRequested, OaDeliveryHandler>();
         // 重试边界在一次签名和一次投递历史之外，每次重试重新签名。底层 HTTP 不重放 POST。
-        services.AddHttpClient(OaDispatcher.ClientName, http => http.Timeout = TimeSpan.FromSeconds(10))
+        services.AddHttpClient(OaDeliveryHandler.ClientName, http => http.Timeout = TimeSpan.FromSeconds(10))
             .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(PublicHttp.Handler)
             .AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods())
             .SelectPipelineByAuthority();
         // 投递的重试与幂等由业务队列负责，HTTP 管道不得重放 POST。
-        services.AddHttpClient(WebhookChannelSender.ClientName).RemoveAllLoggers()
+        services.AddHttpClient(WebhookChannelService.ClientName).RemoveAllLoggers()
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false, UseCookies = false, UseProxy = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
             })
             .AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods())
             .SelectPipelineByAuthority();
-        services.AddScoped<OaReader>();
-        services.AddScoped<OaProcesses>();
-        services.AddScoped<OaDelegates>();
-        services.AddScoped<IDictionaryReferences, OaReferences>();
-        services.AddScoped<NoticeScheduler>();
-        services.AddScoped<Notifications>();
-        services.AddScoped<NotificationRules>();
+        services.AddScoped<OaReadService>();
+        services.AddScoped<OaProcessService>();
+        services.AddScoped<OaDelegateService>();
+        services.AddScoped<IDictionaryReferences, OaDictionaryReferenceService>();
+        services.AddScoped<NoticePublishJob>();
+        services.AddScoped<NotificationService>();
+        services.AddScoped<NotificationRuleService>();
         services.AddScoped<NotificationTemplateService>();
-        services.AddScoped<INotificationChannelSender, InboxChannelSender>();
-        services.AddScoped<INotificationChannelSender, SmtpEmailChannelSender>();
-        services.AddScoped<IAccountMail, SmtpEmailChannelSender>();
-        services.AddScoped<INotificationChannelSender, WebhookChannelSender>();
-        services.AddScoped<ChannelRouter>();
-        services.AddScoped<NotificationDispatcher>();
+        services.AddScoped<INotificationChannelSender, InboxChannelService>();
+        services.AddScoped<INotificationChannelSender, SmtpEmailChannelService>();
+        services.AddScoped<IAccountMail, SmtpEmailChannelService>();
+        services.AddScoped<INotificationChannelSender, WebhookChannelService>();
+        services.AddScoped<NotificationChannelService>();
+        services.AddScoped<NotificationDeliveryJob>();
     }
 }

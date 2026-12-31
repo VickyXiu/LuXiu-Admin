@@ -29,7 +29,7 @@ public class Query
         maximum = maxSize;
     }
     /// <summary>仅在请求未指定条数时，使用数据库中的分页设置。</summary>
-    public void ConfigureSize(Parameters parameters, int maxSize) =>
+    public void ConfigureSize(ParameterService parameters, int maxSize) =>
         ConfigureSize(requestedSize ?? parameters.DefaultPageSize(maxSize), maxSize);
 
     /// <summary>检索关键词。</summary>

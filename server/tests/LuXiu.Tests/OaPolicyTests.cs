@@ -28,7 +28,7 @@ public sealed class OaPolicyTests
         {
             Completed = ["start", "one"], Branches = { ["route"] = [0], ["fork"] = [0, 1] }
         });
-        var graph = OaGraphProjection.Create(tree, row, [], checkpoint);
+        var graph = OaGraphProjectionService.Create(tree, row, [], checkpoint);
         Assert.Equal(9, graph.Nodes.Length);
         Assert.Equal(10, graph.Edges.Length);
         Assert.Contains(new OaGraphEdge("fork", "one", 0), graph.Edges);
@@ -39,7 +39,7 @@ public sealed class OaPolicyTests
         foreach (var terminal in new[] { "two", "three", "four" })
             Assert.Contains(new OaGraphEdge(terminal, "join", null), graph.Edges);
         Assert.Contains(new OaGraphEdge("join", "end", null), graph.Edges);
-        var json = OaFlow.Write(graph);
+        var json = OaFlowService.Write(graph);
         Assert.DoesNotContain("123456", json);
         Assert.DoesNotContain("987654", json);
         Assert.DoesNotContain("cost", json);
@@ -56,7 +56,7 @@ public sealed class OaPolicyTests
     [InlineData("RATIO", 100, 2, 3, false)]
     [InlineData("RATIO", 50, 1, 2, true)]
     public void CountsOnlyActualVotesWithoutRounding(string mode, int? ratio, int votes, int total, bool expected) =>
-        Assert.Equal(expected, OaFlow.Passed(mode, ratio, votes, total));
+        Assert.Equal(expected, OaFlowService.Passed(mode, ratio, votes, total));
 
     [Theory]
     [InlineData("GT", "11.9", true)]
@@ -68,8 +68,8 @@ public sealed class OaPolicyTests
     public void NumericConditionsUseValuesAndDoNotMatchMissingData(string op, string value, bool expected)
     {
         var condition = new OaCondition("FIELD", "count", op, value, null);
-        Assert.Equal(expected, OaGateways.Bind(condition, new() { ["count"] = JsonSerializer.SerializeToElement(12) }, new())());
-        Assert.False(OaGateways.Bind(condition, [], new())());
+        Assert.Equal(expected, OaGatewayService.Bind(condition, new() { ["count"] = JsonSerializer.SerializeToElement(12) }, new())());
+        Assert.False(OaGatewayService.Bind(condition, [], new())());
     }
 
     [Theory]
@@ -85,7 +85,7 @@ public sealed class OaPolicyTests
     public void GridSpanPreservesExplicitNullAndValidWidths(int? span)
     {
         var json = JsonSerializer.Serialize(new[] { new { key = "x", label = "标题", kind = "text", span } });
-        var form = new OaForm(json);
+        var form = new OaFormService(json);
         Assert.Equal(span, form.Fields["x"].Span);
         var field = Assert.Single(form.Visible(new() { ["x"] = "READONLY" }));
         Assert.Equal(span, field.GetProperty("span").Deserialize<int?>());
@@ -94,7 +94,7 @@ public sealed class OaPolicyTests
     [Fact]
     public void OmittedGridSpanStaysAbsent()
     {
-        var form = new OaForm("""[{"key":"x","label":"标题","kind":"text"}]""");
+        var form = new OaFormService("""[{"key":"x","label":"标题","kind":"text"}]""");
         Assert.Null(form.Fields["x"].Span);
         var field = Assert.Single(form.Visible(new() { ["x"] = "EDIT" }));
         Assert.False(field.TryGetProperty("span", out _));
@@ -111,13 +111,13 @@ public sealed class OaPolicyTests
     public void InvalidGridSpanRaisesFormError(string raw)
     {
         var schema = $$"""[{"key":"x","label":"标题","kind":"text","span":{{raw}}}]""";
-        Assert.Equal(ErrorCodes.OaFormInvalid, Assert.Throws<Fault>(() => new OaForm(schema)).Code);
+        Assert.Equal(ErrorCodes.OaFormInvalid, Assert.Throws<Fault>(() => new OaFormService(schema)).Code);
     }
 
     [Fact]
     public void FieldTypesAreValidatedAndHiddenDataIsNeverProjected()
     {
-        var form = new OaForm("""
+        var form = new OaFormService("""
             [{"key":"when","kind":"date","label":"日期","required":true},
              {"key":"approved","kind":"switch","label":"开关","required":true},
              {"key":"codes","kind":"select","label":"选项","multiple":true,
@@ -127,17 +127,17 @@ public sealed class OaPolicyTests
         var node = new OaNodeInput("start", "Start", "START", null, null, null, null,
             new() { ["when"] = "EDIT", ["approved"] = "EDIT", ["codes"] = "EDIT", ["hidden"] = "HIDDEN" }, null);
         form.ValidateAccess(node);
-        var permitted = OaForm.Permissions(node, false);
+        var permitted = OaFormService.Permissions(node, false);
         Assert.All(permitted, item => Assert.Equal("READONLY", item.Value));
         Assert.Equal(3, form.Visible(permitted).Length);
-        var data = OaFlow.Read<Dictionary<string, JsonElement>>("""{"when":"2028-02-29","approved":false,"codes":["ok"]}""");
+        var data = OaFlowService.Read<Dictionary<string, JsonElement>>("""{"when":"2028-02-29","approved":false,"codes":["ok"]}""");
         form.Apply(node, [], data);
         foreach (var change in new[]
         {
             """{"when":"2027-02-29"}""", """{"approved":0}""", """{"codes":["off"]}""",
             """{"codes":["ok","ok"]}""", """{"hidden":"not authorized"}""", """{"approved":null}"""
         })
-            Assert.Throws<Fault>(() => form.Apply(node, new(data), OaFlow.Read<Dictionary<string, JsonElement>>(change)));
+            Assert.Throws<Fault>(() => form.Apply(node, new(data), OaFlowService.Read<Dictionary<string, JsonElement>>(change)));
     }
 
     [Theory]
@@ -148,5 +148,5 @@ public sealed class OaPolicyTests
     [InlineData("""[{"key":"x","label":"x","kind":"select","options":[]}]""")]
     [InlineData("""[{"key":"x","label":"x","kind":"text","span":12,"extra":true}]""")]
     public void UntrustedOrAmbiguousFormSchemasCannotBecomeApprovalInputs(string json) =>
-        Assert.Throws<Fault>(() => new OaForm(json));
+        Assert.Throws<Fault>(() => new OaFormService(json));
 }

@@ -1,6 +1,6 @@
 /// <summary>当前租户管理开放端点及应用默认值。</summary>
 [Route("api/v1/open-api")]
-public sealed class OpenPoliciesController(OpenGovernance service) : Api
+public sealed class OpenPoliciesController(OpenPolicyService service) : Api
 {
     /// <summary>查看全部端点策略。</summary>
     [RequirePermission("settings.view", "settings.manage")]

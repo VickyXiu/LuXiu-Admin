@@ -1,6 +1,6 @@
 /// <summary>对象存储配置接口。</summary>
 [Route("api/v1/storage-configs")]
-public sealed class StorageController(StorageConfigs service) : Api
+public sealed class StorageController(StorageConfigService service) : Api
 {
     /// <summary>分页查询存储配置，隐藏密钥。</summary>
     [HttpGet, RequirePermission("settings.view", "settings.manage")]

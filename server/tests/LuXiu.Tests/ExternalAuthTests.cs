@@ -42,7 +42,7 @@ public partial class ApiTests
     {
         using var http = new HttpClient(new OAuthEndpoints(new { open_id = ExternalSubject, name, nick }));
         var config = new ProviderConfig { TokenUrl = "https://id.example.org/token", UserInfoUrl = "https://id.example.org/user" };
-        var profile = await new OAuthProviderClient(http).ExchangeAsync("FEISHU", config, "test", "code", default);
+        var profile = await new OAuthProviderService(http).ExchangeAsync("FEISHU", config, "test", "code", default);
         Assert.Equal(ExternalSubject, profile.ExternalId);
         Assert.Empty(profile.Account);
         Assert.Equal(expected, profile.Name);
@@ -123,7 +123,7 @@ public partial class ApiTests
     public async Task ExternalAuthOAuthReplayAndBinding()
     {
         using var authority = new OidcFixture(ExternalSubject);
-        using var isolated = new Host { TestServices = s => s.AddHttpClient<OidcClient>()
+        using var isolated = new Host { TestServices = s => s.AddHttpClient<OidcService>()
             .ConfigurePrimaryHttpMessageHandler(() => authority) };
         var p = new ApiTests(isolated);
         var tenant = await p.NewOwner();

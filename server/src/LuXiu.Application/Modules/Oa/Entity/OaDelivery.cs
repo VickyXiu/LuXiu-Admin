@@ -46,5 +46,5 @@ public sealed class OaDelivery : EntityBaseTenant
     public string? HistoryJson { get; set; }
     /// <summary>投递历史。</summary>
     [SugarColumn(IsIgnore = true)]
-    public OaAttempt[] History => HistoryJson == null ? [] : OaFlow.Read<OaAttempt[]>(HistoryJson);
+    public OaAttempt[] History => HistoryJson == null ? [] : OaFlowService.Read<OaAttempt[]>(HistoryJson);
 }

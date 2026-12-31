@@ -130,7 +130,7 @@ public partial class ApiTests
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Database>();
         var record = new ScheduledTaskLog { TenantId = Store.System, Id = Yitter.IdGenerator.YitIdHelper.NextId(), TaskId = long.Parse(Id(task)),
-            TaskCode = "log_replay", TriggerType = "SCHEDULED", NodeId = Operations.Node, StartedAt = DateTime.UtcNow,
+            TaskCode = "log_replay", TriggerType = "SCHEDULED", NodeId = OperationsService.Node, StartedAt = DateTime.UtcNow,
             FinishedAt = DateTime.UtcNow, Status = "FAILED", TraceId = Guid.NewGuid().ToString("N") };
         db.Main.Db.Insertable(record).ExecuteCommand();
         string log = path + "/logs/" + record.Id;
@@ -157,7 +157,7 @@ public partial class ApiTests
         await Call("ops/performance");
         var pulse = (await Call("ops/tasks?keyword=notice_presence"))["items"]![0]!;
         await Call("ops/tasks/" + Id(pulse) + "/trigger", new { });
-        var instance = await Call("ops/instances/" + Operations.Node);
+        var instance = await Call("ops/instances/" + OperationsService.Node);
         Assert.Contains(instance["taskIds"]!.AsArray(), id => id!.ToString() == Id(pulse));
         var taskSummary = instance["tasks"]!.AsArray().Single(t => t!["taskId"]!.ToString() == Id(pulse))!;
         Assert.Equal(pulse["name"]!.ToString(), taskSummary["taskName"]!.ToString());
@@ -229,13 +229,13 @@ public partial class ApiTests
         var old = DateTime.UtcNow.AddDays(-4000);
         var task = main.Rows<ScheduledTask>().First(t => t.Code == ScheduledTaskSeed.Replay);
         var log = new ScheduledTaskLog { TenantId = Store.System, Id = Yitter.IdGenerator.YitIdHelper.NextId(), TaskId = task.Id,
-            TaskCode = task.Code, TriggerType = "SCHEDULED", NodeId = Operations.Node, StartedAt = old,
+            TaskCode = task.Code, TriggerType = "SCHEDULED", NodeId = OperationsService.Node, StartedAt = old,
             FinishedAt = old, Status = "FAILED", TraceId = trace };
         main.Db.Insertable(log).ExecuteCommand();
         var call = store.Add(new OpenApiCallLog { TraceId = trace, CalledAt = old, Ip = "192.0.2.55", StatusCode = 200 });
         main.Db.Insertable(new AuditLog { Id = Yitter.IdGenerator.YitIdHelper.NextId(), TenantId = Store.System,
             CreatedAt = old, Ip = call.Ip, LogType = "RUNTIME", TraceId = trace, Action = "=REVIEW", StatusCode = 500,
-            InstanceId = Operations.Node, ExceptionType = "ApplicationException" }).ExecuteCommand();
+            InstanceId = OperationsService.Node, ExceptionType = "ApplicationException" }).ExecuteCommand();
         var archived = await Call("audit/archive-settings/run", new { });
         Assert.True(Number(archived, "taskCount") >= 1);
         Assert.True(store.Rows<OpenApiCallLog>().Any(x => x.Id == call.Id));

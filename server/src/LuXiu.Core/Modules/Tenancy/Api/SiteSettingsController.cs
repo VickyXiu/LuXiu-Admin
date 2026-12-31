@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 
 /// <summary>当前租户品牌设置。</summary>
 [Route("api/v1/site-settings")]
-public sealed class SiteSettingsController(SiteSettings site) : Api
+public sealed class SiteSettingsController(SiteSettingService site) : Api
 {
     /// <summary>查看本站品牌原值。</summary>
     [HttpGet]

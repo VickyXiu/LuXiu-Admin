@@ -43,7 +43,7 @@ public sealed class OaRecord : EntityBaseTenant
     public string? AttachmentIdsJson { get; set; }
     /// <summary>审批佐证文件标识列表。</summary>
     [SugarColumn(IsIgnore = true)]
-    public long[] AttachmentIds => AttachmentIdsJson == null ? [] : OaFlow.Read<long[]>(AttachmentIdsJson);
+    public long[] AttachmentIds => AttachmentIdsJson == null ? [] : OaFlowService.Read<long[]>(AttachmentIdsJson);
     /// <summary>手写签名图片标识。</summary>
     [SugarColumn(ColumnName = "signature_file_id", IsNullable = true)]
     public long? SignatureFileId { get; set; }

@@ -1,5 +1,5 @@
 /// <summary>已验签的应用入口，复用同域操作与校验。</summary>
-public sealed class SignedParametersController(Parameters service, DictionaryService dictionaries, LanguageService languages) : Api
+public sealed class SignedParametersController(ParameterService service, DictionaryService dictionaries, LanguageService languages) : Api
 {
     private OutputLabels Labels => new(dictionaries, languages, RequestLanguage.Resolve(Request), ["orgType"]);
 

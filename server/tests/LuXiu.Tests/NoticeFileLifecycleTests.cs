@@ -80,7 +80,7 @@ public partial class ApiTests
         var db = scope.ServiceProvider.GetRequiredService<Database>();
         var store = db.For(db.Main.Get<Tenant>(long.Parse(tenantId)));
         var obj = store.Get<FileObject>(long.Parse(first));
-        var physical = scope.ServiceProvider.GetRequiredService<LocalFiles>().Resolve(store.TenantId, obj.StoredKey);
+        var physical = scope.ServiceProvider.GetRequiredService<LocalFileService>().Resolve(store.TenantId, obj.StoredKey);
         await Call(path, method: "DELETE");
         Assert.Equal(bytes, File.ReadAllBytes(physical));
         await Call(path + "/download", status: 404);
@@ -254,7 +254,7 @@ public partial class ApiTests
         var db = scope.ServiceProvider.GetRequiredService<Database>();
         var store = db.For(db.Main.Get<Tenant>(long.Parse(first)));
         var row = store.Get<FileObject>(long.Parse(file));
-        var physical = scope.ServiceProvider.GetRequiredService<LocalFiles>().Resolve(store.TenantId, row.StoredKey);
+        var physical = scope.ServiceProvider.GetRequiredService<LocalFileService>().Resolve(store.TenantId, row.StoredKey);
         row.PurgeAt = DateTime.UtcNow.AddMinutes(-1);
         store.Save(row, row.Version);
         await Call(path + "/restore", status: 409, method: "POST");

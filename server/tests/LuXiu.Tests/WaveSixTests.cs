@@ -65,7 +65,7 @@ public partial class ApiTests
     private async Task<(int Status, string Code, JsonNode? Data)> InvokeOpen(JsonNode app, string code,
         object? input = null, string? token = null, string? id = null, JsonNode? parallel = null, string query = "")
     {
-        var action = OpenCatalog.All.Single(x => x.Code == code);
+        var action = OpenCatalogSeed.All.Single(x => x.Code == code);
         var path = Regex.Replace(action.Path, @"\{[a-zA-Z]+\}", id ?? "999999") + query;
         var time = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
         var nonce = Guid.NewGuid().ToString("N");
@@ -141,7 +141,7 @@ public partial class ApiTests
         Assert.Equal(72, actions.Length);
         Assert.Equal(72, actions.Select(x => x.code).Distinct().Count());
         Assert.Equal(72, actions.Select(x => (x.method, x.Item3)).Distinct().Count());
-        Assert.Equal(OpenCatalog.All.Select(e => (e.Code, e.Method, e.Path)).Order(), actions.Order());
+        Assert.Equal(OpenCatalogSeed.All.Select(e => (e.Code, e.Method, e.Path)).Order(), actions.Order());
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public partial class ApiTests
         using var services = host.Services.CreateScope();
         var store = services.ServiceProvider.GetRequiredService<Database>().Main;
         var initial = store.Rows<EndpointPolicy>().ToList();
-        Assert.Equal(OpenCatalog.All.Count, initial.Count);
+        Assert.Equal(OpenCatalogSeed.All.Count, initial.Count);
         var errors = new List<string>();
         try
         {
@@ -159,7 +159,7 @@ public partial class ApiTests
             foreach (var realm in new[] { "SYSTEM", "TENANT" })
             {
                 if (realm == "TENANT") await NewOwner(2);
-                var scopes = OpenCatalog.All.Where(e => e.Realm == realm).ToList();
+                var scopes = OpenCatalogSeed.All.Where(e => e.Realm == realm).ToList();
                 var allowedScopes = scopes.Select(e => e.Code).ToArray();
                 var dir = (await Call("open-api/endpoints")).AsArray();
                 Assert.Equal(allowedScopes.Order(), dir.Select(x => x!["code"]!.ToString()).Order());
@@ -342,7 +342,7 @@ public partial class ApiTests
     {
         using var services = host.Services.CreateScope();
         var store = services.ServiceProvider.GetRequiredService<Database>().Main;
-        var scopes = OpenCatalog.All.Select(x => x.Code).Where(x => x.StartsWith("tenant.dictionary.") ||
+        var scopes = OpenCatalogSeed.All.Select(x => x.Code).Where(x => x.StartsWith("tenant.dictionary.") ||
             x.StartsWith("tenant.file.") || x == "dicts.read").ToArray();
         var policies = store.Rows<EndpointPolicy>().Where(p => scopes.Contains(p.Code)).ToList();
         try

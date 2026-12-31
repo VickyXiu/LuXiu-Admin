@@ -7,7 +7,7 @@ public sealed partial class Store : IDisposable
     public const long System = IWorkspace.SystemId;
     /// <summary>主库连接配置标识。</summary>
     public const string MainConfigId = "main";
-    internal AuditChanges? Changes { get; set; }
+    internal AuditChangeService? Changes { get; set; }
     // 每个 Store 持有独立客户端，避免同一异步流的共享库连接相互覆盖过滤器和事务。
     private readonly SqlSugarClient client;
     /// <summary>租户标识。</summary>

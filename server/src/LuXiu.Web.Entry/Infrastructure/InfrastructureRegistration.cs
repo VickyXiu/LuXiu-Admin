@@ -99,19 +99,19 @@ public static class InfrastructureRegistration
             _ = cfg.Number(setting);
         _ = cfg.Number("Operations:Health:ResultCacheMs", 0);
         services.AddHealthChecks()
-            .AddCheck<DatabaseCheck>("database", HealthStatus.Degraded,
+            .AddCheck<DatabaseHealthCheckService>("database", HealthStatus.Degraded,
                 timeout: TimeSpan.FromMilliseconds(cfg.Number("Operations:Health:DatabaseTimeoutMs")))
-            .AddCheck<RedisCheck>("redis", HealthStatus.Degraded,
+            .AddCheck<RedisHealthCheckService>("redis", HealthStatus.Degraded,
                 timeout: TimeSpan.FromMilliseconds(cfg.Number("Operations:Health:RedisTimeoutMs")));
         services.AddSingleton<RuntimeLogSpool>();
         services.AddSingleton<RequestLimits>();
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddPolicy<string, CaptchaIssuePolicy>("captcha");
+            options.AddPolicy<string, CaptchaIssueService>("captcha");
         });
-        services.AddScoped<SignatureAuth>();
-        services.AddScoped<OpenExecution>();
+        services.AddScoped<SignatureAuthService>();
+        services.AddScoped<OpenExecutionService>();
         services.AddDomainEvents(cfg, memory ? null : HostConfiguration.RedisOptions(cfg));
         if (memory)
         {

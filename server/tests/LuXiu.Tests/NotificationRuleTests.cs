@@ -179,9 +179,9 @@ public partial class ApiTests
         var email = new DeliveryStub("EMAIL", true);
         var hook = new DeliveryStub("WEBHOOK", false);
         var clock = new TestClock { Offset = TimeSpan.FromMinutes(1) };
-        var router = new ChannelRouter([new InboxChannelSender(), email, hook],
+        var router = new NotificationChannelService([new InboxChannelService(), email, hook],
             sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>());
-        var dispatcher = ActivatorUtilities.CreateInstance<NotificationDispatcher>(sp, clock, router);
+        var dispatcher = ActivatorUtilities.CreateInstance<NotificationDeliveryJob>(sp, clock, router);
         await dispatcher.Dispatch(store, default);
         var rows = store.Rows<Notification>().ToList().ToDictionary(n => n.Channel);
         Assert.Equal("SENT", rows["INBOX"].DeliveryState);
@@ -248,9 +248,9 @@ public partial class ApiTests
         using var scope = isolated.Services.CreateScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<Database>();
-        var secrets = services.GetRequiredService<SecretValues>();
-        var inbox = services.GetRequiredService<Inbox>();
-        var dispatcher = ActivatorUtilities.CreateInstance<NotificationDispatcher>(services,
+        var secrets = services.GetRequiredService<SecretValueService>();
+        var inbox = services.GetRequiredService<InboxService>();
+        var dispatcher = ActivatorUtilities.CreateInstance<NotificationDeliveryJob>(services,
             new TestClock { Offset = TimeSpan.FromMinutes(1) });
         await system.Login();
         var global = await Rule(system, kind);
@@ -260,8 +260,8 @@ public partial class ApiTests
         CheckOverride(saved, false);
         Assert.Equal("******", saved["webhookUrl"]!.ToString());
         Assert.DoesNotContain(hostUrl, saved.ToString());
-        var hostRule = NotificationRules.Get(db.Main, kind)!;
-        Assert.Equal(hostUrl, secrets.Reveal(NotificationRules.Purpose(Store.System, kind), hostRule.EncryptedWebhook));
+        var hostRule = NotificationRuleService.Get(db.Main, kind)!;
+        Assert.Equal(hostUrl, secrets.Reveal(NotificationRuleService.Purpose(Store.System, kind), hostRule.EncryptedWebhook));
         await system.Call(path + "/test", method: "POST");
         Assert.Equal(1, hook.Sent);
 
@@ -283,7 +283,7 @@ public partial class ApiTests
             var inherited = await Rule(client, kind);
             CheckOverride(inherited, false);
             NoWebhook(inherited);
-            foreach (var rule in new[] { NotificationRules.Get(store, kind)!, store.Setting<NotificationRule>(hostRule.Id) })
+            foreach (var rule in new[] { NotificationRuleService.Get(store, kind)!, store.Setting<NotificationRule>(hostRule.Id) })
             {
                 Assert.Equal(Store.System, rule.TenantId);
                 Assert.False(rule.WebhookEnabled);
@@ -322,9 +322,9 @@ public partial class ApiTests
             var stored = Assert.Single(store.Rows<NotificationRule>().ToList());
             Assert.Equal(store.Owner, stored.TenantId);
             Assert.NotEqual(hostRule.EncryptedWebhook, stored.EncryptedWebhook);
-            Assert.Equal(ownUrl, secrets.Reveal(NotificationRules.Purpose(store.Owner, kind), stored.EncryptedWebhook));
+            Assert.Equal(ownUrl, secrets.Reveal(NotificationRuleService.Purpose(store.Owner, kind), stored.EncryptedWebhook));
             Assert.Throws<System.Security.Cryptography.CryptographicException>(() =>
-                secrets.Reveal(NotificationRules.Purpose(Store.System, kind), stored.EncryptedWebhook));
+                secrets.Reveal(NotificationRuleService.Purpose(Store.System, kind), stored.EncryptedWebhook));
             await client.Call(path + "/test", method: "POST");
             Assert.Equal(count + 1, hook.Sent);
             Queue();
@@ -345,7 +345,7 @@ public partial class ApiTests
             Assert.Equal("CLOSED", store.Get<Notification>(pending.Id).DeliveryState);
             await client.Call(path + "/test", method: "POST");
             Assert.Equal(count + 2, hook.Sent);
-            Assert.Equal(hostRule.EncryptedWebhook, NotificationRules.Get(db.Main, kind)!.EncryptedWebhook);
+            Assert.Equal(hostRule.EncryptedWebhook, NotificationRuleService.Get(db.Main, kind)!.EncryptedWebhook);
             Assert.True(JsonNode.DeepEquals(saved, await Rule(system, kind)));
         }
     }

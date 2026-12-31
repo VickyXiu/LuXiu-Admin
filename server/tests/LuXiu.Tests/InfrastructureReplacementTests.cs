@@ -71,7 +71,7 @@ public partial class ApiTests
         var transport = new UnavailableWebhook();
         using var isolated = new Host
         {
-            TestServices = services => services.AddHttpClient(WebhookChannelSender.ClientName)
+            TestServices = services => services.AddHttpClient(WebhookChannelService.ClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => transport)
         };
         var probe = new ApiTests(isolated);

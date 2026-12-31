@@ -1,13 +1,13 @@
 /// <summary>报表数据集与租户授权接口。</summary>
 [Route("api/v1/report-datasets"), RequirePermission("datasets.manage")]
-public sealed class ReportDatasetsController(Reports reports) : Api
+public sealed class ReportDatasetsController(ReportService reports) : Api
 {
     /// <summary>分页查询数据集和已授权租户。</summary>
     [HttpGet]
     public Result<Page<ReportDataset>> List([FromQuery] Query q) => Send(reports.Catalog(q, English));
     /// <summary>查询目录可用的数据来源及字段，仅要求目录管理权限。</summary>
     [HttpGet("source-options")]
-    public Result<ReportSourceOption[]> Sources() => Send(Reports.Sources(English));
+    public Result<ReportSourceOption[]> Sources() => Send(ReportService.Sources(English));
 
     /// <summary>列出可授权的客户租户。</summary>
     [HttpGet("tenant-options")]

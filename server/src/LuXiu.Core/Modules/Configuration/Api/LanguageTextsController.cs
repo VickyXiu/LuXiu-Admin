@@ -1,6 +1,6 @@
 /// <summary>业务字段与错误码翻译接口。</summary>
 [Route("api/v1/lang-texts"), RequirePermission("languages.manage")]
-public sealed class LanguageTextsController(LanguageService service, ContentTranslations translations) : Api
+public sealed class LanguageTextsController(LanguageService service, ContentTranslationService translations) : Api
 {
     /// <summary>列出可翻译的菜单节点。</summary>
     [HttpGet("menu-options")]

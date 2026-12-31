@@ -11,12 +11,12 @@ using Xunit;
 public partial class ApiTests
 {
     private static string IconRegistry([CallerFilePath] string source = "") =>
-        File.ReadAllText(Path.Combine(Path.GetDirectoryName(source)!, "../../../web/src/modules/menu/iconRegistry.ts"));
+        File.ReadAllText(Path.Combine(Path.GetDirectoryName(source)!, "../../../web/src/components/icons/iconRegistry.ts"));
 
     private static void CheckPhysicalModels(Store store, bool main)
     {
         var db = store.Db;
-        var data = new[] { typeof(Store).Assembly, typeof(Reports).Assembly }
+        var data = new[] { typeof(Store).Assembly, typeof(ReportService).Assembly }
             .SelectMany(a => a.GetTypes())
             .Where(t => !t.IsAbstract && t.IsDefined(typeof(SugarTable), false) &&
                 (main || typeof(ITenantIdFilter).IsAssignableFrom(t)))
@@ -136,7 +136,7 @@ public partial class ApiTests
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<Database>();
         var main = db.Main;
-        var assemblies = new[] { typeof(Store).Assembly, typeof(Reports).Assembly };
+        var assemblies = new[] { typeof(Store).Assembly, typeof(ReportService).Assembly };
         var seeds = services.GetServices<IModuleSeed>().Where(s => assemblies.Contains(s.GetType().Assembly)).ToArray();
         var expected = assemblies.SelectMany(a => a.GetTypes())
             .Where(t => !t.IsAbstract && !t.ContainsGenericParameters && typeof(IModuleSeed).IsAssignableFrom(t))
@@ -211,7 +211,7 @@ public partial class ApiTests
             var storage = Assert.Single(store.Rows<StorageConfig>().ToList());
             Assert.Equal("LOCAL", storage.Provider);
             Assert.True(storage.IsDefault);
-            var files = services.GetRequiredService<LocalFiles>();
+            var files = services.GetRequiredService<LocalFileService>();
             var key = $"{id}/{Guid.NewGuid():N}";
             Assert.StartsWith(Path.Combine(isolated.Root, "files", id.ToString()), files.Resolve(id, key));
             Assert.Throws<Fault>(() => files.Resolve(Store.System, key));

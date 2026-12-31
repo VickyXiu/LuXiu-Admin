@@ -1,10 +1,10 @@
 /// <summary>角色与账号授权接口。</summary>
 [Route("api/v1")]
-public sealed partial class RbacController(Roles roles, Users users, ManagementLists lists, UserCredentials credentials) : Api
+public sealed partial class RbacController(RoleService roles, UserService users, ManagementListService lists, UserCredentialService credentials) : Api
 {
     /// <summary>选择当前数据范围内启用的组织负责人。</summary>
     [HttpGet("users/options"), RequirePermission("dept.manage", "user.view")]
-    public Result<LeaderOption[]> LeaderOptions([FromServices] Organizations orgs) => Send(orgs.LeaderOptions());
+    public Result<LeaderOption[]> LeaderOptions([FromServices] OrganizationService orgs) => Send(orgs.LeaderOptions());
 
     /// <summary>分页查询角色。</summary>
     [HttpGet("roles"), RequirePermission("role.view", "role.manage")]

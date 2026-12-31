@@ -1,6 +1,6 @@
 /// <summary>表单设计接口。</summary>
 [Route("api/v1/form-schemas")]
-public sealed class FormSchemasController(FormSchemas service) : Api
+public sealed class FormSchemasController(FormSchemaService service) : Api
 {
     /// <summary>分页查询表单定义。</summary>
     [HttpGet, RequirePermission("ops.view")]

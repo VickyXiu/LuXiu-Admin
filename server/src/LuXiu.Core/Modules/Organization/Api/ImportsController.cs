@@ -1,6 +1,6 @@
 /// <summary>组织批量导入接口。</summary>
 [Route("api/v1/org-imports"), RequirePermission("user.manage", "dept.manage")]
-public sealed class ImportsController(OrganizationImports service) : Api
+public sealed class ImportsController(OrganizationImportService service) : Api
 {
     /// <summary>下载组织或账号的 Excel 或 CSV 模板。</summary>
     [HttpGet("template"), Produces("text/csv", Workbooks.Excel)]

@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.RateLimiting;
 
 /// <summary>身份认证与个人账户接口。</summary>
 [Route("api/v1")]
-public sealed class AuthController(LoginEntry entry, AuthService auth) : Api
+public sealed class AuthController(LoginEntryService entry, AuthService auth) : Api
 {
     /// <summary>按访问域名和登录设置列出可选企业。</summary>
     [AllowAnonymous, HttpGet("auth/tenants")]
@@ -73,7 +73,7 @@ public sealed class AuthController(LoginEntry entry, AuthService auth) : Api
 
     /// <summary>凭单次链接重设密码。</summary>
     [AllowAnonymous, HttpPost("auth/recover")]
-    public Result<bool> Recover(LinkRequest input, [FromServices] AccountLinks links)
+    public Result<bool> Recover(LinkRequest input, [FromServices] AccountLinkService links)
     {
         links.Confirm(input.Token, true, input.NewPassword, Request.Host.Host);
         return Done();
@@ -89,7 +89,7 @@ public sealed class AuthController(LoginEntry entry, AuthService auth) : Api
 
     /// <summary>确认邮箱归属。</summary>
     [AllowAnonymous, HttpPost("auth/confirm-email")]
-    public Result<bool> Confirm(LinkRequest input, [FromServices] AccountLinks links)
+    public Result<bool> Confirm(LinkRequest input, [FromServices] AccountLinkService links)
     {
         links.Confirm(input.Token, false, null, Request.Host.Host);
         return Done();

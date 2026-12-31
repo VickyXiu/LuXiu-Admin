@@ -1,7 +1,7 @@
 namespace LuXiu.Core;
 
 /// <summary>当前租户字典管理。</summary>
-public sealed class DictionaryService(Database db, Access access, BusinessCache cache, IDictionaryRevision revision, IConfiguration cfg, IEnumerable<IDictionaryReferences> references, Translations translations, IDistributedLock locks)
+public sealed class DictionaryService(Database db, Access access, BusinessCache cache, IDictionaryRevision revision, IConfiguration cfg, IEnumerable<IDictionaryReferences> references, TranslationService translations, IDistributedLock locks)
 {
     private Store Main => db.Context;
     private Store Local => access.Current;
@@ -197,7 +197,7 @@ public sealed class DictionaryService(Database db, Access access, BusinessCache 
         if (item.TenantId == Main.Owner && !item.IsOverridden && Dictionaries.Groups.Any(g => g.Code == type.Code && g.Options.Any(o => o.Value == item.Value)))
             throw new Fault(ErrorCodes.DictItemProtected);
         bool used = references.Any(r => r.InUse(Local, type.Code, item.Value));
-        if (used && (!disabling || Parameters.Resolve(Main, cfg, Local, "dict.allow_disable_referenced") != "1"))
+        if (used && (!disabling || ParameterService.Resolve(Main, cfg, Local, "dict.allow_disable_referenced") != "1"))
             throw new Fault(ErrorCodes.DictItemInUse);
     }
 

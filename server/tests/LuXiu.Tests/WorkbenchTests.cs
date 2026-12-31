@@ -71,9 +71,9 @@ public partial class ApiTests
             var sp = scope.ServiceProvider;
             var database = sp.GetRequiredService<Database>();
             database.SelectTenant(database.Workspace(long.Parse(tenantId)));
-            new NoticeScheduler(database, new Future(now), sp.GetRequiredService<ILogger<NoticeScheduler>>(),
-                sp.GetRequiredService<IEventPublisher>(), sp.GetRequiredService<Inbox>(),
-                sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>(), sp.GetRequiredService<RuntimeSettings>()).Run();
+            new NoticePublishJob(database, new Future(now), sp.GetRequiredService<ILogger<NoticePublishJob>>(),
+                sp.GetRequiredService<IEventPublisher>(), sp.GetRequiredService<InboxService>(),
+                sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>(), sp.GetRequiredService<RuntimeSettingService>()).Run();
         }
         row = await Schedule(row);
         Assert.Equal("SCHEDULED", row["status"]!.ToString());

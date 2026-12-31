@@ -1,6 +1,6 @@
 /// <summary>公告管理与个人回执接口。</summary>
 [Route("api/v1/notices")]
-public sealed partial class NoticesController(Notices notices, Parameters parameters, FilePreviews previews) : Api
+public sealed partial class NoticesController(NoticeService notices, ParameterService parameters, FilePreviewService previews) : Api
 {
     /// <summary>分页查询管理范围内的公告。</summary>
     [HttpGet, RequirePermission("notice.view")]
@@ -22,7 +22,7 @@ public sealed partial class NoticesController(Notices notices, Parameters parame
 
     /// <summary>查看公告详情，按回执模式记录阅读。</summary>
     [HttpGet("{id:long}")]
-    public Result<Notice> Detail(long id) => Send(Notices.Translate(notices.Detail(id), RequestLanguage.Resolve(Request)));
+    public Result<Notice> Detail(long id) => Send(NoticeService.Translate(notices.Detail(id), RequestLanguage.Resolve(Request)));
     /// <summary>取得公告编辑原文及所有译文。</summary>
     [HttpGet("{id:long}/translations"), RequirePermission("notice.edit")]
     public Result<NoticeLanguages> Translations(long id) => Send(notices.Content(id, null));
@@ -123,7 +123,7 @@ public sealed partial class NoticesController(Notices notices, Parameters parame
 
     /// <summary>仅按已发布受众读取译文并记录首次阅读。</summary>
     [HttpGet("mine/{id:long}")]
-    public Result<Notice> MineDetail(long id) => Send(Notices.Translate(notices.Detail(id, mineOnly: true), RequestLanguage.Resolve(Request)));
+    public Result<Notice> MineDetail(long id) => Send(NoticeService.Translate(notices.Detail(id, mineOnly: true), RequestLanguage.Resolve(Request)));
 
     /// <summary>本人当前未读和待确认公告数。</summary>
     [HttpGet("mine/unread-count")]

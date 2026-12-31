@@ -54,13 +54,13 @@ public sealed class ScheduledTaskSeed(IConfiguration cfg) : IModuleSeed
             ms is > 0 and < 60000 && ms % 1000 == 0 ? $"*/{ms / 1000} * * * * *" : $"{ms}ms";
         var at = main.Rows<LogArchiveSetting>().First().RunAt is { } time
             ? TimeOnly.ParseExact(time, "HH:mm", System.Globalization.CultureInfo.InvariantCulture) : TimeOnly.MinValue;
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(Parameters.Resolve(main, cfg, null, "log_archive.zone"));
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(ParameterService.Resolve(main, cfg, null, "log_archive.zone"));
         var policy = cfg.RequiredText("TaskSchedule:MisfirePolicy");
         if (policy is not ("SKIP" or "DEFAULT" or "IGNORE" or "FIRE_ONCE")) throw new InvalidOperationException("TaskSchedule:MisfirePolicy");
         foreach (var (code, name, cron) in new[] { (Notices, "公告预约发布扫描", Interval(cfg.Number("Notice:TickMs"))),
                      (Replay, "运行日志补写", Interval(cfg.Number("RuntimeLog:RetryMs"))),
                      (Presence, "公告调度心跳", Interval(cfg.Number("TaskSchedule:PresenceMs"))),
-                     (Mail, "邮件投递", Parameters.Resolve(main, cfg, null, "mail.delivery_interval_ms") + "ms"),
+                     (Mail, "邮件投递", ParameterService.Resolve(main, cfg, null, "mail.delivery_interval_ms") + "ms"),
                      (Revoke, "过期开放应用撤销", Interval(cfg.Number("TaskSchedule:KeyTickMs"))),
                      (Purge, "文件回收站清理", Interval(cfg.Number("Files:CleanupIntervalMs"))),
                      (Expiry, "租户到期提醒统计", Interval(cfg.Number("Tenants:TickMs"))), (Archive, "日志归档", $"0 {at.Minute} {at.Hour} * * *") })
@@ -72,8 +72,8 @@ public sealed class ScheduledTaskSeed(IConfiguration cfg) : IModuleSeed
     internal static void EnsureApproval(Store store, IConfiguration cfg)
     {
         if (store.Rows<ScheduledTask>().Any(t => t.Code == Approval)) return;
-        var interval = Parameters.Resolve(store, cfg, null, ParameterSeed.ApprovalInterval) + "ms";
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(Parameters.Resolve(store, cfg, null, "log_archive.zone"));
+        var interval = ParameterService.Resolve(store, cfg, null, ParameterSeed.ApprovalInterval) + "ms";
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(ParameterService.Resolve(store, cfg, null, "log_archive.zone"));
         store.Add(new ScheduledTask
         {
             Id = SeedId.For<ScheduledTask>(Approval), Code = Approval, Name = "审批时限扫描", CronExpression = interval,

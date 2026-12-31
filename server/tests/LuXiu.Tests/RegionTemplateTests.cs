@@ -125,7 +125,7 @@ public partial class ApiTests
         var delivery = store.Rows<Notification>().Single(n => n.Channel == "EMAIL");
         Assert.Equal("EMAIL Q1 & Q2", delivery.Title);
         Assert.Equal("owner: Q1 &amp; Q2", delivery.Summary);
-        var dispatcher = ActivatorUtilities.CreateInstance<NotificationDispatcher>(scope.ServiceProvider,
+        var dispatcher = ActivatorUtilities.CreateInstance<NotificationDeliveryJob>(scope.ServiceProvider,
             new TestClock { Offset = TimeSpan.FromMinutes(1) });
         await dispatcher.Dispatch(store, default);
         Assert.Equal("SENT", store.Get<Notification>(delivery.Id).DeliveryState);

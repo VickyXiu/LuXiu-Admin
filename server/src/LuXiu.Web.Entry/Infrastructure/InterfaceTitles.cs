@@ -5,7 +5,7 @@ internal static class InterfaceTitles
     {
         var route = path.StartsWith("/api/v1/", StringComparison.Ordinal) ? path[8..] : path;
         if (route.StartsWith("open/", StringComparison.Ordinal) &&
-            OpenCatalog.All.FirstOrDefault(d => d.Method == method && d.Path == path) is { } endpoint)
+            OpenCatalogSeed.All.FirstOrDefault(d => d.Method == method && d.Path == path) is { } endpoint)
             return endpoint.English;
         var title = (method, route) switch
         {

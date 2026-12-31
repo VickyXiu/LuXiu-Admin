@@ -7,6 +7,7 @@ public record UnreadSummary(int UnreadCount)
     /// <summary>各类未读数量。</summary>
     public Dictionary<string, int> ByCategory { get; init; } = [];
 }
+
 /// <summary>按分类批量标为已读，省略表示全部。</summary>
 public record ReadFilter(string? Category);
 

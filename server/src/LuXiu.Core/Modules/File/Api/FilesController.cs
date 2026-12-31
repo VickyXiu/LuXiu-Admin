@@ -1,6 +1,6 @@
 /// <summary>租户文件接口。</summary>
 [Route("api/v1/files")]
-public sealed partial class FilesController(TenantFiles files, FilePreviews previews) : Api
+public sealed partial class FilesController(FileService files, FilePreviewService previews) : Api
 {
     /// <summary>分页查询租户文件元数据。</summary>
     [HttpGet, RequirePermission("file.view")]

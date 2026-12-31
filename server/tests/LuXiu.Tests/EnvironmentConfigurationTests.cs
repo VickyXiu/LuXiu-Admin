@@ -287,7 +287,7 @@ public class EnvironmentConfigurationTests
         var db = services.GetRequiredService<Database>();
         var system = db.Workspace(Store.System);
         services.GetRequiredService<Access>().Load(db.For(system).Get<User>(system.AdminUserId), system);
-        var parameters = services.GetRequiredService<Parameters>();
+        var parameters = services.GetRequiredService<ParameterService>();
         var rows = db.Main.Rows<Parameter>().ToList().ToDictionary(p => p.Code);
         Assert.Equal(102, rows.Count);
         Assert.Equal("300", rows["oa.remind_seconds"].DefaultValue);
@@ -316,7 +316,7 @@ public class EnvironmentConfigurationTests
         Assert.Equal((90, 30, 90, 30), (policy.AuditRetentionDays, policy.RuntimeRetentionDays, policy.OpenApiRetentionDays, policy.TaskRetentionDays));
         var api = db.Main.Rows<OpenDefaults>().First();
         Assert.Equal((300, 90, 1440, 3, 100), (api.RateLimitPerMin, api.KeyLifetimeDays, api.IdempotencyMinutes, api.RetryLimit, api.BatchLimit));
-        var rules = services.GetRequiredService<NotificationRules>().List();
+        var rules = services.GetRequiredService<NotificationRuleService>().List();
         Assert.Equal(NotificationPolicy.Types, rules.Select(rule => rule.BusinessType));
         Assert.All(rules, rule =>
         {
@@ -344,7 +344,7 @@ public class EnvironmentConfigurationTests
         var cfg = services.GetRequiredService<IConfiguration>();
         var system = db.Workspace(Store.System);
         services.GetRequiredService<Access>().Load(db.For(system).Get<User>(system.AdminUserId), system);
-        var parameters = services.GetRequiredService<Parameters>();
+        var parameters = services.GetRequiredService<ParameterService>();
         Parameter Row(string code) => db.Main.Rows<Parameter>().First(p => p.Code == code);
         Assert.Equal("区域门户", Row("site.title").DefaultValue);
         Assert.Equal(27, parameters.DefaultPageSize(100));
@@ -353,7 +353,7 @@ public class EnvironmentConfigurationTests
         Assert.Equal("12", Row(ParameterSeed.LockMinutes).DefaultValue);
         Assert.Equal(11, parameters.PasswordLength);
         Assert.Equal(93, db.Main.Rows<LogArchiveSetting>().First().AuditRetentionDays);
-        var rules = services.GetRequiredService<NotificationRules>();
+        var rules = services.GetRequiredService<NotificationRuleService>();
         var kind = NotificationPolicy.Types.First();
         Assert.Throws<Fault>(() => rules.Save(kind, new RuleInput()));
         var saved = db.Main.Rows<NotificationRule>().Single(rule => rule.BusinessType == kind);
@@ -456,9 +456,9 @@ public class EnvironmentConfigurationTests
         Assert.Empty(cfg["Files:Root"]!);
         cfg["Files:Root"] = "";
         var expected = Path.Combine(AppContext.BaseDirectory, "data", "files");
-        Assert.Equal(Path.GetFullPath(Path.Combine(expected, key)), new LocalFiles(cfg).Resolve(15, key));
+        Assert.Equal(Path.GetFullPath(Path.Combine(expected, key)), new LocalFileService(cfg).Resolve(15, key));
         cfg["Files:Root"] = "isolated-files";
-        Assert.Equal(Path.GetFullPath("isolated-files/" + key, AppContext.BaseDirectory), new LocalFiles(cfg).Resolve(15, key));
+        Assert.Equal(Path.GetFullPath("isolated-files/" + key, AppContext.BaseDirectory), new LocalFileService(cfg).Resolve(15, key));
     }
 
     [Theory]
@@ -507,11 +507,11 @@ public class EnvironmentConfigurationTests
         Assert.Equal(new[] { "appsettings.json", $"appsettings.{environment}.json" }, sources);
         HostConfiguration.ValidateEnvironmentTargets(cfg, environment);
         Assert.Equal(6381, cfg.GetValue<int>("Redis:Port"));
-        Assert.Equal(enabled, DevelopmentTools.Enabled(cfg, environment));
+        Assert.Equal(enabled, DevtoolsService.Enabled(cfg, environment));
         cfg["Codegen:Enabled"] = "true";
-        Assert.Equal(environment != "Production", DevelopmentTools.Enabled(cfg, environment));
+        Assert.Equal(environment != "Production", DevtoolsService.Enabled(cfg, environment));
         cfg["Codegen:Enabled"] = "false";
-        Assert.False(DevelopmentTools.Enabled(cfg, environment));
+        Assert.False(DevtoolsService.Enabled(cfg, environment));
     }
 
     [Theory]
@@ -564,7 +564,7 @@ public class EnvironmentConfigurationTests
             Host.SetParameter(host.Services, "mail.capture_folder", folder.FullName);
             Host.SetParameter(host.Services, "mail.host", "unreachable.invalid");
             using var scope = host.Services.CreateScope();
-            var sender = ActivatorUtilities.CreateInstance<SmtpEmailChannelSender>(scope.ServiceProvider);
+            var sender = ActivatorUtilities.CreateInstance<SmtpEmailChannelService>(scope.ServiceProvider);
             Assert.True(await sender.SendAsync(new NotificationRule(), new User { Email = "someone@example.invalid" },
                 "Announcement", "/notices", default));
             using var message = MimeKit.MimeMessage.Load(Assert.Single(folder.GetFiles("*.eml")).FullName);

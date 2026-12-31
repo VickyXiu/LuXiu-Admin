@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 
 /// <summary>语种管理接口。</summary>
 [Route("api/v1/languages")]
-public sealed partial class LanguagesController(LanguageService service, LoginEntry entry, AccountPreferences preferences) : Api
+public sealed partial class LanguagesController(LanguageService service, LoginEntryService entry, AccountPreferenceService preferences) : Api
 {
     private const string Permission = "languages.manage";
 

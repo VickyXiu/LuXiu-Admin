@@ -546,11 +546,11 @@ public partial class ApiTests
             job.MisfirePolicy = "FIRE_ONCE";
             db.Main.Save(job, job.Version);
         }
-        Operations At(DateTimeOffset at) => ActivatorUtilities.CreateInstance<Operations>(services, new Future(at));
+        OperationsService At(DateTimeOffset at) => ActivatorUtilities.CreateInstance<OperationsService>(services, new Future(at));
         // 配置损坏的独立库不得打断后续租户和宿主任务。
         db.Main.Add(new Tenant { Code = "unavailable", Name = "Unavailable", TenantType = 2, Status = 1,
             ConfigId = "unavailable", Connection = "invalid-protection-payload", DbType = 2 });
-        var registry = services.GetRequiredService<TaskRegistry>();
+        var registry = services.GetRequiredService<TaskRegistryService>();
         var scheduler = await services.GetRequiredService<Quartz.ISchedulerFactory>().GetScheduler();
         async Task Fire(DateTimeOffset at)
         {

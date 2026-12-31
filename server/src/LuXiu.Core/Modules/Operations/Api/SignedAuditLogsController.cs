@@ -1,5 +1,5 @@
 /// <summary>已验签的应用入口，复用同域操作与校验。</summary>
-public sealed class SignedAuditLogsController(Audits service, ManagementLists lists) : Api
+public sealed class SignedAuditLogsController(AuditService service, ManagementListService lists) : Api
 {
     /// <summary>开放接口，登录审计列表。</summary>
     [HttpGet("/api/v1/open/logs/login"), OpenScope("tenant.audit.login.list")]

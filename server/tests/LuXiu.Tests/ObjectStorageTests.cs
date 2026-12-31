@@ -67,7 +67,7 @@ public partial class ApiTests
 
     private static Host ObjectHost(ObjectEndpoint endpoint) => new()
     {
-        TestServices = services => services.AddHttpClient(S3Objects.ClientName).ConfigurePrimaryHttpMessageHandler(() => endpoint)
+        TestServices = services => services.AddHttpClient(S3ObjectService.ClientName).ConfigurePrimaryHttpMessageHandler(() => endpoint)
     };
 
     [Theory]
@@ -265,7 +265,7 @@ public partial class ApiTests
             var services = scope.ServiceProvider;
             var db = services.GetRequiredService<Database>();
             services.GetRequiredService<Access>().Load(db.Main.Rows<User>().First(u => u.AccountType == 999), db.Workspace(Store.System));
-            var files = services.GetRequiredService<TenantFiles>();
+            var files = services.GetRequiredService<FileService>();
             var id = long.Parse(Id(row));
             var error = Assert.Throws<InvalidOperationException>(() => db.Context.Atomic<bool>(() =>
             {

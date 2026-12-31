@@ -17,7 +17,7 @@ public sealed class SystemSeed(IConfiguration cfg) : IModuleSeed
             ViceTitle = Read("ViceTitle", value => Optional(value, 180)),
             Watermark = Read("Watermark", value => Optional(value, 120))
         });
-        var user = CreateAdmin(site, Parameters.MinPassword(main, cfg));
+        var user = CreateAdmin(site, ParameterService.MinPassword(main, cfg));
         user.OrgId = main.Add(TenantService.CreateRoot(main, cfg, site)).Id;
         main.Add(user);
     }

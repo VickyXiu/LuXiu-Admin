@@ -2,7 +2,7 @@ namespace LuXiu.Application;
 
 /// <summary>当前租户的模板目录、覆写与投递快照。</summary>
 public sealed class NotificationTemplateService(Database db, Access access, LanguageService languages,
-    IDistributedLock locks, RuntimeSettings settings)
+    IDistributedLock locks, RuntimeSettingService settings)
 {
     private static readonly string[] Channels = ["INBOX", "EMAIL"];
     private Store Current => access.Current;
@@ -94,7 +94,7 @@ public sealed class NotificationTemplateService(Database db, Access access, Lang
         var rows = store.Effective<NotificationTemplate>(x => x.BusinessType == kind)
             .ToDictionary(x => (x.Channel, x.Language));
         var views = new Dictionary<(string, string), NotificationTemplateView>();
-        var titles = notice == null ? [] : Notices.ReadTranslations(notice);
+        var titles = notice == null ? [] : NoticeService.ReadTranslations(notice);
         var origin = settings.Text("web.public_origin").TrimEnd('/');
         return (id, channel) =>
         {

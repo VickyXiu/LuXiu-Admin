@@ -1,6 +1,6 @@
 /// <summary>当前租户行政区划与级联选项。</summary>
 [Route("api/v1/regions")]
-public sealed class RegionsController(RegionDirectory regions) : Api
+public sealed class RegionsController(RegionService regions) : Api
 {
     /// <summary>清除本企业同步的区划，重新使用全局区划。</summary>
     [HttpPost("reset"), RequirePermission("settings.manage")]

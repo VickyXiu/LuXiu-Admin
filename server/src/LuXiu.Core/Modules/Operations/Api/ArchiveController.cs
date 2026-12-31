@@ -1,6 +1,6 @@
 /// <summary>日志归档策略与在线运行日志。</summary>
 [Route("api/v1/audit")]
-public sealed class ArchiveController(LogArchives archives, Operations tasks, Audits audits, RuntimeSettings settings) : Api
+public sealed class ArchiveController(LogArchiveService archives, OperationsService tasks, AuditService audits, RuntimeSettingService settings) : Api
 {
     /// <summary>查看日志保留策略。</summary>
     [HttpGet("archive-settings"), RequirePermission("audit.view", "ops.manage")]

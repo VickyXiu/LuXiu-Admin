@@ -1,6 +1,6 @@
 /// <summary>审计日志接口。</summary>
 [Route("api/v1/audit"), RequirePermission("audit.view")]
-public sealed partial class AuditController(Audits service) : Api
+public sealed partial class AuditController(AuditService service) : Api
 {
     /// <summary>分页查询审计日志。</summary>
     [HttpGet("logs")]
