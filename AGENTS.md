@@ -86,7 +86,7 @@
 ## 三、多语言、构建与测试协作铁律
 
 1. **双语零差异**
-   - `web/src/modules/localization/localeTexts.ts`、`englishFallbacks.ts` 与 `server/src/LuXiu.Core/SeedData/InterfaceTexts.json` 必须保持 100% 同集一致、零重复、零首尾空白。
+   - `web/src/modules/configuration/model/localeTexts.ts`、`englishFallbacks.ts` 与 `server/src/LuXiu.Core/SeedData/InterfaceTexts.json` 必须保持 100% 同集一致、零重复、零首尾空白。
 2. **严禁随意抢占桌面焦点（已授权可按需重启 VS 后端；浏览器验证用可见临时标签页，测完必关）**
    - **默认不操控负责人的桌面鼠标、键盘或抢占桌面焦点，严禁操作用户原有浏览器标签页**；
    - **已获负责人明确授权**：当本机 Visual Studio 处于打开状态且后端代码改动需要重启运行中的后端（如 `5180`）时，允许直接通过本机 Visual Studio 窗口重启后端调试会话（无需再让负责人手动点击），操作完成后立即释放窗口控制会话并清理辅助进程；
