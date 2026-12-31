@@ -1,4 +1,5 @@
 using LuXiu.Core;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -145,6 +146,86 @@ public partial class ApiTests
         await Refresh(first, 401);
         Token(latest);
         await Call("auth/me");
+    }
+
+    private async Task<JsonNode> LoginFrom(string tenantId, string? ip)
+    {
+        using var client = new HttpClient(host.Server.CreateHandler(context =>
+            context.Connection.RemoteIpAddress = ip == null ? null : IPAddress.Parse(ip))) { BaseAddress = api.BaseAddress };
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.9");
+        using var response = await client.PostAsJsonAsync("auth/login", new { tenantId, account = "owner", password = host.Password });
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<JsonNode>())!["data"]!;
+    }
+
+    [Theory]
+    [InlineData(1, "10.24.38.57", "10.24.*.*")]
+    [InlineData(2, "fd42:9::6", "****")]
+    [InlineData(1, null, "")]
+    public async Task OnlineSessionsMaskLoginIpAcrossRefreshAndRevealOnlyWithAudit(int kind, string? address, string masked)
+    {
+        await Login();
+        var tenantId = Id(await CreateTenant(kind, host.Password));
+        var login = await LoginFrom(tenantId, address);
+        Token(await Refresh(login));
+
+        var listed = Assert.Single((await Call("ops/online-users"))["items"]!.AsArray())!;
+        var detail = await Call($"ops/online-users/{listed["sid"]}");
+        var account = Assert.Single((await Call($"users/{listed["userId"]}/sessions")).AsArray())!;
+        var department = Assert.Single((await Call("users/sessions"))["items"]!.AsArray())!;
+        foreach (var row in new[] { listed, detail, account, department })
+        {
+            Assert.Equal(listed["sid"]!.ToString(), row["sid"]!.ToString());
+            Assert.Equal(masked, row["ip"]?.ToString() ?? "");
+            Assert.DoesNotContain("203.0.113.9", row.ToJsonString());
+            if (address != null) Assert.DoesNotContain(address, row.ToJsonString());
+        }
+
+        var sid = listed["sid"]!.ToString();
+        using var reveal = await api.PostAsync($"ops/online-users/{sid}/reveal-ip", null);
+        Assert.Equal(HttpStatusCode.OK, reveal.StatusCode);
+        Assert.True(reveal.Headers.CacheControl?.NoStore);
+        var response = (await reveal.Content.ReadFromJsonAsync<JsonNode>())!;
+        Assert.Equal(address ?? "", response["data"]!["ip"]!.ToString());
+        Assert.Equal(masked, (await Call($"ops/online-users/{sid}"))["ip"]?.ToString() ?? "");
+
+        var logs = await Call($"audit/logs?traceId={response["traceId"]}&logType=OPERATION");
+        var log = Assert.Single(logs["items"]!.AsArray())!;
+        Assert.Equal("REVEALIP", log["action"]!.ToString());
+        Assert.Equal(tenantId, log["tenantId"]!.ToString());
+        Assert.Equal("POST", log["httpMethod"]!.ToString());
+        Assert.Equal(200, Number(log, "statusCode"));
+        Assert.EndsWith("ops/online-users/{sid}/reveal-ip", log["requestPath"]!.ToString());
+        Assert.DoesNotContain(sid, log.ToJsonString());
+        if (address != null) Assert.DoesNotContain(address, log.ToJsonString());
+    }
+
+    [Fact]
+    public async Task OnlineIpDisclosureRequiresPermissionAndAnActiveSessionInTheCurrentTenant()
+    {
+        var tenantId = Id(await NewOwner());
+        var owner = api.DefaultRequestHeaders.Authorization;
+        Token(await LoginFrom(tenantId, "10.77.35.8"));
+        var sid = (await Call("ops/online-users"))["items"]!.AsArray().Single(s => s!["isCurrent"]!.GetValue<bool>())!["sid"]!.ToString();
+        var path = $"ops/online-users/{sid}/reveal-ip";
+
+        var roleId = Id(await Call("roles", new { code = "monitor", name = "Monitor", dataScope = 1, status = 1, sortNo = 0,
+            permissionCodes = new[] { "ops.view", "audit.view" } }, 201));
+        await Call("users", new { status = 1, employeeStatus = "ACTIVE", employmentType = "FULL_TIME", sortNo = 0,
+            posId = await CreatePosition(), account = "monitor", realName = "Monitor", roleIds = new[] { roleId },
+            initialPassword = host.Password }, 201);
+        api.DefaultRequestHeaders.Authorization = null;
+        await Call(path, status: 401, method: "POST");
+        Token(await Call("auth/login", new { tenantId, account = "monitor", password = host.Password }));
+        Assert.Equal("10.77.*.*", (await Call($"ops/online-users/{sid}"))["ip"]!.ToString());
+        await Call(path, status: 403, method: "POST");
+
+        await NewOwner(2);
+        await Call(path, status: 404, method: "POST");
+        api.DefaultRequestHeaders.Authorization = owner;
+        Assert.Equal("10.77.35.8", (await Call(path, method: "POST"))["ip"]!.ToString());
+        await Call($"ops/online-users/{sid}/kick", method: "POST");
+        await Call(path, status: 404, method: "POST");
     }
 
     [Fact]

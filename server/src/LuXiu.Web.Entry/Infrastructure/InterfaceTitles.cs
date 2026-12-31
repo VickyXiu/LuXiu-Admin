@@ -201,6 +201,7 @@ internal static class InterfaceTitles
             ("GET", "ops/performance") => "View performance metrics",
             ("GET", "operations/schema/tables") => "Compare tables and mappings",
             ("GET", "ops/online-users/{sid}") => "View session details",
+            ("POST", "ops/online-users/{sid}/reveal-ip") => "Reveal the sign-in IP address of an active session",
             ("PUT", "ops/tasks/{id}/schedule") => "Update task schedule",
             ("GET", "ops/tasks/{id}/logs/{logId}") => "View execution details",
             ("POST", "ops/tasks/{id}/logs/{logId}/retry") => "Retry a failed execution once",

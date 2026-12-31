@@ -17,8 +17,8 @@ flowchart LR
 | --- | --- |
 | [LuXiu.Web.Entry](src/LuXiu.Web.Entry/LuXiu.Web.Entry.csproj) | 22 个 C# 文件。[Program.cs](src/LuXiu.Web.Entry/Program.cs) 负责装配、租约和启动顺序，注册鉴权、审计、异常处理、Swagger 与 Scalar、健康检查及实时通信 |
 | [LuXiu.Application](src/LuXiu.Application/LuXiu.Application.csproj) | 116 个 C# 文件。`Collaboration`、`Reporting`、`Oa`，通过 [BusinessModules](src/LuXiu.Application/Infrastructure/BusinessModules.cs) 注册业务服务、事件订阅、工作流及种子 |
-| [LuXiu.Core](src/LuXiu.Core/LuXiu.Core.csproj) | 322 个 C# 文件。`Tenancy`、`Organization`、`Configuration`、`File`、`Operations`、`OpenApi`、`Devtools` 及数据访问、锁、缓存与事件支持 |
-| [LuXiu.Tests](tests/LuXiu.Tests/LuXiu.Tests.csproj) | 70 个 C# 文件，含 OIDC 测试夹具。69 个文件声明 264 个 `Fact` 和 92 个 `Theory`，参数化后的实际用例数以测试报告为准 |
+| [LuXiu.Core](src/LuXiu.Core/LuXiu.Core.csproj) | 327 个 C# 文件。`Tenancy`、`Organization`、`Configuration`、`File`、`Operations`、`OpenApi`、`Devtools` 及数据访问、锁、缓存与事件支持 |
+| [LuXiu.Tests](tests/LuXiu.Tests/LuXiu.Tests.csproj) | 72 个 C# 文件，含 OIDC 测试夹具。71 个文件声明 273 个 `Fact` 和 95 个 `Theory`，参数化后的实际用例数以测试报告为准 |
 
 ### 技术栈与依赖版本
 
@@ -75,7 +75,7 @@ flowchart LR
 | `Entity/` | 单数实体名，声明表、列、索引与租户归属 | [NotificationRule](src/LuXiu.Application/Modules/Collaboration/Entity/NotificationRule.cs) |
 | `Enum/` | 单数 `*Enum.cs`，用字典元数据提供业务选项 | [公共枚举](src/LuXiu.Core/Enum/) |
 
-生产代码共 460 个 C# 文件。`Api/` 下 63 份控制器文件合并为 49 个控制器类型，含 475 个动作方法。`Services/` 下 137 份文件包括 106 份服务与映射配置、16 份接口、7 份作业、4 份事件处理器及 4 份种子。私有 Quartz 作业通过分部类保持访问边界。45 份 `*Dtos.cs` 归集 267 个类型。分层静态核验未发现控制器直调领域类型或注入数据库。
+生产代码共 465 个 C# 文件。`Api/` 下 63 份控制器文件合并为 48 个控制器类型，含 481 个动作方法。`Services/` 下 140 份文件包括 109 份服务与映射配置、16 份接口、7 份作业、4 份事件处理器及 4 份种子。私有 Quartz 作业通过分部类保持访问边界。46 份 `*Dtos.cs` 归集 274 个类型。分层静态核验未发现控制器直调领域类型或注入数据库。
 
 新增对象映射时，在对应模块的 `Services/` 中实现 Mapster 的 `IRegister`，参考 [站点品牌](src/LuXiu.Core/Modules/Tenancy/Services/SiteBrandMappingService.cs) 和[组织选项](src/LuXiu.Core/Modules/Organization/Services/OrganizationMappingService.cs)。[ServiceRegistration](src/LuXiu.Web.Entry/Infrastructure/ServiceRegistration.cs) 扫描 Core、Application 两个程序集并在启动时编译显式映射。服务注入作用域内的 `MapsterMapper.IMapper`，先完成授权、筛选和排序，再映射已取出的对象。敏感字段和业务权限由服务处理。
 
@@ -83,7 +83,7 @@ flowchart LR
 
 [宿主入口](src/LuXiu.Web.Entry/Program.cs) 在初始化完成后启用异常处理、Swagger、路由、CORS、限流和签名网关，再进入认证与授权。管理端使用 Bearer 令牌，开放端点按应用签名和策略检查。`/hubs/realtime` 在认证到期时关闭连接。常规成功 JSON 响应提供 `data` 与 `traceId`，错误按稳定业务码分支，下载和预览使用对应的流契约。
 
-OpenAPI 3.0.4 有 369 条路径、481 项操作。断开账号会话的同一个方法处理全部会话与指定终端两条 DELETE 路径。接口变化后按[契约核验](../ops/工程对照与验收.md)导出 JSON，再由[前端手册](../web/README.md)给出的命令生成并核对类型。
+OpenAPI 3.0.4 有 370 条路径、482 项操作。断开账号会话的同一个方法处理全部会话与指定终端两条 DELETE 路径。接口变化后按[契约核验](../ops/工程对照与验收.md)导出 JSON，再由[前端手册](../web/README.md)给出的命令生成并核对类型。
 
 ## 宿主、企业与数据生命周期
 
@@ -95,6 +95,7 @@ OpenAPI 3.0.4 有 369 条路径、481 项操作。断开账号会话的同一个
 - `GET /api/v1/auth/tenant-branding` 只按请求域名提供企业或宿主品牌与验证码策略。匿名接口不提供企业目录。`POST /api/v1/auth/forgot` 支持只传 `account`。仅当唯一企业归属符合邮箱找回策略时发信，匿名响应不披露命中情况。
 - `POST /api/v1/auth/login` 先校验验证码和密码。多家同时通过时，将 `selectionToken` 与候选 `tenantId` 发给 `POST /api/v1/auth/login/select-tenant`。若 `requiresTwoFactor` 为真，将 `twoFactorToken` 和六位字符串 `code` 发给 `POST /api/v1/auth/login/verify-totp`。两种凭证均绑定客户端和身份状态，限时 120 秒且只能使用一次。LDAP 和 OAuth 登录也须完成已启用的动态口令验证。只有最终成功才签发正式令牌。
 - [动态口令](src/LuXiu.Core/Modules/Tenancy/Services/TotpService.cs) 只允许在本人原始登录域管理。`GET /api/v1/account/totp` 查状态，`POST /api/v1/account/totp/setup` 生成五分钟有效的临时绑定信息，仅供当前会话在本地生成二维码。`POST /api/v1/account/totp/enable` 和 `POST /api/v1/account/totp/disable` 均要求 `currentPassword` 与 `code`。设置密钥不写日志，确认后用 ASP.NET Core Data Protection 按租户和用户加密入库，关闭时清空。每个 30 秒时间步只能使用一次，允许当前和前一个时间步。多节点部署须共享 Redis 和数据保护密钥环，并保持时钟同步。
+- [在线会话](src/LuXiu.Core/Modules/Operations/Services/OnlineUserService.cs) 在登录时记录连接地址，刷新时保留原值。在线用户列表、详情、个人和部门会话的 `ip` 一律脱敏，地址缺失时返回空串。持有 `audit.ip` 权限者可通过 `POST /api/v1/ops/online-users/{sid}/reveal-ip` 查看当前租户有效会话的登录地址。接口无需请求体，结果位于 `data.ip`，操作记为 `REVEALIP`。
 - 共享企业使用主库。每个 [Store](src/LuXiu.Core/SqlSugar/Store.cs) 绑定租户与软删除过滤器。独立企业按加密连接路由到专库，仍使用租户过滤。
 - 主库全局菜单按 `superAdminOnly` 区分超管专属节点。普通企业账号的可用菜单受角色与企业功能授权共同约束。多语言标签、组织范围和数据权限在当前域解析。
 - 开户创建企业、授权和本域根组织、管理员与本地存储，不复制配置目录。外部认证只允许已绑定账号登录，绑定关系按企业与认证源一一对应。

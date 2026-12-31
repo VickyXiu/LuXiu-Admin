@@ -16,6 +16,8 @@ public record OnlineUser(string Sid, long UserId, string Account, long TenantId,
     public string? Browser { get; init; }
     /// <summary>操作系统。</summary>
     public string? OperatingSystem { get; init; }
+    /// <summary>脱敏后的登录 IP。</summary>
+    public string? Ip { get; init; }
     /// <summary>离线 IP 归属地。</summary>
     public string? IpRegion { get; init; }
     /// <summary>是否为内网或回环地址。</summary>

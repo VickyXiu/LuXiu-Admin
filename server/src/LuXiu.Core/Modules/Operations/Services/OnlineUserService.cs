@@ -37,6 +37,7 @@ public sealed class OnlineUserService(Database db, Access access, ISessions sess
                 user.Id == access.Origin.Id && session.Sid == auth.CurrentSessionId)
             {
                 Browser = session.Client?.Browser, OperatingSystem = session.Client?.OperatingSystem,
+                Ip = AuditService.MaskIp(session.Client?.Ip ?? ""),
                 IpRegion = session.Client?.IpRegion, IsIntranet = session.Client?.IsIntranet
             };
         }
@@ -48,6 +49,14 @@ public sealed class OnlineUserService(Database db, Access access, ISessions sess
         .Where(u => u.Account.Contains(q.Text, StringComparison.OrdinalIgnoreCase) ||
             u.TenantName.Contains(q.Text, StringComparison.OrdinalIgnoreCase))
         .OrderByDescending(u => u.LoginAt).ThenBy(u => u.UserId).ToList());
+
+    /// <summary>仅披露当前租户仍有效的指定会话在登录时记录的地址。</summary>
+    internal AuditAddress RevealIp(string sid)
+    {
+        if (string.IsNullOrWhiteSpace(sid)) throw Fault.Missing();
+        var session = ValidSessions(sid: sid).Select(x => x.Session).FirstOrDefault() ?? throw Fault.Missing();
+        return new(session.Client?.Ip ?? "");
+    }
 
     /// <summary>结束非当前会话。</summary>
     public void Kick(string sid)

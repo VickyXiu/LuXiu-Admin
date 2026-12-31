@@ -47,18 +47,21 @@ public class FoundationTests
         foreach (var address in new[] { "::1", "127.0.0.1", "192.168.0.1", "::ffff:10.1.2.3", "172.31.0.1", "fd01::1" })
         {
             var local = parser.Parse(null, IPAddress.Parse(address));
+            Assert.Equal(address, local.Ip);
             Assert.True(local.IsIntranet);
             Assert.Equal("内网", local.IpRegion);
         }
         foreach (var address in new[] { null, IPAddress.Any, IPAddress.IPv6Any })
         {
             var unknown = parser.Parse(null, address);
+            Assert.Null(unknown.Ip);
             Assert.Null(unknown.IpRegion);
             Assert.Null(unknown.IsIntranet);
         }
         foreach (var address in new[] { "8.8.8.8", "2001:4860:4860::8888" })
         {
             var external = parser.Parse(new string('a', 513), IPAddress.Parse(address));
+            Assert.Equal(address, external.Ip);
             Assert.False(external.IsIntranet);
             Assert.False(string.IsNullOrEmpty(external.IpRegion));
             Assert.Null(external.Browser);

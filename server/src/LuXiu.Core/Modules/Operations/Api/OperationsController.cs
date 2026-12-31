@@ -8,6 +8,11 @@ public sealed class OperationsController(OperationsService service, OnlineUserSe
     /// <summary>查询在线用户会话。</summary>
     [HttpGet("online-users"), RequirePermission("ops.view")]
     public Result<Page<OnlineUser>> Online([FromQuery] Query q, long? tenantId, long? userId, DateTimeOffset? from, DateTimeOffset? to) => Send(users.List(q, tenantId, userId, from, to));
+    /// <summary>单次查看在线会话的完整登录 IP 并登记审计。</summary>
+    /// <param name="sid">当前租户的有效会话标识。</param>
+    [HttpPost("online-users/{sid}/reveal-ip"), RequirePermission("audit.ip")]
+    public Result<AuditAddress> RevealIp(string sid) => Send(users.RevealIp(sid));
+
     /// <summary>结束指定会话，禁止结束当前会话。</summary>
     [HttpPost("online-users/{sid}/kick"), RequirePermission("ops.manage")]
     public Result<bool> Kick(string sid)

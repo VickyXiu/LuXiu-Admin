@@ -25,8 +25,33 @@ public partial class ApiTests
         Assert.Contains("Swagger UI", await api.GetStringAsync("/swagger"));
         var document = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!;
         Assert.Equal("3.0.4", document["openapi"]!.ToString());
-        Assert.Equal(369, document["paths"]!.AsObject().Count);
-        Assert.Equal(481, document["paths"]!.AsObject().Sum(p => p.Value!.AsObject().Count));
+        Assert.Equal(370, document["paths"]!.AsObject().Count);
+        Assert.Equal(482, document["paths"]!.AsObject().Sum(p => p.Value!.AsObject().Count));
+    }
+
+    [Fact]
+    public async Task SwaggerDocumentsMaskedOnlineIpAndAuditedDisclosure()
+    {
+        var document = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!;
+        var address = document["components"]!["schemas"]!["OnlineUser"]!["properties"]!["ip"]!;
+        Assert.Equal("string", address["type"]!.ToString());
+        Assert.True(address["nullable"]!.GetValue<bool>());
+        Assert.True(address["readOnly"]!.GetValue<bool>());
+        Assert.Equal("脱敏后的登录 IP。", address["description"]!.ToString());
+
+        var paths = document["paths"]!;
+        var operation = paths["/api/v1/ops/online-users/{sid}/reveal-ip"]!["post"]!;
+        Assert.Contains("audit.ip", operation["description"]!.ToString());
+        Assert.Null(operation["requestBody"]);
+        var sid = Assert.Single(operation["parameters"]!.AsArray())!;
+        Assert.Equal("sid", sid["name"]!.ToString());
+        Assert.Equal("path", sid["in"]!.ToString());
+        Assert.True(sid["required"]!.GetValue<bool>());
+        var responses = operation["responses"]!;
+        Assert.Null(responses["201"]);
+        foreach (var status in new[] { "401", "403", "404" }) Assert.NotNull(responses[status]);
+        Assert.Equal("#/components/schemas/AuditAddressResult",
+            responses["200"]!["content"]!["application/json"]!["schema"]!["$ref"]!.ToString());
     }
 
     [Fact]

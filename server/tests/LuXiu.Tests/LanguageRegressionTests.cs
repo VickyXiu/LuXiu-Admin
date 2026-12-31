@@ -545,10 +545,11 @@ public partial class ApiTests
         var groups = (await Call("ops/interface-docs")).AsArray();
         Assert.Contains(groups, group => group!["group"]!.ToString() == "UserAccounts");
         var docs = groups.SelectMany(g => g!["items"]!.AsArray()).ToList();
-        Assert.Equal(481, docs.Count);
+        Assert.Equal(482, docs.Count);
         Assert.DoesNotContain(docs, d => d!["path"]!.ToString() == "/api/v1/auth/tenants");
         foreach (var (path, english, chinese) in new[]
         {
+            ("ops/online-users/{sid}/reveal-ip", "Reveal the sign-in IP address of an active session", "单次查看在线会话的完整登录 IP 并登记审计。"),
             ("auth/login/select-tenant", "Select a verified sign-in destination", "使用一次性选企凭证，在已通过密码验证的归属中选择一个。"),
             ("auth/login/verify-totp", "Complete sign-in with an authenticator code", "凭一次性登录凭证和六位动态口令完成二次验证。"),
             ("account/totp", "Get two-factor authentication status", "获取本人动态口令启用状态。"),

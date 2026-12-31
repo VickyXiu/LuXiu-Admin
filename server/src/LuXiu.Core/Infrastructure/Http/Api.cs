@@ -18,7 +18,7 @@ public abstract class Api : ControllerBase
         !path.TrimEnd('/').Equals("/api/v1/account/verify-password", StringComparison.OrdinalIgnoreCase) &&
         !path.TrimEnd('/').Equals("/api/v1/open/users/batch-transfer", StringComparison.OrdinalIgnoreCase) &&
         !path.StartsWith("/api/v1/open/notices/", StringComparison.OrdinalIgnoreCase) &&
-        !new[] { "/revoke", "/ip", "/retry", "/render", "/retire", "/restore", "/reset", "/sync", "/sync-amap", "/merge", "/transfer", "/reset-admin-password", "/preview", "/preview-route", "/publish", "/query", "/export", "/kick", "/unlock", "/run", "/clear", "/avatar", "/trigger", "/rotate-secret" }
+        !new[] { "/revoke", "/ip", "/reveal-ip", "/retry", "/render", "/retire", "/restore", "/reset", "/sync", "/sync-amap", "/merge", "/transfer", "/reset-admin-password", "/preview", "/preview-route", "/publish", "/query", "/export", "/kick", "/unlock", "/run", "/clear", "/avatar", "/trigger", "/rotate-secret" }
             .Any(suffix => path.TrimEnd('/').EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) &&
         !path.TrimEnd('/').StartsWith("/api/v1/oa/tasks/", StringComparison.OrdinalIgnoreCase) &&
         !path.TrimEnd('/').StartsWith("/api/v1/oa/instances/", StringComparison.OrdinalIgnoreCase) &&

@@ -16,6 +16,8 @@ public sealed class AuditSchemaFilter : ISchemaFilter
         }
         if (context.Type == typeof(AuditLog) || context.Type == typeof(OnlineUser))
             ReadOnly("browser", "operatingSystem", "ipRegion", "isIntranet", "tenantName");
+        if (context.Type == typeof(OnlineUser))
+            ReadOnly("ip");
         if (context.Type == typeof(ScheduledTaskLog))
             ReadOnly("tenantName");
         if (context.Type == typeof(Parameter) || context.Type == typeof(EffectiveParameter))

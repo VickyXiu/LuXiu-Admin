@@ -6,8 +6,8 @@ using UAParser;
 
 namespace LuXiu.Core;
 
-/// <summary>客户端快照，不保存原始 User-Agent 或地址。</summary>
-public sealed record ClientMetadata(string? Browser, string? OperatingSystem, string? IpRegion, bool? IsIntranet);
+/// <summary>登录客户端快照。连接地址仅供受权查询，不保存原始 User-Agent。</summary>
+public sealed record ClientMetadata(string? Browser, string? OperatingSystem, string? IpRegion, bool? IsIntranet, string? Ip);
 
 /// <summary>本地解析浏览器、系统及 IP 所在地区，不发送网络请求。</summary>
 public sealed class ClientMetadataParser : IDisposable
@@ -34,6 +34,7 @@ public sealed class ClientMetadataParser : IDisposable
             try { info = Agents.Value.Parse(userAgent); }
             catch (RegexMatchTimeoutException) { }
         }
+        var ip = address?.ToString();
         if (address?.IsIPv4MappedToIPv6 == true) address = address.MapToIPv4();
         bool? local = null;
         string? region = null;
@@ -49,7 +50,7 @@ public sealed class ClientMetadataParser : IDisposable
                     region = string.Join(" / ", result.Split('|').Take(3).Where(s => s is not ("" or "0" or "Reserved")).Distinct());
             }
         }
-        return new(Field(info?.UA.ToString()), Field(info?.OS.ToString()), Field(region), local);
+        return new(Field(info?.UA.ToString()), Field(info?.OS.ToString()), Field(region), local, local.HasValue ? ip : null);
 
         static string? Field(string? text) => string.IsNullOrWhiteSpace(text) || text.Length > 256 ? null : text;
     }
