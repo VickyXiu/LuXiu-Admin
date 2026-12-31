@@ -7,6 +7,10 @@ import { useSessionStore, type Identity } from '../src/modules/tenancy/composabl
 import { ApiError, request } from '../src/utils/apiClient'
 import { localeState, t } from '../src/modules/configuration/composables/messageStore'
 import { provideActivity } from '../src/modules/collaboration/composables/useActivity'
+import { adminRoutes } from '../src/router/adminRouteRegistry'
+import { activeTrail } from '../src/layout/navigation'
+import RuntimeOverviewPage from '../src/modules/operations/pages/RuntimeOverviewPage.vue'
+import brandSource from '../src/components/BrandLogo.vue?raw'
 import AdminLayout from '../src/layout/AdminLayout.vue'
 import { tabLabel, type WorkspaceTab } from '../src/layout/useWorkspaceTabs'
 import WorkspaceTabs from '../src/layout/WorkspaceTabs.vue'
@@ -317,6 +321,83 @@ it('opens preferences from the offline palette and syncs the header and drawer m
   } finally { host.unmount() }
 })
 
+it('only wraps the full brand in the expanded classic sidebar and preserves collapse and home navigation', async () => {
+  const brand = { title:'LuXiu 企业管理平台', logoUrl:'' }
+  const view = mount(WorkspaceSidebar, {props:{ nodes:[], path:'/home', mobile:false, rail:false, brand }})
+  try {
+    expect(view.get('.classic-brand .brand-name.brand-wrap').text()).toBe(brand.title)
+    expect(workspaceCss).toContain('[data-layout=classic]:not(.workspace-rail) { --side: clamp(')
+    expect(workspaceCss).toMatch(/\.sidebar-brand\.classic-brand\s*\{[^}]*height: auto/)
+    expect(brandSource).toMatch(/\.brand-name:not\(\.brand-wrap\)\s*\{[^}]*text-overflow: ellipsis/)
+    await view.get('.home-logo').trigger('click')
+    expect(view.emitted('navigate')).toEqual([['/home']])
+    await view.setProps({rail:true})
+    expect(view.find('.classic-brand, .brand-name').exists()).toBe(false)
+    expect(view.find('.sidebar-toggle').exists()).toBe(true)
+    await view.setProps({rail:false,brand:{ ...brand, title:'杭州澄海文化展览运营中心' }})
+    expect(view.get('.brand-wrap').text()).toBe('杭州澄海文化展览运营中心')
+    await view.setProps({split:true})
+    expect(view.find('.classic-brand').exists()).toBe(false)
+  } finally { view.unmount() }
+})
+
+it('keeps the operations menu and full trail when opening schema from the monitor or returning by tab', async () => {
+  const pinia = createPinia()
+  const session = useSessionStore(pinia)
+  session.current = {userId:'23', tenantId:'0', isSuperAdmin:true, tenant:{id:'0'}, permissions:['ops.view']} as Identity
+  const menu = (path:string, title:string) => ({
+    id:path, title, code:path, menuType:'ROUTE' as const, routePath:'/'+path, superAdminOnly:false,
+    visible:true, sortNo:1, keepAlive:true, affixTab:false,
+  })
+  session.menus = [menu('home','工作台'), {
+    ...menu('operations','运维'), menuType:'GROUP', children:[menu('ops-monitor','运维监控')],
+  }]
+  const children = adminRoutes.filter(r => ['home','ops-monitor','ops-schema'].includes(r.path))
+    .map(({path, name, meta}) => ({path, name, meta, component:path === 'ops-monitor' ? RuntimeOverviewPage : { render:()=>null }}))
+  const router = createRouter({ history:createMemoryHistory(), routes:[{ path:'/', component:AdminLayout, children }] })
+  await router.push('/ops-monitor')
+  vi.mocked(request).mockResolvedValue({})
+  const host = mount(RouterView,{attachTo:document.body,global:{plugins:[pinia,router],stubs:{
+    WorkspacePreferences:true, PendingBar:true, InboxLink:true, PageFinder:true, TenantSwitcher:true,
+    BrandWatermark:true, TDropdown:true, MonitorStats:true, FleetView:true,
+  }}})
+  try {
+    await flushPromises()
+    const title = t('operations.structure.title')
+    const check = () => {
+      expect(router.currentRoute.value.path).toBe('/ops-schema')
+      expect(host.get('.domain-link[aria-pressed=true]').attributes('aria-label')).toBe('运维')
+      expect(host.get('.domain-title').text()).toBe('运维')
+      expect(host.get('.sidebar-scroll [aria-current=page]').attributes('data-key')).toBe('/ops-monitor')
+      expect(host.findAll('.workspace-breadcrumb .crumb').map(n=>n.text())).toEqual(['运维','运维监控',title])
+      expect(host.get('.sheet.chosen .sheet-name').text()).toBe(title)
+    }
+    await host.findAll('.heading-actions button').find(button=>button.text()===title)!.trigger('click')
+    await flushPromises()
+    check()
+    await host.get('.sheet-name[data-path="/ops-monitor"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/ops-monitor')
+    expect(host.findAll('.workspace-breadcrumb .crumb').map(n=>n.text())).toEqual(['运维','运维监控'])
+    await host.get('.sheet-name[data-path="/ops-schema"]').trigger('click')
+    await flushPromises()
+    check()
+    await router.push('/home')
+    await flushPromises()
+    expect(host.get('.domain-link[aria-pressed=true]').attributes('aria-label')).toBe('工作台')
+    await host.findAll('.sheet-name').find(tab=>tab.text()===title)!.trigger('click')
+    await flushPromises()
+    check()
+    const nodes = host.getComponent(WorkspaceSidebar).props('nodes')
+    expect(activeTrail(nodes, '/ops-schema', '/hidden')).toEqual([])
+    const explicit = { ...nodes[0], key:'schema', path:'/ops-schema' }
+    expect(activeTrail([...nodes, explicit], '/ops-schema', '/ops-monitor')).toEqual([explicit])
+  } finally {
+    host.unmount()
+    localStorage.removeItem('luxiu:workspace:' + JSON.stringify(['23','0']))
+  }
+})
+
 it('loads pinned links on demand, caches only enabled menus and switches navigation layouts',async()=>{
   const pinia=createPinia()
   const session=useSessionStore(pinia)
@@ -462,8 +543,11 @@ it('keeps the desktop split tracks, dark rail, and selected pill bound to the cu
   expect(workspaceCss).toContain('--domain-width: 68px')
   expect(workspaceCss).toContain('--side: calc(var(--domain-width) + 184px)')
   expect(workspaceCss).toContain('grid-template-columns: var(--domain-width) minmax(0,1fr)')
-  expect(workspaceCss).toMatch(/\.domain-rail\s*\{[^}]*--rail-bg: var\(--td-brand-color\);[^}]*--rail-selected: #fff;/)
-  expect(workspaceCss).toMatch(/\[data-mode=dark\] \.domain-rail\s*\{[^}]*--rail-bg: var\(--td-bg-color-container\);[^}]*--rail-selected: var\(--td-brand-color\)/)
+  expect(workspaceCss).toMatch(/\.domain-rail\s*\{[^}]*--rail-bg: #f8fafc;[^}]*color: var\(--muted\);[^}]*border-inline-end: 1px solid var\(--hair\)/)
+  expect(workspaceCss).toMatch(/:is\(\[data-mode=dark\], \.dark-sidebar\) \.domain-rail\s*\{[^}]*--rail-bg: var\(--td-bg-color-container\)/)
+  expect(workspaceCss).toMatch(/\.domain-link\.t-button\[aria-pressed=true\] \{[^}]*var\(--accent\) 12%, transparent\);[^}]*color: var\(--accent\); font-weight: 600;/)
   expect(workspaceCss).toMatch(/\[data-tab-style=CARD\] \.sheet \{[^}]*border-radius: 999px; background: var\(--panel\)/)
-  expect(workspaceCss).toMatch(/\[data-tab-style=CARD\] \.sheet\.chosen \{[^}]*color: var\(--lx-accent-ink\); background: var\(--td-brand-color\)/)
+  expect(workspaceCss).toMatch(/\[data-tab-style=CARD\] \.sheet\.chosen \{[^}]*var\(--accent\) 10%, var\(--panel\)[^}]*border-color: color-mix\(in srgb, var\(--accent\) 24%, var\(--panel\)/)
+  expect(workspaceCss).toContain('.sheet.chosen { font-weight: 600; color: var(--accent); }')
+  expect(workspaceCss).not.toMatch(/(?:\.sheet\.chosen|\.domain-rail)\s*\{[^}]*var\(--lx-accent-ink\)/)
 })

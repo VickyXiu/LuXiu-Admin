@@ -36,6 +36,7 @@ async function setupLogin(
   initialPath: string,
   handler: (url: string, init?: RequestInit) => Response | Promise<Response>,
   loadBranding = () => jsonResponse({ data: branding }),
+  stubTransition = branding.captchaMode !== 'ALTCHA',
 ) {
   const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
@@ -53,7 +54,7 @@ async function setupLogin(
   await router.isReady()
 
   const wrapper = mount(AccountLoginPage, {
-    global: { plugins: [pinia, router], stubs: { transition: branding.captchaMode !== 'ALTCHA' } },
+    global: { plugins: [pinia, router], stubs: { transition: stubTransition } },
     attachTo: document.body,
   })
   await flushPromises()
@@ -127,6 +128,37 @@ describe('AccountLoginPage 登录页重写回归', () => {
       await wrapper.get('#login-username').setValue('chen')
       await vi.waitFor(() => expect(wrapper.find('#login-username-error').exists()).toBe(false))
       expect(getComputedStyle(field).paddingBlockEnd).toBe(reserved)
+    } finally { wrapper.unmount(); style.remove() }
+  })
+
+  it.each(['ANIMATED','ARITHMETIC'])('空表提交时 %s 验证码与账号密码同时标红，单行报错原位替换预留空间', async mode => {
+    branding = { ...branding, captchaEnabled:true, captchaMode:mode }
+    const { wrapper } = await setupLogin('/login', () => jsonResponse({
+      data:{ mode, captchaId:'1', imageBase64:'data:image/gif;base64,YQ==', expiresIn:90 },
+    }), undefined, false)
+    const style = document.createElement('style')
+    style.textContent = [controlsCss, pagesCss, inputCss, loginCss, '.login-form { --td-error-color:#ac1b34 }'].join('\n')
+    document.head.append(style)
+    try {
+      const inputs = ['username','password','captcha'].map(key => wrapper.get('#login-' + key))
+      const fields = inputs.map(input => input.element.closest('.login-field')!)
+      const reserved = fields.map(field => parseFloat(getComputedStyle(field).paddingBlockEnd))
+      expect(reserved).toEqual([22,22,22])
+      await wrapper.get('.login-form').trigger('submit')
+      for (const [i,field] of fields.entries()) {
+        expect(field.classList.contains('has-error')).toBe(true)
+        expect(getComputedStyle(field.querySelector('.t-input')!).borderTopColor).toBe('rgb(172, 27, 52)')
+        expect(inputs[i].attributes('aria-invalid')).toBe('true')
+        const hint = field.querySelector('.field-error')!
+        expect(hint.id).toBe(inputs[i].attributes('aria-describedby'))
+        expect(hint.textContent?.trim()).toBeTruthy()
+        const box = getComputedStyle(field)
+        expect((parseFloat(box.paddingBlockEnd) || 0) + parseFloat(box.rowGap) + parseFloat(getComputedStyle(hint).lineHeight))
+          .toBe(reserved[i])
+      }
+      await inputs[2].setValue('4321')
+      expect(fields.map(field => field.classList.contains('has-error'))).toEqual([true,true,false])
+      await vi.waitFor(() => expect(getComputedStyle(fields[2]).paddingBlockEnd).toBe('22px'))
     } finally { wrapper.unmount(); style.remove() }
   })
 

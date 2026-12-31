@@ -38,8 +38,10 @@ export function menuTrail(nodes: MenuNode[], matches: (node: MenuNode) => boolea
   return []
 }
 
-export function activeTrail(nodes: MenuNode[], path: string) {
-  return menuTrail(nodes, node => !node.children && currentItem(node, path))
+export function activeTrail(nodes: MenuNode[], path: string, parentMenuPath?: string): MenuNode[] {
+  const trail = menuTrail(nodes, node => !node.children && currentItem(node, path))
+  // 没有独立菜单的子页沿用入口所在分组，不合成当前用户不可见的菜单。
+  return !trail.length && parentMenuPath ? activeTrail(nodes, parentMenuPath) : trail
 }
 
 export function destinations(nodes: MenuNode[], trail: string[] = []): Destination[] {

@@ -32,7 +32,7 @@ const metrics = computed(() => {
 <template>
   <PageHeader :title="t('monitor.title')">
     <template #actions>
-      <t-button theme="default" variant="outline" @click="$router.push('/ops-schema')"><template #icon><Grid /></template>{{ t('operations.structure.title') }}</t-button>
+      <t-button theme="default" variant="outline" @click="$router.push({ name: 'ops-schema' })"><template #icon><Grid /></template>{{ t('operations.structure.title') }}</t-button>
       <t-button theme="default" variant="outline" :loading="loading" @click="load(); fleet?.refresh()"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button></template>
   </PageHeader>
   <ListQueryError :error="error" retryable @retry="load()" />

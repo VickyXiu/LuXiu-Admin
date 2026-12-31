@@ -87,7 +87,7 @@ it('updates both inbox views and pending views independently and rejects a previ
   hub.callbacks.pendingChanged({tenantId:'10'})
   await flushPromises()
   expect(view.get('.pending-bar').text()).toContain('7')
-  expect(view.get('.activity-grid [role=tab][aria-selected=true] b').text()).toBe('7')
+  expect(view.get('.activity-card [role=tab][aria-selected=true] b').text()).toBe('7')
   hub.callbacks.notificationChanged({unreadCount:0})
   await flushPromises()
   expect(view.find('.inbox-link .inbox-count').exists()).toBe(false)

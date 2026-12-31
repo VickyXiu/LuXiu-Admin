@@ -47,16 +47,44 @@ const record: Notice = {
   contentVersion: 3, version: 8, confirmed: false, confirmedCount: 0, remark: '', updatedAt: '', availableActions: ['approve'],
 }
 const groups = [{ businessType: 'NOTICE_APPROVAL', count: 19, targetPath: '/notices' }]
-it('stretches paired workbench cards on desktop and lets the last card fill either column', () => {
-  expect(chartSource).toMatch(/\.analytics\b[^{]*\{[^}]*align-items:\s*stretch/)
-  expect(homeSource).toMatch(/\.activity-grid\s*\{[^}]*align-items:\s*stretch/)
-  for (const column of ['primary-column','secondary-column']) expect(homeSource).toContain(column + ' flex min-w-0 flex-col')
-  expect(homeSource).toMatch(/\.panel:last-of-type[^{]*\{[^}]*flex:\s*1\b/)
+it('keeps identity, independent KPIs, analytics with shortcuts, and workflow in four separate workbench rows', async () => {
+  const session = useSessionStore()
+  session.current = { ...session.current!, permissions:['settings.view','notice.view'] }
+  api.mockResolvedValue({
+    ...summary, statistics:{ users:20, enabledUsers:17 }, recentNotices:[record],
+    activityTrend:[{date:'2026-12-27', logins:12, operations:36}],
+    taskHealth:{ total:8, succeeded:7, failed:1, successRate:87.5 },
+    quickReports:[{ id, name:'Usage' }], tenantPackage:{ packageName:'Business', enabledUsers:17, totalUsers:20 },
+  })
+  const view = mount(HomePage, { global:{ stubs:{ ...global.stubs, EChart:true, HistoryDialog:true, NoticeDetail:true } } })
+  await flushPromises()
+  const rows = ['identity-card','metrics','overview-grid','activity-card']
+  expect(Array.from(view.get('.workbench').element.children)
+    .flatMap(el => rows.filter(name => el.classList.contains(name)))).toEqual(rows)
+  const identity = view.get('.identity-card')
+  expect(identity.getComponent(RouterLinkStub).props('to')).toBe('/account')
+  expect(identity.findAll('button').map(button => button.text())).toEqual([t('wave.deliveries'),t('common.refresh')])
+  expect(view.findAll('.workbench > .metrics > .metric.panel strong').map(n => n.text())).toEqual(['20','17'])
+  expect(view.get('[data-metric=enabledUsers] .share').text()).toContain('85%')
+  expect(view.findAll('.overview-grid > .analytics > .panel')).toHaveLength(2)
+  expect(view.get('.overview-grid > .secondary-column > .shortcuts + .quick-reports').text()).toContain('Usage')
+  expect(view.get('.quick-reports + .package-card').text()).toContain('Business')
+  expect(view.findAll('.activity-card [role=tab]')).toHaveLength(3)
+  await identity.get('button').trigger('click')
+  view.getComponent(HistoryDialog).vm.$emit('close')
+  await view.get('[aria-controls$="-panel-notices"]').trigger('click')
+  expect(view.findComponent(HistoryDialog).exists()).toBe(false)
+  await view.get('.notice-list button').trigger('click')
+  expect(view.getComponent(NoticeDetail).props('id')).toBe(id)
+  view.unmount()
 })
-it('bounds activity lists and stacks the columns with natural-height cards and wrapping shortcut tiles on mobile',()=>{
-  expect(homeSource).toMatch(/^\.task-list, \.alerts, \.notice-list\s*\{[^}]*max-height:\s*280px;[^}]*overflow-y:\s*auto/m)
-  expect(homeSource).toMatch(/@container workbench \(width < 840px\)[^{]*\{\s*\.activity-grid \{ grid-template-columns:minmax\(0,1fr\)/)
-  expect(homeSource).toMatch(/@container workbench \(width < 840px\)[^@]*\.primary-column, \.secondary-column\s*\{\s*display:\s*contents/)
+it('uses fluid KPI tiles, a 2:1 overview only with charts, and full-width workflow at every size', () => {
+  expect(homeSource).toMatch(/\.metrics\s*\{[^}]*repeat\(auto-fit,minmax\(min\(100%,[\d.]+rem\),1fr\)\)/)
+  expect(homeSource).toMatch(/@container workbench \(min-width: [\d.]+rem\)\s*\{\s*\.overview-grid:has\(> \.analytics\) \{ grid-template-columns:minmax\(0,2fr\) minmax\(0,1fr\)/)
+  expect(homeSource).toContain('.overview-grid:not(:has(> .analytics)) > .secondary-column')
+  expect(chartSource).toMatch(/\.trend-body\s*\{[^}]*min-block-size:clamp\(/)
+  expect(chartSource).toContain('.health-card:only-child')
+  expect(chartSource).not.toMatch(/(?:height|block-size):\s*\d+px/)
   expect(shortcutSource).toContain('grid-template-columns:repeat(3,minmax(0,1fr))')
   expect(shortcutSource).not.toContain('text-overflow:ellipsis')
 })
@@ -158,9 +186,9 @@ it('combines the feeds into tabs and shows expiry only for authorized platform u
   expect(view.get('.identity-card h1').text()).toContain('Demo')
   expect(view.get('.identity-card').text().split('DemoCorp')).toHaveLength(2)
   expect(view.get('.identity-card .heading-actions').text()).toContain(t('common.refresh'))
-  expect(view.findAll('.primary-column > .activity-card')).toHaveLength(1)
+  expect(view.findAll('.workbench > .activity-card')).toHaveLength(1)
   expect(view.find('.secondary-column > .shortcuts:first-child').exists()).toBe(true)
-  expect(view.get('.primary-column').text()).toContain(t('workbench.pendingHint'))
+  expect(view.get('.activity-card').text()).toContain(t('workbench.pendingHint'))
   expect(view.find('.expiry-card, .notices, .package-card').exists()).toBe(false)
   session.current = { ...session.current!, permissions: ['system.tenants.view'] }
   await flushPromises()
@@ -499,9 +527,9 @@ it('omits unavailable metrics and charts so a member sees tasks, shortcuts and a
   const view = mount(HomePage,{global})
   await flushPromises()
   expect(view.find('.metrics,.analytics,.quick-reports,.package-card,.expiry-card').exists()).toBe(false)
-  expect(view.get('.primary-column [role="tablist"]').text()).toContain(t('dashboard.pending'))
+  expect(view.get('.activity-card [role="tablist"]').text()).toContain(t('dashboard.pending'))
   expect(view.find('.secondary-column > .shortcuts').exists()).toBe(true)
-  expect(view.find('.primary-column .notices[role=tabpanel]').exists()).toBe(true)
+  expect(view.find('.activity-card .notices[role=tabpanel]').exists()).toBe(true)
   expect(view.get('.notices .quiet-state').text()).toContain(t('dashboard.noNotices'))
   expect(view.find('.notices .notice-list').exists()).toBe(false)
   view.unmount()

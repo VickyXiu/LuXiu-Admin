@@ -96,8 +96,8 @@ function moveTab(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="workbench grid min-w-0 gap-4 tabular-nums" :aria-busy="loading">
-    <section class="panel identity-card rounded-lg bg-surface">
+  <div class="workbench grid min-w-0 tabular-nums" :aria-busy="loading">
+    <section class="panel identity-card">
       <header>
         <div class="profile">
           <AccountAvatar :name="name" :url="session.current?.avatar" unified />
@@ -109,20 +109,6 @@ function moveTab(event: KeyboardEvent) {
             </p>
           </div>
         </div>
-        <nav v-if="visibleMetrics.length" class="metrics">
-          <component v-for="{ key, label, icon, to, value } in visibleMetrics" :key="key"
-            :is="to ? 'router-link' : 'div'" :to="to" class="metric min-w-0" :data-metric="key">
-            <span class="metric-title">
-              <span class="metric-icon" aria-hidden="true"><OfflineIcon :name="icon" /></span>{{ t(label) }}
-            </span>
-            <span class="metric-value">
-              <strong>{{ numberLabel(value) }}</strong>
-              <span v-if="key === 'enabledUsers' && enabledShare != null" class="share">
-                <span class="visually-hidden">{{ t('workbench.accountShare') }}</span>{{ ratioLabel(enabledShare) }}
-              </span>
-            </span>
-          </component>
-        </nav>
         <div class="heading-actions">
           <t-button v-if="canReadHistory" @click="deliveries = true" variant="outline" theme="default"><template #icon><component :is="Calendar" /></template>{{ t('wave.deliveries') }}</t-button>
           <t-button :loading="loading" @click="load()" variant="outline" theme="default"><template #icon><component :is="Refresh" /></template>{{ t('common.refresh') }}</t-button>
@@ -131,51 +117,98 @@ function moveTab(event: KeyboardEvent) {
     </section>
     <ListQueryError :error="error" retryable @retry="load()" />
 
-    <WorkbenchCharts v-if="data" :trend="data.activityTrend" :health="data.taskHealth" />
-    <div v-if="data" class="activity-grid grid gap-4">
-      <div class="primary-column flex min-w-0 flex-col gap-4">
-        <section class="panel activity-card min-w-0">
-          <header class="workflow-header">
-            <div role="tablist" :aria-label="t('workbench.home.title')" @keydown="moveTab">
-              <t-button variant="text" v-for="tab in tabs" :id="tabId + '-' + tab" :key="tab" role="tab"
-                :aria-selected="selected === tab" :aria-controls="tabId + '-panel-' + tab"
-                :tabindex="selected === tab ? 0 : -1" @click="selected = tab"><template #icon><component :is="tab === 'pending' ? Tickets : tab === 'notices' ? Bell : Warning" /></template>
-                {{ t(tab === 'pending' ? 'dashboard.pending' : tab === 'notices' ? 'dashboard.notice' : 'workbench.alerts') }}
-                <b>{{ tab === 'pending' ? data.todos.total : tab === 'notices' ? data.recentNotices.filter(n => !n.confirmed).length : data.alerts.length }}</b>
-              </t-button>
-            </div>
-            <router-link to="/messages">
-              <Message class="action-glyph" aria-hidden="true" />{{ t('messages.center.title') }}
-            </router-link>
-          </header>
-          <div v-show="selected === 'pending'" :id="tabId + '-panel-pending'" role="tabpanel"
-            :aria-labelledby="tabId + '-pending'" tabindex="0">
-            <nav v-if="data.todos.groups.length || unread != null" class="groups" :aria-label="t('dashboard.pending')">
-              <router-link v-for="group in data.todos.groups" :key="group.businessType" :to="groupPath(group)" :data-group="group.businessType">
-                <OfflineIcon :name="groupIcons[group.businessType]" class="action-glyph" aria-hidden="true" />
-                {{ t('business.' + group.businessType, {}, '—') }}<b>{{ numberLabel(group.count) }}</b>
-              </router-link>
-              <router-link v-if="unread != null" to="/messages?unreadOnly=true"
-                :aria-label="t('messages.unreadCount', { count:unread })" data-group="unread">
-                <OfflineIcon name="ri:mail-unread-line" class="action-glyph" aria-hidden="true" />
-                {{ t('dashboard.unread') }}<b>{{ numberLabel(unread) }}</b>
+    <nav v-if="visibleMetrics.length" class="metrics" :aria-label="t('workbench.home.title')">
+      <component v-for="{ key, label, icon, to, value } in visibleMetrics" :key="key"
+        :is="to ? 'router-link' : 'div'" :to="to" class="panel metric min-w-0" :data-metric="key">
+        <span class="metric-title">
+          <span class="metric-icon" aria-hidden="true"><OfflineIcon :name="icon" /></span>{{ t(label) }}
+        </span>
+        <span class="metric-value">
+          <strong>{{ numberLabel(value) }}</strong>
+          <span v-if="key === 'enabledUsers' && enabledShare != null" class="share">
+            <span class="visually-hidden">{{ t('workbench.accountShare') }}</span>{{ ratioLabel(enabledShare) }}
+          </span>
+        </span>
+      </component>
+    </nav>
+
+    <template v-if="data">
+      <div class="overview-grid">
+        <WorkbenchCharts :trend="data.activityTrend" :health="data.taskHealth" />
+        <aside class="secondary-column min-w-0">
+          <ShortcutCard :shortcuts="data.shortcuts" @saved="shortcuts => { if (data) replace({ ...data, shortcuts }) }" />
+          <section v-if="reports.length" class="panel quick-reports min-w-0">
+            <h2>{{ t('workbench.quickReports') }}</h2>
+            <nav :aria-label="t('workbench.quickReports')">
+              <router-link v-for="report in reports" :key="report.id" :to="'/reports?reportId=' + report.id"
+                :title="report.description || undefined">
+                <OfflineIcon name="ri:file-chart-line" aria-hidden="true" />
+                <span>{{ report.name?.trim() || '—' }}</span>
+                <OfflineIcon name="ri:arrow-right-up-line" aria-hidden="true" />
               </router-link>
             </nav>
-            <div v-if="!data.todos.total" class="quiet-state">
-              <span><CircleCheck /></span>
-              <div>{{ t('dashboard.emptyPending') }}<small>{{ t('workbench.pendingHint') }}</small></div>
-            </div>
-            <div v-else class="task-list">
-              <div v-for="{ item, target, icon } in tasks" :key="item.id" class="activity-line">
-                <div><strong>{{ item.title }}</strong>
-                  <small>{{ [item.stepLabel, item.initiatorName, dateTime(item.updatedAt)].filter(Boolean).join(' · ') }}</small>
-                </div>
-                <t-button variant="text" v-if="target?.kind === 'notice-dialog'" @click="reading = target.id"><template #icon><component :is="icon" /></template>{{ item.actionLabel || t('common.view') }}</t-button>
-                <router-link v-else-if="target" :to="target.path"><component :is="icon" class="action-glyph" aria-hidden="true" />{{ item.actionLabel || t('common.view') }}</router-link>
+          </section>
+          <ExpiryCard v-if="expiry" :expiry="expiry" />
+          <section v-if="plan" class="panel package-card min-w-0">
+            <h2>{{ t('workbench.package') }}</h2>
+            <strong class="plan-name"><OfflineIcon name="ri:vip-diamond-line" aria-hidden="true" />{{ plan.packageName || '—' }}</strong>
+            <p>{{ t('wave.deadline') }}<span>{{ plan.expiresAt ? dateTime(plan.expiresAt) : t('platform.indefinite') }}</span></p>
+            <p v-if="plan.expiresAt && plan.daysRemaining != null">
+              {{ t('workbench.daysRemaining') }}
+              <b :class="{ waiting: plan.daysRemaining <= 7 }">{{ plan.daysRemaining < 0 ? t('expiry.EXPIRED') : numberLabel(plan.daysRemaining) }}</b>
+            </p>
+            <p class="usage">
+              {{ t('workbench.accountShare') }}
+              <span>{{ numberLabel(plan.enabledUsers) }} / {{ numberLabel(plan.totalUsers) }} · <b>{{ ratioLabel(planShare) }}</b></span>
+            </p>
+            <t-progress v-if="planShare != null" role="progressbar" :aria-valuenow="planShare * 100" :percentage="planShare * 100"
+              :label="false" :aria-label="t('workbench.accountShare')" :stroke-width="8" color="var(--accent)" />
+          </section>
+        </aside>
+      </div>
+
+      <section class="panel activity-card min-w-0">
+        <header class="workflow-header">
+          <div role="tablist" :aria-label="t('workbench.home.title')" @keydown="moveTab">
+            <t-button variant="text" v-for="tab in tabs" :id="tabId + '-' + tab" :key="tab" role="tab"
+              :aria-selected="selected === tab" :aria-controls="tabId + '-panel-' + tab"
+              :tabindex="selected === tab ? 0 : -1" @click="selected = tab"><template #icon><component :is="tab === 'pending' ? Tickets : tab === 'notices' ? Bell : Warning" /></template>
+              {{ t(tab === 'pending' ? 'dashboard.pending' : tab === 'notices' ? 'dashboard.notice' : 'workbench.alerts') }}
+              <b>{{ tab === 'pending' ? data.todos.total : tab === 'notices' ? data.recentNotices.filter(n => !n.confirmed).length : data.alerts.length }}</b>
+            </t-button>
+          </div>
+          <router-link to="/messages">
+            <Message class="action-glyph" aria-hidden="true" />{{ t('messages.center.title') }}
+          </router-link>
+        </header>
+        <div v-show="selected === 'pending'" :id="tabId + '-panel-pending'" role="tabpanel"
+          :aria-labelledby="tabId + '-pending'" tabindex="0">
+          <nav v-if="data.todos.groups.length || unread != null" class="groups" :aria-label="t('dashboard.pending')">
+            <router-link v-for="group in data.todos.groups" :key="group.businessType" :to="groupPath(group)" :data-group="group.businessType">
+              <OfflineIcon :name="groupIcons[group.businessType]" class="action-glyph" aria-hidden="true" />
+              {{ t('business.' + group.businessType, {}, '—') }}<b>{{ numberLabel(group.count) }}</b>
+            </router-link>
+            <router-link v-if="unread != null" to="/messages?unreadOnly=true"
+              :aria-label="t('messages.unreadCount', { count:unread })" data-group="unread">
+              <OfflineIcon name="ri:mail-unread-line" class="action-glyph" aria-hidden="true" />
+              {{ t('dashboard.unread') }}<b>{{ numberLabel(unread) }}</b>
+            </router-link>
+          </nav>
+          <div v-if="!data.todos.total" class="quiet-state">
+            <span><CircleCheck /></span>
+            <div>{{ t('dashboard.emptyPending') }}<small>{{ t('workbench.pendingHint') }}</small></div>
+          </div>
+          <div v-else class="task-list">
+            <div v-for="{ item, target, icon } in tasks" :key="item.id" class="activity-line">
+              <div><strong>{{ item.title }}</strong>
+                <small>{{ [item.stepLabel, item.initiatorName, dateTime(item.updatedAt)].filter(Boolean).join(' · ') }}</small>
               </div>
+              <t-button variant="text" v-if="target?.kind === 'notice-dialog'" @click="reading = target.id"><template #icon><component :is="icon" /></template>{{ item.actionLabel || t('common.view') }}</t-button>
+              <router-link v-else-if="target" :to="target.path"><component :is="icon" class="action-glyph" aria-hidden="true" />{{ item.actionLabel || t('common.view') }}</router-link>
             </div>
           </div>
-          <section v-if="!session.isSystem" v-show="selected === 'notices'" class="notices" role="tabpanel" tabindex="0"
+        </div>
+        <section v-if="!session.isSystem" v-show="selected === 'notices'" class="notices" role="tabpanel" tabindex="0"
           :id="tabId + '-panel-notices'" :aria-labelledby="tabId + '-notices'">
           <header>
             <router-link :to="noticeInbox"><List class="action-glyph" aria-hidden="true" />{{ t('dashboard.all') }}</router-link>
@@ -195,54 +228,21 @@ function moveTab(event: KeyboardEvent) {
               <SysDict code="notice_priority" :model-value="notice.priority" />
             </div>
           </div>
-          </section>
-          <div v-show="selected === 'alerts'" :id="tabId + '-panel-alerts'" role="tabpanel"
-            :aria-labelledby="tabId + '-alerts'" tabindex="0" class="alerts">
-            <div v-if="!data.alerts.length" class="quiet-state">
-              <span><CircleCheck /></span>{{ t('workbench.noAlerts') }}
-            </div>
-            <div v-for="alert in data.alerts" :key="alert.id" class="activity-line" :class="{ unread: !alert.read }">
-              <div><strong>{{ alert.title }}</strong>
-                <small>{{ dateTime(alert.occurredAt) }} · {{ t(alert.read ? 'inbox.read' : 'inbox.unread') }}</small>
-              </div>
-              <router-link v-if="safeTarget(alert.targetPath)" :to="alert.targetPath"><View class="action-glyph" aria-hidden="true" />{{ t('common.view') }}</router-link>
-            </div>
+        </section>
+        <div v-show="selected === 'alerts'" :id="tabId + '-panel-alerts'" role="tabpanel"
+          :aria-labelledby="tabId + '-alerts'" tabindex="0" class="alerts">
+          <div v-if="!data.alerts.length" class="quiet-state">
+            <span><CircleCheck /></span>{{ t('workbench.noAlerts') }}
           </div>
-        </section>
-
-      </div>
-      <aside class="secondary-column flex min-w-0 flex-col gap-4">
-        <ShortcutCard :shortcuts="data.shortcuts" @saved="shortcuts => { if (data) replace({ ...data, shortcuts }) }" />
-        <section v-if="reports.length" class="panel quick-reports min-w-0">
-          <h2>{{ t('workbench.quickReports') }}</h2>
-          <nav :aria-label="t('workbench.quickReports')">
-            <router-link v-for="report in reports" :key="report.id" :to="'/reports?reportId=' + report.id"
-              :title="report.description || undefined">
-              <OfflineIcon name="ri:file-chart-line" aria-hidden="true" />
-              <span>{{ report.name?.trim() || '—' }}</span>
-              <OfflineIcon name="ri:arrow-right-up-line" aria-hidden="true" />
-            </router-link>
-          </nav>
-        </section>
-        <ExpiryCard v-if="expiry" :expiry="expiry" />
-        <section v-if="plan" class="panel package-card min-w-0">
-          <h2>{{ t('workbench.package') }}</h2>
-          <strong class="plan-name"><OfflineIcon name="ri:vip-diamond-line" aria-hidden="true" />{{ plan.packageName || '—' }}</strong>
-          <p>{{ t('wave.deadline') }}<span>{{ plan.expiresAt ? dateTime(plan.expiresAt) : t('platform.indefinite') }}</span></p>
-          <p v-if="plan.expiresAt && plan.daysRemaining != null">
-            {{ t('workbench.daysRemaining') }}
-            <b :class="{ waiting: plan.daysRemaining <= 7 }">{{ plan.daysRemaining < 0 ? t('expiry.EXPIRED') : numberLabel(plan.daysRemaining) }}</b>
-          </p>
-          <p class="usage">
-            {{ t('workbench.accountShare') }}
-            <span>{{ numberLabel(plan.enabledUsers) }} / {{ numberLabel(plan.totalUsers) }} · <b>{{ ratioLabel(planShare) }}</b></span>
-          </p>
-          <t-progress v-if="planShare != null" role="progressbar" :aria-valuenow="planShare * 100" :percentage="planShare * 100"
-            :label="false" :aria-label="t('workbench.accountShare')" :stroke-width="8" color="var(--accent)" />
-        </section>
-
-      </aside>
-    </div>
+          <div v-for="alert in data.alerts" :key="alert.id" class="activity-line" :class="{ unread: !alert.read }">
+            <div><strong>{{ alert.title }}</strong>
+              <small>{{ dateTime(alert.occurredAt) }} · {{ t(alert.read ? 'inbox.read' : 'inbox.unread') }}</small>
+            </div>
+            <router-link v-if="safeTarget(alert.targetPath)" :to="alert.targetPath"><View class="action-glyph" aria-hidden="true" />{{ t('common.view') }}</router-link>
+          </div>
+        </div>
+      </section>
+    </template>
     <p v-else-if="loading" class="muted">{{ t('common.loading') }}</p>
   </div>
   <NoticeDetail v-if="reading" :key="reading" :id="reading" perspective="mine" @close="reading = ''" />
@@ -252,21 +252,16 @@ function moveTab(event: KeyboardEvent) {
 <style scoped>
 .workbench {
   --work-link:color-mix(in srgb,var(--accent) 76%,var(--ink));
-  --work-columns:minmax(0,2fr) minmax(332px,1fr);
   container:workbench / inline-size;
-  grid-template-columns:minmax(0,1fr);
+  grid-template-columns:minmax(0,1fr); gap:var(--gap);
   overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
 }
+.workbench :deep(.panel) { border-radius:calc(var(--radius) + 4px) }
 .identity-card {
-  --glow:8%;
-  position:relative; padding:var(--gap) var(--panel-inset);
+  padding:12px var(--panel-inset);
   border-color:color-mix(in srgb,var(--accent) 12%,var(--border));
-  background:linear-gradient(128deg,
-    color-mix(in srgb,var(--accent) var(--glow),var(--panel)),
-    color-mix(in srgb,var(--accent) 2%,var(--panel)) 52%,var(--panel));
+  background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 6%,var(--panel)),var(--panel) 65%);
 }
-[data-mode="dark"] .identity-card { --glow:12% }
-.identity-card::before { content:''; position:absolute; inset-block:0; inset-inline-start:0; width:4px; background:var(--accent) }
 .workbench b { font-weight:600 }
 .workbench header, .profile p {
   display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;
@@ -274,24 +269,22 @@ function moveTab(event: KeyboardEvent) {
 .profile { display:flex; align-items:center; gap:12px; min-width:0 }
 .profile > div { min-width:0 }
 .profile .avatar {
-  width:44px; border-radius:12px; font-size:18px; color:var(--work-link);
+  inline-size:clamp(2.75rem,4cqi,3.25rem); border-radius:12px; font-size:18px; color:var(--work-link);
   background:color-mix(in srgb,var(--accent) 15%,var(--panel));
   border:1px solid color-mix(in srgb,var(--accent) 26%,var(--panel));
 }
 .profile h1 { font-size:19px; font-weight:700; color:var(--ink) }
 .profile p { justify-content:flex-start; gap:4px 12px; margin-top:4px; font-size:13px; color:var(--muted) }
 header a { color:var(--work-link); font-size:13px; font-weight:600 }
-.metrics { display:flex; flex-wrap:wrap; margin-inline-start:auto; gap:16px }
+.metrics {
+  display:grid; gap:12px;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));
+}
 .metric {
   --tone:var(--accent);
-  position:relative; display:grid; grid-template-columns:minmax(0,1fr); align-content:center; gap:4px;
-  padding:8px 12px; border:1px solid transparent; border-radius:8px;
-}
-@container workbench (width > 1040px) {
-  .metric + .metric::before {
-    content:''; position:absolute; inset-inline-start:-8px; inset-block:12px;
-    border-inline-start:1px solid var(--hair); pointer-events:none;
-  }
+  display:flex; flex-direction:column; justify-content:space-between; gap:12px;
+  padding:var(--panel-inset);
+  transition:background-color var(--motion-fast),border-color var(--motion-fast);
 }
 [data-metric="orgs"], [data-group="NOTICE_APPROVAL"] { --tone:#3774cb }
 [data-metric="roles"], [data-group="NOTICE_PUBLISH"] { --tone:#8751be }
@@ -299,31 +292,45 @@ header a { color:var(--work-link); font-size:13px; font-weight:600 }
 [data-metric="enabledUsers"], [data-group="NOTICE_RECEIPT"] { --tone:var(--good) }
 [data-metric="onlineSessions"] { --tone:#0787a3 }
 [data-metric="tenants"] { --tone:#5365c9 }
-.metric-title { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text); line-height:1.3 }
+.metric-title { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:500; color:var(--text); line-height:1.4 }
 .metric-icon {
-  display:inline-flex; align-items:center; justify-content:center; flex:none;
-  width:24px; height:24px; border-radius:8px; font-size:16px;
-  color:color-mix(in srgb,var(--tone) 75%,var(--ink)); background:color-mix(in srgb,var(--tone) 12%,var(--panel));
+  display:grid; place-items:center; flex:none; padding:8px; border-radius:var(--radius); font-size:16px;
+  color:color-mix(in srgb,var(--tone) 76%,var(--ink)); background:color-mix(in srgb,var(--tone) 12%,var(--panel));
 }
 .metric-icon :deep(svg), .quiet-state > span :deep(svg) { width:1em; height:1em }
 .metric-value { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px }
-.metric-value strong { font-size:20px; font-weight:700; letter-spacing:normal; line-height:1.15; color:var(--ink) }
-.share { padding:0 8px; line-height:20px; font-size:12px; font-weight:600; color:var(--good); background:color-mix(in srgb,var(--good) 9%,var(--panel)); border-radius:8px }
+.metric-value strong {
+  font-size:clamp(1.75rem,1.5rem + .5cqi,2.125rem); font-variant-numeric:tabular-nums;
+  font-weight:700; letter-spacing:normal; line-height:1.15; color:var(--ink);
+}
+.share {
+  padding-inline:8px; line-height:1.75; font-size:12px; font-weight:600; color:var(--good);
+  background:color-mix(in srgb,var(--good) 10%,var(--panel)); border-radius:2em;
+}
 a.metric:is(:hover,:focus-visible) {
-  background:var(--hover); border-color:color-mix(in srgb,var(--accent) 20%,transparent); text-decoration:none;
+  background:color-mix(in srgb,var(--tone) 4%,var(--panel));
+  border-color:color-mix(in srgb,var(--tone) 45%,var(--border)); text-decoration:none;
 }
 .quick-reports a:is(:hover,:focus-visible) {
   background:var(--hover); border-color:var(--accent); text-decoration:none;
 }
-.activity-grid { align-items:stretch; grid-template-columns:var(--work-columns) }
-.task-list, .alerts, .notice-list { max-height:280px; overflow-y:auto; scrollbar-width:thin }
-.alerts:has(.quiet-state) { max-height:none }
-.alerts .activity-line { flex-shrink:0 }
+.overview-grid, .secondary-column {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:var(--gap); align-items:stretch; min-inline-size:0;
+}
+.overview-grid:not(:has(> .analytics)) > .secondary-column {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));
+}
+@container workbench (min-width: 62rem) {
+  .overview-grid:has(> .analytics) { grid-template-columns:minmax(0,2fr) minmax(0,1fr) }
+  .overview-grid:has(> .analytics) > .secondary-column { display:flex; flex-direction:column }
+  .secondary-column > :deep(.panel:last-of-type) { flex:1 0 auto; display:flex; flex-direction:column }
+  .quick-reports nav, .secondary-column > :deep(.shortcuts:last-of-type nav) { flex:1 0 auto; align-content:center }
+}
 .activity-card, .quick-reports, .package-card { display:flex; flex-direction:column; padding:var(--panel-inset) }
 h2 { font-size:15px }
-.quick-reports nav { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,196px),1fr)); gap:8px; margin-top:var(--gap) }
+.quick-reports nav { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:8px; margin-top:var(--gap) }
 .quick-reports a {
-  display:flex; align-items:center; gap:8px; padding:12px; color:var(--work-link); font-size:17px;
+  display:flex; align-items:center; gap:4px; padding:12px; color:var(--work-link); font-size:17px;
   background:var(--sub); border:1px solid transparent; border-radius:8px;
 }
 .quick-reports span { flex:1; min-width:0; font-size:13px; font-weight:600; color:var(--ink) }
@@ -367,8 +374,8 @@ h2 { font-size:15px }
 .activity-line { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding-block:12px }
 .activity-line + .activity-line { border-top:1px solid var(--hair) }
 .activity-line:last-child { padding-bottom:0 }
-.activity-line > div { flex:1 1 140px; min-width:0 }
-.activity-line > :is(a,button) { padding:4px 12px; font-size:13px; border-radius:8px; font-weight:600 }
+.activity-line > div { flex:1 1 10rem; min-width:0 }
+.activity-line > :is(a,button) { padding:4px 12px; font-size:13px; border-radius:8px; font-weight:600; max-inline-size:100%; height:auto; white-space:normal }
 .activity-line small, .quiet-state small { display:block; margin-top:4px; font-size:12px; color:var(--muted) }
 .alerts .activity-line::before { content:''; width:8px; height:8px; border-radius:50%; background:var(--border) }
 .alerts .unread::before { background:var(--bad) }
@@ -390,40 +397,17 @@ h2 { font-size:15px }
   color:var(--good); background:color-mix(in srgb,var(--good) 12%,var(--panel));
 }
 .notices .quiet-state > span { color:var(--work-link); background:var(--hover) }
-@media(width > 1050px) {
-  .notices .activity-line { padding-block:12px }
-}
-@container workbench (max-width: 1040px) {
-  .metrics { width:100%; order:2; display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(112px,1fr)) }
-}
-@container workbench (min-width: 840px) {
-  /* 快捷入口的配置弹窗可能是同级节点，按最后一个 section 分配列内余量。 */
-  .primary-column > .panel, .secondary-column > :deep(.panel:last-of-type) {
-    flex:1 0 auto; display:flex; flex-direction:column;
-  }
-  .task-list, .notice-list { flex:1 0 auto }
-  /* 入口稀少时居中排列，避免单行按钮被拉到整列高度。 */
-  .quick-reports nav, .secondary-column > :deep(.shortcuts:last-of-type nav) {
-    flex:1 0 auto; align-content:center; grid-auto-rows:minmax(min-content, 6.5rem);
-  }
-  .quick-reports nav { grid-auto-rows:minmax(min-content, 4.5rem) }
-}
-@container workbench (width < 840px) {
-  .activity-grid { grid-template-columns:minmax(0,1fr) }
-  .primary-column, .secondary-column { display:contents }
-  .quick-reports { order:1 }
-}
-@container workbench (max-width: 640px) {
-  .metrics { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  .workflow-header [role=tablist] { flex-wrap:wrap; gap:4px }
-  .metric:last-child:nth-child(odd) { grid-column:1 / -1; justify-items:center }
-  .metric-value strong { font-size:23px }
+@container workbench (max-width: 34rem) {
+  .metrics { gap:8px }
+  .metric { gap:8px; padding:12px }
+  .metric:last-child:nth-child(odd) { grid-column:1 / -1; flex-direction:row; align-items:center; flex-wrap:wrap }
+  .workflow-header [role=tablist] { gap:4px 12px }
   .heading-actions { margin-inline-start:auto }
   .profile h1 { font-size:17px }
   .profile p, header a { font-size:12px }
   .workbench .workflow-header { gap:4px 8px }
   .workflow-header > a { margin-inline-start:auto }
-  [role="tablist"] { gap:12px }
+  .heading-actions .t-button { white-space:normal; height:auto; min-height:var(--td-comp-size-m); max-inline-size:100% }
   [role="tab"] { font-size:13px }
 }
 </style>

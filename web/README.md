@@ -159,11 +159,11 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 
 | 布局 | 本地值 | 桌面导航 |
 | --- | --- | --- |
-| 双栏分列（默认） | `split` | 68px 一级域栏与 184px 二级菜单。选择一级域只展开对应菜单，收起二级栏仍能切换业务域。 |
-| 经典单栏 | `classic` | 左侧完整菜单树，支持折叠为图标栏。 |
+| 双栏分列（默认） | `split` | 68px 一级域栏与 184px 二级菜单。浅色使用云雾灰底，暗色跟随侧栏表面，当前业务域和卡片式活动页签以浅主题底和强调色标识。收起二级栏仍能切换业务域。 |
+| 经典单栏 | `classic` | 左侧完整菜单树，展开时长品牌名可换行，支持折叠为图标栏。 |
 | 顶部通栏 | `top` | 横向菜单，空间不足时由 TDesign 收纳溢出项。 |
 
-[登录页](src/modules/tenancy/pages/AccountLoginPage.vue)优先显示企业配置的背景图。无图或加载失败时使用纯色表面。右上角保留主题、明暗和语言控件。桌面卡片按视口顶部留白定位，高度随认证方式自然变化。左侧品牌与右侧登录标题顶端对齐，工作台插画共用主题变量。手机保留品牌与单列表单。图形验证码内嵌在输入框右侧，可点击刷新。企业域名决定品牌和验证码策略，登录前无需选择企业。账号与邮箱均可登录。忘记密码只提交账号或邮箱，成功后统一提示用户查收邮件，不显示账号归属或投递结果。
+[工作台首页](src/modules/collaboration/pages/HomePage.vue)依次展示身份与操作、指标卡、数据与快捷入口、通栏待办与通知。宽屏按 2∶1 展示[近七日趋势和任务健康度](src/modules/collaboration/components/WorkbenchCharts.vue)与快捷卡。趋势图合计来自每日记录，成功率取自服务端。没有图表权限时快捷卡占满可用宽度。\n\n[登录页](src/modules/tenancy/pages/AccountLoginPage.vue)优先显示企业配置的背景图。无图或加载失败时使用纯色表面。右上角保留主题、明暗和语言控件。桌面卡片按视口顶部留白定位，高度随认证方式自然变化。左侧品牌与右侧登录标题顶端对齐，工作台插画共用主题变量。手机保留品牌与单列表单。图形验证码内嵌在输入框右侧，可点击刷新。必填项缺失时，账号、密码与验证码同步标红并复用预留的提示空间。企业域名决定品牌和验证码策略，登录前无需选择企业。账号与邮箱均可登录。忘记密码只提交账号或邮箱，成功后统一提示用户查收邮件，不显示账号归属或投递结果。
 
 - [登录步骤](src/modules/tenancy/composables/useSignIn.ts)依次处理已验密工作区选择、六位动态口令和正式会话。多个工作区符合时只显示名称。LDAP 和 OAuth 登录同样处理动态口令，OAuth 绑定成功只返回个人中心。两类临时凭证只在内存中保存，最多保留 120 秒，请求发出时取走，不自动重试。仅收到完整的访问令牌、刷新令牌和用户资料后安装会话。
 - [个人中心双因素认证](src/modules/tenancy/components/TotpSettings.vue)使用 [QrCodeCanvas](src/components/QrCodeCanvas.vue) 本地绘制二维码，可手动复制密钥。请在五分钟内输入当前密码和六位动态口令。启用时若密码已通过而口令校验失败，需要重新扫码。关闭弹窗或离开页面即清除绑定信息。代管时须先返回本人工作区。
@@ -172,7 +172,7 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 
 - [路由进度](src/router/progress.ts)使用主题色顶栏。完成、重定向、取消和加载错误均收尾，交叠跳转只由当前导航结束进度。
 - [全局指令](src/directives/access.ts)中，`v-auth="'users.view'"` 复用会话的 `allowed`，`v-role="'SuperAdmin'"` 复用 `hasRole`。数组默认满足任意一个，`.all` 要求全部满足，空集合拒绝。内置身份按会话判定 `SuperAdmin`、`TenantAdmin`、`User`，自定义角色仅接受会话明确提供的 `roleCodes`。指令控制展示，服务端仍须校验权限。
-- [拼音匹配](src/utils/pinyin.ts)支持原文、全拼、首字母和混合输入。分类树本地检索可输入 `yh` 或 `yonghu` 查找“用户”，远程检索直接使用接口结果。
+- [拼音匹配](src/utils/pinyin.ts)支持原文、全拼、首字母和混合输入。分类树本地检索可输入 `yh` 或 `yonghu` 查找“用户”，远程检索直接使用接口结果。接口分组同时检索接口摘要，结构浏览同时检索列说明，技术名称保持原样。\n- 结构浏览沿用运维监控的可见导航路径，切换页签后保留所属业务域。接口文档在手机上只滚动表格内容，分组、搜索和分页常显。
 
 - [MenuTree](src/layout/MenuTree.vue) 与 [TopMenuItems](src/layout/TopMenuItems.vue) 使用 TDesign 菜单项和子菜单。[FacetNavigation](src/components/FacetNavigation.vue) 使用 Tree，窄屏改用选择弹窗。权限过滤和页签激活归壳层，树展开状态与页面筛选分开维护。
 - [RowActions](src/components/RowActions.ts) 组合 Button、Dropdown 和 Tooltip。上下文菜单由 [useContextMenu](src/hooks/useContextMenu.ts) 结合 Floating UI 定位。下拉框浮层与控件等宽对齐，要验证缩放、边界翻转和长选项。
@@ -198,7 +198,7 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 
 ## 定向验收与构建
 
-以下命令仍在 `web/` 运行。示例覆盖动态表单、流程画布及组件替换。单独核对词条时运行 `node scripts/check_locale_keys.mjs` 即可。改动范围不同须替换为相关 [测试文件](tests/)。当前 58 个 `*.test.ts` 文件含 672 处 `it` 与 147 处 `it.each` 声明，执行数由参数化数据展开。
+以下命令仍在 `web/` 运行。示例覆盖动态表单、流程画布及组件替换。单独核对词条时运行 `node scripts/check_locale_keys.mjs` 即可。改动范围不同须替换为相关 [测试文件](tests/)。当前 58 个 `*.test.ts` 文件含 678 处 `it` 与 149 处 `it.each` 声明，执行数由参数化数据展开。
 
 ```powershell
 # 三端双语键校验 + TypeScript 类型检查

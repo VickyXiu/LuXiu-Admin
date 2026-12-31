@@ -1464,6 +1464,39 @@ it.each(['session','language'])('protects sessions and addresses cache keys only
     expect(api).toHaveBeenCalledWith('/ops/cache/keys/abc',{method:'DELETE'})
   }
 })
+it.each(['interfaces','schema'] as const)('filters the %s tree by real metadata, pinyin and original identifiers', async source => {
+  const docs = source === 'interfaces'
+  const metadata = docs ? [
+    { group:'Event', items:[{path:'/events', method:'GET', summary:'查询操作日志'}] },
+    { group:'People', items:[{path:'/members', method:'GET'}, {path:'/team', method:'GET', summary:'审核用户账号'}] },
+  ] : [
+    { tableName:'sys_event', entity:'Event', exists:true, columns:[{columnName:'notes', columnComment:'操作日志'}] },
+    { tableName:'sys_people', entity:'People', exists:true, columns:[{columnName:'code'}, {columnName:'owner', columnComment:'所属用户账号'}] },
+  ]
+  api.mockResolvedValueOnce(metadata)
+  const view = mount(docs ? InterfaceDocs : SchemaBrowser, {global, attachTo:document.body})
+  await flushPromises()
+  const visible = () => view.findAll('.facet-aside .t-tree__item:not(.t-tree__item--hidden) [data-id]')
+    .map(item => item.attributes('data-id'))
+  const people = docs ? 'People' : 'sys_people'
+  const events = docs ? 'Event' : 'sys_event'
+  const input = view.get('.facet-search input')
+  expect(view.get('.facet-aside').text()).not.toContain('用户')
+  for (const [term, name] of [['日志',events], ['rz',events], ['用户',people], ['YongHu',people], ['PEOPLE',people], ['zh',people], ['zhanghao',people], ['yh',people]]) {
+    await input.setValue(term)
+    await flushPromises()
+    await vi.waitFor(() => expect(visible()).toEqual([name]))
+  }
+  await view.get('[data-id="' + people + '"]').trigger('click')
+  await flushPromises()
+  expect(view.getComponent(ListPagination).props()).toMatchObject({ page:1, total:2 })
+  expect(view.get('.facet-content tbody').text()).toContain(docs ? '/team' : 'owner')
+  expect(view.get('.facet-content tbody').text()).not.toContain('操作日志')
+  await input.setValue('')
+  await vi.waitFor(() => expect(visible()).toEqual([events,people]))
+  expect(api).toHaveBeenCalledOnce()
+})
+
 it('shows entity differences and distinguishes inferred table associations',async () => {
   const columnComment = '数据库类型 · MySQL, SQL Server, PostgreSQL, Oracle, SQLite, MariaDB, OceanBase, Kingbase and other supported engines'
   api.mockResolvedValue([{tableName:'dept',exists:true,entity:'Department',columns:[{columnName:'org_id',columnComment}],
@@ -1606,15 +1639,20 @@ it('pages the filtered API catalog locally and resets on group, search and capac
   pager.vm.$emit('change', 6)
   await flushPromises()
   expect(paths()).toEqual(['/beta/7'])
+  const content = view.get('.t-table__content').element
+  content.scrollTop = 240
   await view.get('[data-id="beta"]').trigger('click')
   await flushPromises()
+  expect(content.scrollTop).toBe(0)
   expect(pager.props()).toMatchObject({ total: 8, page: 1 })
   expect(paths()).toEqual(['/beta/0', '/beta/1', '/beta/2'])
   pager.vm.$emit('change', 2)
   await flushPromises()
   const input = view.get('.toolbar input')
+  content.scrollTop = 200
   await input.setValue('OPS.VIEW')
   await flushPromises()
+  expect(content.scrollTop).toBe(0)
   expect(pager.props()).toMatchObject({ total: 4, page: 1 })
   expect(paths()).toEqual(['/beta/1', '/beta/3', '/beta/5'])
   pager.vm.$emit('change', 2)

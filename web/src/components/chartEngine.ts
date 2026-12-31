@@ -18,6 +18,8 @@ export type ChartOption = ComposeOption<
 >
 export interface ChartPalette {
   accent: string
+  good: string
+  bad: string
   ink: string
   muted: string
   border: string

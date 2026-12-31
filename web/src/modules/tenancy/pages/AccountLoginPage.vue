@@ -536,7 +536,8 @@ function cancelVerification() {
                     <p v-if="fieldErrors.captcha" role="alert" class="field-error">{{ fieldErrors.captcha }}</p>
                   </Transition>
                 </div>
-                <div v-else-if="!directory && !altcha && brand?.captchaEnabled" class="login-field feedback-field">
+                <div v-else-if="!directory && !altcha && brand?.captchaEnabled" class="login-field feedback-field"
+                  :class="{ 'has-error': fieldErrors.captcha }">
                   <t-input v-native-field="'login-captcha'" ref="captchaInput" v-model="response" class="captcha-row"
                     :prefix-icon="() => h(Key)" required autocomplete="off" :disabled="busy || !captcha"
                     :placeholder="brand.captchaMode === 'ARITHMETIC' ? t('identity.login.arithmetic') : isChineseLocale() ? '验证码' : t('identity.login.captcha')"

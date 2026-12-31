@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Button as TButton, Tag as TTag } from 'tdesign-vue-next'
 import { DownloadIcon as Download, RefreshIcon as Refresh } from 'tdesign-icons-vue-next'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import PageHeader from '../../../components/PageHeader.vue'
 import ClearableInput from '../../../components/ClearableInput.vue'
 import ListQueryError from '../../../components/ListQueryError.vue'
@@ -25,7 +25,10 @@ function download() {
 }
 const group = ref('')
 const keyword = ref('')
-const groups = computed(() => data.value?.map(item => ({ id:item.group, name:item.group + ' · ' + item.items.length })) ?? [])
+const groups = computed(() => data.value?.map(({ group, items }) => ({
+  id: group, name: group + ' · ' + items.length,
+  keywords: items.flatMap(item => item.summary ? [item.summary] : []),
+})) ?? [])
 const rows = computed(() => {
   const items = (data.value ?? []).filter(item => !group.value || group.value === item.group)
     .flatMap(item => item.items.map(endpoint => ({ ...endpoint, key:endpoint.method + ' ' + endpoint.path })))
@@ -34,6 +37,8 @@ const rows = computed(() => {
     .some(text => text?.toLowerCase().includes(term))) : items
 })
 const { visible, pagination } = useLocalPagination(() => rows.value, [group, keyword])
+const table = ref<{ setScrollTop: (top:number) => void }>()
+watch([group, keyword], () => table.value?.setScrollTop(0))
 </script>
 <template>
   <PageHeader :title="t('apiDocumentation.interfaces.title')">
@@ -42,7 +47,7 @@ const { visible, pagination } = useLocalPagination(() => rows.value, [group, key
       <t-button theme="default" variant="outline" :loading="loading" @click="load()"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button></template>
   </PageHeader>
   <ListQueryError :error="error" retryable @retry="load()" />
-  <div v-if="!error" class="facet-layout">
+  <div v-if="!error" class="facet-layout interface-docs">
     <FacetNavigation :nodes="groups" :title="t('monitor.apiGroup')" :all="t('monitor.allApis')" :placeholder="t('space.search')" :model-value="group" @choose="group = $event" />
     <div class="facet-content">
       <section class="panel">
@@ -50,7 +55,7 @@ const { visible, pagination } = useLocalPagination(() => rows.value, [group, key
           <t-tag max-width="100%">{{ group || t('monitor.allApis') }} · {{ rows.length }}</t-tag>
           <ClearableInput v-model="keyword" :placeholder="t('apiDocumentation.search')" :aria-label="t('apiDocumentation.search')" />
         </div>
-        <AdaptiveTable :data="visible" row-key="key" :empty-text="t(loading ? 'common.loading' : 'common.noRecords')">
+        <AdaptiveTable ref="table" :data="visible" row-key="key" :empty-text="t(loading ? 'common.loading' : 'common.noRecords')">
           <RecordColumn :title="t('monitor.method')" width="100">
             <template #default="{row}"><t-tag :theme="row.method === 'GET' ? 'success' : row.method === 'DELETE' ? 'danger' : 'primary'">{{ row.method }}</t-tag></template>
           </RecordColumn>
@@ -66,6 +71,9 @@ const { visible, pagination } = useLocalPagination(() => rows.value, [group, key
   </div>
 </template>
 <style scoped>
-.toolbar .t-input__wrap { flex:1 1 160px; max-width:320px }
+.toolbar .t-input__wrap { flex:1 1 12rem; max-inline-size:24rem; min-inline-size:0 }
 .toolbar .t-tag { max-width:100%; min-width:0 }
+@media (max-width: 640px) {
+  .toolbar .t-input__wrap { flex-basis:100%; max-inline-size:100% }
+}
 </style>

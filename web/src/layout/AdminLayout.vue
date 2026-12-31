@@ -74,8 +74,10 @@ const links = computed(() => destinations(pages.value))
 const find = (path: string): MenuNode | undefined => links.value.find(node => node.path === path)
 const menuPath = computed(() => route.path === '/reports' && find(route.fullPath) ? route.fullPath : route.path)
 const { recent, clearRecent } = useRecentPages(links, menuPath)
+const currentTrail = computed(() => activeTrail(pages.value, menuPath.value, route.meta.parentMenuPath))
+const activeMenuPath = computed(() => currentTrail.value.at(-1)?.path ?? menuPath.value)
 const crumbs = computed(() => {
-  const trail = activeTrail(pages.value, menuPath.value)
+  const trail = [...currentTrail.value]
   const title = pageTitle(route.meta)
   if (title && trail.at(-1)?.path !== menuPath.value) {
     trail.push({ key: route.path, label: title, icon: route.meta.navigationIcon ?? AppIcon })
@@ -203,10 +205,10 @@ const accountMenu = computed(() => [
         </t-dropdown>
       </div>
     </header>
-    <TopMenuItems v-if="top && !maximized" :nodes="menu" :path="menuPath" @choose="chooseTop" />
+    <TopMenuItems v-if="top && !maximized" :nodes="menu" :path="activeMenuPath" @choose="chooseTop" />
     <WorkspaceSidebar v-if="sidebar" :key="scope" v-model:showing="menuOpen" :brand="session.brand" :nodes="menu" home="/home"
       :split="preferences.layoutMode === 'split'" :dark="preferences.darkSidebar" :rail="preferences.sidebarCollapsed"
-      :path="menuPath" :mobile="mobile" @toggle="toggleMenu" @navigate="navigate" />
+      :path="menuPath" :active-path="activeMenuPath" :mobile="mobile" @toggle="toggleMenu" @navigate="navigate" />
     <div class="workspace-main" :data-workspace-scroll="mobile ? undefined : ''">
       <div class="workspace-top">
         <TenantSwitcher v-if="!restricted && session.actingTenant" :confirm="confirm" />

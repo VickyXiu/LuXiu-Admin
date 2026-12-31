@@ -37,20 +37,33 @@ function contrast(fg: number[], bg: number[]) {
 describe('平台概览和企业工作台共用欢迎条', () => {
   it('文字与链接只使用当前主题的强调色及中性文字色', () => {
     expect(workbench).toContain('--work-link:color-mix(in srgb,var(--accent) 76%,var(--ink))')
-    expect(workbench).toContain('--glow:8%')
-    expect(workbench).toContain('--glow:12%')
+    expect(workbench).toContain('color-mix(in srgb,var(--accent) 6%,var(--panel))')
   })
   for (const { theme, mode } of palettes) {
     it(theme + ' ' + mode + ' 的欢迎条文字与链接在渐变两端均保持可读', () => {
       const tokens = surfaces(mode)
       const accent = rgb(palette[theme][mode][4])
       const link = mix(tokens.ink, accent, .76)
-      const glow = mix(tokens.surface, accent, mode === 'dark' ? .12 : .08)
+      const glow = mix(tokens.surface, accent, .06)
       for (const bg of [tokens.surface, glow]) {
         for (const text of [tokens.ink, tokens['ink-secondary'], link]) {
           expect(contrast(text, bg)).toBeGreaterThanOrEqual(4.5)
         }
       }
+    })
+  }
+})
+
+describe('双栏一级导航与工作区页签', () => {
+  for (const {theme, mode} of palettes) {
+    it(theme + ' ' + mode + ' 的导航和页签浅底保留至少 4.5 的文字对比度', () => {
+      const tokens = surfaces(mode)
+      const accent = rgb(palette[theme][mode][4])
+      const rail = mode === 'light' ? rgb('#f8fafc') : tokens.surface
+      expect(contrast(tokens['ink-secondary'], rail)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(tokens.ink, mix(rail,tokens.ink,.05))).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(accent, mix(rail,accent,.12))).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(accent, mix(tokens.surface,accent,.10))).toBeGreaterThanOrEqual(4.5)
     })
   }
 })

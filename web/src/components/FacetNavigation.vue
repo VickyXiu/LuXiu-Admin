@@ -19,6 +19,7 @@ export type FacetNode = {
   children?: FacetNode[]
   caption?: string
   search?: string
+  keywords?: string[]
   count?: number
   disabled?: boolean
 }
@@ -55,8 +56,16 @@ const query = computed(() => props.remote ? '' : search.value.trim().toLocaleLow
 const focusRow = useListFocus()
 const filter = computed(() => {
   const term = query.value
-  return term ? ({ data }: TreeNodeModel) =>
-    matchesPinyin([data.name, data.caption, data.search].join(' '), term) : undefined
+  if (!term) return
+  // 同一轮检索只解析一次跨表复用的列注释。
+  const matches = new Map<string, boolean>()
+  function keywordMatches(keyword: string) {
+    if (!matches.has(keyword)) matches.set(keyword, matchesPinyin(keyword, term, 'keyword'))
+    return matches.get(keyword)
+  }
+  return ({ data }: TreeNodeModel) =>
+    matchesPinyin([data.name, data.caption, data.search].join(' '), term)
+    || !!data.keywords?.some(keywordMatches)
 })
 const parents = computed(() => branchKeys(props.nodes, node => node.id))
 const { expanded, active } = useTreeExpansion(query, parents)

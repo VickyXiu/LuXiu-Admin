@@ -18,6 +18,7 @@ onPageVisit(() => load())
 const selected = ref('')
 const tables = computed(() => (data.value || []).map(row => ({
   id:row.tableName!, name:[row.tableName,row.entity].filter(Boolean).join(' · '),
+  keywords: row.columns?.flatMap(column => column.columnComment ? [column.columnComment] : []),
 })))
 const active = computed(() => data.value?.find(row => row.tableName === selected.value) ?? data.value?.[0])
 const { visible, pagination } = useLocalPagination(() => active.value?.columns, [() => active.value?.tableName])

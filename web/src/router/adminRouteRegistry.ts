@@ -13,6 +13,7 @@ declare module 'vue-router' {
     anyPermission?: string[]
     menuCode?: string
     intentQuery?: string
+    parentMenuPath?: string
     navigationIcon?: Component
   }
 }
@@ -46,7 +47,7 @@ export const adminRoutes: RouteRecordRaw[] = [
   { path: 'reports', component: () => import('../modules/reporting/pages/DefinitionPage.vue'), props: { resource: 'reports' }, meta: { titleKey: 'insights.reports', intentQuery: 'reportId', permission: 'report.view' } },
   { path: 'print-templates', component: () => import('../modules/reporting/pages/DefinitionPage.vue'), props: { resource: 'print-templates' }, meta: { titleKey: 'printing.templates.title', permission: 'print.view' } },
   { path: 'audit-logs', component: () => import('../modules/operations/pages/EventLogPage.vue'), meta: { titleKey: 'monitor.audit', permission: 'audit.view' } },
-  { path: 'ops-schema', component: () => import('../modules/operations/pages/SchemaBrowserPage.vue'), meta: { titleKey:'operations.structure.title', permission:'ops.view' } },
+  { path: 'ops-schema', name: 'ops-schema', component: () => import('../modules/operations/pages/SchemaBrowserPage.vue'), meta: { titleKey:'operations.structure.title', permission:'ops.view', parentMenuPath:'/ops-monitor' } },
   { path: 'ops-monitor', component: () => import('../modules/operations/pages/RuntimeOverviewPage.vue'), meta: { titleKey: 'monitor.title', permission: 'ops.view' } },
   { path: 'ops-tasks', component: () => import('../modules/operations/pages/OperationsPage.vue'), meta: { titleKey: 'monitor.tasks', intentQuery:'taskId', permission: 'ops.view' } },
   { path: 'online-users', component: () => import('../modules/operations/pages/OperationsPage.vue'), props: { online: true }, meta: { titleKey: 'operations.onlineUsers.title', permission: 'ops.view' } },

@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { brandTitle } from '../modules/tenancy/model/brand'
 import OfflineIcon from './icons/OfflineIcon.vue'
 
-const props = defineProps<{ compact?: boolean; title?: string; logoUrl?: string }>()
+const props = defineProps<{ compact?: boolean; wrap?: boolean; title?: string; logoUrl?: string }>()
 const name = computed(() => brandTitle(props.title))
 const failed = ref(false)
 watch(() => props.logoUrl, () => { failed.value = false })
@@ -14,7 +14,7 @@ watch(() => props.logoUrl, () => { failed.value = false })
     <img v-if="logoUrl && !failed" :key="logoUrl" class="brand-mark" :src="logoUrl" alt=""
       referrerpolicy="no-referrer" @error="failed = true" />
     <OfflineIcon v-else name="custom:luxiu-logo" class="brand-mark" aria-hidden="true" focusable="false" />
-    <span v-if="!compact" class="brand-name" dir="auto">{{ name }}</span>
+    <span v-if="!compact" class="brand-name" :class="{ 'brand-wrap': wrap }" dir="auto">{{ name }}</span>
   </span>
 </template>
 
@@ -31,7 +31,12 @@ watch(() => props.logoUrl, () => { failed.value = false })
   letter-spacing: normal;
   line-height: 1.24;
 }
-.brand-name {
+.brand-wrap {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.brand-name:not(.brand-wrap) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -53,6 +53,8 @@ function sync(resize = false) {
   const darkMode = appearance.mode === 'dark'
   const palette: ChartPalette = {
     accent: color('accent') || themeColors[appearance.theme][appearance.mode][4],
+    good: color('good') || (darkMode ? '#72daba' : '#096e57'),
+    bad: color('bad') || (darkMode ? '#ffa6a8' : '#ac1b34'),
     ink: color('ink') || (darkMode ? '#f3f4f6' : '#111827'),
     muted: color('muted') || (darkMode ? '#9aa3b2' : '#525b6a'),
     panel: color('panel') || (darkMode ? '#151820' : '#ffffff'),

@@ -323,9 +323,15 @@
   .paged-records > .panel > .record-list > .t-table__content { overflow:clip visible }
   .workspace-page:not(:has(.table-maximized)) :is(.facet-layout,.dictionary-layout) { grid-template-rows:auto minmax(min-content,1fr); align-items:stretch; }
   .workspace:has(.workspace-page:not([hidden]) > .oa-launch) { grid-template-rows:48px minmax(0,1fr) }
+  .workspace:has(.workspace-page:not([hidden]) > :is(.paged-records,.interface-docs)) { height:100dvh; }
+  .workspace-main:has(> .content > .workspace-page:not([hidden]) > :is(.paged-records,.interface-docs)) { min-block-size:0; }
+  /* 接口文档的分组、检索与分页留在滚动区外，仅表格内容滚动。 */
+  .workspace-page > .facet-layout.interface-docs { flex-basis:0; grid-template-rows:auto minmax(0,1fr); }
+  .workspace-page > .interface-docs .panel > .responsive-table { flex-basis:0; }
+  .workspace-page > .interface-docs .panel > .record-list > .t-table__content {
+    overflow:hidden auto; overscroll-behavior-y:contain;
+  }
   /* 审计筛选展开时可能高于剩余视口。筛选与卡片共用滚动区，分页始终在区外。 */
-  .workspace:has(.workspace-page:not([hidden]) > .paged-records) { height:100dvh; }
-  .workspace-main:has(> .content > .workspace-page:not([hidden]) > .paged-records) { min-block-size:0; }
   .workspace-page > .paged-records {
     display:flex; flex-direction:column; flex:1 1 0; min-block-size:0; min-inline-size:0;
     overflow-x:hidden; overflow-y:auto; overscroll-behavior-y:contain;

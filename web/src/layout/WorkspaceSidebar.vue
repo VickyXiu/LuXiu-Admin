@@ -9,14 +9,16 @@ import { activeTrail, currentItem, menuTrail, personalItem, visitMenu, type Menu
 import DomainRail from './DomainRail.vue'
 import MenuTree from './MenuTree.vue'
 
-const props = defineProps<{ split?: boolean; dark?: boolean; brand?: { title: string; logoUrl: string }; hideAccount?: boolean; home?: string; path: string; nodes: MenuNode[]; rail: boolean; mobile: boolean }>()
+const props = defineProps<{ split?: boolean; dark?: boolean; brand?: { title: string; logoUrl: string }; hideAccount?: boolean; home?: string; path: string; activePath?: string; nodes: MenuNode[]; rail: boolean; mobile: boolean }>()
 const emit = defineEmits<{ navigate: [path: string]; toggle: [] }>()
 const showing = defineModel<boolean>('showing', { default: false })
 const split = computed(() => props.split && !props.mobile)
 const narrow = computed(() => props.rail && !props.mobile && !split.value)
 const selectedDomain = ref('')
+// 子页可沿用父菜单高亮，页签切换仍按真实路径清除手动预览的域。
+const highlighted = computed(() => props.activePath ?? props.path)
 const primary = computed(() => props.nodes.find(node => node.key === selectedDomain.value)
-  ?? activeTrail(props.nodes, props.path)[0] ?? props.nodes[0])
+  ?? activeTrail(props.nodes, highlighted.value)[0] ?? props.nodes[0])
 const visibleNodes = computed(() => {
   if (!split.value) return props.nodes
   const domain = primary.value
@@ -34,7 +36,7 @@ function homePage() {
 }
 const side = ref<HTMLElement>()
 const account = computed(() => personalItem())
-const trail = computed(() => activeTrail(visibleNodes.value, props.path))
+const trail = computed(() => activeTrail(visibleNodes.value, highlighted.value))
 const expanded = ref<string[]>([])
 
 function showCurrent() {
@@ -79,9 +81,9 @@ function choose(node: MenuNode) {
       <div v-if="split" class="sidebar-brand domain-title">
         <strong dir="auto">{{ primary?.label || t('workspace.navigation') }}</strong>
       </div>
-      <div v-else class="sidebar-brand">
+      <div v-else class="sidebar-brand" :class="{ 'classic-brand': !mobile && !narrow }">
         <button v-if="!narrow" type="button" :aria-label="brand?.title || t('workspace.navigation')" class="home-logo" @click="homePage">
-          <BrandLogo v-bind="brand" />
+          <BrandLogo v-bind="brand" :wrap="!mobile" />
         </button>
         <t-button variant="text" class="icon-button sidebar-toggle"
           :aria-label="t(mobile ? 'common.close' : rail ? 'workspace.expand' : 'workspace.collapse')"
@@ -92,7 +94,7 @@ function choose(node: MenuNode) {
         <t-menu :key="narrow ? 'rail' : 'tree'" class="workspace-menu" :width="['100%', '100%']"
           :value="trail.at(-1)?.key ?? ''" :collapsed="narrow" expand-mutex
           :expanded="expanded" @expand="expand">
-          <MenuTree :nodes="visibleNodes" :path="path" :expanded="expanded" :rail="narrow" @choose="choose" />
+          <MenuTree :nodes="visibleNodes" :path="highlighted" :expanded="expanded" :rail="narrow" @choose="choose" />
         </t-menu>
       </nav>
       <footer v-if="!hideAccount || split" class="sidebar-foot">

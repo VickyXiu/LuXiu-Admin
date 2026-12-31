@@ -18,6 +18,7 @@ import templateSource from '../src/modules/reporting/components/TemplateDesigner
 import previewSource from '../src/modules/devtools/components/CodePreviewDialog.vue?raw'
 import progressSource from '../src/modules/oa/components/ApprovalProgress.vue?raw'
 import PageHeader from '../src/components/PageHeader.vue'
+import InterfaceDocsPage from '../src/modules/operations/pages/InterfaceDocsPage.vue'
 import PagedRecords from '../src/components/PagedRecords.vue'
 import { openPopup } from './controlQueries'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -587,6 +588,86 @@ describe('卡片列表与矩阵', () => {
       expect(table.style.height).toBe('')
       expect(view.get<HTMLElement>('.t-table__content').element.style.maxHeight).toBe('')
     } finally { view.unmount() }
+  })
+
+  it('接口文档手机只滚动表体，分组检索与分页在区外，翻页回到表首，桌面恢复分栏', async () => {
+    const tick = animationFrames()
+    vi.stubGlobal('innerWidth',390)
+    vi.stubGlobal('innerHeight',844)
+    const media = Object.assign(new EventTarget(), { matches:true, media:'(max-width: 1030px)' })
+    vi.stubGlobal('matchMedia',(query:string) => query === media.media ? media : Object.assign(new EventTarget(), {matches:false}))
+    const items = Array.from({length:45}, (_,i)=>({method:'GET', path:'/events/'+i, summary:'查看操作日志'}))
+    const api = vi.spyOn(await import('../src/utils/apiClient'), 'request').mockResolvedValue([
+      {group:'Events',items}, {group:'Audit', items:items.slice(0,6).map((item,i)=>({...item,path:'/audit/'+i}))},
+    ])
+    const view = mount(defineComponent({
+      setup: () => () => h('div',{class:'workspace'},[
+        h('header',{class:'workspace-header'}),
+        h('div',{class:'workspace-main'},[
+          h('div',{class:'workspace-top'}),
+          h('main',{class:'content'},h('div',{class:'workspace-page'},h(InterfaceDocsPage))),
+        ]),
+      ]),
+    }),{attachTo:document.body,global:{plugins:[createPinia()],stubs:{PageDialog:true}}})
+    const style = document.createElement('style')
+    try {
+      await flushPromises()
+      const layout = view.get('.workspace-page > .interface-docs')
+      const table = layout.get<HTMLElement>('.panel > .responsive-table').element
+      const pager = layout.get<HTMLElement>('.pager').element
+      const body = layout.get<HTMLElement>('.t-table__content').element
+      expect(layout.find('.facet-open').exists()).toBe(true)
+      expect(table.previousElementSibling?.classList.contains('toolbar')).toBe(true)
+      expect(table.nextElementSibling).toBe(pager)
+      style.textContent = recordsCss
+      document.head.append(style)
+      const mobile = Array.from(style.sheet!.cssRules).filter((rule):rule is CSSMediaRule =>
+        rule instanceof CSSMediaRule && rule.conditionText.replaceAll(' ', '') === '(max-width:900px)')
+      const rules = mobile.flatMap(rule => Array.from(rule.cssRules))
+      const frame = rules.find((rule):rule is CSSStyleRule => rule instanceof CSSStyleRule && view.element.matches(rule.selectorText))
+      expect(frame?.style.height).toBe('100dvh')
+      style.textContent += rules.map(item => item.cssText).join('\n')
+      position(table,310,432,358)
+      position(pager,742,86,358)
+      window.dispatchEvent(new Event('resize'))
+      await tick()
+      await tick()
+      expect(getComputedStyle(view.get('.workspace-main').element).minBlockSize).toBe('0px')
+      expect(getComputedStyle(layout.element).gridTemplateRows.replaceAll(' ', '')).toBe('autominmax(0px,1fr)')
+      expect(table.classList.contains('record-list')).toBe(true)
+      expect(getComputedStyle(table).flexBasis).toBe('0px')
+      expect(getComputedStyle(body).overflow).toBe('hidden auto')
+      expect(getComputedStyle(pager).flexShrink).toBe('0')
+      expect(pager.classList.contains('compact')).toBe(true)
+      expect(view.findAll('tbody tr')).toHaveLength(20)
+      body.scrollTop = 1800
+      view.getComponent(TPagination).vm.$emit('current-change',2)
+      await flushPromises()
+      expect(body.scrollTop).toBe(0)
+      expect(view.get('tbody tr').text()).toContain('/events/20')
+      expect(view.get('.workspace-main').element.scrollTop).toBe(0)
+      body.scrollTop = 640
+      view.getComponent(FacetNavigation).vm.$emit('choose','Audit')
+      await flushPromises()
+      expect(body.scrollTop).toBe(0)
+      expect(view.findAll('tbody tr')).toHaveLength(6)
+      expect(view.get('.toolbar').text()).toContain('Audit · 6')
+      expect(view.getComponent(ListPagination).props()).toMatchObject({page:1,total:6})
+      expect(table.nextElementSibling).toBe(pager)
+      expect(getComputedStyle(body).overflow).toBe('hidden auto')
+      expect(getComputedStyle(pager).flexShrink).toBe('0')
+      style.textContent = recordsCss
+      vi.stubGlobal('innerWidth',1920)
+      media.matches = false
+      media.dispatchEvent(new Event('change'))
+      position(table,210,612,1312)
+      window.dispatchEvent(new Event('resize'))
+      await tick()
+      await tick()
+      expect(layout.find('.facet-aside .facet-search input').exists()).toBe(true)
+      expect(table.classList.contains('record-list')).toBe(false)
+      expect(table.nextElementSibling).toBe(pager)
+    } finally { view.unmount(); style.remove(); api.mockRestore() }
   })
 
   it('手机分页列表仅滚动筛选和卡片，收放筛选、翻页与切回桌面时保持分页在区外', async () => {
