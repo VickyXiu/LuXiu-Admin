@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Button as TButton } from 'tdesign-vue-next'
-import { computed, h, onBeforeUnmount, onMounted, ref, render, watch } from 'vue'
+import { h, onBeforeUnmount, onMounted, ref, render, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import { FocusIcon as Aim, FullscreenIcon as FullScreen, ZoomInIcon as ZoomIn, ZoomOutIcon as ZoomOut } from 'tdesign-icons-vue-next'
 import LogicFlow, { HtmlNode, HtmlNodeModel } from '@logicflow/core'
@@ -8,7 +8,7 @@ import curvedEdge from '@logicflow/extension/es/materials/curved-edge'
 import '@logicflow/core/es/index.css'
 import { t } from '../localization/messages'
 import StepCard from './StepCard.vue'
-import { graphLayout, type Card, type Diagram } from './graph'
+import { graphLayout, stepSize, type Card, type Diagram } from './graph'
 
 const props = defineProps<{ graph: Diagram; current?:string; interactive?:boolean }>()
 const emit = defineEmits<{ select:[card:Card] }>()
@@ -16,14 +16,14 @@ const surface = ref<HTMLElement>()
 const host = ref<HTMLElement>()
 let engine:LogicFlow | undefined
 let viewport: 'fit' | 'center' | 'manual' = 'fit'
-const positions = computed(() => graphLayout(props.graph))
+let positions:ReturnType<typeof graphLayout>['nodes'] = []
 let topology = ''
 let previous = new Map<string,string>()
 
 class StepModel extends HtmlNodeModel {
   setAttributes() {
-    this.width = 208
-    this.height = 86
+    this.width = stepSize.width
+    this.height = stepSize.height
   }
   getDefaultAnchor() {
     return [
@@ -44,8 +44,9 @@ class StepView extends HtmlNode {
 }
 function center() {
   viewport = 'center'
-  const node = positions.value.nodes.find(item => item.id === props.current) ??
-    positions.value.nodes.find(item => item.properties.status === 'CURRENT') ?? positions.value.nodes[0]
+  const current = props.graph.nodes.find(card=>card.status==='CURRENT')
+  const node = positions.find(item=>item.id===props.current) ??
+    positions.find(item=>item.id===current?.key) ?? positions[0]
   if (!engine || !node || !host.value) return
   engine.zoom(1)
   engine.focusOn({x:node.x, y:Math.max(node.y,host.value.clientHeight/2)})
@@ -55,7 +56,7 @@ function zoom(inward:boolean) {
   engine?.zoom(inward)
 }
 function fit(reveal = false) {
-  if (!engine || !positions.value.nodes.length) return
+  if (!engine || !positions.length) return
   viewport = 'fit'
   engine.fitView(20,20)
   // 切到手机单栏时让仍有焦点的画布留在视口内，编辑表单时不抢滚动位置。
@@ -66,24 +67,28 @@ function fit(reveal = false) {
 }
 function sync() {
   if (!engine) return
-  const {nodes,edges} = positions.value
-  const next = JSON.stringify([nodes.map(({id,x,y})=>[id,x,y]),edges])
+  // 名称、状态和选中项变化只更新卡片，不重新排版或重置手动缩放。
+  const next = JSON.stringify([props.graph.nodes.map(card=>card.key),props.graph.edges])
   const values = new Map<string,string>()
-  const items = nodes.map(node=>{
-    const properties = { card:node.properties, selected:node.id===props.current, interactive:!!props.interactive }
-    values.set(node.id,JSON.stringify(properties))
-    return { ...node,properties }
-  })
+  const properties = (card:Card)=>{
+    const data = {card:{...card},selected:card.key===props.current,interactive:!!props.interactive}
+    values.set(card.key,JSON.stringify(data))
+    return data
+  }
   if (topology !== next) {
+    const {nodes,edges} = graphLayout(props.graph)
+    positions = nodes
+    const items = nodes.map(node=>({...node,properties:properties(node.properties)}))
     engine.render({ nodes:items, edges:edges.map(edge=>({...edge,
       sourceAnchorId:edge.sourceNodeId+'-out',targetAnchorId:edge.targetNodeId+'-in',
     })) })
     topology = next
     if (viewport === 'fit') fit()
     else if (viewport === 'center') center()
-  } else {
-    for (const item of items) {
-      if (previous.get(item.id)!==values.get(item.id)) engine.setProperties(item.id,item.properties)
+  } else if (positions.length) {
+    for (const card of props.graph.nodes) {
+      const data = properties(card)
+      if (previous.get(card.key)!==values.get(card.key)) engine.setProperties(card.key,data)
     }
   }
   previous = values
@@ -96,6 +101,8 @@ function resize() {
       container:root, isSilentMode:true, stopMoveGraph:false, stopScrollGraph:true, stopZoomGraph:true,
       history:false, keyboard:{enabled:false}, grid:false, snapline:false,
     })
+    // 多路并行在手机上可能需要缩到 20% 以下，否则 fitView 会直接放弃缩放。
+    engine.setZoomMiniSize(0.005)
     engine.register({type:'approval-step',view:StepView,model:StepModel})
     engine.register(curvedEdge)
     engine.setTheme({
@@ -113,7 +120,7 @@ function resize() {
 }
 useResizeObserver(host,resize)
 onMounted(resize)
-watch([positions,() => props.current,() => props.interactive], sync, {flush:'post'})
+watch([() => props.graph,() => props.current,() => props.interactive], sync, {deep:true,flush:'post'})
 onBeforeUnmount(() => {
   engine?.destroy()
   engine=undefined

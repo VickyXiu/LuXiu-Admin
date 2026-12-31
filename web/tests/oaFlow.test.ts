@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { findStep, flowProblem, makeNode, type Step, validateRule } from '../src/modules/oa/flow'
-import { designerGraph, graphLayout } from '../src/modules/oa/graph'
+import { designerGraph, graphLayout, stepSize } from '../src/modules/oa/graph'
 import { t } from '../src/modules/localization/messages'
 import type { BuilderField } from '../src/modules/devtools/formSchema'
 
@@ -70,5 +70,53 @@ it('allows only active dictionary and form option intersections and exact organi
   for(const source of ['ORG','POSITION']){
     expect(validateRule({source,operator:'EQ',value:'998'},fields,dicts)).toBe(true)
     expect(validateRule({source,operator:'GT',value:'998'},fields,dicts)).toBe(false)
+  }
+})
+
+it('separates disconnected projection nodes, ignores redacted links and rejects circular flows',()=>{
+  const nodes=[approval('a'),approval('b'),approval('c')]
+  const edge=(sourceNodeId:string,targetNodeId:string)=>({sourceNodeId,targetNodeId})
+  const layout=graphLayout({nodes,edges:[edge('a','b'),edge('hidden','c')]})
+  expect(layout.edges).toHaveLength(1)
+  expect(layout.nodes.map(node=>node.id).sort()).toEqual(['a','b','c'])
+  expect(new Set(layout.nodes.map(n=>[n.x,n.y].join())).size).toBe(3)
+  for (const edges of [[edge('a','b'),edge('b','a')],[edge('a','a')]]) {
+    expect(graphLayout({nodes,edges})).toEqual({nodes:[],edges:[]})
+  }
+  expect(graphLayout({nodes:[],edges:[]})).toEqual({nodes:[],edges:[]})
+})
+
+it('keeps uneven lanes aligned and routes subprocess and parallel joins around the cards',()=>{
+  const sub:Step={key:'review',type:'SUB_PROCESS',name:'Review'}
+  const diagram=designerGraph(flow([{key:'route',type:'CONDITION',name:'Route',branches:[
+    {nodes:[{key:'fork',type:'PARALLEL',name:'Check',branches:[
+      {nodes:[approval('a'),sub]},{nodes:[approval('b')]},
+    ]}]},{nodes:[approval('c')]},
+  ]},approval('join')]))
+  const {nodes,edges}=graphLayout(diagram)
+  expect(nodes.map(n=>n.properties)).toEqual(expect.arrayContaining(diagram.nodes))
+  expect(edges).toHaveLength(diagram.edges.length)
+  for(const parent of ['route','fork']) {
+    const [first,second]=nodes.filter(n=>n.properties.parent===parent)
+    expect(first.y).toBe(second.y)
+    expect(first.x).toBeLessThan(second.x)
+  }
+  const {width,height}=stepSize
+  for (const [i,a] of nodes.entries()) for (const b of nodes.slice(i+1)) {
+    expect(Math.abs(a.x-b.x)>=width || Math.abs(a.y-b.y)>=height).toBe(true)
+  }
+  for(const edge of edges) {
+    const from=nodes.find(n=>n.id===edge.sourceNodeId)!
+    const to=nodes.find(n=>n.id===edge.targetNodeId)!
+    expect(edge.pointsList[0]).toEqual({x:from.x,y:from.y+height/2})
+    expect(edge.pointsList.at(-1)).toEqual({x:to.x,y:to.y-height/2})
+    for(const [i,p] of edge.pointsList.slice(1).entries()) {
+      const prev=edge.pointsList[i]
+      expect(p.y).toBeGreaterThanOrEqual(prev.y)
+      for (const n of nodes) {
+        expect(Math.max(p.x,prev.x)<=n.x-width/2 || Math.min(p.x,prev.x)>=n.x+width/2 ||
+          p.y<=n.y-height/2 || prev.y>=n.y+height/2).toBe(true)
+      }
+    }
   }
 })

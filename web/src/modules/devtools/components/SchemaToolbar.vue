@@ -21,6 +21,7 @@ const { perform, busy } = useRecordAction()
 watch(busy, value => emit('busy',value))
 const schemas = shallowRef<Row[]>([])
 const current = shallowRef<Row>()
+const schemaLabel = (item:Row) => item.name + ' · ' + item.code
 const form = ref<Row>({})
 const editing = ref(false)
 const failure = shallowRef<Error>()
@@ -85,8 +86,9 @@ function change(publish: boolean) {
 </script>
 <template>
   <div class="toolbar">
-    <AdaptiveSelect :model-value="current?.id" filterable :disabled="busy" :placeholder="t('schemas.select')" :aria-label="t('schemas.select')" @change="select">
-      <t-option v-for="item in schemas" :key="item.id" :label="item.name + ' · ' + item.code" :value="item.id" />
+    <AdaptiveSelect class="schema-select" :model-value="current?.id" :title="current && schemaLabel(current)"
+      filterable :disabled="busy" :placeholder="t('schemas.select')" :aria-label="t('schemas.select')" @change="select">
+      <t-option v-for="item in schemas" :key="item.id" :label="schemaLabel(item)" :value="item.id" />
     </AdaptiveSelect>
     <t-tag v-if="current">{{ current.publishedVersion ? t('printing.publishedVersion',{ version:current.publishedVersion }) : t('printing.unpublished') }}</t-tag>
     <t-tag v-if="dirty" theme="warning">{{ t('workspace.unsaved') }}</t-tag>
@@ -101,3 +103,9 @@ function change(publish: boolean) {
   <DynamicFormDialog v-if="editing" v-model="form" open :title="t('printing.draft')" :fields="fieldsMeta" :pending="busy"
     :error="failure" :confirm-label="t('common.save')" @close="editing = false" @submit="save" />
 </template>
+<style scoped>
+.toolbar > .schema-select { inline-size: min(100%, 320px); flex: none; }
+@media (max-width: 900px) {
+  .toolbar > .schema-select { inline-size: 100%; }
+}
+</style>

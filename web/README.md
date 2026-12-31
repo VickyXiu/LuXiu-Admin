@@ -17,7 +17,7 @@
 | 定时任务 | `cron-parser@5.12.1` 校验调度表达式，`cronstrue@3.71.0` 提供中英文说明 |
 | 纯离线图标 | `tdesign-icons-vue-next` + `@iconify/vue` + `@iconify-json/{tdesign,ri,icon-park-outline,ant-design,simple-icons}` + `src/assets/icons/custom/` |
 | 接口与实时通信 | `openapi-typescript` + `openapi-fetch`（`src/types/v1.generated.ts`）、`@tanstack/vue-query`、`@microsoft/signalr` |
-| 专业控件 | `echarts`（图表）、`@tiptap/vue-3` + `dompurify`（富文本/XSS）、`@logicflow/core`（流程画布）、`vue-plugin-hiprint`（打印设计）、`vue-draggable-plus`（拖拽）、`signature_pad`（签名）、`highlight.js`（代码高亮） |
+| 专业控件 | `echarts`（图表）、`@tiptap/vue-3` + `dompurify`（富文本/XSS）、`@logicflow/core`（流程画布）、`@logicflow/layout@2.1.5`（Dagre 自动布局，开发类型 `@types/dagre@0.7.54`）、`vue-plugin-hiprint`（打印设计）、`vue-draggable-plus`（拖拽）、`signature_pad`（签名）、`highlight.js`（代码高亮） |
 | 测试与校验 | `vitest`、`@vue/test-utils`、`jsdom`、`vue-tsc`、`scripts/check_locale_keys.mjs` |
 
 表单设计器、预览及 OA 申请共用 24 栅格和 FormCreate 规则，窄屏自动切换为单列。接口与导入导出沿用既有字段 JSON，前端只将允许的字段属性转换成控件规则。

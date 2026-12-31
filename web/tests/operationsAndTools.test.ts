@@ -39,6 +39,7 @@ import { describeCron, retryCandidate, validCron, canRun, scheduleInput } from '
 import AdaptiveTable from '../src/components/AdaptiveTable'
 import { dateTime } from '../src/utils/displayFormatters'
 import TaskMessage from '../src/modules/operations/TaskMessage.vue'
+import schemaToolbar from '../src/modules/devtools/components/SchemaToolbar.vue?raw'
 import recordsCss from '../src/assets/styles/records.css?raw'
 import LogDetail from '../src/modules/operations/LogDetail.vue'
 import { actionLabel, changes, changeLabel, changeValue, resourceLabel, taskLabel } from '../src/modules/operations/logPresentation'
@@ -813,7 +814,7 @@ it('builds a .NET preview from the chosen table and dictionary settings',async (
   expect(view.get('pre').text()).toContain('class Demo')
 })
 it('loads a schema, blocks publish on dirty changes, saves the canvas and publishes a version',async () => {
-  const row = { id, code:'order',name:'Order',status:1,version:3,schemaJson:'[{"key":"orderNo","kind":"text","label":"Order No"}]' }
+  const row = { id, code:'conference_supply',name:'会务物资领用单',status:1,version:3,schemaJson:'[{"key":"orderNo","kind":"text","label":"Order No"}]' }
   api.mockResolvedValueOnce(page(row)).mockResolvedValueOnce(row).mockResolvedValueOnce({...row,version:4})
     .mockResolvedValueOnce(page(row)).mockResolvedValueOnce({...row,publishedVersion:5}).mockResolvedValueOnce(page(row))
   const view = mount(FormBuilderPage,{global})
@@ -821,6 +822,14 @@ it('loads a schema, blocks publish on dirty changes, saves the canvas and publis
   expect(api.mock.calls[0][0]).toBe('/form-schemas')
   view.getComponent({name:'AdaptiveSelect'}).vm.$emit('change',id)
   await flushPromises()
+  const selector=view.getComponent(AdaptiveSelect)
+  expect(selector.attributes('title')).toBe(row.name+' · '+row.code)
+  expect(selector.get<HTMLInputElement>('input').element.value).toBe(row.name+' · '+row.code)
+  expect(selector.classes()).toContain('schema-select')
+  const width=schemaToolbar.match(/\.schema-select\s*\{[^}]*inline-size:\s*min\(100%,\s*(\d+)px\)/)
+  // 复验样本实测文字 226px，选择框内边距与箭头共占 42px。
+  expect(Number(width?.[1])).toBeGreaterThanOrEqual(226+42)
+  expect(schemaToolbar).toMatch(/@media \(max-width: 900px\)[^}]*\.schema-select\s*\{[^}]*inline-size:\s*100%/)
   expect(view.get('.field strong').text()).toBe('Order No')
   await click(view,'devtools.formBuilder.text')
   expect(button(view,'common.publish').attributes('disabled')).toBeDefined()

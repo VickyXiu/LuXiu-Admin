@@ -1,3 +1,5 @@
+import type { BaseNodeModel } from '@logicflow/core'
+import { Dagre } from '@logicflow/layout/lib/dagre'
 import { t } from '../localization/messages'
 import { isFallback, type Step } from './flow'
 
@@ -44,51 +46,39 @@ export function designerGraph(tree:Step[]):Diagram {
   return { nodes,edges }
 }
 
-// 有序树和服务端脱敏投影共用拓扑分层。每个汇合点必须位于最长前序分支之后。
-// 只计算 LogicFlow 节点位置，线条、箭头、交互和视口变换均由库管理。
+export const stepSize = {width:208,height:86}
+
 export function graphLayout(graph:Diagram) {
-  const indexed = new Map(graph.nodes.map(node=>[node.key,{
-    node,parents:[] as string[],children:[] as string[],left:0,width:1,rank:0,
-  }]))
-  const edges = graph.edges.filter(edge => indexed.has(edge.sourceNodeId) && indexed.has(edge.targetNodeId))
-  for (const {sourceNodeId,targetNodeId} of edges) {
-    indexed.get(targetNodeId)!.parents.push(sourceNodeId)
-    indexed.get(sourceNodeId)!.children.push(targetNodeId)
-  }
-  const ordered = [...indexed.values()].filter(n=>!n.parents.length)
-  const remaining = new Map([...indexed].map(([key,n])=>[key,n.parents.length]))
-  for (const here of ordered) {
-    for (const target of here.children) {
-      const next = indexed.get(target)!
-      next.rank = Math.max(next.rank,here.rank+1)
-      const count = remaining.get(target)!-1
-      remaining.set(target,count)
-      if (!count) ordered.push(next)
-    }
-  }
-  if (ordered.length !== indexed.size) return {nodes:[],edges:[]}
-  for (const node of [...ordered].reverse()) {
-    node.width = Math.max(1,node.children.reduce((sum,key)=>{
-      const child = indexed.get(key)!
-      return sum + (child.parents.length === 1 ? child.width : 1)
-    },0))
-  }
-  for (const node of ordered) {
-    if (node.parents.length > 1) {
-      const parents = node.parents.map(key=>indexed.get(key)!)
-      node.left = Math.min(...parents.map(p=>p.left))
-      node.width = Math.max(node.width,...parents.map(p=>p.left+p.width-node.left))
-    }
-    let offset = node.left
-    for (const key of node.children) {
-      const child = indexed.get(key)!
-      child.left = offset
-      if (node.children.length === 1) child.width = Math.max(child.width,node.width)
-      offset += child.width
-    }
-  }
-  const nodes = ordered.map(({node,rank,left,width})=>({
-    id:node.key, type:'approval-step', x:Math.round(246*(left+width/2)), y:68+rank*128, properties:{...node},
+  const cards = new Map(graph.nodes.map(card=>[card.key,card]))
+  if (!cards.size) return {nodes:[],edges:[]}
+  const edges = graph.edges.filter(edge=>cards.has(edge.sourceNodeId) && cards.has(edge.targetNodeId))
+  // longest-path 以终点为基准。反向建图再自下而上排版，让长短不一的分支从同一行开始。
+  const dagre = new Dagre()
+  dagre.option = {rankdir:'BT',ranker:'longest-path',nodesep:40,ranksep:44,marginx:20,marginy:24}
+  const reversed = edges.map(({sourceNodeId,targetNodeId},index)=>({
+    id:String(index), sourceNodeId:targetNodeId, targetNodeId:sourceNodeId,
   }))
-  return {nodes,edges:edges.map(edge=>({ ...edge,type:'curved-edge' }))}
+  // 在 LogicFlow 首次渲染前排版，Dagre 仅读取节点模型的 id 和尺寸。
+  const boxes = [...cards.keys()].map(id=>({id,...stepSize}))
+  const layout = dagre.runDagreLayout(boxes as BaseNodeModel[],reversed,new Map())
+  // Dagre 会为环路自动反转边，审批流不能显示与原始方向相反的流程。
+  if (edges.some(edge=>layout.node(edge.sourceNodeId).y >= layout.node(edge.targetNodeId).y)) {
+    return {nodes:[],edges:[]}
+  }
+  const nodes = [...cards.values()].map(card=>{
+    const {x,y} = layout.node(card.key)
+    return {id:card.key,type:'approval-step',x,y,properties:{...card}}
+  })
+  const links = edges.map(edge=>{
+    const from = layout.node(edge.sourceNodeId), to = layout.node(edge.targetNodeId)
+    // 保留 Dagre 绕开跨层节点的途经点，将两端接回卡片的底部和顶部中心锚点。
+    const route = layout.edge(edge.targetNodeId,edge.sourceNodeId).points.slice(1,-1).reverse()
+    const pointsList = [
+      {x:from.x,y:from.y+stepSize.height/2}, {x:from.x,y:route[0].y},
+      ...route,
+      {x:to.x,y:route[route.length-1].y}, {x:to.x,y:to.y-stepSize.height/2},
+    ]
+    return {...edge,type:'curved-edge',pointsList}
+  })
+  return {nodes,edges:links}
 }
