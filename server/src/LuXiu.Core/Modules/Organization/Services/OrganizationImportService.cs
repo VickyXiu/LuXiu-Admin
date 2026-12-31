@@ -1,4 +1,4 @@
-using Microsoft.VisualBasic.FileIO;
+using CsvHelper;
 using System.Text;
 using System.Net.Mail;
 
@@ -49,6 +49,14 @@ public sealed class OrganizationImportService(Access access, OrganizationService
         return Workbooks.Export(format, kind, headers, []);
     }
 
+    // 与模板导入的空行语义一致。仅忽略空白行，带引号的空值仍参与列数校验。
+    private static bool ReadRecord(CsvReader csv)
+    {
+        while (csv.Read())
+            if (csv.RawRecord.IndexOfAnyExcept((byte)' ', (byte)'\t') >= 0) return true;
+        return false;
+    }
+
     private List<ImportRow> Parse(IFormFile file, string kind)
     {
         FileService.Check(file, settings.Number("excel.import.max_upload_bytes"));
@@ -58,25 +66,31 @@ public sealed class OrganizationImportService(Access access, OrganizationService
         try
         {
             using var stream = file.OpenReadStream();
-            using var csv = new TextFieldParser(stream, new UTF8Encoding(false, true), false) { HasFieldsEnclosedInQuotes = true };
-            csv.SetDelimiters(",");
-            var headers = Headers(kind);
-            var actual = csv.ReadFields() ?? [];
-            if (actual.Length > 0) actual[0] = actual[0].TrimStart('\uFEFF');
-            if (!headers.SequenceEqual(actual.Select(ColumnKey))) throw new Fault(ErrorCodes.ImportFormatInvalid);
-            List<ImportRow> rows = [];
-            while (!csv.EndOfData && rows.Count <= Limit)
+            // 只接受 UTF-8（可含 BOM），不自动探测其他编码或分隔符。
+            using var reader = new StreamReader(stream, new UTF8Encoding(true, true), detectEncodingFromByteOrderMarks: false);
+            using var csv = CsvReader.Create(reader, new CsvReaderOptions
             {
-                int line = (int)csv.LineNumber;
-                var values = csv.ReadFields();
-                if (values == null) break;
-                var data = headers.Zip(values).ToDictionary(p => p.First, p => p.Second.Trim());
-                rows.Add(new(line, "", values.Length == headers.Length, "", data));
+                HasHeader = false, Separator = ',', TrimWhitespace = true, TrackLineNumbers = true,
+                IncludeValuesInExceptions = false, MalformedData = CsvMalformedDataHandling.Throw,
+                FieldCountMismatch = CsvFieldCountHandling.Allow
+            });
+            var headers = Headers(kind);
+            var limit = Limit;
+            if (!ReadRecord(csv) || csv.FieldCount != headers.Length || !headers.SequenceEqual(csv.Current.ToArray().Select(ColumnKey)))
+                throw new Fault(ErrorCodes.ImportFormatInvalid);
+            List<ImportRow> rows = [];
+            while (rows.Count <= limit && ReadRecord(csv))
+            {
+                // 缺列或多列按行报错，仍允许跳过错误行导入其他记录。
+                var data = new Dictionary<string, string>();
+                for (var i = 0; i < Math.Min(headers.Length, csv.FieldCount); i++)
+                    data[headers[i]] = csv.GetString(i).Trim();
+                rows.Add(new(checked((int)csv.LineNumber), "", csv.FieldCount == headers.Length, "", data));
             }
-            if (rows.Count == 0 || rows.Count > Limit) throw new Fault(ErrorCodes.ImportRowsInvalid, ("max", Limit));
+            if (rows.Count == 0 || rows.Count > limit) throw new Fault(ErrorCodes.ImportRowsInvalid, ("max", limit));
             return rows;
         }
-        catch (Exception ex) when (ex is DecoderFallbackException or MalformedLineException)
+        catch (Exception ex) when (ex is DecoderFallbackException or CsvFormatException)
         {
             throw new Fault(ErrorCodes.ImportFormatInvalid);
         }

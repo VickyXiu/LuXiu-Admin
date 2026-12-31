@@ -558,7 +558,7 @@ public partial class ApiTests
             foreach (var selected in new[] { db.Main, sharedStore, dedicatedStore })
             {
                 var key = new Quartz.JobKey(notice.Code, "scheduled:" + selected.Owner);
-                if (!await scheduler.CheckExists(key)) continue;
+                if (!await scheduler.Exists(key)) continue;
                 using var context = db.Enter(selected);
                 At(at).Fire(notice.Id, notice.Id, notice.Version, null, default);
             }

@@ -13,11 +13,14 @@ public static class TaskActionService
         services.AddQuartz(q =>
         {
             // 一个测试进程和同机不同宿主都可能同时运行多个独立的调度器。
-            q.SchedulerName = $"LuXiu-{Guid.NewGuid():N}";
-            q.UseInMemoryStore();
+            var instanceName = $"LuXiu-{Guid.NewGuid():N}";
+            q.UseInMemoryStore(store => store.MisfireThreshold = TimeSpan.FromSeconds(1));
             q.UseDefaultThreadPool(pool => pool.MaxConcurrency = 32);
-            q.InterruptJobsOnShutdownWithWait = true;
-            q.MisfireThreshold = TimeSpan.FromSeconds(1);
+            q.ConfigureScheduler(options =>
+            {
+                options.InstanceName = instanceName;
+                options.ShutdownJobInterruption = ShutdownJobInterruption.WhenWaitingForJobs;
+            });
         });
         services.AddQuartzHostedService(o =>
         {

@@ -110,11 +110,6 @@ public sealed class Host : WebApplicationFactory<Program>
         // 在 Bootstrap 建表前核对最终生效的配置，避免环境变量或旧连接串把测试引向固定库。
         builder.ConfigureServices((context, services) =>
         {
-            // Quartz 3 将日志提供器保存为进程静态值，多个夹具的 ILoggerFactory 却会各自释放。
-            // 只在多宿主测试进程内使用不随某一个宿主释放的日志工厂。
-            foreach (var registration in services.Where(d => d.ServiceType.FullName == "Quartz.Simpl.MicrosoftLoggingProvider").ToArray())
-                services.Remove(registration);
-            Quartz.Logging.LogContext.SetCurrentLogProvider(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
             services.PostConfigure<KeyManagementOptions>(options => options.XmlRepository = keyRing);
             if (!UseDefaultCaptcha) services.AddSingleton<IModuleSeed>(new DisableChallengeForFixture());
             // 默认仅阻止周期计划注册。手动执行、区划同步仍使用真实 Quartz 作业和作用域。

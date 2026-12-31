@@ -170,6 +170,8 @@ public partial class ApiTests
         }
         var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
         await Avatar(png, 400, "image/gif");
+        await Avatar(png, 400, "image/jpeg");
+        await Avatar(png[..40], 400); // 文件头和尺寸有效，像素内容截断。
         await Avatar(new byte[40], 400);
         await Avatar([.. png, .. new byte[2097152]], 400);
         var result = (await Avatar(png, 200))["data"]!;

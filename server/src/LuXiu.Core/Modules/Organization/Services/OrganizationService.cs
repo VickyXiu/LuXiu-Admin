@@ -1,7 +1,10 @@
+using MapsterMapper;
+
 namespace LuXiu.Core;
 
 /// <summary>部门层级和岗位管理。</summary>
-public sealed class OrganizationService(Access access, DictionaryService dictionaries, IEnumerable<IOrganizationLink> links, ParameterService settings)
+public sealed class OrganizationService(Access access, DictionaryService dictionaries, IEnumerable<IOrganizationLink> links,
+    ParameterService settings, IMapper mapper)
 {
     private Store Store => access.Current;
 
@@ -201,7 +204,7 @@ public sealed class OrganizationService(Access access, DictionaryService diction
     });
 
     internal Option[] PositionOptions() => Store.Rows<Position>().Where(x => x.Status == 1)
-        .OrderBy(x => x.SortNo).ToList().Select(x => new Option(x.Id, x.Code, x.Name)).ToArray();
+        .OrderBy(x => x.SortNo).ToList().Select(mapper.Map<Position, Option>).ToArray();
 
     internal Position PositionDetail(long id) => Store.Get<Position>(id);
 

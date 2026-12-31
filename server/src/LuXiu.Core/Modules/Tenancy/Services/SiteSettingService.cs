@@ -1,10 +1,12 @@
+using MapsterMapper;
+
 namespace LuXiu.Core;
 
 /// <summary>宿主及企业品牌配置、图片归属和媒体校验。</summary>
-public sealed class SiteSettingService(Access access, Database db, FileService files)
+public sealed class SiteSettingService(Access access, Database db, FileService files, IMapper mapper,
+    IImageProcessingService images)
 {
-    private static SiteBranding ViewOf(IWorkspace t) => new(t.Title, t.ViceTitle, t.Logo, t.Watermark, t.Icp, t.Copyright, t.Version)
-        { LoginBackground = t.LoginBackground };
+    private SiteBranding ViewOf(IWorkspace workspace) => mapper.Map<IWorkspace, SiteBranding>(workspace);
     private void RequireWrite() => access.Require("settings.manage");
 
     /// <summary>查看本站品牌原值。</summary>
@@ -62,7 +64,7 @@ public sealed class SiteSettingService(Access access, Database db, FileService f
             _ => throw new Fault(ErrorCodes.FileNameInvalid)
         };
         if (file.ContentType != expected) throw new Fault(ErrorCodes.FileNameInvalid);
-        await ProfileService.CheckImage(file, token, limit);
+        await images.ValidateUploadAsync(file, limit, token);
         return await files.SaveObject(access.Current, file, kind, access.Tenant.Id.ToString(), token);
     }
 

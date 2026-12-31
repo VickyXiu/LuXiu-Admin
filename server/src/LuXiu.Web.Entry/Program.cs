@@ -1,3 +1,5 @@
+using Scalar.AspNetCore;
+
 var builder = WebApplication.CreateBuilder(args);
 HostConfiguration.ValidateEnvironmentTargets(builder.Configuration, builder.Environment.EnvironmentName);
 if (HostConfiguration.ListenUrl(builder.Configuration, builder.Environment.EnvironmentName) is { } url) builder.WebHost.UseUrls(url);
@@ -28,6 +30,11 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapHub<RealtimeHub>("/hubs/realtime", options => options.CloseOnAuthenticationExpiration = true);
 app.MapControllers();
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
+    app.MapScalarApiReference(options => options
+        .AddDocument("v1", "LuXiu", "/swagger/v1/swagger.json")
+        .DisableAgent()
+        .DisableTelemetry());
 await app.StartAsync();
 await app.WaitForShutdownAsync();
 

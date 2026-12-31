@@ -24,7 +24,7 @@ public partial class ApiTests
         probe.api.DefaultRequestHeaders.Authorization = owner;
         var before = await probe.Call(path);
         var version = Number(before, "version");
-        var image = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aGQAAAAASUVORK5CYII=");
+        var image = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
         async Task<JsonNode> Upload(string name, byte[] content, int status, string endpoint = "logo")
         {
             using var form = new MultipartFormDataContent();
@@ -37,6 +37,7 @@ public partial class ApiTests
         }
         await Upload("logo.svg", image, 400);
         await Upload("logo.png", new byte[16], 400);
+        await Upload("logo.png", image[..40], 400);
         var logo = (await Upload("logo.png", image, 201))["data"]!["logo"]!.ToString();
         using var anonymous = isolated.CreateClient();
         Assert.Equal(image, await anonymous.GetByteArrayAsync(logo));

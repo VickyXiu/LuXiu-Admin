@@ -6,12 +6,13 @@ public sealed partial class TaskRegistryService
 {
     private sealed class ManualJob(Database db, OperationsService tasks) : IJob
     {
-        public Task Execute(IJobExecutionContext context)
+        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken)
         {
-            var request = (Command)context.MergedJobDataMap[nameof(Command)];
+            var request = context.MergedJobDataMap[nameof(Command)] as Command
+                ?? throw new JobExecutionException("Missing manual task command.");
             try
             {
-                using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, request.Stop);
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, request.Stop);
                 var tenant = db.Workspace(request.Owner);
                 if (!Enabled(tenant)) throw Fault.Denied();
                 db.SelectTenant(tenant);
@@ -20,7 +21,7 @@ public sealed partial class TaskRegistryService
                     : tasks.Trigger(request.Id, linked.Token));
             }
             catch (Exception ex) { request.Result.TrySetException(ex); }
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 }

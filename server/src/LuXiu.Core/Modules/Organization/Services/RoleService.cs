@@ -1,7 +1,9 @@
+using MapsterMapper;
+
 namespace LuXiu.Core;
 
 /// <summary>角色、菜单授权和数据范围管理。</summary>
-public sealed class RoleService(Access access)
+public sealed class RoleService(Access access, IMapper mapper)
 {
     private Store Current => access.Current;
 
@@ -131,7 +133,7 @@ public sealed class RoleService(Access access)
     }
 
     internal Option[] Options() => Current.Rows<Role>().Where(r => r.Status == 1).OrderBy(r => r.SortNo)
-        .ToList().Select(r => new Option(r.Id, r.Code, r.Name)).ToArray();
+        .ToList().Select(mapper.Map<Role, Option>).ToArray();
 
     internal Role SetStatus(long id, StatusChange input)
     {

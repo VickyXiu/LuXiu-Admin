@@ -33,8 +33,8 @@ public sealed partial class RegionSyncSchedulerService(IServiceScopeFactory scop
             var detail = JobBuilder.Create<SyncJob>().WithIdentity(Guid.NewGuid().ToString("N"), "region-sync")
                 .UsingJobData(new JobDataMap { [nameof(Job)] = job }).Build();
             Write(id, new(initial));
-            var scheduler = factory.GetScheduler(stop).GetAwaiter().GetResult();
-            scheduler.ScheduleJob(detail, TriggerBuilder.Create().StartNow().Build(), stop).GetAwaiter().GetResult();
+            var scheduler = factory.GetScheduler(stop).AsTask().GetAwaiter().GetResult();
+            scheduler.ScheduleJob(detail, TriggerBuilder.Create().StartNow().Build(), cancellationToken: stop).AsTask().GetAwaiter().GetResult();
             return initial;
         }
         catch

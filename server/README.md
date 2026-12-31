@@ -15,23 +15,29 @@ flowchart LR
 
 | 工程 | 实现与职责 |
 | --- | --- |
-| [LuXiu.Web.Entry](src/LuXiu.Web.Entry/LuXiu.Web.Entry.csproj) | 22 个 C# 文件。[Program.cs](src/LuXiu.Web.Entry/Program.cs) 负责装配、租约和启动顺序，注册鉴权、审计、异常处理、Swagger、健康检查及实时通信 |
+| [LuXiu.Web.Entry](src/LuXiu.Web.Entry/LuXiu.Web.Entry.csproj) | 22 个 C# 文件。[Program.cs](src/LuXiu.Web.Entry/Program.cs) 负责装配、租约和启动顺序，注册鉴权、审计、异常处理、Swagger 与 Scalar、健康检查及实时通信 |
 | [LuXiu.Application](src/LuXiu.Application/LuXiu.Application.csproj) | 116 个 C# 文件。`Collaboration`、`Reporting`、`Oa`，通过 [BusinessModules](src/LuXiu.Application/Infrastructure/BusinessModules.cs) 注册业务服务、事件订阅、工作流及种子 |
-| [LuXiu.Core](src/LuXiu.Core/LuXiu.Core.csproj) | 310 个 C# 文件。`Tenancy`、`Organization`、`Configuration`、`File`、`Operations`、`OpenApi`、`Devtools` 及数据访问、锁、缓存与事件支持 |
-| [LuXiu.Tests](tests/LuXiu.Tests/LuXiu.Tests.csproj) | 67 个 C# 文件，含 OIDC 测试夹具。66 个文件声明 256 个 `Fact` 和 89 个 `Theory`，参数化后的实际用例数以测试报告为准 |
+| [LuXiu.Core](src/LuXiu.Core/LuXiu.Core.csproj) | 322 个 C# 文件。`Tenancy`、`Organization`、`Configuration`、`File`、`Operations`、`OpenApi`、`Devtools` 及数据访问、锁、缓存与事件支持 |
+| [LuXiu.Tests](tests/LuXiu.Tests/LuXiu.Tests.csproj) | 70 个 C# 文件，含 OIDC 测试夹具。69 个文件声明 264 个 `Fact` 和 92 个 `Theory`，参数化后的实际用例数以测试报告为准 |
 
-### 依赖版本
+### 技术栈与依赖版本
 
-[Directory.Build.props](Directory.Build.props) 统一目标框架 `net10.0`、可空检查、隐式引用及部分包版本。下表列出四个工程直接引用的 46 个不同包，同名同版本合并展示。ASP.NET Core Rate Limiting、Health Checks、Data Protection 和 SignalR 服务端来自共享框架。Polly v8 通过 HTTP 弹性组件接入。
+[Directory.Build.props](Directory.Build.props) 统一 `net10.0`、可空检查、隐式引用和 XML 文档生成。[Directory.Packages.props](Directory.Packages.props) 启用 [NuGet 中央包管理](https://learn.microsoft.com/nuget/consume-packages/central-package-management)。四个工程仅在 `.csproj` 声明引用和资产范围，版本集中维护。下表合并列出 55 个直接依赖。另启用间接版本锁定，将 NSwag 依赖链上的 `YamlDotNet` 固定为 18.1.2，修复 [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h)。
+
+ASP.NET Core Rate Limiting、Health Checks、Data Protection 和 SignalR 服务端来自共享框架。Polly v8 通过 HTTP 弹性组件接入。
 
 | 用途 | NuGet 包与解析后的声明版本 |
 | --- | --- |
 | 数据访问与分布式 ID | `SqlSugarCore` 5.1.4.222、`Yitter.IdGenerator` 1.0.15 |
 | 认证、凭据和目录 | `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.16、`Microsoft.IdentityModel.Protocols.OpenIdConnect` 8.26.0、`System.DirectoryServices.Protocols` 11.0.1、`Microsoft.Bcl.Cryptography` 10.0.16、`zxcvbn-core` 7.0.92 |
 | 离线挑战与图形验证码 | `Altcha` 1.2.0、`Lazy.Captcha.Core` 2.2.11 |
-| 对象存储与工作簿 | `AWSSDK.S3` 4.1.100.3、`MiniExcel` 2.0.1 |
+| 对象存储、工作簿与 CSV | `AWSSDK.S3` 4.1.100.3、`MiniExcel` 2.0.1、`CsvHelper` 34.1.0 |
+| 对象映射 | `Mapster` 10.0.16、`Mapster.DependencyInjection` 10.0.16 |
+| 跨平台图片处理 | `SkiaSharp` 4.159.0、`SkiaSharp.NativeAssets.Linux.NoDependencies` 4.159.0 |
+| 可选模型客户端 | `Microsoft.Extensions.AI` 11.1.0、`Microsoft.Extensions.AI.Abstractions` 11.1.0 |
+| 可选 MQTT 客户端 | `MQTTnet` 5.2.0.1603 |
 | 流程执行与活动管理 | `Elsa.Workflows.Core` 3.11.3、`Elsa.Workflows.Management` 3.11.3 |
-| 任务调度 | `Quartz.Extensions.Hosting` 3.22.17 |
+| 任务调度 | `Quartz` 4.11.0，单包提供调度、依赖注入及托管服务 |
 | 事务消息与共享传输 | `DotNetCore.CAP` 10.1.1、`DotNetCore.CAP.RedisStreams` 10.1.1、`Savorboard.CAP.InMemoryMessageQueue` 10.0.0 |
 | CAP 关系库提供程序 | `DotNetCore.CAP.MySql` 10.1.1、`DotNetCore.CAP.Sqlite` 10.0.2、`DotNetCore.CAP.SqlServer` 10.1.1、`DotNetCore.CAP.PostgreSql` 10.1.1 |
 | 共享连接、节点锁与限流 | `StackExchange.Redis` 3.6.0、`DistributedLock.Redis` 1.1.1、`RedisRateLimiting` 1.2.1 |
@@ -39,7 +45,7 @@ flowchart LR
 | 缓存接口和 Redis 适配 | `Microsoft.Extensions.Caching.Hybrid` 11.1.0、`Microsoft.Extensions.Caching.StackExchangeRedis` 10.0.16 |
 | 外部 HTTP 与实时通信 | `Microsoft.Extensions.Http.Resilience` 11.1.0、`Microsoft.AspNetCore.SignalR.StackExchangeRedis` 10.0.16 |
 | 代码模板、富文本和邮件 | `Scriban` 7.7.0、`AngleSharp` 1.11.3、`HtmlSanitizer` 11.0.103、`MailKit` 5.2.0 |
-| 接口文档与序列化 | `Swashbuckle.AspNetCore` 11.0.1、`System.Text.Json` 11.0.1 |
+| 接口文档与序列化 | `Swashbuckle.AspNetCore` 11.0.1、`Scalar.AspNetCore` 3.6.0、`System.Text.Json` 11.0.1 |
 | 结构化日志 | `Serilog.AspNetCore` 11.0.1、`Serilog.Sinks.Console` 6.1.2、`Serilog.Sinks.File` 8.0.0 |
 | 客户端与离线归属地 | `UAParser` 3.1.47、`IP2Region.Net` 3.0.2 |
 | 服务端测试 | `Microsoft.NET.Test.Sdk` 18.13.0、`Microsoft.AspNetCore.Mvc.Testing` 10.0.16、`xunit` 2.9.3、`xunit.runner.visualstudio` 4.0.2 |
@@ -68,7 +74,9 @@ flowchart LR
 | `Entity/` | 单数实体名，声明表、列、索引与租户归属 | [NotificationRule](src/LuXiu.Application/Modules/Collaboration/Entity/NotificationRule.cs) |
 | `Enum/` | 单数 `*Enum.cs`，用字典元数据提供业务选项 | [公共枚举](src/LuXiu.Core/Enum/) |
 
-生产代码共 448 个 C# 文件。`Api/` 下 63 份控制器文件合并为 49 个控制器类型，含 475 个动作方法。`Services/` 下 133 份文件包括 103 份应用服务、15 份接口、7 份作业、4 份事件处理器及 4 份种子。私有 Quartz 作业通过分部类保持访问边界。44 份 `*Dtos.cs` 归集 266 个类型。分层静态核验未发现控制器直调领域类型或注入数据库。
+生产代码共 460 个 C# 文件。`Api/` 下 63 份控制器文件合并为 49 个控制器类型，含 475 个动作方法。`Services/` 下 137 份文件包括 106 份服务与映射配置、16 份接口、7 份作业、4 份事件处理器及 4 份种子。私有 Quartz 作业通过分部类保持访问边界。45 份 `*Dtos.cs` 归集 267 个类型。分层静态核验未发现控制器直调领域类型或注入数据库。
+
+新增对象映射时，在对应模块的 `Services/` 中实现 Mapster 的 `IRegister`，参考 [站点品牌](src/LuXiu.Core/Modules/Tenancy/Services/SiteBrandMappingService.cs) 和[组织选项](src/LuXiu.Core/Modules/Organization/Services/OrganizationMappingService.cs)。[ServiceRegistration](src/LuXiu.Web.Entry/Infrastructure/ServiceRegistration.cs) 扫描 Core、Application 两个程序集并在启动时编译显式映射。服务注入作用域内的 `MapsterMapper.IMapper`，先完成授权、筛选和排序，再映射已取出的对象。敏感字段和业务权限由服务处理。
 
 ### 一个请求如何到达业务服务
 
@@ -113,7 +121,7 @@ OpenAPI 3.0.4 有 364 条路径、476 项操作。断开账号会话的同一个
 
 [TaskActionService](src/LuXiu.Core/Modules/Operations/Services/TaskActionService.cs) 注册 Quartz 托管调度器。数据库保存计划、企业进度和执行日志，Quartz 持有可重建的内存触发器。[TaskRegistryService](src/LuXiu.Core/Modules/Operations/Services/TaskRegistryService.cs) 在启动、计划提交、企业状态变化和 Redis 重连时对齐触发器。以工作域和任务代码区分作业，执行前复查版本、有效工作域与租约。手动执行和区划同步使用即时作业。
 
-[TaskSchedule](src/LuXiu.Core/Modules/Operations/Domain/TaskSchedule.cs) 处理毫秒间隔和按配置时区执行的六段 Cron。对外秒字段在首位，周日可写 0 或 7。错过触发点时，`DEFAULT` 使用 Quartz 智能策略，`FIRE_ONCE` 立即补一次，`SKIP` 和 `IGNORE` 跳至下一次。归档计划与归档策略联动。
+[TaskSchedule](src/LuXiu.Core/Modules/Operations/Domain/TaskSchedule.cs) 处理毫秒间隔和按配置时区执行的六段 Cron。对外秒字段在首位，周日可写 0 或 7。错过触发点时，`DEFAULT` 使用 Quartz 智能策略，`FIRE_ONCE` 立即补一次，`SKIP` 和 `IGNORE` 跳至下一次。归档计划与归档策略联动。夏令时向前跳过的本地触发点不补跑，若表达式本身命中跳时结束的整点则仍执行。Quartz 4 作业接收取消令牌，停机时中断运行中的作业并等待其释放资源。
 
 [EventPublisher](src/LuXiu.Core/EventBus/EventPublisher.cs) 把 CAP 发布记录与业务操作写在同一物理库、同一事务中，提交后再交给传输层。共享部署使用 Redis Streams，开发和测试的单进程模式使用内存传输，两者都保留关系库中的消息记录。
 
@@ -124,6 +132,17 @@ OpenAPI 3.0.4 有 364 条路径、476 项操作。断开账号会话的同一个
 [OaWorkflowService](src/LuXiu.Application/Modules/Oa/Services/OaWorkflowService.cs) 在进程内运行 Elsa Workflows 3。[OaRuntimeService](src/LuXiu.Application/Modules/Oa/Services/OaRuntimeService.cs) 将发布版流程映射到 `Sequence`、`Switch`、`Fork` 和审批活动。预览与办理共用流程图。待办或同步子流程挂起时，工作流状态、书签和参与事实进入 `oa_process_instance.state_json`。后续命令按原发布版本匹配书签及审批单版本，事务回滚时不能推进其他分支。回调经 CAP 投递，无需单独部署 Elsa 服务。
 
 [FileService](src/LuXiu.Core/Modules/File/Services/FileService.cs) 记录上传时的配置和对象键。`LOCAL` 使用私有文件卷，`MINIO`、`S3`、`OSS` 和 `TENCENT_COS` 使用 [S3ObjectService](src/LuXiu.Core/Modules/File/Services/S3ObjectService.cs) 经 AWSSDK.S3 接入兼容端点。配置桶、区域、凭据与 `pathStyle`，连接探测使用带签名的 `HeadBucket`。切换默认配置只影响新文件。下载按流返回，云对象在要求回读时复验长度与摘要。移入回收站保留对象。永久删除时，本地文件先改名并在提交后清除，云端对象由同事务发布的 CAP 消息触发清理。
+
+### 文件导入与图片处理
+
+- [组织与员工导入](src/LuXiu.Core/Modules/Organization/Services/OrganizationImportService.cs) 用 CsvHelper 读取 UTF-8 CSV，支持 BOM、逗号分隔、引号转义与单元格内换行。逐行错误使用源文件行号，列数不符可在预览后跳过，非法编码或引号错误会拒绝整个文件。XLSX 和导出继续使用原有工作簿服务。
+- [IImageProcessingService](src/LuXiu.Core/Modules/File/Services/IImageProcessingService.cs) 在分配像素前检查压缩大小、宽高和像素数。上限分别为 16 MiB、单边 8192 像素和 16777216 像素。头像和标志仍限制 2 MiB，登录背景限制 5 MiB。上传时核对 PNG、JPEG、WebP 真实格式并完整解码，通过后保存原始内容。缩略图等比缩小，不放大。缩略和重编码均由服务层调用 SkiaSharp，Windows 和 Linux 的原生依赖随包解析。
+
+### 可选模型与 MQTT 接入
+
+- `Ai:Enabled` 默认为 `false`。[AddAiGateway](src/LuXiu.Core/Infrastructure/Ai/AiGatewayService.cs) 可接收客户端工厂，或使用宿主单独注册的 `IChatClient`。关闭或缺少客户端时，`IAiGatewayService.IsAvailable` 为假，调用返回 `null`。模型请求由调用方明确发起，宿主不会为启动探测模型服务。
+- `Mqtt:Enabled` 默认为 `false`。关闭时不创建连接，`IMqttPublisher.PublishAsync` 返回 `false`。启用后配置 `Mqtt:Host` 和 `Mqtt:Port`，公共配置为 TLS 和端口 8883。仅在明确使用明文 Broker 时关闭 `Mqtt:UseTls`。多实例须分别设置唯一的 `Mqtt:ClientId` 或留空由客户端生成。认证信息通过 `Mqtt__Username`、`Mqtt__Password` 注入。
+- 为每个订阅回调注册单例 [IMqttSubscription](src/LuXiu.Core/Infrastructure/Mqtt/IMqttSubscription.cs)。[托管服务](src/LuXiu.Core/Infrastructure/Mqtt/MqttConnectionService.cs) 主动连接 Broker，按过滤器去重订阅并在断线后重新订阅，不监听本地端口。发布与订阅请求使用 QoS 1，回调应支持重复投递。断线时发布返回 `false`，业务方决定是否重发。
 
 ### 认证、限流和外部 HTTP
 
@@ -173,7 +192,7 @@ dotnet build .\LuXiu.sln
 dotnet run --project .\src\LuXiu.Web.Entry\LuXiu.Web.Entry.csproj --launch-profile http
 ```
 
-使用 Visual Studio 时打开 [LuXiu.sln](LuXiu.sln)，将 `LuXiu.Web.Entry` 设为启动项目按 `F5` 即可，启动后访问 [Swagger UI](http://127.0.0.1:5180/swagger) 与 [OpenAPI JSON](http://127.0.0.1:5180/swagger/v1/swagger.json)。
+使用 Visual Studio 时打开 [LuXiu.sln](LuXiu.sln)，将 `LuXiu.Web.Entry` 设为启动项目按 `F5` 即可，启动后访问 [Swagger UI](http://127.0.0.1:5180/swagger) 与 [OpenAPI JSON](http://127.0.0.1:5180/swagger/v1/swagger.json)。Development 和 Testing 还提供 [Scalar](http://127.0.0.1:5180/scalar)（`/scalar`），复用同一份 `/swagger/v1/swagger.json`。脚本由宿主本地提供，关闭遥测和 Scalar Agent。生产环境不挂载 Scalar。
 
 ### 定向测试与导出 OpenAPI 契约
 

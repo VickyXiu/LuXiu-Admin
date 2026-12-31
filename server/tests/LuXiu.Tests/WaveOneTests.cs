@@ -371,7 +371,7 @@ public partial class ApiTests
         var path = "users/" + member;
         var admin = api.DefaultRequestHeaders.Authorization;
         using var form = new MultipartFormDataContent();
-        var bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aGQAAAAASUVORK5CYII=");
+        var bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
         var image = new ByteArrayContent(bytes);
         image.Headers.ContentType = new("image/png");
         form.Add(image, "file", "portrait.png");

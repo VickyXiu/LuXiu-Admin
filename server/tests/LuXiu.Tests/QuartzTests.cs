@@ -1,17 +1,29 @@
 using LuXiu.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Quartz;
-using Quartz.Impl.Matchers;
 using Xunit;
 
 public partial class ApiTests
 {
     [Theory]
-    [InlineData("DEFAULT", MisfireInstruction.SmartPolicy, MisfireInstruction.SmartPolicy)]
-    [InlineData("FIRE_ONCE", MisfireInstruction.CronTrigger.FireOnceNow, MisfireInstruction.SimpleTrigger.RescheduleNowWithExistingRepeatCount)]
-    [InlineData("IGNORE", MisfireInstruction.CronTrigger.DoNothing, MisfireInstruction.SimpleTrigger.RescheduleNextWithExistingCount)]
-    [InlineData("SKIP", MisfireInstruction.CronTrigger.DoNothing, MisfireInstruction.SimpleTrigger.RescheduleNextWithExistingCount)]
-    public void QuartzAppliesBothScheduleKindsAndTheirMisfirePolicies(string policy, int cron, int interval)
+    [InlineData("0 30 2 * * *", 9, 6, 30)]
+    [InlineData("0 0 2,3 * * *", 8, 7, 0)]
+    public void QuartzAndThePersistedNextRunAgreeAcrossSpringForward(string expression, int day, int hour, int minute)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var start = new DateTime(2026, 3, 8, 6, 59, 59, DateTimeKind.Utc);
+        var expected = new DateTime(2026, 3, day, hour, minute, 0, DateTimeKind.Utc);
+        var trigger = TaskSchedule.Trigger(new ScheduledTask { CronExpression = expression }, zone, new JobKey("dst"), start);
+        Assert.Equal(expected, TaskSchedule.Next(expression, start, zone));
+        Assert.Equal(expected, TaskSchedule.ScheduledTime(trigger, trigger.GetFireTimeAfter(start))?.UtcDateTime);
+    }
+
+    [Theory]
+    [InlineData("DEFAULT", CronTriggerMisfireInstruction.SmartPolicy, SimpleTriggerMisfireInstruction.SmartPolicy)]
+    [InlineData("FIRE_ONCE", CronTriggerMisfireInstruction.FireAndProceed, SimpleTriggerMisfireInstruction.NowWithExistingCount)]
+    [InlineData("IGNORE", CronTriggerMisfireInstruction.DoNothing, SimpleTriggerMisfireInstruction.NextWithExistingCount)]
+    [InlineData("SKIP", CronTriggerMisfireInstruction.DoNothing, SimpleTriggerMisfireInstruction.NextWithExistingCount)]
+    public void QuartzAppliesBothScheduleKindsAndTheirMisfirePolicies(string policy, CronTriggerMisfireInstruction cron, SimpleTriggerMisfireInstruction interval)
     {
         var day = new DateTime(2026, 12, 27, 1, 0, 0, DateTimeKind.Utc); // 周日
         var zone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Shanghai");
@@ -85,7 +97,7 @@ public partial class ApiTests
             using var scope = isolated.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<Database>();
             scheduler = await isolated.Services.GetRequiredService<ISchedulerFactory>().GetScheduler();
-            Assert.True(scheduler.IsStarted);
+            Assert.Equal(SchedulerStatus.Running, scheduler.Status);
             var task = db.Main.Rows<ScheduledTask>().Single(x => x.Code == ScheduledTaskSeed.Notices);
             JobKey Key(Store store) => new(task.Code, "scheduled:" + store.Owner);
             Assert.Equal(Key(db.Main), Assert.Single(await scheduler.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())));
@@ -96,7 +108,7 @@ public partial class ApiTests
             using var dedicatedApi = dedicated.api;
             foreach (var tenant in new[] { a, b })
             {
-                Assert.True(await scheduler.CheckExists(Key(tenant)));
+                Assert.True(await scheduler.Exists(Key(tenant)));
                 Assert.Empty(tenant.Rows<ScheduledTask>().ToList());
             }
 
@@ -107,10 +119,10 @@ public partial class ApiTests
                 db.Main.Save(changed, changed.Version);
                 throw new InvalidOperationException("rollback");
             }));
-            Assert.True(await scheduler.CheckExists(Key(db.Main)));
+            Assert.True(await scheduler.Exists(Key(db.Main)));
             var path = $"ops/tasks/{task.Id}";
             var paused = await shared.Call(path + "/status", new { status = 2, version = task.Version }, method: "PUT");
-            Assert.False(await scheduler.CheckExists(Key(a)));
+            Assert.False(await scheduler.Exists(Key(a)));
             await system.Call(path + "/schedule", new { intervalMs = 2500, misfirePolicy = "FIRE_ONCE", version = task.Version }, method: "PUT");
             var active = Assert.IsAssignableFrom<ISimpleTrigger>(Assert.Single(await scheduler.GetTriggersOfJob(Key(b))));
             Assert.Equal(TimeSpan.FromMilliseconds(2500), active.RepeatInterval);
@@ -126,12 +138,12 @@ public partial class ApiTests
             await shared.Call(path + "/trigger", method: "POST");
             Assert.Equal("MANUAL", Assert.Single(a.Rows<ScheduledTaskLog>().ToList()).TriggerType);
             await shared.Call(path + "/status", new { status = 1, version = Rev(paused) }, method: "PUT");
-            Assert.True(await scheduler.CheckExists(Key(a)));
+            Assert.True(await scheduler.Exists(Key(a)));
             await shared.Call(path + "/reset", method: "POST");
             await WaitForRun(a);
             Assert.Empty(a.Rows<ScheduledTask>().ToList());
             Assert.Empty(b.Rows<ScheduledTask>().ToList());
         }
-        Assert.True(scheduler.IsShutdown);
+        Assert.Equal(SchedulerStatus.Shutdown, scheduler.Status);
     }
 }

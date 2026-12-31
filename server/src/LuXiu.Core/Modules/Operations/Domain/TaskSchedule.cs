@@ -24,7 +24,7 @@ public static class TaskSchedule
                 int.TryParse(m.Value, out var day) && day is >= 0 and <= 7
                     ? (day % 7 + 1).ToString(CultureInfo.InvariantCulture) : throw Invalid());
         }
-        return new CronExpression(string.Join(' ', fields)) { TimeZone = zone };
+        return new CronExpression(string.Join(' ', fields), zone);
     }
 
     /// <summary>计算严格晚于指定时刻的下一次触发点。无时区的数据库时间表示 UTC。</summary>
@@ -36,10 +36,28 @@ public static class TaskSchedule
         {
             if (expression.EndsWith("ms", StringComparison.Ordinal))
                 return int.TryParse(expression[..^2], out var ms) && ms > 0 ? utc.AddMilliseconds(ms) : throw Invalid();
-            return Cron(expression, zone).GetNextValidTimeAfter(utc)?.UtcDateTime ?? throw Invalid();
+            var cron = Cron(expression, zone);
+            var next = cron.GetNextValidTimeAfter(utc) ?? throw Invalid();
+            return IsGapAdjustment(cron.CronExpressionString, zone, next)
+                ? cron.GetNextValidTimeAfter(next)?.UtcDateTime ?? throw Invalid()
+                : next.UtcDateTime;
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or OverflowException) { throw Invalid(); }
     }
+
+    // Quartz 4 将春季跳时中不存在的时刻顺延到跳时结束。业务约定跳过该次，
+    // 但同一表达式若也匹配跳时后的整点，仍应按时执行。
+    private static bool IsGapAdjustment(string expression, TimeZoneInfo zone, DateTimeOffset time)
+    {
+        if (!zone.SupportsDaylightSavingTime || zone.GetUtcOffset(time) <= zone.GetUtcOffset(time.AddSeconds(-1))) return false;
+        var local = TimeZoneInfo.ConvertTime(time, zone).DateTime;
+        return !new CronExpression(expression, TimeZoneInfo.Utc).IsSatisfiedBy(new DateTimeOffset(local, TimeSpan.Zero));
+    }
+
+    internal static DateTimeOffset? ScheduledTime(ITrigger trigger, DateTimeOffset? time) =>
+        trigger is ICronTrigger { CronExpressionString: { } expression } cron && time is { } instant &&
+        IsGapAdjustment(expression, cron.TimeZone, instant)
+            ? trigger.GetFireTimeAfter(instant) : time;
 
     internal static ITrigger Trigger(ScheduledTask task, TimeZoneInfo zone, JobKey key, DateTime due)
     {
@@ -48,20 +66,20 @@ public static class TaskSchedule
         if (task.IntervalMs is int interval)
         {
             var simple = SimpleScheduleBuilder.Create().WithInterval(TimeSpan.FromMilliseconds(interval)).RepeatForever();
-            return builder.WithSchedule(task.MisfirePolicy switch
+            return builder.WithSchedule(simple.WithMisfireInstruction(task.MisfirePolicy switch
             {
-                "FIRE_ONCE" => simple.WithMisfireHandlingInstructionNowWithExistingCount(),
-                "IGNORE" or "SKIP" => simple.WithMisfireHandlingInstructionNextWithExistingCount(),
-                _ => simple
-            }).Build();
+                "FIRE_ONCE" => SimpleTriggerMisfireInstruction.NowWithExistingCount,
+                "IGNORE" or "SKIP" => SimpleTriggerMisfireInstruction.NextWithExistingCount,
+                _ => SimpleTriggerMisfireInstruction.SmartPolicy
+            })).Build();
         }
 
-        var cron = CronScheduleBuilder.CronSchedule(Cron(task.CronExpression, zone));
-        return builder.WithSchedule(task.MisfirePolicy switch
+        var cron = CronScheduleBuilder.Create(Cron(task.CronExpression, zone));
+        return builder.WithSchedule(cron.WithMisfireInstruction(task.MisfirePolicy switch
         {
-            "FIRE_ONCE" => cron.WithMisfireHandlingInstructionFireAndProceed(),
-            "IGNORE" or "SKIP" => cron.WithMisfireHandlingInstructionDoNothing(),
-            _ => cron
-        }).Build();
+            "FIRE_ONCE" => CronTriggerMisfireInstruction.FireAndProceed,
+            "IGNORE" or "SKIP" => CronTriggerMisfireInstruction.DoNothing,
+            _ => CronTriggerMisfireInstruction.SmartPolicy
+        })).Build();
     }
 }

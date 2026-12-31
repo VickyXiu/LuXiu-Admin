@@ -4,6 +4,32 @@ using Xunit;
 public partial class ApiTests
 {
     [Fact]
+    public async Task ScalarUsesTheLocalSwaggerDocumentAndBundle()
+    {
+        using var response = await api.GetAsync("/scalar");
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("\"url\":\"swagger/v1/swagger.json\"", html);
+        Assert.Contains("\"telemetry\":false", html);
+        Assert.DoesNotContain("https://cdn.", html);
+        foreach (var file in new[] { "scalar.js", "scalar.aspnetcore.js" })
+        {
+            Assert.Contains($"src=\"{file}\"", html);
+            var bundle = new Uri(response.RequestMessage!.RequestUri!, file);
+            Assert.Equal(api.BaseAddress!.Authority, bundle.Authority);
+            using var asset = await api.GetAsync(bundle);
+            asset.EnsureSuccessStatusCode();
+            Assert.Contains("javascript", asset.Content.Headers.ContentType!.MediaType);
+        }
+        Assert.Contains("Swagger UI", await api.GetStringAsync("/swagger"));
+        var document = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!;
+        Assert.Equal("3.0.4", document["openapi"]!.ToString());
+        Assert.Equal(364, document["paths"]!.AsObject().Count);
+        Assert.Equal(476, document["paths"]!.AsObject().Sum(p => p.Value!.AsObject().Count));
+    }
+
+    [Fact]
     public async Task SwaggerDocumentsOfflineChallengeAndRateLimitHeaders()
     {
         var document = JsonNode.Parse(await api.GetStringAsync("/swagger/v1/swagger.json"))!;

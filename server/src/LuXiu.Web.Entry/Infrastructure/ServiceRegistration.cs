@@ -1,3 +1,5 @@
+using Mapster;
+using MapsterMapper;
 using Microsoft.Extensions.Http.Resilience;
 
 /// <summary>应用服务注册。</summary>
@@ -6,6 +8,13 @@ public static class ServiceRegistration
     /// <summary>注册各业务领域的应用服务。</summary>
     public static void AddApplicationServices(this IServiceCollection services)
     {
+        // 每个宿主使用独立配置，在启动时校验两个业务程序集中的显式映射。
+        var mappings = new TypeAdapterConfig { RequireExplicitMapping = true, RequireDestinationMemberSource = true };
+        mappings.Scan(typeof(IWorkspace).Assembly, typeof(BusinessModules).Assembly);
+        mappings.Compile();
+        services.AddSingleton(mappings);
+        services.AddScoped<IMapper, ServiceMapper>();
+
         services.AddBusinessModules();
         services.AddScoped<IErrorMessageLocalizer, LocalizedErrorService>();
         services.AddScoped<TranslationService>();
@@ -33,6 +42,7 @@ public static class ServiceRegistration
         S3ObjectService.Register(services);
         services.AddScoped<StorageConfigService>();
         services.AddScoped<FileService>();
+        services.AddSingleton<IImageProcessingService, ImageProcessingService>();
         services.AddScoped<FilePreviewService>();
         services.AddScoped<OrganizationImportService>();
         services.AddSingleton<ImportCacheService>();

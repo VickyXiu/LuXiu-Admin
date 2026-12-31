@@ -13,6 +13,8 @@ public static class InfrastructureRegistration
     {
         var services = builder.Services;
         var cfg = builder.Configuration;
+        services.AddAiGateway(cfg);
+        services.AddMqttMessaging(cfg);
         var dev = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing");
         var snowId = SnowIdSettings.Read(cfg);
         snowId.InitializeGenerator();

@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Quartz;
-using Quartz.Impl.Matchers;
 using StackExchange.Redis;
 
 namespace LuXiu.Core;
@@ -100,7 +99,7 @@ public sealed partial class TaskRegistryService(ISchedulerFactory factory, IServ
                         var job = JobBuilder.Create<PlanJob>().WithIdentity(key)
                             .UsingJobData(new JobDataMap { [nameof(Plan)] = plan }).Build();
                         var due = operations.Due(task) ?? task.NextRunAt ?? DateTime.UtcNow;
-                        await scheduler.ScheduleJob(job, [TaskSchedule.Trigger(task, zone, key, due)], true, stop);
+                        await scheduler.ScheduleJob(job, [TaskSchedule.Trigger(task, zone, key, due)], ScheduleJobOptions.Replacing, stop);
                     }
                 }
                 catch (Exception e) when (workspace.Id != Store.System && !stop.IsCancellationRequested)
@@ -122,7 +121,7 @@ public sealed partial class TaskRegistryService(ISchedulerFactory factory, IServ
         var request = new Command(owner, id, retry, linked.Token);
         var job = JobBuilder.Create<ManualJob>().WithIdentity(Guid.NewGuid().ToString("N"), "manual")
             .UsingJobData(new JobDataMap { [nameof(Command)] = request }).Build();
-        await scheduler.ScheduleJob(job, TriggerBuilder.Create().StartNow().Build(), linked.Token);
+        await scheduler.ScheduleJob(job, TriggerBuilder.Create().StartNow().Build(), cancellationToken: linked.Token);
         return await request.Result.Task.WaitAsync(linked.Token);
     }
 

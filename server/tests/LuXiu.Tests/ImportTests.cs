@@ -85,6 +85,28 @@ public partial class ApiTests
         Assert.Equal(0, Number(await Call("orgs/" + Id(company)), "sortNo"));
     }
 
+    [Fact]
+    public async Task CsvPreservesQuotedTextAndSourceLineNumbersAndRejectsInvalidFiles()
+    {
+        await NewOwner();
+        const string header = "\uFEFFcode,name,parentCode,orgType（必填）,sortNo (required),remark,status (required)\r\n";
+        Task<JsonNode> Preview(byte[] bytes, int status) =>
+            UploadForm("org-imports/preview", bytes, "org.csv", "kind", "orgs", status);
+        var body = "RD,\"设计,研发\",,301,1,\"第一行\r\n第二行\"\"引号\"\"\",1\r\n \t \r\nWRONG,少列\r\n\r\n";
+        var preview = await Preview(Encoding.UTF8.GetBytes(header + body), 200);
+        Assert.Equal(1, Number(preview["summary"]!, "createCount"));
+        Assert.Equal(1, Number(preview["summary"]!, "errorCount"));
+        var rows = preview["rows"]!.AsArray();
+        Assert.Equal(2, Number(rows[0]!, "rowNo"));
+        Assert.Equal("设计,研发", rows[0]!["data"]!["name"]!.ToString());
+        Assert.Equal("第一行\r\n第二行\"引号\"", rows[0]!["data"]!["remark"]!.ToString());
+        Assert.Equal(5, Number(rows[1]!, "rowNo"));
+        var badQuotes = await Preview(Encoding.UTF8.GetBytes(header + "A,\"未闭合,,301,1,,1"), 400);
+        Assert.Equal("IMPORT_FORMAT_INVALID", badQuotes["code"]!.ToString());
+        var invalidUtf8 = await Preview([.. Encoding.UTF8.GetBytes(header), 0xFF], 400);
+        Assert.Equal("IMPORT_FORMAT_INVALID", invalidUtf8["code"]!.ToString());
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

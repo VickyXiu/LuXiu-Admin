@@ -1,7 +1,8 @@
 namespace LuXiu.Core;
 
 /// <summary>按当前生效用户的实际归属维护个人资料和头像。</summary>
-public sealed class ProfileService(Database db, Access access, AuthService auth, FileService files)
+public sealed class ProfileService(Database db, Access access, AuthService auth, FileService files,
+    IImageProcessingService images)
 {
     private Store Home => db.For(access.User.TenantId);
 
@@ -19,7 +20,7 @@ public sealed class ProfileService(Database db, Access access, AuthService auth,
     /// <summary>保存图片并更新用户，更新失败时回收新对象。</summary>
     public async Task<AvatarResult> Upload(IFormFile file, CancellationToken token, User? target = null)
     {
-        await CheckImage(file, token);
+        await images.ValidateUploadAsync(file, 2 * 1024 * 1024, token);
         var user = target ?? access.User;
         var store = target == null ? Home : access.Current;
         var row = await files.SaveObject(store, file, "AVATAR", user.Id.ToString(), token);
@@ -44,16 +45,6 @@ public sealed class ProfileService(Database db, Access access, AuthService auth,
         if (row.BizType != "AVATAR" || !long.TryParse(row.BizId, out var uid) ||
             !store.Rows<User>().Any(u => u.Id == uid && u.Avatar == url)) throw Fault.Missing();
         return ((await files.Open(store, row, token)).Stream, row.ContentType);
-    }
-    internal static async Task CheckImage(IFormFile file, CancellationToken token, int limit = 2 * 1024 * 1024)
-    {
-        FileService.Check(file, limit);
-        using (var stream = file.OpenReadStream())
-        {
-            var header = new byte[12];
-            if (await stream.ReadAtLeastAsync(header, 12, false, token) != 12) throw new Fault(ErrorCodes.AvatarInvalid);
-            ProfileRules.CheckAvatar(file.ContentType, header);
-        }
     }
 
     private void RemoveOld(Store store, User user, string old)
