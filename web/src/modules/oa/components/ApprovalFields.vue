@@ -98,7 +98,7 @@ defineExpose({ validate:() => renderer.value?.validate() })
   </SchemaForm>
 </template>
 <style scoped>
-:deep(.approval-fields) { margin-bottom:var(--gap); align-items:start }
+:deep(.approval-fields) { align-items:start }
 .approval-form.t-form.form-create :deep(.approval-fields .oa-field.t-form__item) { margin:0 }
 :deep(.oa-field .t-form__controls-content) { min-width:0; flex-wrap:wrap; align-content:flex-start }
 :deep(.oa-field .t-radio-group) { gap:4px 12px; max-width:100% }
@@ -111,6 +111,7 @@ defineExpose({ validate:() => renderer.value?.validate() })
 :deep(.oa-field .read-value) { min-width:0; max-width:100%; color:var(--ink); white-space:pre-wrap; line-height:1.55 }
 :deep(.empty-value .read-value) { color:var(--quiet) }
 :deep(.document-fields) {
+  --field-space:28px; /* 20px 提示行与下边框之间保留 8px。 */
   --schema-column-gap:0;
   --schema-row-gap:0;
   margin:0;
@@ -135,10 +136,9 @@ defineExpose({ validate:() => renderer.value?.validate() })
 :deep(.document-fields ~ .approver-pick + .approver-pick) { margin-top:0 }
 :deep(.oa-field .t-form__label) { white-space:pre-wrap; overflow-wrap:anywhere; max-width:100%; height:auto }
 :deep(.oa-field .t-input-number), :deep(.oa-field .t-date-picker) { width:100% }
-:deep(.oa-field .t-form-item-tips), :deep(.oa-field .t-input__extra) {
-  position:static; width:100%; line-height:1.45; white-space:normal; overflow:visible; overflow-wrap:anywhere;
-}
-:deep(.document-fields .t-form-item-tips), :deep(.document-fields .t-form__controls > .t-input__extra) {
+/* 只读单据没有校验规则，不为静态值额外留空。 */
+:deep(.document-fields .oa-field:not(.t-form__item-with-rules) > .t-form__controls) { padding-block-end:0 }
+:deep(.document-fields .oa-field .t-form__controls > :is(.t-form-item-tips, .t-input__extra)) {
   padding:0 min(12px, 5cqi) 8px;
 }
 :deep(.oa-field small), .muted { color:var(--td-text-color-secondary); width:100%; overflow-wrap:anywhere }

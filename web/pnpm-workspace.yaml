@@ -1,4 +1,5 @@
 allowBuilds:
   '@logicflow/core': false
   core-js: false
+  es5-ext: false
   vue-demi: true

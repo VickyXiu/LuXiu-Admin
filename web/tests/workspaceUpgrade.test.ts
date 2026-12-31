@@ -80,7 +80,7 @@ it('keeps the session locked on password errors and unlocks only after successfu
     await view.get('input').setValue('example')
     await view.get('form').trigger('submit')
     await flushPromises()
-    expect(view.get('[role=alert]').text()).toBe(t('error.LOCAL_PASSWORD_UNAVAILABLE'))
+    expect(view.get('.feedback-field [role=alert]').text()).toBe(t('error.LOCAL_PASSWORD_UNAVAILABLE'))
     expect(view.emitted('unlocked')).toBeUndefined()
     expect(view.get<HTMLInputElement>('input').element.value).toBe('')
     await view.get('input').setValue('again')
@@ -248,12 +248,12 @@ it('only locks desktop scrolling and blocks Ctrl+K while a modal is actually vis
 
 it('edits each workspace choice from the drawer and restores defaults',async()=>{
   const view = mount(WorkspacePreferences,{props:{modelValue:true,preferences:{
-    layoutMode:'SIDE',tabStyle:'CARD',darkSidebar:false,contentWidth:'FLUID',tableDensity:'DEFAULT',sidebarCollapsed:false,tableStripe:false,
+    layoutMode:'split',tabStyle:'CARD',darkSidebar:false,contentWidth:'FLUID',tableDensity:'DEFAULT',sidebarCollapsed:false,tableStripe:false,
     motionEnabled:true, pageTransition:'fade-slide', dialogTransition:'native', themeTransition:'circle',
   }},attachTo:document.body})
   await flushPromises()
   try {
-    const values=['MIX','CHROME','FIXED','RELAXED']
+    const values=['classic','CHROME','FIXED','RELAXED']
     const groups=view.findAllComponents(TRadioGroup)
     expect(groups).toHaveLength(4)
     for (const group of groups) {
@@ -266,7 +266,7 @@ it('edits each workspace choice from the drawer and restores defaults',async()=>
     const switches = view.findAllComponents(TSwitch)
     expect(switches).toHaveLength(3)
     switches.forEach(control => control.vm.$emit('change',!control.props('value')))
-    expect(view.emitted('change')).toEqual([[{layoutMode:'MIX'}],[{tabStyle:'CHROME'}],[{contentWidth:'FIXED'}],[{tableDensity:'RELAXED'}],[{darkSidebar:true}],[{tableStripe:true}],[{motionEnabled:false}]])
+    expect(view.emitted('change')).toEqual([[{layoutMode:'classic'}],[{tabStyle:'CHROME'}],[{contentWidth:'FIXED'}],[{tableDensity:'RELAXED'}],[{darkSidebar:true}],[{tableStripe:true}],[{motionEnabled:false}]])
     const motion = view.findAllComponents(AdaptiveSelect)
     expect(motion.map(control => control.props('modelValue'))).toEqual(['fade-slide','native','circle'])
     expect(selectOptions(motion[0]).map(item => item.value)).toContain('fade-up')
@@ -335,13 +335,22 @@ it('loads pinned links on demand, caches only enabled menus and switches navigat
   await router.push('/roles')
   const host=mount(RouterView,{attachTo:document.body,global:{plugins:[pinia,router],stubs:{
     transition:false, 'transition-group':false,
-    WorkspaceSidebar:true,WorkspacePreferences:true,PendingBar:true,InboxLink:true,PageFinder:true,
+    WorkspacePreferences:true,PendingBar:true,InboxLink:true,PageFinder:true,
     TenantSwitcher:true,BrandWatermark:true,TDropdown:true,
   }}})
   try {
     const tabs=host.getComponent(WorkspaceTabs)
     expect(tabs.props('tabs').map(tab=>tab.route.path)).toEqual(['/home','/roles'])
     expect(counts).toEqual({roles:1})
+    expect(host.get('.workspace').attributes('data-layout')).toBe('split')
+    expect(host.get('.domain-link[aria-pressed=true]').attributes('aria-label')).toBe('group')
+    expect(host.get('.domain-title').text()).toBe('group')
+    expect(host.get('.sidebar-scroll .nav-row').attributes('data-key')).toBe('/roles')
+    expect(host.find('.sidebar-scroll [data-key="/home"]').exists()).toBe(false)
+    await host.get('.collapse-domain').trigger('click')
+    expect(host.find('.sidebar-frame').exists()).toBe(false)
+    await host.get('.domain-rail .sidebar-toggle').trigger('click')
+    expect(host.get('.domain-title').text()).toBe('group')
     expect(tabs.find('.sheet-x').exists()).toBe(false)
     tabs.vm.$emit('act','maximize',tabs.props('tabs')[0])
     await flushPromises()
@@ -376,15 +385,28 @@ it('loads pinned links on demand, caches only enabled menus and switches navigat
     expect(main.scrollTop).toBe(42)
     await router.push('/home')
     await flushPromises()
-    drawer.vm.$emit('change',{layoutMode:'TOP'})
+    drawer.vm.$emit('change',{layoutMode:'top'})
     await nextTick()
     expect(host.find('.top-navigation').exists()).toBe(true)
-    expect(host.find('workspace-sidebar-stub').exists()).toBe(false)
-    drawer.vm.$emit('change',{layoutMode:'MIX'})
+    expect(host.find('.workspace-sidebar').exists()).toBe(false)
+    expect(host.get('.top-navigation').text()).toContain('group')
+    drawer.vm.$emit('change',{layoutMode:'classic'})
     await flushPromises()
-    await host.findAll('.top-navigation .t-menu__item')[1].trigger('click')
+    expect(host.find('.top-navigation').exists()).toBe(false)
+    expect(host.find('.domain-rail').exists()).toBe(false)
+    expect(host.find('.sidebar-scroll [data-key="/home"]').exists()).toBe(true)
+    expect(host.find('.sidebar-scroll [data-key="group"]').exists()).toBe(true)
+    drawer.vm.$emit('change',{layoutMode:'split'})
     await flushPromises()
-    expect(host.getComponent({name:'WorkspaceSidebar'}).props('nodes')[0].path).toBe('/roles')
+    await host.get('.domain-link[aria-label="group"]').trigger('click')
+    expect(router.currentRoute.value.path).toBe('/home')
+    await host.get('.sidebar-scroll [data-key="/roles"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/roles')
+    const visits = counts.roles
+    await host.get('.refresh-trigger').trigger('click')
+    await flushPromises()
+    expect(counts.roles).toBe(visits + 1)
   } finally {
     host.unmount()
     localStorage.removeItem('luxiu:workspace:' + JSON.stringify(['7','9']))
@@ -434,4 +456,14 @@ it.each([false,true])('keeps the dark sidebar surface inside the visible panel i
     if (initial == null) root.removeAttribute('data-mode')
     else root.setAttribute('data-mode', initial)
   }
+})
+
+it('keeps the desktop split tracks, dark rail, and selected pill bound to the current palette', () => {
+  expect(workspaceCss).toContain('--domain-width: 68px')
+  expect(workspaceCss).toContain('--side: calc(var(--domain-width) + 184px)')
+  expect(workspaceCss).toContain('grid-template-columns: var(--domain-width) minmax(0,1fr)')
+  expect(workspaceCss).toMatch(/\.domain-rail\s*\{[^}]*--rail-bg: var\(--td-brand-color\);[^}]*--rail-selected: #fff;/)
+  expect(workspaceCss).toMatch(/\[data-mode=dark\] \.domain-rail\s*\{[^}]*--rail-bg: var\(--td-bg-color-container\);[^}]*--rail-selected: var\(--td-brand-color\)/)
+  expect(workspaceCss).toMatch(/\[data-tab-style=CARD\] \.sheet \{[^}]*border-radius: 999px; background: var\(--panel\)/)
+  expect(workspaceCss).toMatch(/\[data-tab-style=CARD\] \.sheet\.chosen \{[^}]*color: var\(--lx-accent-ink\); background: var\(--td-brand-color\)/)
 })

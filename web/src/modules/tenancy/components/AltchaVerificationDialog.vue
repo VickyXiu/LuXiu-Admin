@@ -112,10 +112,12 @@ async function verify(event:CustomEvent<{ payload:string }>) {
         </t-button>
       </div>
     </template>
-    <component :is="'altcha-widget'" v-if="image" ref="widget" :key="image.captchaId"
-      :configuration="configuration" @verified="verify" @statechange="stateChanged" />
-    <p v-else-if="state === 'loading'" class="muted" role="status">{{ t('common.loading') }}</p>
-    <Transition name="form-feedback"><p v-if="error" class="field-error mt-3" role="alert">{{ error }}</p></Transition>
+    <div class="feedback-field">
+      <component :is="'altcha-widget'" v-if="image" ref="widget" :key="image.captchaId"
+        :configuration="configuration" @verified="verify" @statechange="stateChanged" />
+      <p v-else-if="state === 'loading'" class="muted" role="status">{{ t('common.loading') }}</p>
+      <Transition name="form-feedback"><p v-if="error" class="field-error" role="alert">{{ error }}</p></Transition>
+    </div>
   </t-dialog>
 </template>
 

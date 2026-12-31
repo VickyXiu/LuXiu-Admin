@@ -27,6 +27,7 @@ const identity = computed(() => {
 const oldPassword = ref('')
 const newPassword = ref('')
 const repeat = ref('')
+const mismatch = ref(false)
 const error = ref('')
 const saving = ref(false)
 const fields = { realName:'space.realName', nickName:'space.nickName', email:'common.email', phone:'profile.phone' }
@@ -79,7 +80,9 @@ onMounted(async () => {
 })
 async function submit() {
   if (saving.value || !newPassword.value) return
-  if (repeat.value !== newPassword.value) { error.value = t('entry.mismatch'); return }
+  error.value = ''
+  mismatch.value = repeat.value !== newPassword.value
+  if (mismatch.value) return
   saving.value = true
   try {
     await session.changePassword({ oldPassword: oldPassword.value || undefined, newPassword: newPassword.value })
@@ -115,11 +118,17 @@ async function submit() {
         </div>
       </form>
     </template>
-    <form class="form-grid" @submit.prevent="submit">
+    <form class="form-grid" @input="mismatch=false" @submit.prevent="submit">
       <h2 class="full-line">{{ t(session.current?.mustChangePassword ? 'profile.first' : 'profile.password') }}</h2>
       <label class="full-line">{{ t('profile.current') }}<t-input v-native-field v-model="oldPassword" type="password" autocomplete="current-password" :required="!session.current?.mustChangePassword" /></label>
       <label>{{ t('entry.newPassword') }}<t-input v-native-field v-model="newPassword" type="password" autocomplete="new-password" required /></label>
-      <label>{{ t('entry.confirmPassword') }}<t-input v-native-field v-model="repeat" type="password" autocomplete="new-password" required /></label>
+      <label data-field="repeat">
+        {{ t('entry.confirmPassword') }}
+        <t-input v-native-field v-model="repeat" type="password" autocomplete="new-password" required :aria-invalid="mismatch" />
+        <Transition name="form-feedback">
+          <span v-if="mismatch" class="field-error" role="alert">{{ t('entry.mismatch') }}</span>
+        </Transition>
+      </label>
       <Transition name="form-feedback"><t-alert v-if="error" theme="error" :title="error" /></Transition>
       <div class="inline-actions">
         <t-button theme="primary" type="submit" :loading="saving"><template #icon><component :is="Check" /></template>{{ t('entry.save') }}</t-button>

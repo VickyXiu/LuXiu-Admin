@@ -1,0 +1,6 @@
+#nprogress .bar { background: var(--td-brand-color); z-index: 6000; }
+#nprogress .peg { box-shadow: 0 0 8px var(--td-brand-color); }
+:root.motion-off #nprogress .bar { transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  #nprogress .bar { transition: none !important; }
+}

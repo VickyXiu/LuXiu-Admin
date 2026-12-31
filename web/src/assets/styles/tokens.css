@@ -31,7 +31,7 @@
   --gap: 16px;
   --panel-inset: 16px;
 }
-:root[theme-mode=light] { --page:#f2f3f5; --hair:#e7e9ed }
+:root[theme-mode=light] { --page:#f4f7fb; --hair:#e7e9ed }
 :root[theme-mode=dark] { --page:#181818; --hair:#393939 }
 :root[data-density=COMPACT] { --density-step:-4px; --td-comp-size-m:28px; --gap:12px; --panel-inset:12px }
 :root[data-density=RELAXED] { --density-step:4px; --td-comp-size-m:36px; --gap:20px; --panel-inset:20px }
@@ -43,8 +43,21 @@ h1,h2,h3 { letter-spacing:normal; font-weight:600 }
 .t-button > :is(svg,.t-icon,.t-loading) + .t-button__text:not(:empty) { margin-inline-start:4px; margin-inline-end:0 }
 .t-button.button-stack { flex-direction:column; gap:4px }
 .t-button.button-stack > .t-button__text:not(:empty) { margin-inline-start:0 }
-.t-button.t-button--theme-primary.t-button--variant-base:where(:not(.t-is-disabled)) { color:var(--lx-accent-ink) }
+.t-button.t-button--theme-primary.t-button--variant-base:where(:not(.t-is-disabled)) { color: var(--lx-accent-ink); }
 .t-button.t-button--theme-danger.t-button--variant-base:where(:not(.t-is-disabled)) { color:var(--lx-danger-ink) }
 .t-button--variant-text.t-button--theme-primary:where(:not(.t-is-disabled)) { color:var(--lx-accent-text) }
+/* 浅色实心按钮的三个填色亮度不同，文字单独取色。 */
+:root[theme-mode=light] .t-button--theme-primary:where(:not(.t-is-disabled,.t-is-loading,.t-button--ghost)) {
+  &.t-button--variant-base:is(:hover,:focus-visible) { color: var(--lx-accent-ink-hover); }
+  &.t-button--variant-base:active {
+    color: var(--lx-accent-ink-active);
+    border-color: var(--td-brand-color-active);
+    background-color: var(--td-brand-color-active);
+  }
+  &:is(.t-button--variant-text,.t-button--variant-outline,.t-button--variant-dashed) {
+    color: var(--lx-accent-text);
+    &:is(:hover,:focus-visible,:active) { color: var(--lx-accent-text-hover); }
+  }
+}
 .t-button.icon-button .t-icon { font-size:20px }
 .t-dialog { max-width:calc(100dvw - 32px) }

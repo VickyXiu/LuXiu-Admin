@@ -6,7 +6,7 @@ import { changeAppearance } from '../appearance/useAppearance'
 import { useSessionStore } from '../modules/tenancy/composables/sessionStore'
 
 export const options = {
-  layoutMode: ['SIDE','TOP','MIX'],
+  layoutMode: ['split', 'classic', 'top'],
   tabStyle: ['CARD','CHROME','PLAIN'],
   contentWidth: ['FLUID','FIXED'],
   tableDensity: ['COMPACT','DEFAULT','RELAXED'],
@@ -24,11 +24,10 @@ export type WorkspaceOptions = { [K in keyof typeof choices]: typeof choices[K][
   motionEnabled: boolean
 }
 const defaults: WorkspaceOptions = {
-  layoutMode:'SIDE', tabStyle:'CARD', contentWidth:'FLUID', tableDensity:'DEFAULT',
+  layoutMode:'split', tabStyle:'CARD', contentWidth:'FLUID', tableDensity:'DEFAULT',
   darkSidebar:false, sidebarCollapsed:false, tableStripe:false,
   motionEnabled:true, pageTransition:'fade-slide', dialogTransition:'native', themeTransition:'circle',
 }
-
 
 // 主题和明暗由登录页与工作台共享，布局仅在本浏览器的同一账号、租户下恢复。
 export const useWorkspaceOptions = defineStore('workspace-options', () => {
@@ -38,7 +37,6 @@ export const useWorkspaceOptions = defineStore('workspace-options', () => {
     return user?.userId && user.tenant?.id ? 'luxiu:workspace:' + JSON.stringify([user.userId, user.tenant.id]) : ''
   })
   const preferences = reactive({ ...defaults })
-
 
   function restore() {
     const next = { ...defaults }

@@ -1,9 +1,10 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { FileIcon as Document, ViewModuleIcon as Grid } from 'tdesign-icons-vue-next'
 import { computed, defineComponent, h, nextTick, ref, shallowRef } from 'vue'
 import { createPinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
 import WorkspaceSidebar from '../src/layout/WorkspaceSidebar.vue'
+import TopMenuItems from '../src/layout/TopMenuItems.vue'
 import PageFinder from '../src/layout/PageFinder.vue'
 import { currentItem, destinations, type MenuNode } from '../src/layout/navigation'
 import { contextMenu, fallbackMenu } from '../src/layout/contextMenu'
@@ -175,6 +176,31 @@ function sidebar(path: string, delayed = false) {
   return {view,nodes,row,open}
 }
 
+it('双栏收起仍支持切换一级域，手机沿用抽屉完整目录并随选中路由展开', async () => {
+  const { view, nodes } = sidebar('/users')
+  try {
+    await view.setProps({ split:true, rail:true })
+    expect(view.find('.sidebar-frame').exists()).toBe(false)
+    expect(view.get('.domain-link[aria-pressed=true]').attributes('aria-label')).toBe('system')
+    await view.get('.domain-link[aria-label="operations"]').trigger('click')
+    expect(view.emitted('toggle')).toEqual([[]])
+    await view.setProps({ rail:false })
+    expect(view.get('.domain-title').text()).toBe('operations')
+    expect(view.get('.sidebar-scroll .nav-row').attributes('data-key')).toBe('tenants')
+    await view.setProps({ rail:true, mobile:true })
+    await view.setProps({ showing:true })
+    await flushPromises()
+    const drawer = document.querySelector('.workspace-sidebar.t-drawer')!
+    expect(drawer.querySelector('.domain-rail')).toBeNull()
+    expect(drawer.querySelector('.sidebar-scroll [aria-current=page]')?.getAttribute('data-key')).toBe('users')
+    for (const node of nodes) expect(drawer.querySelector('[data-key="'+node.key+'"]')).not.toBeNull()
+    await view.setProps({ mobile:false, showing:false, rail:false })
+    expect(view.get('.domain-title').text()).toBe('system')
+    await view.get('.domain-home').trigger('click')
+    expect(view.emitted('navigate')).toEqual([['/home']])
+  } finally { view.unmount() }
+})
+
 it('互斥展开根目录和子目录，折叠后重新打开不会恢复旧子目录', async () => {
   const {view,row,open} = sidebar('/home')
   await row('operations').trigger('click')
@@ -239,4 +265,22 @@ it('hides retired personal notices even with legacy menu seeds',()=>{
   const old = [entry('10','t.notice.mine','ROUTE',{ routePath:'/home' }),entry('11','older','ROUTE',{routePath:'/notices/mine'})]
   expect(contextMenu(old,false,()=>true)).toEqual([])
   expect(fallbackMenu(false,()=>true).some(node=>node.path==='/notices/mine')).toBe(false)
+})
+
+it('顶部通栏使用真实可见路径激活深层页，点击菜单仍发出对应路由', async () => {
+  const nodes = [
+    { key:'/home', path:'/home', label:'工作台', icon:Grid },
+    { key:'settings', label:'配置', icon:Grid, children:[
+      { key:'/dicts', path:'/dicts', label:'数据字典', icon:Document },
+    ] },
+  ]
+  const view = mount(TopMenuItems, { props:{ nodes, path:'/dicts/100/items' }, attachTo:document.body })
+  try {
+    expect(view.getComponent({name:'THeadMenu'}).props('value')).toBe('/dicts')
+    expect(view.getComponent({name:'THeadMenu'}).props('expandType')).toBe('popup')
+    await view.get('.t-menu__item').trigger('click')
+    expect(view.emitted('choose')).toEqual([[nodes[0]]])
+    await view.setProps({path:'/home'})
+    expect(view.getComponent({name:'THeadMenu'}).props('value')).toBe('/home')
+  } finally { view.unmount() }
 })

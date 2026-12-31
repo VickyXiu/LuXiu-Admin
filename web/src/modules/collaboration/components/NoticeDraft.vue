@@ -161,10 +161,10 @@ async function save(previewOnly=false) {
       </div>
       <NoticeFiles ref="files" :source="defaults.data.value.attachmentSource" :items="items" :disabled="saving" @change="items = $event; draft.attachmentFileIds = $event.map(item => item.id)" />
       <label>{{ t('notice.publishMode') }}<SysDict :model-value="defaults.data.value.publishMode" code="notice_publish_mode" /></label>
-      <label>{{ t('notice.receiptMode') }}<SysDict :model-value="defaults.data.value.receiptMode" code="receipt_mode" /></label>
-      <div v-if="validation?.field === 'defaults'" class="full-line" data-field="defaults">
-        <span class="field-error" role="alert">{{ validation.message }}</span>
-      </div>
+      <label data-field="defaults">
+        {{ t('notice.receiptMode') }}<SysDict :model-value="defaults.data.value.receiptMode" code="receipt_mode" />
+        <span v-if="validation?.field === 'defaults'" class="field-error" role="alert">{{ validation.message }}</span>
+      </label>
       <label class="full-line">{{ t('platform.remark') }}<t-input v-native-field v-model="draft.remark" :maxlength="500" :disabled="saving" /></label>
       <Transition name="form-feedback">
         <t-alert v-if="requestError" theme="error" :message="requestError" />

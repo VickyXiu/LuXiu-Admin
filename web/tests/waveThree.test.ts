@@ -454,6 +454,15 @@ it('sends only editable profile fields and updates the account name without over
   expect(store.current?.phone).toBe('123****8901')
   view.getComponent(ProfileAvatar).vm.$emit('saved','/api/v1/account/avatar/42')
   expect(store.current?.avatar).toBe('/api/v1/account/avatar/42')
+  const passwordForm = view.findAll('form.form-grid')[1]
+  const [password, repeat] = passwordForm.findAll('input[autocomplete="new-password"]')
+  await password.setValue('local-password')
+  await repeat.setValue('wrong-repeat')
+  await passwordForm.trigger('submit')
+  expect(passwordForm.get('[data-field=repeat] .field-error').text()).toBe(t('entry.mismatch'))
+  expect(passwordForm.find('.t-alert').exists()).toBe(false)
+  await repeat.setValue('local-password')
+  expect(passwordForm.find('.field-error').exists()).toBe(false)
 })
 it.each([undefined,'31'])('uses Cropper gestures, exports a square avatar and releases its object URL for %s',async userId => {
   const revokeObjectURL = vi.fn()

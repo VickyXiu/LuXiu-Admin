@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouterHistory } from 'vue-router'
 import type { Pinia } from 'pinia'
 import { identityPublicRoutes } from './tenancyRoutes'
+import { installRouteProgress } from './progress'
 import { useSessionStore } from '../modules/tenancy/composables/sessionStore'
 import { adminRoutes, canOpenRoute } from './adminRouteRegistry'
 import { hasAccessToken } from '../utils/apiClient'
@@ -11,6 +12,7 @@ export function createRoutes(pinia: Pinia, history: RouterHistory = createWebHis
     { path: '/', component: () => import('../layout/AdminLayout.vue'), children: adminRoutes },
     { path: '/:pathMatch(.*)*', name: 'missing', component: () => import('./MissingPage.vue'), meta: { public: true } },
   ] })
+  installRouteProgress(router)
   const session = useSessionStore(pinia)
   const login = (next: string) => ({ path: '/login', query: { next }, replace: true })
   window.addEventListener('luxiu:expired', () => {

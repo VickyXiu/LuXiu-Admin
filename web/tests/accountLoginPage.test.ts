@@ -1,4 +1,5 @@
 import controlsCss from '../src/assets/styles/controls.css?raw'
+import pagesCss from '../src/assets/styles/pages.css?raw'
 import loginCss from '../src/modules/tenancy/styles/login.css?raw'
 import { Select as TSelect } from 'tdesign-vue-next'
 import AdaptiveSelect from '../src/components/AdaptiveSelect'
@@ -132,10 +133,10 @@ describe('AccountLoginPage 登录页重写回归', () => {
 
   it('租户标签关联唯一的原生输入框，首个必填账号聚焦且登录三栏等高，长名称可选', async () => {
     const name = '杭州澄海文化展览运营中心'
-    branding = { matched: false, allowTenantSelect: true, tenants: [{ id: '9', code:'chenghai_expo', name }] }
+    branding = { matched: false, allowTenantSelect: true, captchaMode:'ALTCHA', tenants: [{ id: '9', code:'chenghai_expo', name }] }
     const { wrapper } = await setupLogin('/login', () => jsonResponse({ data: [] }))
     const style = document.createElement('style')
-    style.textContent = controlsCss + '\n' + inputCss + '\n' + selectCss + '\n' + loginCss
+    style.textContent = [controlsCss, pagesCss, inputCss, selectCss, loginCss].join('\n')
     document.head.append(style)
     try {
       const language = wrapper.get('.login-topbar').getComponent(AdaptiveSelect)
@@ -143,15 +144,30 @@ describe('AccountLoginPage 登录页重写回归', () => {
       expect(getComputedStyle(language.element).inlineSize).toBe('128px')
       const tenant = wrapper.get('.login-form').getComponent(AdaptiveSelect)
       expect(tenant.props('filterable')).toBe(true)
-      expect(tenant.getComponent(TSelect).props('size')).toBe('large')
+      expect(tenant.getComponent(TSelect).props('size')).toBe('medium')
       const input = wrapper.get<HTMLInputElement>('input#login-tenant')
       expect(wrapper.findAll('#login-tenant')).toHaveLength(1)
       expect(wrapper.get<HTMLLabelElement>('label[for="login-tenant"]').element.control).toBe(input.element)
       for (const id of ['login-tenant','login-username','login-password']) {
-        expect(getComputedStyle(wrapper.get('#' + id).element.closest('.t-input')!).height).toBe('44px')
+        expect(getComputedStyle(wrapper.get('#' + id).element.closest('.t-input')!).height).toBe('42px')
       }
+      expect(getComputedStyle(wrapper.get('.login-submit').element).height).toBe('42px')
+      const field = wrapper.get('#login-username').element.closest('.login-field')!
+      const reserved = getComputedStyle(field).paddingBlockEnd
+      expect(reserved).toBe('22px')
       await wrapper.get('.login-form').trigger('submit')
       expect(document.activeElement).toBe(wrapper.get('#login-username').element)
+      const hint = getComputedStyle(wrapper.get('#login-username-error').element)
+      expect(getComputedStyle(field).rowGap).toBe('2px')
+      expect(hint.lineHeight).toBe('20px')
+      expect(hint.overflowWrap).toBe('anywhere')
+      expect(hint.whiteSpace).toBe('normal')
+      expect(parseFloat(getComputedStyle(field).paddingBlockEnd) || 0).toBe(0)
+      expect(parseFloat(getComputedStyle(field).rowGap) + parseFloat(hint.lineHeight) + (parseFloat(hint.marginBlockStart) || 0))
+        .toBe(parseFloat(reserved))
+      await wrapper.get('#login-username').setValue('chen')
+      await vi.waitFor(() => expect(wrapper.find('#login-username-error').exists()).toBe(false))
+      expect(getComputedStyle(field).paddingBlockEnd).toBe(reserved)
       expect(tenant.props('clearable')).toBe(true)
       await openPopup(input, () => !!document.querySelector('.adaptive-options .t-select-option'))
       const option = document.querySelector<HTMLElement>('.adaptive-options .t-select-option')!
@@ -268,7 +284,8 @@ describe('AccountLoginPage 登录页重写回归', () => {
       return jsonResponse({code:'INVALID_ARGUMENT'},400)
     })
     expect(wrapper.text()).toContain('Company SSO')
-    expect(wrapper.get('.login-subtitle').text()).toContain('Demo')
+    expect(wrapper.get('.login-intro .brand-name').text()).toBe('Demo')
+    expect(wrapper.get('.login-heading h2').text()).toBe('账号登录')
     expect(wrapper.get('.other-title').text()).toBe('或使用账号密码登录')
     expect(wrapper.find('[data-provider=OIDC]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('注册账号')
@@ -328,7 +345,9 @@ describe('AccountLoginPage 登录页重写回归', () => {
     const {wrapper,fetchMock}=await setupLogin('/login',()=>jsonResponse({data:true}))
     await wrapper.get('#login-username').setValue('employee')
     await wrapper.get('#login-password').setValue('example')
-    await wrapper.findAll('button').find(b=>b.text()==='忘记密码')!.trigger('click')
+    expect(wrapper.get('.login-forgot').text()).toBe('忘记密码？')
+    expect(wrapper.get('.login-forgot').element.nextElementSibling).toBe(wrapper.get('.login-submit').element)
+    await wrapper.get('.login-forgot').trigger('click')
     await flushPromises()
     const form = document.querySelector('form#forgot')!
     form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))
@@ -537,12 +556,56 @@ describe('AccountLoginPage 登录页重写回归', () => {
     const root = wrapper.get('.login-screen')
     expect(root.attributes('data-theme')).toBe('red')
     expect(document.documentElement.getAttribute('theme-mode')).toBe('light')
-    expect(wrapper.find('.login-topbar .login-hero').exists()).toBe(true)
-    expect(wrapper.find('.login-side .login-stage .login-form').exists()).toBe(true)
-    expect(wrapper.findAll('.login-hills path')).toHaveLength(4)
+    expect(wrapper.find('.login-topbar .brand').exists()).toBe(false)
+    expect(wrapper.findAll('.login-screen .brand')).toHaveLength(1)
+    expect(wrapper.get('.login-stage .login-intro h1 .brand-name').text()).toBe(branding.title)
+    expect(wrapper.find('.login-intro .brand-mark').exists()).toBe(true)
+    expect(loginCss).toMatch(/\.login-hero \.brand \{[^}]*font-size: 22px; font-weight: 600; line-height: 32px;/)
+    expect(loginCss).toContain('.login-side { align-items: flex-start; padding-block-start: clamp(48px, 10vh, 112px); }')
+    expect(loginCss).not.toMatch(/\.(?:login-stage|login-intro) \{[^}]*(?:^|[;\s])(?:min-|max-)?(?:height|block-size):/m)
+    expect(loginCss).toMatch(/\.login-hero \.brand-mark \{ inline-size: 28px; block-size: 28px;/)
+    expect(loginCss).toMatch(/\.login-intro-copy p \{[^}]*font-size: 14px;/)
+    expect(loginCss).toMatch(/\.login-intro \{[^}]*flex-direction: column;[^}]*justify-content: flex-start;[^}]*gap: 24px;/)
+    expect(loginCss).toMatch(/\.login-panel \{[^}]*border-inline-start: 1px solid/)
+    expect(loginCss).toMatch(/\.login-illustration \{[^}]*width: 100%; max-width: 400px;/)
+    expect(loginCss).toMatch(/\.login-artwork \{[^}]*flex: 1; display: flex; align-items: center; justify-content: center;/)
+    expect(loginCss).toMatch(/\.login-panel \{[^}]*justify-content: flex-start;[^}]*padding: 44px 40px;/)
+    expect(loginCss).toMatch(/\.login-intro \{[^}]*padding: 44px 32px;/)
+    expect(loginCss).toMatch(/\.login-artwork \{[^}]*aspect-ratio: 1;/)
+    expect(wrapper.find('.login-topbar .login-utilities').exists()).toBe(true)
+    expect(wrapper.find('.login-scenery').exists()).toBe(false)
+    expect(loginCss).not.toMatch(/(?:radial|linear)-gradient\(/)
+    for (const surface of ['.login-screen', '.login-intro']) {
+      const rule = loginCss.slice(loginCss.indexOf(surface + ' {')).split('}')[0]
+      expect(rule).toContain('background: var(--lx-surface)')
+    }
+    expect(wrapper.get('.login-stage > .login-intro .login-artwork').attributes('aria-hidden')).toBe('true')
+    expect(wrapper.find('.login-stage > .login-panel .login-form').exists()).toBe(true)
+    expect(loginCss).toMatch(/\.login-stage\s*\{[^}]*max-width: 820px;[^}]*grid-template-columns:\s*minmax\(0, 46fr\) minmax\(0, 54fr\)/)
+    expect(loginCss).toMatch(/@media \(max-width: 800px\)[\s\S]*?\.login-intro-copy p, \.login-artwork\s*\{[^}]*display:\s*none/)
+    expect(loginCss).not.toMatch(/\.login-intro\s*\{[^}]*display:\s*none/)
+    expect(loginCss).toMatch(/\.login-form \.login-submit\s*\{[^}]*height: 42px; width: 100%; border-radius: 999px/)
+    expect(loginCss).toContain('--login-message-inset: calc(var(--field-space) - var(--field-message))')
+    expect(loginCss).toMatch(/\.login-heading h2 \{[^}]*border-block-end: 2px solid var\(--td-brand-color\)/)
+    expect(wrapper.find('.login-welcome, .login-subtitle').exists()).toBe(false)
+    expect(wrapper.find('label[for="login-username"],label[for="login-password"]').exists()).toBe(false)
+    expect(wrapper.get('#login-username').attributes('placeholder')).toBe(t('common.username'))
+    expect(wrapper.get('#login-password').attributes('placeholder')).toBe(t('identity.login.enterPassword'))
+    for (const name of ['username','password']) {
+      const input = wrapper.get('#login-' + name)
+      expect(input.attributes('aria-label')).toBe(t('identity.login.' + name))
+      expect(input.element.closest('.t-input')!.querySelector('.t-input__prefix')).toBeTruthy()
+    }
+    const art = wrapper.get('.login-illustration')
+    expect(art.attributes('viewBox')).toBe('36 32 348 252')
+    expect(art.findAll('g[filter]')).toHaveLength(3)
+    expect(art.get('linearGradient stop').attributes('stop-color')).toBe('var(--td-brand-color)')
+    expect(art.get('g rect').attributes('fill')).toBe('var(--lx-surface)')
+    expect(art.get('path[stroke-width="3"]').attributes('stroke')).toBe('#ffffff')
+    expect(art.get('circle[r="5"]').attributes('fill')).toBe('#ffffff')
+    expect(loginCss).toContain('.login-screen[data-mode=dark] .login-illustration')
     expect(loginCss).toContain('prefers-reduced-motion:no-preference')
-    expect(loginCss).toContain(':root:not(.motion-off) .login-hills path')
-    for (const duration of [36,28,22,16]) expect(loginCss).toContain(duration+'s')
+    expect(loginCss).toContain(':root:not(.motion-off) .login-stage')
     expect(root.attributes('data-mode')).toBe('light')
 
     await wrapper.get('.theme-trigger').trigger('click')
@@ -592,8 +655,20 @@ describe('AccountLoginPage 登录页重写回归', () => {
       return jsonResponse({data:{mode,captchaId:String(count),imageBase64:images[count-1],expiresIn:90}})
     })
     expect(wrapper.get('.login-scenery img').attributes('src')).toBe(branding.loginBackground)
-    expect(wrapper.findAll('.login-hills path')).toHaveLength(4)
-    expect(wrapper.get('.captcha-image-btn img').attributes('src')).toBe(images[0])
+    expect(wrapper.find('.login-scenery svg').exists()).toBe(false)
+    const code = wrapper.get('#login-captcha')
+    expect(code.attributes('aria-label')).toBe(t('identity.login.captcha'))
+    expect(wrapper.find('label[for="login-captcha"]').exists()).toBe(false)
+    const suffix = wrapper.get('.captcha-row .t-input__suffix')
+    expect(suffix.element.closest('.t-input')).toBe(code.element.closest('.t-input'))
+    expect(suffix.get('.captcha-image-btn .t-button__text img').attributes('src')).toBe(images[0])
+    expect(suffix.get('.captcha-image-btn').attributes('title')).toContain(suffix.get('#captcha-time').text())
+    expect(loginCss).toMatch(/\.captcha-row \.t-input \{ padding-inline-end: 0; overflow: hidden;/)
+    expect(loginCss).toMatch(/\.captcha-row \.t-input__suffix \{[^}]*flex: 0 0 112px; height: 100%;/)
+    expect(loginCss).toMatch(/\.captcha-row \.captcha-image-btn\.t-button \{[^}]*height: 100%; width: 100%;[^}]*border: 0; border-radius: 0;/)
+    expect(loginCss).toMatch(/\.captcha-image-btn\.t-button:has\(img\) \{ background: #fff;/)
+    expect(loginCss).toMatch(/\.captcha-image-btn \.t-button__text:has\(img\) \{ width: 100%; height: 100%;/)
+    expect(loginCss).toMatch(/\.captcha-image-btn img \{[^}]*width: 100%; height: 100%; object-fit: fill;/)
     expect(wrapper.get('#login-captcha').attributes('disabled')).toBeUndefined()
     await wrapper.get('#login-captcha').setValue('7')
     await wrapper.get('.captcha-image-btn').trigger('click')
@@ -603,10 +678,8 @@ describe('AccountLoginPage 登录页重写回归', () => {
     expect(wrapper.get<HTMLInputElement>('#login-captcha').element.value).toBe('')
     await wrapper.get('.login-scenery img').trigger('error')
     expect(wrapper.find('.login-scenery img').exists()).toBe(false)
-    expect(wrapper.findAll('.login-hills path').map(layer => layer.attributes('fill'))).toEqual([
-      'var(--hill-1)', 'var(--hill-2)', 'var(--hill-3)', 'var(--hill-acc)',
-    ])
-    expect(wrapper.find('.login-welcome .brand').exists()).toBe(true)
+    expect(wrapper.find('.login-intro .login-illustration').exists()).toBe(true)
+    expect(wrapper.get('.login-intro-copy .brand-name').text()).toBe(branding.title)
     wrapper.unmount()
   })
   it.each([

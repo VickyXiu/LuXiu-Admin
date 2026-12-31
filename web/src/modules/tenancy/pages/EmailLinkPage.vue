@@ -39,10 +39,13 @@ async function submit() {
       <template v-if="recover">
         <p>{{ t('entry.resetHint') }}</p>
         <label>{{ t('entry.newPassword') }}<t-input v-native-field v-model="password" type="password" autocomplete="new-password" required /></label>
-        <label>{{ t('entry.confirmPassword') }}<t-input v-native-field v-model="repeat" type="password" autocomplete="new-password" required /></label>
-        <Transition name="form-feedback">
-          <p v-if="repeat && password !== repeat" class="field-error" role="alert">{{ t('entry.mismatch') }}</p>
-        </Transition>
+        <label data-field="repeat">
+          {{ t('entry.confirmPassword') }}
+          <t-input v-native-field v-model="repeat" type="password" autocomplete="new-password" required />
+          <Transition name="form-feedback">
+            <span v-if="repeat && password !== repeat" class="field-error" role="alert">{{ t('entry.mismatch') }}</span>
+          </Transition>
+        </label>
       </template>
       <Transition name="form-feedback"><p v-if="failure" class="field-error" role="alert">{{ displayError(failure) }}</p></Transition>
       <t-button type="submit" theme="primary" :loading="pending"><template #icon><component :is="recover ? Key : Check" /></template>{{ title }}</t-button>

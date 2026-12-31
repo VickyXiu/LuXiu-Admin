@@ -709,7 +709,12 @@ it.each(['/recover','/confirm-email'])('requires an explicit action and consumes
   const view = mount(EmailLinkPage,{global:{...global,plugins:[router]}})
   expect(send).not.toHaveBeenCalled()
   if (path === '/recover') {
-    for (const input of view.findAll('input')) await input.setValue('example-new')
+    const [password, repeat] = view.findAll('input')
+    await password.setValue('example-new')
+    await repeat.setValue('not-matching')
+    expect(view.find('[data-field=repeat] .field-error').exists()).toBe(true)
+    await repeat.setValue('example-new')
+    expect(view.find('.field-error').exists()).toBe(false)
   }
   await view.get('form').trigger('submit')
   await flushPromises()

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button as TButton, HeadMenu as THeadMenu, Dropdown as TDropdown } from 'tdesign-vue-next'
+import { Button as TButton, Dropdown as TDropdown } from 'tdesign-vue-next'
 import { confirmAction } from '../components/confirmAction'
 import { h, computed, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -84,17 +84,11 @@ const crumbs = computed(() => {
 })
 const { tabs, current, navigate, act, confirm, scope, maximized } = useWorkspaceTabs(find, () =>
   restricted.value ? [] : ['/home', ...links.value.flatMap(node => node.affixTab && node.path && node.path !== '/home' ? [node.path] : [])])
-const top = computed(() => !restricted.value && !mobile.value && preferences.layoutMode !== 'SIDE')
-const mixed = computed(() => top.value && preferences.layoutMode === 'MIX')
-const selectedGroup = ref('')
-const primary = computed(() => menu.value.find(node => node.key === selectedGroup.value) ?? crumbs.value[0])
-const sidebarNodes = computed(() => mixed.value ? primary.value?.children ?? [] : menu.value)
-const sidebar = computed(() => !restricted.value && !maximized.value && (!top.value || mixed.value && sidebarNodes.value.length > 0))
+const top = computed(() => !restricted.value && !mobile.value && preferences.layoutMode === 'top')
+const sidebar = computed(() => !restricted.value && !maximized.value && !top.value)
 function chooseTop(item: MenuNode) {
-  selectedGroup.value = item.children ? item.key : ''
   visitMenu(item, navigate)
 }
-watch([menuPath,scope,top,mixed], () => { selectedGroup.value = '' })
 const lockKey = computed(() => who.value ? 'luxiu:lock:' + JSON.stringify([who.value.userId,who.value.tenant.id]) : '')
 const locked = ref(false)
 watch(lockKey, (key, previous) => {
@@ -156,71 +150,72 @@ const accountMenu = computed(() => [
 </script>
 
 <template>
-  <div v-if="who" :key="session.epoch" class="workspace" :class="{ 'workspace-rail': preferences.sidebarCollapsed && !mobile, 'workspace-plain': restricted, 'no-sidebar': !sidebar, 'is-maximized':maximized }"
-    :data-tab-style="preferences.tabStyle" :data-width="preferences.contentWidth">
-      <header v-show="!maximized" class="workspace-header flex min-w-0 items-center bg-surface">
-        <BrandLogo v-if="restricted || !mobile" v-bind="session.brand" />
-        <template v-if="!restricted">
-          <t-button variant="text" v-if="mobile" class="icon-button open-navigation" :aria-label="t('workspace.open')"
-            :aria-expanded="menuOpen" @click="menuOpen = true"><template #icon><component :is="MenuIcon" /></template></t-button>
-          <template v-if="top">
-            <t-head-menu class="top-navigation" :aria-label="t('workspace.navigation')"
-              :value="mixed ? primary?.key : menuPath">
-              <TopMenuItems v-for="node in menu" :key="node.key" :nodes="[node]" :mixed="mixed" @choose="chooseTop" />
-            </t-head-menu>
+  <div v-if="who" :key="session.epoch" class="workspace" :class="{ 'workspace-rail': sidebar && preferences.sidebarCollapsed && !mobile, 'workspace-plain': restricted, 'no-sidebar': !sidebar, 'is-maximized':maximized }"
+    :data-layout="preferences.layoutMode" :data-tab-style="preferences.tabStyle" :data-width="preferences.contentWidth">
+    <header v-show="!maximized" class="workspace-header flex min-w-0 items-center bg-surface">
+      <BrandLogo v-if="restricted || top" v-bind="session.brand" />
+      <template v-if="!restricted">
+        <t-button variant="text" v-if="mobile" class="icon-button open-navigation" :aria-label="t('workspace.open')"
+          :aria-expanded="menuOpen" @click="menuOpen = true"><template #icon><component :is="MenuIcon" /></template></t-button>
+        <nav class="workspace-breadcrumb" :aria-label="t('workspace.breadcrumb')" :title="crumbs.map(item => item.label).join(' / ')">
+          <span v-for="(item, index) in crumbs" :key="item.key" class="crumb"
+            :aria-current="index === crumbs.length - 1 ? 'page' : undefined">
+            <component :is="item.icon" aria-hidden="true" />
+            <span>{{ item.label }}</span>
+          </span>
+        </nav>
+      </template>
+      <div class="workspace-tools min-w-0">
+        <TenantSwitcher v-if="!restricted && !session.actingTenant" :confirm="confirm" />
+        <PageFinder v-if="who && !restricted" :key="scope" :menu="pages" :recent="recent"
+          @navigate="navigate" @clear-recent="clearRecent" />
+        <t-button v-if="!restricted && !mobile && isSupported" variant="text" class="icon-button fullscreen-trigger"
+          :aria-label="fullscreenLabel" :title="fullscreenLabel"
+          :aria-pressed="isFullscreen" @click="toggleFullscreen().catch(showRequestError)"><template #icon><component :is="isFullscreen ? ScaleToOriginal : FullScreen" /></template></t-button>
+        <t-button v-if="!restricted" variant="text" class="icon-button refresh-trigger" :disabled="!current"
+          :aria-label="t('common.refresh')" :title="t('common.refresh')" @click="act('refresh', current)">
+          <template #icon><RefreshRight /></template>
+        </t-button>
+        <InboxLink v-if="!restricted" :key="'inbox:' + scope" />
+        <t-dropdown max-column-width="var(--lx-dropdown-width)" trigger="click" :options="languageMenu" :disabled="leaving" @click="item => logout(String(item.value))">
+          <t-button variant="text" class="icon-button" :title="t('common.language')" :aria-label="t('common.language')"><template #icon><component :is="Globe" /></template></t-button>
+        </t-dropdown>
+        <t-dropdown max-column-width="var(--lx-dropdown-width)" v-if="!restricted" trigger="click" placement="bottom-right" :options="densityMenu"
+          :disabled="leaving || session.switching" >
+          <t-button variant="text" class="icon-button density-trigger"
+            :title="t('workspace.tableDensity')" :aria-label="t('workspace.tableDensity')"
+            :aria-description="t('workspace.' + preferences.tableDensity)"><template #icon><component :is="LineHeight" /></template></t-button>
+        </t-dropdown>
+        <AppearanceControls v-if="!restricted">
+          <template #trigger>
+            <t-button variant="text" class="icon-button preference-trigger" aria-haspopup="dialog"
+              :aria-expanded="preferencesOpen" :aria-label="t('workspace.preferences')" :title="t('workspace.preferences')"
+              @click="preferencesOpen=true"><template #icon><component :is="Palette" /></template></t-button>
           </template>
-          <nav v-else class="workspace-breadcrumb" :aria-label="t('workspace.breadcrumb')" :title="crumbs.map(item => item.label).join(' / ')">
-            <span v-for="(item, index) in crumbs" :key="item.key" class="crumb"
-              :aria-current="index === crumbs.length - 1 ? 'page' : undefined">
-              <component :is="item.icon" aria-hidden="true" />
-              <span>{{ item.label }}</span>
-            </span>
-          </nav>
-        </template>
-        <div class="workspace-tools min-w-0">
-          <PageFinder v-if="who && !restricted" :key="scope" :menu="pages" :recent="recent"
-            @navigate="navigate" @clear-recent="clearRecent" />
-          <t-button v-if="!restricted && !mobile && isSupported" variant="text" class="icon-button fullscreen-trigger"
-            :aria-label="fullscreenLabel" :title="fullscreenLabel"
-            :aria-pressed="isFullscreen" @click="toggleFullscreen().catch(showRequestError)"><template #icon><component :is="isFullscreen ? ScaleToOriginal : FullScreen" /></template></t-button>
-          <InboxLink v-if="!restricted" :key="'inbox:' + scope" />
-          <TenantSwitcher v-if="!restricted && !session.actingTenant" :confirm="confirm" />
-          <t-dropdown max-column-width="var(--lx-dropdown-width)" trigger="click" :options="languageMenu" :disabled="leaving" @click="item => logout(String(item.value))">
-            <t-button variant="text" class="icon-button" :title="t('common.language')" :aria-label="t('common.language')"><template #icon><component :is="Globe" /></template></t-button>
-          </t-dropdown>
-          <t-dropdown max-column-width="var(--lx-dropdown-width)" v-if="!restricted" trigger="click" placement="bottom-right" :options="densityMenu"
-            :disabled="leaving || session.switching" >
-            <t-button variant="text" class="icon-button density-trigger"
-              :title="t('workspace.tableDensity')" :aria-label="t('workspace.tableDensity')"
-              :aria-description="t('workspace.' + preferences.tableDensity)"><template #icon><component :is="LineHeight" /></template></t-button>
-          </t-dropdown>
-          <AppearanceControls v-if="!restricted">
-            <template #trigger>
-              <t-button variant="text" class="icon-button preference-trigger" aria-haspopup="dialog"
-                :aria-expanded="preferencesOpen" :aria-label="t('workspace.preferences')" :title="t('workspace.preferences')"
-                @click="preferencesOpen=true"><template #icon><component :is="Palette" /></template></t-button>
-            </template>
-          </AppearanceControls>
-          <span class="account-separator" aria-hidden="true" />
-          <t-dropdown max-column-width="var(--lx-dropdown-width)" trigger="click" placement="bottom-right" :options="accountMenu">
-            <template #panelTopContent><div class="profile-identity"><b>{{ accountName }}</b><small>{{ identity }}</small></div></template>
-            <t-button variant="text" class="account-toggle" :title="identity + ' · ' + accountName" :aria-label="t('workspace.profile')">
-              <AccountAvatar :name="accountName" :url="who.avatar" unified />
-              <span class="account-name">{{ accountName }}</span><ArrowDown aria-hidden="true" />
-            </t-button>
-          </t-dropdown>
-        </div>
-      </header>
-    <WorkspaceSidebar v-if="sidebar" :dark="preferences.darkSidebar" :key="scope" v-model:showing="menuOpen" :brand="session.brand" :nodes="sidebarNodes" home="/home" :rail="preferences.sidebarCollapsed" :path="menuPath" :mobile="mobile" @toggle="toggleMenu" @navigate="navigate" />
+        </AppearanceControls>
+        <span class="account-separator" aria-hidden="true" />
+        <t-dropdown max-column-width="var(--lx-dropdown-width)" trigger="click" placement="bottom-right" :options="accountMenu">
+          <template #panelTopContent><div class="profile-identity"><b>{{ accountName }}</b><small>{{ identity }}</small></div></template>
+          <t-button variant="text" class="account-toggle" :title="identity + ' · ' + accountName" :aria-label="t('workspace.profile')">
+            <AccountAvatar :name="accountName" :url="who.avatar" unified />
+            <span class="account-name">{{ accountName }}</span><ArrowDown aria-hidden="true" />
+          </t-button>
+        </t-dropdown>
+      </div>
+    </header>
+    <TopMenuItems v-if="top && !maximized" :nodes="menu" :path="menuPath" @choose="chooseTop" />
+    <WorkspaceSidebar v-if="sidebar" :key="scope" v-model:showing="menuOpen" :brand="session.brand" :nodes="menu" home="/home"
+      :split="preferences.layoutMode === 'split'" :dark="preferences.darkSidebar" :rail="preferences.sidebarCollapsed"
+      :path="menuPath" :mobile="mobile" @toggle="toggleMenu" @navigate="navigate" />
     <div class="workspace-main" :data-workspace-scroll="mobile ? undefined : ''">
       <div class="workspace-top">
-      <TenantSwitcher v-if="!restricted && session.actingTenant" :confirm="confirm" />
-      <WorkspaceTabs v-if="!restricted" :tabs="tabs" :active="current" :maximized="maximized" @act="act" @select="navigate" />
-      <div v-if="session.menuUnavailable && !restricted" class="inline-actions" role="status">
-        {{ t('workspace.menuFallback') }}
-        <t-button variant="text" :disabled="retrying" @click="retryMenus"><template #icon><component :is="RefreshRight" /></template>{{ t('common.retry') }}</t-button>
-      </div>
-      <PendingBar v-if="!restricted" v-show="!maximized" />
+        <TenantSwitcher v-if="!restricted && session.actingTenant" :confirm="confirm" />
+        <WorkspaceTabs v-if="!restricted" :tabs="tabs" :active="current" :maximized="maximized" @act="act" @select="navigate" />
+        <div v-if="session.menuUnavailable && !restricted" class="inline-actions" role="status">
+          {{ t('workspace.menuFallback') }}
+          <t-button variant="text" :disabled="retrying" @click="retryMenus"><template #icon><component :is="RefreshRight" /></template>{{ t('common.retry') }}</t-button>
+        </div>
+        <PendingBar v-if="!restricted" v-show="!maximized" />
       </div>
       <main id="workspace-content" class="content" tabindex="-1">
         <template v-for="tab in tabs" :key="tab.serial">

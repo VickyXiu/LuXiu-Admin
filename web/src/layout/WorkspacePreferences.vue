@@ -4,10 +4,16 @@ import { Drawer as TDrawer, RadioGroup as TRadioGroup, RadioButton as TRadioButt
 import { computed } from 'vue'
 import { RollbackIcon as RefreshLeft } from 'tdesign-icons-vue-next'
 import AppearanceControls from '../components/AppearanceControls.vue'
-import { t } from '../modules/configuration/composables/localeStore'
+import { isChineseLocale, t } from '../modules/configuration/composables/messageStore'
 import { motionOptions, options, type WorkspaceOptions } from './useWorkspaceOptions'
 
 const open = defineModel<boolean>()
+const layoutLabels = computed(() => isChineseLocale()
+  ? { split: '双栏分列', classic: '经典单栏', top: '顶部通栏' }
+  : { split: 'Split', classic: 'Classic', top: 'Top' })
+function optionLabel(field: keyof typeof options, value: string) {
+  return field === 'layoutMode' ? layoutLabels.value[value as WorkspaceOptions['layoutMode']] : t('workspace.' + value)
+}
 defineProps<{ preferences: WorkspaceOptions }>()
 const emit = defineEmits<{ change: [patch: Partial<WorkspaceOptions>]; reset: [] }>()
 const motionFields = computed(() => (Object.keys(motionOptions) as (keyof typeof motionOptions)[]).map(field => ({
@@ -25,7 +31,7 @@ const motionFields = computed(() => (Object.keys(motionOptions) as (keyof typeof
         <strong>{{ t('workspace.'+field) }}</strong>
         <t-radio-group theme="button" variant="default-filled" :aria-label="t('workspace.'+field)" :value="preferences[field]"
           @change="emit('change',{[field]:$event})">
-          <t-radio-button v-for="value in values" :key="value" :value="value">{{ t('workspace.'+value) }}</t-radio-button>
+          <t-radio-button v-for="value in values" :key="value" :value="value">{{ optionLabel(field, value) }}</t-radio-button>
         </t-radio-group>
       </section>
       <div v-if="field==='layoutMode'" class="preference-toggle">

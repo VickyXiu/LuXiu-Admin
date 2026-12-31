@@ -279,9 +279,6 @@ void open()
 }
 .properties { min-width:0; min-height:0; overflow-wrap:anywhere }
 .properties :deep(.t-tabs__header) { position:relative; background:var(--td-bg-color-container) }
-.properties :deep(.t-form-item-tips), .properties :deep(.t-input__extra) {
-  position:static; width:100%; line-height:1.45; white-space:normal; overflow:visible; overflow-wrap:anywhere;
-}
 .properties small, .hint { color:var(--td-text-color-secondary); line-height:1.6 }
 .hint { font-size:13px; margin:0 0 16px }
 @media (width > 840px) {
@@ -295,7 +292,6 @@ void open()
     min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable;
     padding-block-start:0; padding-block-end:12px; padding-inline-end:12px; scroll-padding-block:12px;
   }
-  .flow-info > :deep(.t-form__item:has(~ .t-form__item)) { margin-block-end:20px }
 }
 @media(max-width:840px) {
   .designer-workspace { grid-template-columns:minmax(0,1fr); grid-template-rows:clamp(252px,44dvh,420px) auto }

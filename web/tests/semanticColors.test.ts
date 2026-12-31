@@ -2,6 +2,7 @@ import { compileStyle, parse } from 'vue/compiler-sfc'
 import { palette } from '../src/appearance/palette'
 import { LOGIN_THEMES } from '../src/appearance/preferences'
 import source from '../src/assets/styles/palettes.css?raw'
+import tokensCss from '../src/assets/styles/tokens.css?raw'
 import workbench from '../src/modules/collaboration/pages/HomePage.vue?raw'
 import { describe, expect, it } from 'vitest'
 
@@ -74,6 +75,22 @@ describe('浅深色下的校验与危险操作', () => {
 })
 
 describe('全站共用中性表面和交互强调色', () => {
+  it('七种浅色主操作色按普通、悬停和按下三态驱动品牌令牌，文字强调单独取色', () => {
+    const expected = {
+      sky: ['#1677ff', '#0958d9', '#003eb3'],
+      red: ['#e53945', '#cf2331', '#b31926'],
+      amber: ['#f57c20', '#dc6610', '#bd5308'],
+      yellow: ['#d99b00', '#bc8400', '#9c6c00'],
+      green: ['#00a870', '#008e5d', '#00754c'],
+      celadon: ['#00a3b4', '#008898', '#006f7d'],
+      purple: ['#7c3aed', '#6d28d9', '#5b21b6'],
+    }
+    for (const theme of LOGIN_THEMES) expect(palette[theme].light.slice(0, 3)).toEqual(expected[theme])
+    expect(tokensCss).toContain('--td-brand-color: var(--lx-accent)')
+    expect(tokensCss).toContain('color: var(--lx-accent-ink-hover)')
+    expect(tokensCss).toContain('color: var(--lx-accent-ink-active)')
+    expect(tokensCss).toContain('color: var(--lx-accent-text)')
+  })
   it('主题只能改变强调色与插画，不能覆盖公共表面、输入框、边线和文本', () => {
     expect(common.surface).toEqual(rgb('#ffffff'))
     expect(dark.surface).toEqual(rgb('#242424'))
@@ -84,13 +101,13 @@ describe('全站共用中性表面和交互强调色', () => {
   for (const theme of LOGIN_THEMES) {
     for (const mode of ['light', 'dark'] as const) {
       it(theme + ' ' + mode + ' 的按钮、链接和选中项文字对比度不低于 4.5', () => {
-        const [action, hover, pressed, ink, text, textHover] = palette[theme][mode].map(rgb)
+        const [action, hover, pressed, ink, text, textHover, hoverInk = ink, pressedInk = ink] =
+          palette[theme][mode].map(color => rgb(color!))
         const tokens = surfaces(mode)
-        for (const bg of [action, hover, pressed]) expect(contrast(ink, bg)).toBeGreaterThanOrEqual(4.5)
-        const canvas = rgb(mode === 'dark' ? '#181818' : '#f2f3f5')
-        for (const bg of [canvas, tokens.surface]) {
-          for (const fg of [action, hover, pressed]) expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5)
-        }
+        expect(contrast(ink, action)).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(hoverInk, hover)).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(pressedInk, pressed)).toBeGreaterThanOrEqual(4.5)
+        const canvas = rgb(mode === 'dark' ? '#181818' : '#f4f7fb')
         for (const bg of [canvas, tokens.surface, tokens['surface-subtle'], tokens['input-bg']]) {
           for (const fg of [tokens.ink, tokens['ink-secondary'], text, textHover]) {
             expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5)

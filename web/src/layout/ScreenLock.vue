@@ -59,9 +59,11 @@ async function submit(signOut = false) {
       <AccountAvatar unified :url="session.current.avatar" :name="session.current.realName || session.current.account" />
       <strong>{{ session.current.realName }}</strong>
       <span>{{ session.current.account }}</span>
-      <t-input v-model="password" autofocus type="password" autocomplete="current-password"
-        :aria-label="t('identity.login.password')" :placeholder="t('identity.login.password')" :disabled="busy" />
-      <Transition name="form-feedback"><p v-if="error" role="alert">{{ error }}</p></Transition>
+      <div class="feedback-field w-full">
+        <t-input v-model="password" autofocus type="password" autocomplete="current-password"
+          :aria-label="t('identity.login.password')" :placeholder="t('identity.login.password')" :disabled="busy" />
+        <Transition name="form-feedback"><p v-if="error" class="field-error" role="alert">{{ error }}</p></Transition>
+      </div>
       <t-button theme="primary" type="submit" :disabled="!password || busy" :loading="busy"><template #icon><component :is="Unlock" /></template>{{ t('workspace.unlock') }}</t-button>
       <t-button variant="text" :disabled="busy" @click="submit(true)"><template #icon><component :is="SwitchButton" /></template>{{ t('common.logout') }}</t-button>
     </form>
@@ -75,5 +77,5 @@ async function submit(signOut = false) {
 .screen-lock time { font-size:clamp(56px,10vw,88px); font-weight:400; font-variant-numeric:tabular-nums }
 .screen-lock :deep(.avatar) { width:64px; height:64px; font-size:22px }
 .screen-lock .t-button { width:100%; margin:0 }
-.screen-lock p { margin:0; color:var(--lx-danger) }
+.screen-lock .feedback-field { margin-block-end:-12px }
 </style>

@@ -82,5 +82,4 @@ defineExpose({ validate, revealError })
 
 <style scoped>
 .form-create :deep(.private-url input) { -webkit-text-security:disc }
-.form-create :deep(.t-input__extra) { position:static; white-space:normal; overflow-wrap:anywhere; line-height:1.45 }
 </style>

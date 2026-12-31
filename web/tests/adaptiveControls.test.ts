@@ -288,6 +288,31 @@ describe('视口和容器自适应', () => {
     } finally { view.unmount() }
   })
 
+  it('本地树按名称、说明与搜索别名匹配拼音，远程检索保留服务端命中项', async () => {
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches:false }))
+    const view = mount(FacetNavigation, {
+      props: {
+        title:'分类', modelValue:'', nodes:[
+          { id:'a', name:'用户管理' }, { id:'b', name:'账户', caption:'用户中心' },
+          { id:'c', name:'成员', search:'用户' }, { id:'d', name:'报表目录' },
+        ],
+      }, attachTo:document.body,
+    })
+    const visible = () => view.findAll('.facet-aside .t-tree__item:not(.t-tree__item--hidden) [data-id]').map(item => item.attributes('data-id'))
+    try {
+      for (const query of ['yh', 'YongHu', '用户']) {
+        await view.get('.facet-search input').setValue(query)
+        await flushPromises()
+        await vi.waitFor(() => expect(visible()).toEqual(['a', 'b', 'c']))
+      }
+      await view.get('[data-id=a]').trigger('click')
+      expect(view.emitted('choose')).toEqual([['a']])
+      await view.setProps({ remote:true, search:'yh' })
+      await vi.waitFor(() => expect(visible()).toEqual(['a', 'b', 'c', 'd']))
+      expect(view.get<HTMLInputElement>('.facet-search input').element.value).toBe('yh')
+    } finally { view.unmount() }
+  })
+
   it('分类树收起期间方向键跳过仍在退场的子项', async () => {
     const frame = animationFrames()
     vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches:false }))
@@ -1149,7 +1174,7 @@ it('把文档内的校验提示和 TDesign 表单错误排进单元格，长消�
   const css = compileStyle({ id:'data-v-fields', filename:'ApprovalFields.vue', scoped:true,
     source:parse(fieldsSource).descriptor.styles[0].content })
   expect(css.errors).toEqual([])
-  style.textContent = formCss + '\n' + css.code
+  style.textContent = [formCss, controlsCss, css.code].join('\n')
   document.head.append(style)
   const view = mount(TForm, { attachTo:document.body, props:{data:{subject:''}, 'data-v-fields':''}, slots:{ default:() =>
     h('div',{class:'document-fields','data-v-fields':''}, [

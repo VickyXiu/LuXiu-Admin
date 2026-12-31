@@ -121,5 +121,4 @@ async function submit() {
 .form-grid :deep(.field-label .t-form__label > label) { display:inline; overflow-wrap:anywhere }
 .form-grid :deep(.field-label .t-form__controls) { min-width:0 }
 .form-grid :deep(.field-error) { color:var(--lx-danger) }
-.form-grid:has(.t-input__extra, .field-error, .form-request-error) { padding-block-end:8px }
 </style>

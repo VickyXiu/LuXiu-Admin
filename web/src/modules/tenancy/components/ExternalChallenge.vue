@@ -61,7 +61,7 @@ onBeforeUnmount(() => { revision++; dispose?.() })
 defineExpose({ start })
 </script>
 <template>
-  <div class="login-field">
+  <div class="grid min-w-0 gap-2">
     <div ref="el" v-show="!failed"></div>
     <Transition name="form-feedback">
       <p v-if="failed" role="alert" class="field-error">{{ t('wave.externalFailed') }}</p>

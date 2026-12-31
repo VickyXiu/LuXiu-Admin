@@ -57,7 +57,7 @@ export function contextMenu(items: Menu[], superAdmin: boolean, allowed: (permis
     const meta = { keepAlive:item.keepAlive, affixTab:item.affixTab }
     if (item.menuType === 'GROUP') {
       const children = contextMenu(item.children ?? [], superAdmin, allowed)
-      if (children.length) nodes.push({ key: item.id, label, icon, children })
+      if (children.length) nodes.push({ key: item.id, label, icon, children, code: item.builtIn && !item.hasCustomTranslation ? item.code : undefined })
     } else if (item.menuType === 'EXTERNAL') {
       const url = customLink(item.url)
       if (!url || !/^[1-9]\d*$/.test(item.id)) continue

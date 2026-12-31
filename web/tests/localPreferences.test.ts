@@ -29,12 +29,12 @@ const http = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
 const response = (data: unknown) => Response.json({ code:'OK', data })
 const key = 'luxiu:workspace:["7","8"]'
 const defaults = {
-  layoutMode:'SIDE', tabStyle:'CARD', contentWidth:'FLUID', tableDensity:'DEFAULT',
+  layoutMode:'split', tabStyle:'CARD', contentWidth:'FLUID', tableDensity:'DEFAULT',
   darkSidebar:false, sidebarCollapsed:false, tableStripe:false,
   motionEnabled:true, pageTransition:'fade-slide', dialogTransition:'native', themeTransition:'circle',
 }
 const saved = {
-  layoutMode:'MIX', tabStyle:'CHROME', contentWidth:'FIXED', tableDensity:'RELAXED',
+  layoutMode:'classic', tabStyle:'CHROME', contentWidth:'FIXED', tableDensity:'RELAXED',
   darkSidebar:true, sidebarCollapsed:true, tableStripe:true,
   motionEnabled:true, pageTransition:'fade-slide', dialogTransition:'native', themeTransition:'circle',
 } as const
@@ -189,7 +189,7 @@ it('constrains the header at 390px even while the desktop markup is still mounte
     expect(cssFor('.workspace').transition).toBe('none')
     expect(cssFor('.workspace').overflowX).toBe('clip')
     expect(cssFor('.workspace-header').overflow).toBe('clip')
-    expect(cssFor('.workspace-header > .brand').display).toBe('none')
+    expect(view.find('.workspace-header > .brand').exists()).toBe(false)
     expect(cssFor('.workspace-breadcrumb').flexShrink).toBe('1')
     expect(cssFor('.workspace-tools .icon-button').inlineSize).toBe('28px')
     expect(cssFor('.crumb[aria-current] > span').whiteSpace).toBe('normal')
@@ -420,13 +420,13 @@ it('saves all layout choices immediately, restores them on reload and isolates o
   const layout = useWorkspaceOptions()
   expect(layout.preferences).toEqual(defaults)
   expect(readLayout()).toBeNull()
-  layout.update({layoutMode:'MIX', tabStyle:'CHROME', darkSidebar:true})
+  layout.update({layoutMode:'classic', tabStyle:'CHROME', darkSidebar:true})
   layout.update({contentWidth:'FIXED', tableDensity:'RELAXED', sidebarCollapsed:true, tableStripe:true})
   expect(readLayout()).toEqual(saved)
   changeAppearance({theme:'sky',mode:'dark'})
   session.current = { ...user, tenant:{...user.tenant,id:'other'} }
   expect(layout.preferences).toEqual(defaults)
-  layout.update({layoutMode:'TOP'})
+  layout.update({layoutMode:'top'})
   session.current = null
   expect(layout.preferences).toEqual(defaults)
   expect(readLoginAppearance()).toEqual({theme:'sky',mode:'dark'})
@@ -456,13 +456,13 @@ it('resets the active workspace, both appearance fields and the sidebar from the
 })
 
 it('validates stored choices individually and applies storage events only for this workspace', async () => {
-  localStorage.setItem(key, JSON.stringify({layoutMode:'TOP', tableDensity:'invalid', darkSidebar:'false', sidebarCollapsed:1}))
+  localStorage.setItem(key, JSON.stringify({layoutMode:'top', tableDensity:'invalid', darkSidebar:'false', sidebarCollapsed:1}))
   const workspace = useWorkspaceOptions()
-  expect(workspace.preferences).toEqual({...defaults,layoutMode:'TOP'})
+  expect(workspace.preferences).toEqual({...defaults,layoutMode:'top'})
   await nextTick()
   localStorage.setItem(key, JSON.stringify(saved))
   window.dispatchEvent(new StorageEvent('storage',{key:'another-key'}))
-  expect(workspace.preferences.layoutMode).toBe('TOP')
+  expect(workspace.preferences.layoutMode).toBe('top')
   window.dispatchEvent(new StorageEvent('storage',{key}))
   expect(workspace.preferences).toEqual(saved)
   localStorage.setItem(key, '{')

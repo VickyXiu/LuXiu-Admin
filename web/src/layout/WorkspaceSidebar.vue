@@ -6,15 +6,35 @@ import { CloseIcon as Close, MenuUnfoldIcon as Expand, MenuFoldIcon as Fold, App
 import BrandLogo from '../components/BrandLogo.vue'
 import { t } from '../modules/configuration/composables/localeStore'
 import { activeTrail, currentItem, menuTrail, personalItem, visitMenu, type MenuNode } from './navigation'
+import DomainRail from './DomainRail.vue'
 import MenuTree from './MenuTree.vue'
 
-const props = defineProps<{ dark?: boolean; brand?: { title: string; logoUrl: string }; hideAccount?: boolean; home?: string; path: string; nodes: MenuNode[]; rail: boolean; mobile: boolean }>()
+const props = defineProps<{ split?: boolean; dark?: boolean; brand?: { title: string; logoUrl: string }; hideAccount?: boolean; home?: string; path: string; nodes: MenuNode[]; rail: boolean; mobile: boolean }>()
 const emit = defineEmits<{ navigate: [path: string]; toggle: [] }>()
 const showing = defineModel<boolean>('showing', { default: false })
-const narrow = computed(() => props.rail && !props.mobile)
+const split = computed(() => props.split && !props.mobile)
+const narrow = computed(() => props.rail && !props.mobile && !split.value)
+const selectedDomain = ref('')
+const primary = computed(() => props.nodes.find(node => node.key === selectedDomain.value)
+  ?? activeTrail(props.nodes, props.path)[0] ?? props.nodes[0])
+const visibleNodes = computed(() => {
+  if (!split.value) return props.nodes
+  const domain = primary.value
+  return domain?.children ?? (domain ? [domain] : [])
+})
+watch([() => props.path, split], () => { selectedDomain.value = '' })
+function selectDomain(node: MenuNode) {
+  if (node.children?.length) {
+    selectedDomain.value = node.key
+    if (props.rail) emit('toggle')
+  } else choose(node)
+}
+function homePage() {
+  choose({ key: 'home', path: props.home ?? '/home', label: t('workbench.home.title'), icon: GridIcon })
+}
 const side = ref<HTMLElement>()
 const account = computed(() => personalItem())
-const trail = computed(() => activeTrail(props.nodes, props.path))
+const trail = computed(() => activeTrail(visibleNodes.value, props.path))
 const expanded = ref<string[]>([])
 
 function showCurrent() {
@@ -35,48 +55,55 @@ function expand(values: Array<string | number>) {
   const added = keys.find(key => !expanded.value.includes(key))
   const closed = expanded.value.findIndex(key => !keys.includes(key))
   expanded.value = added
-    ? menuTrail(props.nodes, item => item.key === added).map(item => item.key)
+    ? menuTrail(visibleNodes.value, item => item.key === added).map(item => item.key)
     : closed < 0 ? keys : expanded.value.slice(0, closed)
 }
 
 function choose(node: MenuNode) {
   showing.value = false
+  if (node.path === props.path) selectedDomain.value = ''
   visitMenu(node, path => emit('navigate', path))
 }
 </script>
 
 <template>
-  <component :is="props.mobile ? TDrawer : 'aside'" :class="cn('workspace-sidebar min-w-0', narrow && 'is-rail', dark && 'dark-sidebar')"
+  <component :is="props.mobile ? TDrawer : 'aside'" :class="cn('workspace-sidebar min-w-0', split && 'split-sidebar', narrow && 'is-rail', dark && 'dark-sidebar')"
     v-bind="props.mobile ? {
       visible: showing, closeBtn: false, footer: false, placement:'left', size: 'min(420px, 94vw)',
       header: false, destroyOnClose: true,
       'onUpdate:visible': (open: boolean) => showing = open, onOpened: showCurrent,
     } : {}">
-    <div ref="side" class="sidebar-frame">
-      <div class="sidebar-brand">
-        <strong v-if="!mobile && !rail" class="text-xs text-muted font-medium">{{ t('workspace.navigation') }}</strong>
-        <button v-if="mobile" type="button" :aria-label="t('workspace.navigation')" class="home-logo"
-          @click="choose({ key: 'home', path: home ?? '/home', label: t('workspace.navigation'), icon: GridIcon })">
-          <BrandLogo v-bind="brand" :compact="narrow" />
+    <DomainRail v-if="split" :brand="brand" :nodes="nodes" :active="primary?.key" :collapsed="rail"
+      @home="homePage" @choose="selectDomain" @expand="emit('toggle')" />
+    <div v-if="!split || !rail" ref="side" class="sidebar-frame">
+      <div v-if="split" class="sidebar-brand domain-title">
+        <strong dir="auto">{{ primary?.label || t('workspace.navigation') }}</strong>
+      </div>
+      <div v-else class="sidebar-brand">
+        <button v-if="!narrow" type="button" :aria-label="brand?.title || t('workspace.navigation')" class="home-logo" @click="homePage">
+          <BrandLogo v-bind="brand" />
         </button>
         <t-button variant="text" class="icon-button sidebar-toggle"
           :aria-label="t(mobile ? 'common.close' : rail ? 'workspace.expand' : 'workspace.collapse')"
           :title="t(mobile ? 'common.close' : rail ? 'workspace.expand' : 'workspace.collapse')"
           @click="mobile ? showing = false : emit('toggle')"><template #icon><component :is="mobile ? Close : rail ? Expand : Fold" /></template></t-button>
       </div>
-      <nav class="sidebar-scroll" :aria-label="t('workspace.navigation')">
+      <nav :key="split ? primary?.key : ''" class="sidebar-scroll" :aria-label="split ? primary?.label : t('workspace.navigation')">
         <t-menu :key="narrow ? 'rail' : 'tree'" class="workspace-menu" :width="['100%', '100%']"
           :value="trail.at(-1)?.key ?? ''" :collapsed="narrow" expand-mutex
           :expanded="expanded" @expand="expand">
-          <MenuTree :nodes="nodes" :path="path" :expanded="expanded" :rail="narrow" @choose="choose" />
+          <MenuTree :nodes="visibleNodes" :path="path" :expanded="expanded" :rail="narrow" @choose="choose" />
         </t-menu>
       </nav>
-      <footer v-if="!hideAccount" class="sidebar-foot">
-        <button type="button" class="nav-row" :aria-label="account.label" :title="account.label"
+      <footer v-if="!hideAccount || split" class="sidebar-foot">
+        <button v-if="!hideAccount" type="button" class="nav-row" :aria-label="account.label" :title="account.label"
           :class="{ active: currentItem(account, path) }" @click="choose(account)">
           <component :is="account.icon" class="nav-symbol" aria-hidden="true" /><span v-if="!narrow">{{ account.label }}</span>
           <span v-else class="rail-hint">{{ account.label }}</span>
         </button>
+        <t-button v-if="split" variant="text" theme="default" class="sidebar-toggle collapse-domain" @click="emit('toggle')">
+          <template #icon><Fold /></template>{{ t('workspace.collapse') }}
+        </t-button>
       </footer>
     </div>
   </component>

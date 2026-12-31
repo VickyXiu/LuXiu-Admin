@@ -130,7 +130,7 @@ const tools = computed(() => {
     </div>
     <EditorContent :editor="editor" />
     <PageDialog v-if="applyLink" :model-value="true" :title="t('notice.addLink')" width="440px" @close="applyLink = undefined">
-      <label class="grid gap-2">
+      <label class="feedback-field">
         {{ t('notice.enterUrl') }}
         <t-input v-native-field v-model="linkUrl" type="url" :aria-label="t('notice.enterUrl')"
           :status="invalidLink ? 'error' : undefined" autofocus @enter="insertLink" />

@@ -24,12 +24,14 @@ pnpm run dev
 
 ## 依赖与版本
 
-下表涵盖 [package.json](package.json) 的 45 个运行依赖和 11 个开发依赖。范围声明按 [pnpm-lock.yaml](pnpm-lock.yaml) 的应用导入项解析，列出实际锁定版本。依赖升级须同时核验清单、锁文件、离线资源和业务调用方。
+下表涵盖 [package.json](package.json) 的 49 个运行依赖和 13 个开发依赖。范围声明按 [pnpm-lock.yaml](pnpm-lock.yaml) 的应用导入项解析，列出实际锁定版本。依赖升级须同时核验清单、锁文件、离线资源和业务调用方。
 
 | 能力 | 包与锁定版本 |
 | --- | --- |
 | 核心与路由 | `vue` 3.5.48、`vue-router` 5.7.6、`pinia` 4.1.1 |
 | 样式与组件 | `tdesign-vue-next` 1.21.1、`tdesign-icons-vue-next` 0.4.12、`tailwindcss` 4.3.5、`@tailwindcss/vite` 4.3.5、`clsx` 2.1.1、`tailwind-merge` 3.7.3 |
+| 路由进度与拼音检索 | `nprogress` 0.2.0、`@types/nprogress` 0.2.3、`pinyin-pro` 3.29.5 |
+| 离线二维码与视频 | `qrcode` 1.5.4、`@types/qrcode` 1.5.6、`xgplayer` 3.0.27 |
 | 组合函数与浮层定位 | `@vueuse/core` 15.1.0、`@floating-ui/vue` 2.0.2 |
 | 国际化与时间 | `vue-i18n` 11.7.3、`dayjs` 1.11.23 |
 | 表单驱动与拖拽 | `@form-create/tdesign` 3.3.8、`vue-draggable-plus` 0.6.1 |
@@ -60,6 +62,7 @@ web/
 │   ├── components/          表单、列表、分页、字段、编辑器等复用组件
 │   │   └── icons/           离线渲染、图标选择、注册表和分包加载
 │   ├── config/              配置文件映射与运行约束
+│   ├── directives/          复用会话权限和账号角色判断的全局指令
 │   ├── hooks/               查询、表格、页签、焦点及未保存保护
 │   ├── layout/              导航、侧栏、页签、锁屏与代管横幅
 │   ├── modules/             十个业务域
@@ -150,7 +153,23 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 
 ## 组件与交互约定
 
+### 布局与登录
+
+在[外观设置](src/layout/WorkspacePreferences.vue)切换工作台布局。选择和折叠状态按浏览器、账号、当前企业分别保存。窄屏统一使用抽屉，代管状态始终保留目标企业和返回系统管理入口。
+
+| 布局 | 本地值 | 桌面导航 |
+| --- | --- | --- |
+| 双栏分列（默认） | `split` | 68px 一级域栏与 184px 二级菜单。选择一级域只展开对应菜单，收起二级栏仍能切换业务域。 |
+| 经典单栏 | `classic` | 左侧完整菜单树，支持折叠为图标栏。 |
+| 顶部通栏 | `top` | 横向菜单，空间不足时由 TDesign 收纳溢出项。 |
+
+[登录页](src/modules/tenancy/pages/AccountLoginPage.vue)优先显示企业配置的背景图。无图或加载失败时使用纯色表面。右上角保留主题、明暗和语言控件。桌面卡片按视口顶部留白定位，高度随认证方式自然变化。左侧品牌与右侧登录标题顶端对齐，工作台插画共用主题变量。手机保留品牌与单列表单。图形验证码内嵌在输入框右侧，可点击刷新。域名锁定、企业选择、验证码与外部登录沿用现有认证流程。
+
 ### 导航、表格与浮层
+
+- [路由进度](src/router/progress.ts)使用主题色顶栏。完成、重定向、取消和加载错误均收尾，交叠跳转只由当前导航结束进度。
+- [全局指令](src/directives/access.ts)中，`v-auth="'users.view'"` 复用会话的 `allowed`，`v-role="'SuperAdmin'"` 复用 `hasRole`。数组默认满足任意一个，`.all` 要求全部满足，空集合拒绝。内置身份按会话判定 `SuperAdmin`、`TenantAdmin`、`User`，自定义角色仅接受会话明确提供的 `roleCodes`。指令控制展示，服务端仍须校验权限。
+- [拼音匹配](src/utils/pinyin.ts)支持原文、全拼、首字母和混合输入。分类树本地检索可输入 `yh` 或 `yonghu` 查找“用户”，远程检索直接使用接口结果。
 
 - [MenuTree](src/layout/MenuTree.vue) 与 [TopMenuItems](src/layout/TopMenuItems.vue) 使用 TDesign 菜单项和子菜单。[FacetNavigation](src/components/FacetNavigation.vue) 使用 Tree，窄屏改用选择弹窗。权限过滤和页签激活归壳层，树展开状态与页面筛选分开维护。
 - [RowActions](src/components/RowActions.ts) 组合 Button、Dropdown 和 Tooltip。上下文菜单由 [useContextMenu](src/hooks/useContextMenu.ts) 结合 Floating UI 定位。下拉框浮层与控件等宽对齐，要验证缩放、边界翻转和长选项。
@@ -161,9 +180,14 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 
 [formRules.ts](src/components/formRules.ts) 把允许的字段映射为 form-create 规则。[SchemaForm](src/components/SchemaForm.vue) 使用 `@form-create/tdesign` 的独立工厂注册组件。业务层负责可选范围、权限、条件联动和提交。只允许字典显式默认项或系统参数提供业务初值，不自动选择首项。校验失败用 [nativeField](src/components/nativeField.ts) 揭示首个错误并聚焦。
 
+[表单样式](src/assets/styles/controls.css) 将 24px 字段间距留给一行提示，登录页使用 22px。TDesign 表单和 SchemaForm 共用同一规则。手工网格字段用 `.form-grid > [data-field]`，独立字段用 `.feedback-field`，将 `role="alert"` 提示直接放在控件后面。长提示保留正常文档流，按内容换行。
+
 [设计器](src/modules/devtools/pages/FormBuilderPage.vue) 与[流程字段](src/modules/oa/components/ApprovalFields.vue) 共用 [24 栅格](src/components/formGrid.ts) 的 `span` 规则。设计、预览、发起与详情保持一致，手机折单列，视觉补位不回写定义。[FlowCanvas](src/modules/oa/components/FlowCanvas.vue) 负责 LogicFlow 交互，[graph.ts](src/modules/oa/model/graph.ts) 调用 Dagre 排列节点。审批记录按时间正序展示。
 
 ### 内网资源与交互安全
+
+- [QrCodeCanvas](src/components/QrCodeCanvas.vue) 和 [VideoPlayer](src/components/VideoPlayer.vue) 已注册成全局异步组件。通过 `<QrCodeCanvas :value="content" :size="224" label="二维码" />` 在本地绘制，也可调用 [renderQrDataUrl](src/components/qrCode.ts) 获取 PNG 数据地址。清空 `value` 时清除旧图。
+- 使用 `<VideoPlayer :src="url" :poster="cover" />` 播放同源媒体或同源 Blob。播放器代码和样式在首次使用时加载，页面停用时暂停，换源和卸载时释放实例。媒体及封面应由调用方按权限提供。
 
 - [OfflineIcon](src/components/icons/OfflineIcon.vue) 和 [offlineIcons.ts](src/components/icons/offlineIcons.ts) 使用本地图标集与离线渲染器。图标库按需加载，壳层常用资源由 [shellIcons.ts](scripts/shellIcons.ts) 打包。自定义资源放在 [custom](src/assets/icons/custom/)，发布时保留[图标许可](public/offline-icon-licenses.txt)。业务图标不依赖远端服务，不在组件中手绘。
 - [ALTCHA 弹窗](src/modules/tenancy/components/AltchaVerificationDialog.vue) 从同源构建产物创建 PBKDF2 Worker。头像在 [ProfileAvatar](src/modules/tenancy/components/ProfileAvatar.vue) 中用 Cropper.js 裁成 384 × 384 再上传。离线部署需一并发布异步块与 Worker。外部身份源、地图同步或外部验证码等可选集成按现场网络单独启用。
@@ -171,7 +195,7 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 
 ## 定向验收与构建
 
-以下命令仍在 `web/` 运行。示例覆盖动态表单、流程画布及组件替换。单独核对词条时运行 `node scripts/check_locale_keys.mjs` 即可。改动范围不同须替换为相关 [测试文件](tests/)。当前 54 个 `*.test.ts` 文件含 648 处 `it` 与 139 处 `it.each` 声明，执行数由参数化数据展开。
+以下命令仍在 `web/` 运行。示例覆盖动态表单、流程画布及组件替换。单独核对词条时运行 `node scripts/check_locale_keys.mjs` 即可。改动范围不同须替换为相关 [测试文件](tests/)。当前 56 个 `*.test.ts` 文件含 660 处 `it` 与 142 处 `it.each` 声明，执行数由参数化数据展开。
 
 ```powershell
 # 三端双语键校验 + TypeScript 类型检查

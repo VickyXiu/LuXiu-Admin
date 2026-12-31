@@ -310,9 +310,9 @@ watch(() => props.languages, () => {
   </section>
   <PageDialog v-if="editor" :model-value="true" width="min(560px,94vw)"
     :title="editor.row ? t('common.edit') + ' · ' + t('wave.term') : t('wave.addKey')" :close-on-click-modal="false" :before-close="cancel">
-    <div class="term-editor grid gap-4">
+    <div class="term-editor grid">
       <div v-if="editor.row">{{ t('wave.term') }}<p class="mono">{{ editor.key }}</p></div>
-      <label v-else>
+      <label v-else class="feedback-field">
         <span>{{ t('wave.term') }} <b aria-hidden="true">*</b></span>
         <t-input v-native-field v-model="editor.key" placeholder="module.action" required :aria-label="t('wave.term')"
           :disabled="busy || !!editor.done.length" :aria-invalid="!!(editor.attempted && keyError)" />
@@ -320,7 +320,7 @@ watch(() => props.languages, () => {
           <small v-if="editor.attempted && keyError" role="alert">{{ keyError }}</small>
         </Transition>
       </label>
-      <section v-for="lang in ordered" :key="lang.code" :data-language="lang.code">
+      <section v-for="lang in ordered" :key="lang.code" class="feedback-field" :data-language="lang.code">
         <header>
           <span>{{ languageLabel(lang) }}
             <b v-if="lang === primary && (!editor.row || editor.row.customKey)" aria-hidden="true">*</b>
@@ -373,8 +373,8 @@ watch(() => props.languages, () => {
 .term-editor header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .overridden::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-inline-end: 8px; border-radius: 50%; background: var(--good); vertical-align: 2px; }
 .term-editor { overflow-wrap: anywhere; }
+.term-editor > :not(.feedback-field, :last-child) { margin-block-end:16px; }
 .term-editor p { margin: 4px 0 0; color: var(--muted); white-space: pre-wrap; }
-.term-editor label, .term-editor section { display: grid; gap: 8px; min-width: 0; }
 .term-editor b, .term-editor [role=alert] { color: var(--bad); }
 .term-editor header :is(small,.t-button) { margin-inline-start: auto; }
 .term-editor header small { color: var(--muted); }

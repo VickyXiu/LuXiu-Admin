@@ -63,6 +63,22 @@ body:has(.workspace-overlay-open) { overflow: hidden; }
   flex:1 0 100%; min-width:0; overflow-wrap:anywhere;
 }
 
+/* 表单的 24px 纵距本身就是反馈区。留空时预留一行，报错后由正常文档流接管，长消息可继续增高。 */
+:root { --field-space: 24px; --field-message: 20px; }
+.t-form__item,
+.t-form__item.t-form__item-with-help,
+.t-form__item.t-form__item-with-extra { margin-block-end: 0; }
+.t-form__item > .t-form__controls { min-width: 0; }
+.t-form__item > .t-form__controls:not(:has(> :is(.t-input__extra, .t-form-item-tips))) {
+  padding-block-end: var(--field-space);
+}
+.t-form__item > .t-form__controls > :is(.t-input__extra, .t-form-item-tips) {
+  position: static; min-width: 0; width: 100%; min-height: var(--field-space);
+  padding-block-start: 4px; line-height: var(--field-message); white-space: normal;
+  overflow: visible; overflow-wrap: anywhere; text-overflow: clip;
+}
+.t-form-item-tips > .field-error { display: block; font-size: 12px; line-height: inherit; }
+
 /* Dropdown 把列上限写进每一项的行内样式，菜单和选项共用同一视口上限。 */
 .t-dropdown__menu {
   --lx-dropdown-width:min(320px, calc(100dvw - 32px));
@@ -86,6 +102,7 @@ body:has(.workspace-overlay-open) { overflow: hidden; }
   min-inline-size:min(272px,calc(100dvw - 16px));
 }
 .adaptive-options .t-select__dropdown-inner > .t-select__list { padding:4px }
+.adaptive-options .t-select-option.t-size-m,
 .adaptive-options .t-select-option.t-size-l,
 .adaptive-options .t-select-option {
   height:auto; min-height:var(--td-comp-size-m); padding-block:4px; padding-inline:8px;

@@ -1,76 +1,136 @@
 .login-screen {
-  position:relative; isolation:isolate; grid-template-columns:minmax(0,1fr);
-  grid-template-rows:minmax(64px,auto) 1fr minmax(64px,auto);
-  --sky:color-mix(in srgb,var(--td-brand-color) 3%,var(--panel));
-  --hill-1:color-mix(in srgb,var(--td-brand-color) 6%,var(--panel));
-  --hill-2:color-mix(in srgb,var(--td-brand-color) 10%,var(--panel));
-  --hill-3:color-mix(in srgb,var(--td-brand-color) 14%,var(--panel));
-  --hill-acc:color-mix(in srgb,var(--td-brand-color) 9%,transparent);
-  background:linear-gradient(165deg,var(--sky),var(--panel) 56%,var(--hill-1));
+  position: relative;
+  isolation: isolate;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(72px, auto) 1fr minmax(72px, auto);
+  background: var(--lx-surface);
 }
-.login-screen[data-mode=dark] {
-  --sky:color-mix(in srgb,var(--td-brand-color) 8%,#080f1f);
-  --hill-1:color-mix(in srgb,var(--td-brand-color) 16%,#0a1120);
-  --hill-2:color-mix(in srgb,var(--td-brand-color) 10%,#081123);
-  --hill-3:color-mix(in srgb,var(--td-brand-color) 5%,#060c17);
-  --hill-acc:color-mix(in srgb,var(--td-brand-color) 16%,transparent);
-  background:linear-gradient(145deg,var(--sky),#0b1020 60%,var(--hill-2));
-}
-.login-scenery { position:absolute; inset:0; overflow:clip; pointer-events:none; z-index:-1 }
-.login-scenery img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:.65 }
-.login-scenery:has(img) .login-hills { opacity:.32 }
-.login-scenery::before,.login-scenery::after {
-  content:""; position:absolute; width:max(64vw,480px); aspect-ratio:1; border-radius:50%;
-  background:radial-gradient(closest-side,var(--td-brand-color),transparent); opacity:.09;
-  inset:-36% auto auto -16%;
-}
-.login-scenery::after { inset:-12% -24% auto auto; opacity:.06 }
-.login-hills { position:absolute; inset:auto 0 0; width:100%; height:clamp(160px,30dvh,360px); overflow:hidden }
-.login-hills path { transform-box:view-box; transition:fill .4s ease }
-.login-topbar { align-self:stretch }
-.login-topbar .login-language { flex:none; inline-size:128px }
-.login-scenery:has(img) + .login-topbar,.login-scenery:has(img) ~ .login-footer { background:color-mix(in srgb,var(--panel) 88%,transparent) }
-.login-hero .brand { max-width:100%; font-size:20px }
+.login-scenery { position:absolute; inset:0; overflow:clip; pointer-events:none; z-index:-1; }
+.login-scenery img { width:100%; height:100%; display:block; object-fit:cover; }
+.login-scenery ~ :is(.login-topbar, .login-footer) { background:color-mix(in srgb,var(--panel) 92%,transparent); }
+.login-topbar { align-self:stretch; padding-block:8px; }
+.login-topbar .login-language { flex:none; inline-size:128px; }
 .login-stage {
-  max-width:400px; min-width:0; border-radius:12px; border:1px solid var(--hair);
-  box-shadow:0 4px 12px #061c3806,0 20px 64px #061c3812;
+  max-width: 820px;
+  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  border-radius: 28px;
+  border: 1px solid var(--lx-border);
+  box-shadow: 0 4px 12px rgb(14 35 64 / 4%), 0 16px 48px rgb(14 35 64 / 8%);
 }
-.login-welcome { margin-block-end:24px; text-align:center; overflow-wrap:anywhere }
-.login-welcome .brand { margin-bottom:12px }
-.login-welcome h2 { font-size:24px; line-height:32px; font-weight:600 }
-.login-subtitle { margin-block-start:8px; color:var(--muted) }
-.login-field { display:grid; grid-template-columns:minmax(0,1fr); gap:8px }
-.login-label-row { display:flex; align-items:center; justify-content:space-between; gap:8px }
-.login-form .t-input,.login-form .login-submit { height:44px; width:100% }
-.login-form .login-submit { font-weight:600; font-size:16px }
+.login-screen[data-mode=dark] .login-stage { box-shadow: var(--float); }
+@media (width > 800px) {
+  /* 顶边只随视口变化，认证方式和提示增减时卡片自然向下延伸。 */
+  .login-side { align-items: flex-start; padding-block-start: clamp(48px, 10vh, 112px); }
+}
+.login-intro {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 24px;
+  padding: 44px 32px;
+  min-width: 0;
+  border-radius: inherit;
+  background: var(--lx-surface);
+}
+.login-intro-copy { padding-inline: 8px; overflow-wrap:anywhere; }
+.login-intro .login-hero .brand {
+  gap: 8px; color: var(--accent); font-size: 22px; font-weight: 600; line-height: 32px;
+}
+.login-intro .login-hero .brand-mark { inline-size: 28px; block-size: 28px; }
+.login-intro .login-hero .brand-name { white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
+.login-intro-copy p { margin-block-start: 8px; color: var(--muted); font-size: 14px; line-height: 24px; text-wrap: balance; }
+.login-artwork {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  /* 插画区以可用宽度取得自然高度。多种认证方式同时出现时，仍在剩余空间居中。 */
+  width: 100%; flex-basis: auto; aspect-ratio: 1;
+}
+.login-illustration {
+  --art-mid: color-mix(in srgb, var(--td-brand-color) 80%, var(--lx-surface));
+  --art-soft: var(--td-brand-color-3);
+  --art-pale: var(--td-brand-color-1);
+  --art-line: var(--lx-border);
+  --art-shadow: #0f172a;
+  display: block; width: 100%; max-width: 400px; height: auto;
+}
+.login-screen[data-mode=dark] .login-illustration {
+  --art-mid: var(--td-brand-color-hover);
+  --art-pale: color-mix(in srgb, var(--td-brand-color) 12%, var(--lx-surface));
+  --art-line: color-mix(in srgb, var(--muted) 24%, var(--lx-surface));
+  --art-shadow: #000;
+}
+.login-panel {
+  display: flex; flex-direction: column; justify-content: flex-start;
+  min-width: 0; padding: 44px 40px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--lx-border) 56%, transparent);
+}
+.login-heading { display: flex; margin-block-end: 24px; box-shadow: inset 0 -1px var(--lx-border); }
+.login-heading h2 {
+  padding-block-end: 12px; border-block-end: 2px solid var(--td-brand-color);
+  font-size: 20px; line-height: 32px; font-weight: 600; color: var(--lx-accent-text);
+}
+.login-form, .login-fields { grid-template-columns: minmax(0, 1fr); }
+.login-fields > :not(.login-field) { margin-block-end: 16px; }
+.login-form {
+  --field-space: 22px;
+  --login-message-inset: calc(var(--field-space) - var(--field-message));
+}
+.login-form .login-field { row-gap: var(--login-message-inset); }
+.login-form .login-field > [role=alert]:not(:first-child) { margin-block-start: 0; }
+.login-form .t-input { height: 42px; width: 100%; border-radius: 8px; font-size: 14px; }
+.login-form .login-submit {
+  height: 42px; width: 100%; border-radius: 999px; font-weight: 600; font-size: 14px;
+}
 .login-form .login-forgot.t-button {
-  justify-self:end; height:auto; padding:4px 8px; border-radius:8px; color:var(--accent);
+  justify-self: end; height: auto; padding: 4px 8px; border-radius: 8px;
+  margin-block-end: 8px; margin-inline-end: -8px;
+  color: var(--accent); font-size: 13px; white-space: nowrap;
 }
-.login-form .has-error .t-input { border-color:var(--td-error-color) }
-.field-error { font-size:12px; color:var(--td-error-color) }
-.captcha-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(112px,40%); gap:8px; align-items:center }
-.captcha-row .captcha-image-btn { height:48px; width:100%; padding:0; overflow:hidden }
-.captcha-image-btn img { display:block; max-width:100%; height:auto }
-.login-footer { display:grid; place-items:center; padding:12px; font-size:12px; color:var(--muted); text-align:center; overflow-wrap:anywhere }
-@media (width < 560px) {
-  .login-topbar .brand-name { display:none }
-  .login-screen { grid-template-rows:56px 1fr minmax(56px,auto) }
-  .login-utilities { gap:8px }
+.login-form .has-error .t-input { border-color:var(--td-error-color); }
+.login-form .field-error { font-size: 12px; color: var(--td-error-color); }
+/* 登录失败复用最后一格空闲提示位。字段本身已报错时，两条提示在文档流中顺排。 */
+.login-form:has(> .login-alert) .login-fields > .login-field:last-child:not(:has(> [role=alert])) {
+  padding-block-end: 0;
 }
-@keyframes login-wave { to { transform:translate3d(-100%,0,0) } }
-@keyframes login-glow { to { transform:translate3d(14%,12%,0) scale(1.12) } }
-@keyframes login-content-in { from { opacity:0; transform:translateY(8px) } }
+.login-form .login-alert { margin: 0; padding-block-start: var(--login-message-inset); line-height: var(--field-message); overflow-wrap: anywhere; }
+.login-form .captcha-row .t-input { padding-inline-end: 0; overflow: hidden; }
+.login-form .captcha-row .t-input__suffix {
+  /* 42px 输入框去掉上下边框后，112 × 40 正好保持验证码 140 × 50 的比例。 */
+  display: flex; flex: 0 0 112px; height: 100%; margin: 0; margin-inline-start: 8px;
+}
+.captcha-row .captcha-image-btn.t-button {
+  height: 100%; width: 100%; padding: 0; margin: 0; overflow: hidden;
+  border: 0; border-radius: 0; font-size: 12px;
+}
+.captcha-row .captcha-image-btn.t-button:has(img) { background: #fff; }
+.captcha-row .captcha-image-btn:focus-visible { outline-offset: -2px; }
+.captcha-image-btn .t-button__text:has(img) { width: 100%; height: 100%; }
+.captcha-image-btn img { display: block; width: 100%; height: 100%; object-fit: fill; }
+.login-footer { display:grid; place-items:center; padding:12px; font-size:12px; color:var(--muted); text-align:center; overflow-wrap:anywhere; }
+@media (max-width: 800px) {
+  .login-stage { max-inline-size:448px; grid-template-columns:minmax(0,1fr); padding:0; border-radius:24px; }
+  .login-intro { padding: 0; }
+  .login-intro-copy { padding: 32px 32px 0; }
+  .login-intro-copy p, .login-artwork { display: none; }
+  .login-panel, [dir='rtl'] .login-panel { padding: 24px 32px 32px; border-inline-start: 0; }
+}
+@media (max-width: 560px) {
+  .login-screen { grid-template-rows:minmax(64px,auto) 1fr minmax(64px,auto); }
+  .login-topbar { padding-inline: 12px; }
+  .login-intro-copy { padding: 28px 24px 0; }
+  .login-intro .login-hero .brand { font-size: 18px; line-height: 28px; }
+  .login-intro .login-hero .brand-mark { inline-size: 24px; block-size: 24px; }
+  .login-utilities { gap:4px; }
+  .login-topbar .login-language { inline-size:120px; }
+  .login-panel, [dir='rtl'] .login-panel { padding: 20px 24px 28px; }
+  .login-heading { margin-block-end: 20px; }
+  .login-heading h2 { font-size: 18px; line-height: 28px; }
+}
+@media (max-width: 360px) {
+  .login-intro-copy { padding: 24px 16px 0; }
+  .login-panel, [dir='rtl'] .login-panel { padding: 16px 16px 24px; }
+  .login-topbar .login-language { inline-size:108px; }
+}
+@keyframes login-content-in { from { opacity:0; transform:translateY(8px); } }
 @media (prefers-reduced-motion:no-preference) {
-  :root:not(.motion-off) .login-hills path { animation:login-wave 36s linear infinite }
-  :root:not(.motion-off) .login-hills path:nth-child(2) { animation-duration:28s; animation-delay:-13s }
-  :root:not(.motion-off) .login-hills path:nth-child(3) { animation-duration:22s; animation-delay:-6s }
-  :root:not(.motion-off) .login-hills path:nth-child(4) { animation-duration:16s; animation-delay:-11s }
-  :root:not(.motion-off) .login-scenery::before { animation:login-glow 24s ease-in-out infinite alternate }
-  :root:not(.motion-off) .login-scenery::after { animation:login-glow 18s -9s ease-in-out infinite alternate-reverse }
-  :root:not(.motion-off) .login-stage { animation:login-content-in .32s ease-out backwards }
-  :root:not(.motion-off) .login-field { animation:login-content-in .24s .08s ease-out backwards }
-  :root:not(.motion-off) .login-field:nth-last-child(2) { animation-delay:.12s }
-  :root:not(.motion-off) .login-field:last-child { animation-delay:.16s }
+  :root:not(.motion-off) .login-stage { animation:login-content-in .32s ease-out backwards; }
 }
-@media (prefers-reduced-motion:reduce) { .login-hills path { transition:none } }
-.motion-off .login-hills path { transition:none }

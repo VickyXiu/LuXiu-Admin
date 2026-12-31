@@ -59,7 +59,7 @@ function apply(next: LoginAppearance) {
   root.setAttribute('theme-mode',mode)
   const colors = palette[theme][mode]
   for (const [index, name] of accentProperties.entries()) {
-    root.style.setProperty('--lx-' + name, colors[index])
+    root.style.setProperty('--lx-' + name, colors[index] ?? colors[3])
   }
   crestColors.value.forEach((color, i) => root.style.setProperty('--lx-crest-' + i, color))
   updateFavicon()

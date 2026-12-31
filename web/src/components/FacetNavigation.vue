@@ -9,6 +9,7 @@ import { ChevronRightIcon as ArrowRight, CloseIcon as Close, LayersIcon as AllIt
 import { localeState, t } from '../modules/configuration/composables/localeStore'
 import { useMediaQuery } from '@vueuse/core'
 import { useListFocus } from '../hooks/useListFocus'
+import { matchesPinyin } from '../utils/pinyin'
 import TreeExpansionActions from './TreeExpansionActions.vue'
 import { branchKeys, useTreeExpansion } from './treeExpansion'
 
@@ -55,7 +56,7 @@ const focusRow = useListFocus()
 const filter = computed(() => {
   const term = query.value
   return term ? ({ data }: TreeNodeModel) =>
-    [data.name, data.caption, data.search].join(' ').toLocaleLowerCase().includes(term) : undefined
+    matchesPinyin([data.name, data.caption, data.search].join(' '), term) : undefined
 })
 const parents = computed(() => branchKeys(props.nodes, node => node.id))
 const { expanded, active } = useTreeExpansion(query, parents)

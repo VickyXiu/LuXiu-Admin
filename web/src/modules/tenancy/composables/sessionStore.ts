@@ -16,6 +16,7 @@ export interface Branding extends Omit<Tenant, 'id'> {
 export interface Identity extends Pick<MeInfo, 'siteTitle' | 'defaultPageSize' | 'maxPageSize' | 'directPermissions' | 'watermarkConfig'> {
   logoutMode: 'BOTH'|'CURRENT'|'ALL'; sessionAdmin: 'BOTH'|'SELF'|'ALL'
   gender?: number; hasAvatar?: boolean; emailVerified?: boolean
+  roleCodes?: readonly string[]
   userId: string; account: string; realName: string; nickName?: string; avatar?: string; phone?: string; email?: string
   accountType: number; isSuperAdmin: boolean; mustChangePassword: boolean; orgId?: string; orgName?: string
   tenant: Tenant; tenantId: string; originTenantId: string; actingTenant?: Tenant | null; canSwitchTenant: boolean; permissions: string[]
@@ -90,6 +91,15 @@ export const useSessionStore = defineStore('session', () => {
     if (!permission) return true
     if (user.mustChangePassword || !inPermissionDomain(permission, isSuperAdmin.value)) return false
     return user.permissions?.includes(permission) === true
+  }
+  // 账号类型由 MeInfo 提供。自定义角色只能按会话明确授予的角色码判断，不能从菜单权限推断。
+  function hasRole(code: string) {
+    const user = current.value
+    if (!user || user.mustChangePassword || !code) return false
+    if (code === 'SuperAdmin') return isSuperAdmin.value
+    if (code === 'TenantAdmin') return user.accountType === 888 && !isSuperAdmin.value
+    if (code === 'User') return user.accountType === 777 && !isSuperAdmin.value
+    return Array.isArray(user.roleCodes) && user.roleCodes.includes(code)
   }
   function clear() {
     epoch.value++
@@ -247,7 +257,7 @@ export const useSessionStore = defineStore('session', () => {
       return true
     } finally { loggingOut.value = false }
   }
-  return { current, tenant, isSystem, isSuperAdmin, actingTenant, inOriginTenant, siteTitle, brand, pagination, refreshDefaults, refreshToken, branding, menus, dicts, epoch, switching, loggingOut, loadBranding, allowed, directlyAllowed, clear, login, externalLogin, logout,
+  return { current, tenant, isSystem, isSuperAdmin, actingTenant, inOriginTenant, siteTitle, brand, pagination, refreshDefaults, refreshToken, branding, menus, dicts, epoch, switching, loggingOut, loadBranding, allowed, directlyAllowed, hasRole, clear, login, externalLogin, logout,
     changeTenant, changePassword, refresh, reloadMenus, menuUnavailable, reloadDictionaries, reloadTranslations,
     listSearch }
 })

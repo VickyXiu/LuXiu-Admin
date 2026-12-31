@@ -15,6 +15,25 @@
 .form-grid small { color: var(--quiet); font-weight: 400; font-size: 12px; }
 .form-grid > :is(.inline-actions,.t-alert,.full-line) { grid-column: 1/-1; }
 .t-dialog .form-grid { grid-template-columns: minmax(0,1fr); }
+/* 表单组标题、操作行保持原有密度。可校验的字段自己负责纵距，不再叠加外层行间距。 */
+.form-grid:has(> label, > .field-label) { row-gap: var(--field-space); }
+.form-grid:has(> [data-field]), .form-grid.form-create { row-gap: 0; }
+.form-grid:has(> [data-field], > .t-form__item) > :not([data-field], .t-form__item, :last-child) {
+  margin-block-end: var(--gap);
+}
+.form-grid:has(> [data-field]) > label:not([data-field]) { margin-block-end: var(--field-space); }
+:is(.feedback-field, .form-grid > [data-field]) {
+  display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 8px; min-width: 0;
+}
+:is(.feedback-field, .form-grid > [data-field]):not(:has(> [role=alert])) {
+  padding-block-end: var(--field-space);
+}
+/* 标签与控件隔 8px，提示仅隔 4px。预留与显示两种状态都占 4 + 20px。 */
+:is(.feedback-field, .form-grid > [data-field]) > [role=alert] {
+  margin-block: 0; min-width: 0; min-height: var(--field-message); line-height: var(--field-message);
+  white-space: normal; overflow-wrap: anywhere; font-size: 12px; font-weight: 400; color: var(--bad);
+}
+:is(.feedback-field, .form-grid > [data-field]) > [role=alert]:not(:first-child) { margin-block-start: -4px; }
 /* 画布、动态表单和审批单共用列轨道，保留显式双列表单的排版。 */
 .schema-grid, .form-grid.schema-grid {
   display: grid;
@@ -22,6 +41,7 @@
   gap: var(--schema-row-gap, var(--gap)) var(--schema-column-gap, 8px);
   min-width: 0;
 }
+.form-create .schema-grid, .form-create.form-grid.schema-grid { --schema-row-gap: 0px; }
 .schema-grid > :not(.schema-cell) { grid-column: 1 / -1; }
 .schema-cell {
   container: schema-cell / inline-size;
