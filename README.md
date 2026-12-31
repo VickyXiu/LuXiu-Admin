@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/Elsa%20Workflows-3.11-6C47FF" alt="Elsa Workflows 3" />
   <img src="https://img.shields.io/badge/Quartz.NET-3.22-0EA5E9" alt="Quartz.NET" />
   <img src="https://img.shields.io/badge/DotNetCore.CAP-10.1-10B981" alt="DotNetCore.CAP" />
-  <img src="https://img.shields.io/badge/Intranet-100%25%20Offline-1E293B" alt="纯内网离线可用" />
+  <img src="https://img.shields.io/badge/Deployment-Private%20%2F%20Intranet%20Ready-1E293B" alt="支持私有化与内网部署" />
 </p>
 
 [快速开始](#-快速开始) · [核心特性](#-核心特性) · [界面预览](#-界面实机预览) · [业务模块](#-十大业务域前后端-11-对齐) · [后端手册](server/README.md) · [前端手册](web/README.md) · [知识库](wiki/README.md)
@@ -31,7 +31,7 @@
 - **🏢 真实多租户双模式隔离**：摒弃伪“平台租户”，以宿主超管（`AccountType = 999`，`TenantId = 0`）统管全局；同一套实例同时支持**共享库**与**独立库**企业租户，支持企业域名自动识别、一键切企代管与双主体操作审计。
 - **⚡ 零拷贝开户与全局基线增量覆盖**：全局菜单与十类内置配置（字典、参数、多语言词条包、区划、通知规则、消息模板、报表数据集、开放策略、归档策略、定时任务）主库单份维护，企业开户零元数据拷贝，修改仅存增量并支持一键恢复默认，配合 `(globalRev, tenantRev)` 双层缓存修订号自动失效。
 - **🔄 反射自动建表与确定性种子同步**：启动持有分布式锁，自动反射扫描全部 SqlSugar 实体比对物理表、列定义、索引与 MySQL 注释，仅执行差异 DDL（二次启动零写入），彻底告别手写版本迁移脚本。
-- **🛡️ 100% 纯内网离线运行**：前端组件、全量离线 Iconify 图标集、3,205 键双语词库、IP2Region 离线地区库、ALTCHA v2 Proof-of-Work 人机校验全部内网自托管，静态产物 **0 外网请求**。
+- **🛡️ 支持私有化与内网部署（核心静态资源零外网 CDN）**：前端组件、图标集、3,205 键双语词库、IP2Region 地区库与 ALTCHA v2 人机校验均随包自托管，断网环境亦可正常运行；高德区划同步、外部 OIDC/OAuth/LDAP、Turnstile、SMTP 邮件、Webhook 与云对象存储等外部能力均按需启用。
 - **🧩 全栈主流成熟框架驱动**：工作流引擎（`Elsa Workflows 3`）、定时调度（`Quartz.NET`）、事务事件总线（`DotNetCore.CAP`）、多级缓存（`HybridCache` + `FusionCache`）、分布式锁（`Medallion.Threading`）、多云对象存储（`AWSSDK.S3`）、动态表单（`@form-create/tdesign`）、流程画布（`LogicFlow` + `Dagre`）、打印设计（`vue-plugin-hiprint`）、富文本（`Tiptap 3`）、图表（`ECharts 6`）、头像裁剪（`Cropper.js`）全面拥抱主流开源生态。
 - **📐 前后端 10 ↔ 10 对称工程规范**：前后端 10 个业务域严格同名一一对应；后端严守 `Web.Entry → Application → Core` 与模块内 `Api → Services → Domain` 单向分层；OpenAPI 3.0.4 自动生成前端 TypeScript 类型，中英文三端词库 100% 零差异。
 
