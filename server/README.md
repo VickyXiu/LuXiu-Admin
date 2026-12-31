@@ -20,6 +20,8 @@
 | 验证码与客户端识别 | `Lazy.Captcha.Core 2.2.11`、`Altcha 1.2.0`（ALTCHA v2 离线人机校验，已移除 `Lazy.SlideCaptcha.Core 2.0.1`）、`UAParser 3.1.47`、`IP2Region.Net 3.0.2`（纯离线 IP 地区库） |
 | 文档、日志与工具 | `Swashbuckle.AspNetCore 11.0.1`（OpenAPI 3.0.4）、`Serilog.AspNetCore 11.0.1`（Console/File）、`Yitter.IdGenerator 1.0.15`（雪花 ID）、`MiniExcel 2.0.1`、`MailKit 5.2.0`、`AngleSharp 1.11.3` |
 | 调度与即时作业 | [Quartz.Extensions.Hosting 3.22.17](https://www.nuget.org/packages/Quartz.Extensions.Hosting/3.22.17)（Quartz 与 Quartz.Extensions.DependencyInjection 同版），移除 Cronos 0.13.0 |
+| 对象存储 | [AWSSDK.S3 4.1.100.3](https://www.nuget.org/packages/AWSSDK.S3/4.1.100.3)（Apache-2.0），由 SDK 发送并签名。传递依赖为 `AWSSDK.Core 4.1.100.4`、`AWSSDK.Extensions.Numerics 4.1.100` |
+| OA 流程执行 | [Elsa.Workflows.Core 3.11.3](https://www.nuget.org/packages/Elsa.Workflows.Core/3.11.3)、[Elsa.Workflows.Management 3.11.3](https://www.nuget.org/packages/Elsa.Workflows.Management/3.11.3)（MIT），负责执行、活动注册、书签和状态序列化。传递引入的 `Elsa.Api.Common`、`Elsa.Caching`、`Elsa.Common`、`Elsa.Expressions`、`Elsa.Features`、`Elsa.Mediator` 均为 3.11.3 |
 | 事务消息与存储 | [DotNetCore.CAP 10.1.1](https://www.nuget.org/packages/DotNetCore.CAP/10.1.1)、DotNetCore.CAP.MySql 10.1.1、DotNetCore.CAP.SqlServer 10.1.1、DotNetCore.CAP.PostgreSql 10.1.1、[DotNetCore.CAP.Sqlite 10.0.2](https://www.nuget.org/packages/DotNetCore.CAP.Sqlite/10.0.2)，Oracle 沿用现有 SqlSugar 驱动接入 CAP 存储接口 |
 | 消息传输 | [DotNetCore.CAP.RedisStreams 10.1.1](https://www.nuget.org/packages/DotNetCore.CAP.RedisStreams/10.1.1)、[Savorboard.CAP.InMemoryMessageQueue 10.0.0](https://www.nuget.org/packages/Savorboard.CAP.InMemoryMessageQueue/10.0.0) |
 | 自动化测试 | `xUnit 2.9.3`、`Microsoft.AspNetCore.Mvc.Testing 10.0.16`、`Microsoft.NET.Test.Sdk 18.13.0` |
@@ -77,6 +79,10 @@ Modules/<模块>/
 - **任务调度**。Quartz 随宿主启停，启动、租户状态切换、计划提交和 Redis 重连时根据生效配置重建或更新内存触发器。集群使用 Redis 通知其他节点。任务配置、租户进度与 `sys_scheduled_task_log` 执行历史仍由业务库保存。系统作业使用宿主域，业务巡检覆盖启用的共享库与独立库企业。每次执行重新校验计划、租户与租约，抢锁失败记作 `SKIPPED_LOCKED`。手动执行与区划同步使用即时作业。
 - **时间表达式**。按配置时区运行六段 Cron（秒在首位，星期日为 0 或 7）或毫秒间隔。下一次执行时间和错过触发点的处理均由 [Quartz](https://www.quartz-scheduler.net/documentation/quartz-3.x/tutorial/crontriggers.html) 计算。`DEFAULT` 使用 Quartz 智能策略，`FIRE_ONCE` 立即补一次，`SKIP` 和 `IGNORE` 跳到下一次。夏令时前移导致本地时刻不存在时，按下一有效时刻执行。归档任务不再读取 `LogArchive:CheckIntervalMs`。
 - **事务事件**。CAP 发布记录随业务写入同一物理库、同一事务。建表受 `schema:bootstrap` 和自动升级开关控制。启用 Redis 时使用独立命名空间下的 Streams 消费组，单机模式使用内存传输。两种传输都保留数据库收发记录、失败重试与过期清理。业务订阅与 `sys_event_receipt` 幂等凭据一起提交，后台回收超出消息保留期和恢复窗口的凭据。Redis 8.2 及以上使用 [XTRIM ACKED](https://redis.io/docs/latest/commands/xtrim/) 清理所有消费组均已确认的过期消息。更早的 Redis 版本需由运维按消费进度管理流容量。
+- **文件存储**。默认 `LOCAL` 仍在 `Files:Root` 下按企业隔离。选用 `MINIO`、`S3`、`OSS` 或 `TENCENT_COS` 时配置对应服务的 S3 兼容端点、桶、签名区域及访问密钥。端点使用 HTTPS，回环联调可用 HTTP。按服务要求选择 `pathStyle` 执行路径式或虚拟主机式寻址。连接测试会用当前密钥签名执行 `HeadBucket`，需具备桶探测权限，文件操作还需要对象读写与删除权限。
+- **对象生命周期**。文件记录绑定上传时的配置和 `{tenantId}/{basePath}/{随机对象键}`。更换默认存储仅影响后续上传。云端下载直接读取响应流，预览和打印先按记录大小与 SHA-256 复验。移入回收站只更新元数据，恢复时检查对象，永久删除通过同事务 CAP 消息在提交后执行。仍引用该配置的文件和待删对象会阻止删除配置或变更存储位置。
+- **OA 编排**。已发布的设计器节点映射为 Elsa 的 `Sequence`、`Switch`、`Fork` 和审批活动。预览与办理共用活动图，等待任务或同步子流程时将 Elsa 书签、汇聚状态及审批事实保存到租户库 `oa_process_instance.state_json`，与待办、记录、消息和回调同事务提交。每个命令按原发布版恢复，以审批单版本控制并发。无需 Elsa 独立服务、外部脚本引擎或额外数据库。
+- **部署前核对**。原版本以云配置名义写入本地的文件不会自动上传到对象桶。旧执行游标也无法作为 Elsa 书签恢复。切换前应在原环境迁移这些文件，办结进行中的审批并留存需要查阅的历史审批记录。新环境可直接空库启动。
 - **OA 回调**。审批与回调记录、CAP 事件原子提交。回调使用发布版本的签名配置，凭据不进入消息。命名 HTTP 客户端使用 Polly 超时与熔断，重试由 CAP 延迟消息按企业 `oa.webhook_retries` 配置执行，每次重新签名，以 `X-LuXiu-Event-Id` 标记同一业务事件，接收方应按此标识去重。
 - **已有实例切换**。新版本不扫描旧版发件箱或仅有业务记录的待投递审批回调。若有存量待处理事件，请在切换前由原服务排空。自动建表不会删除旧物理表。
 - **限流与回调**。验证码、找回密码及外部授权使用固定窗口，签名应用及其端点使用 60 秒滑动窗口。超限返回 429 及 `Retry-After`、`RateLimit-Limit`、`RateLimit-Remaining`、`RateLimit-Reset`，等待时间单位为秒。Webhook、OA 投递、令牌交换和外部验证的 POST 请求禁用传输层自动重试。

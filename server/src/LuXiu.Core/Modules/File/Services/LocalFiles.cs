@@ -35,12 +35,18 @@ public sealed class LocalFiles(IConfiguration configuration)
     /// <summary>解析受存储根目录约束的文件路径。</summary>
     public string Resolve(long tenant, string key, bool create = false)
     {
-        var parts = Validate(key).Split('/');
-        if (parts.Length < 2 || parts[0] != tenant.ToString() || !Guid.TryParseExact(parts[^1], "N", out _))
-            throw new Fault(ErrorCodes.StoragePathInvalid);
+        var parts = CheckKey(tenant, key);
         var path = Path.Combine(DirectoryFor(string.Join('/', parts[..^1]), create), parts[^1]);
         if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw Fault.Missing();
         return path;
+    }
+
+    internal static string[] CheckKey(long tenant, string key)
+    {
+        var parts = Validate(key).Split('/');
+        if (parts.Length < 2 || parts[0] != tenant.ToString() || !Guid.TryParseExact(parts[^1], "N", out _))
+            throw new Fault(ErrorCodes.StoragePathInvalid);
+        return parts;
     }
 
     /// <summary>检查存储目录可用性。</summary>

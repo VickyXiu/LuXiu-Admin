@@ -204,24 +204,6 @@ internal static class OaFlow
         _ => throw Invalid()
     };
 
-    internal static bool Matches(OaCondition condition, Dictionary<string, JsonElement> data, long[] orgs, long[] positions)
-    {
-        bool Compare(bool equal) => condition.Operator == "EQ" ? equal : !equal;
-        if (condition.Source is "ORG" or "POSITION")
-            return Compare((condition.Source == "ORG" ? orgs : positions).Contains(long.Parse(condition.Value, CultureInfo.InvariantCulture)));
-        if (!data.TryGetValue(condition.Field!, out var value) || value.ValueKind == JsonValueKind.Null) return false;
-        if (condition.Source == "DICT")
-            return Compare(value.ValueKind == JsonValueKind.Array
-                ? value.EnumerateArray().Any(i => OaForm.Text(i) == condition.Value) : OaForm.Text(value) == condition.Value);
-        var left = value.GetDecimal();
-        var right = decimal.Parse(condition.Value, CultureInfo.InvariantCulture);
-        return condition.Operator switch
-        {
-            "GT" => left > right, "GE" => left >= right, "LT" => left < right,
-            "LE" => left <= right, _ => Compare(left == right)
-        };
-    }
-
     private static void ValidatePolicy(OaNodeInput node, OaForm form, OaCandidates candidates)
     {
         if (node.Type != "APPROVAL")
@@ -256,16 +238,5 @@ internal static class OaFlow
             } : sla.EscalateTo != null || sla.TargetUserId != null) ||
             sla.Action == "AUTO_APPROVE" && manual || sla.Action == "AUTO_REJECT" && node.SignatureRequired == true)
             throw new Fault(ErrorCodes.OaSlaInvalid);
-    }
-
-    // 预览与实际流转共用。包容分支仅在所有非空条件都未命中时走兜底。
-    internal static int[] SelectBranches(OaNodeInput node, Dictionary<string, JsonElement> data, OaState state)
-    {
-        var ordered = node.Branches!.Index().OrderBy(b => b.Item.Priority).ToArray();
-        if (node.Type == "PARALLEL") return ordered.Select(b => b.Index).ToArray();
-        var matches = ordered.Where(b => b.Item.Conditions is { Length: > 0 } rules &&
-            rules.All(c => Matches(c, data, state.Organizations, state.Positions))).Select(b => b.Index).ToArray();
-        if (matches.Length == 0) return [ordered[^1].Index];
-        return node.Type == "CONDITION" ? [matches[0]] : matches;
     }
 }

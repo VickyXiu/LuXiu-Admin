@@ -3,9 +3,10 @@ namespace LuXiu.Application;
 /// <summary>只投影发布树的拓扑和本轮状态。设计配置和执行游标均不返回给查看人。</summary>
 internal static class OaGraphProjection
 {
-    internal static OaFlowGraph Create(OaNodeInput[] tree, OaInstance instance, OaRecord[] records)
+    internal static OaFlowGraph Create(OaNodeInput[] tree, OaInstance instance, OaRecord[] records, OaCheckpoint checkpoint)
     {
-        var state = OaFlow.Read<OaState>(instance.StateJson);
+        var state = checkpoint.Participation;
+        var current = checkpoint.Current;
         // 受托人可以反馈拒绝意见，只有最终拒绝才标为拒绝节点。
         var rejected = instance.Status == "REJECTED" ? records.Last(r => r.Action is "REJECT" or "AUTO_REJECT" or "SUB_REJECT").NodeKey : null;
         List<OaGraphNode> nodes = [];
@@ -14,13 +15,8 @@ internal static class OaGraphProjection
         OaGraphStatus Status(OaNodeInput node)
         {
             if (node.Key == rejected) return OaGraphStatus.Rejected;
-            if (instance.Status == "RETURNED" && node.Type == "START" ||
-                instance.Status == "RUNNING" && (state.Active.ContainsKey(node.Key) || state.WaitingFor.ContainsKey(node.Key))) return OaGraphStatus.Current;
-            if (state.Done.Contains(node.Key) || state.Choices.ContainsKey(node.Key) || state.Lanes.ContainsKey(node.Key)) return OaGraphStatus.Passed;
-            // 并行网关要等汇合才写入 Done，但只要其中一条分支已到达，入口就已经分派。
-            if (node.Type == "PARALLEL" && node.Branches!.Any(b => OaFlow.Flatten(b.Nodes).Any(n =>
-                    state.Done.Contains(n.Key) || state.Active.ContainsKey(n.Key) || n.Key == rejected)))
-                return OaGraphStatus.Passed;
+            if (current.Contains(node.Key)) return OaGraphStatus.Current;
+            if (state.Completed.Contains(node.Key) || state.Branches.ContainsKey(node.Key)) return OaGraphStatus.Passed;
             return OaGraphStatus.Pending;
         }
 

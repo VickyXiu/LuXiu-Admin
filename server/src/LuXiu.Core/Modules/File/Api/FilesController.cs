@@ -21,9 +21,10 @@ public sealed partial class FilesController(TenantFiles files, FilePreviews prev
 
     /// <summary>下载当前租户的文件内容。</summary>
     [HttpGet("{id:long}/download"), RequirePermission("file.view"), Produces("application/octet-stream")]
-    public FileStreamResult Download(long id)
+    [ProducesResponseType<FileStreamResult>(200)]
+    public async Task<FileStreamResult> Download(long id, CancellationToken token)
     {
-        var download = files.Download(id);
+        var download = await files.Download(id, token);
         Response.Headers.XContentTypeOptions = "nosniff";
         Response.Headers.CacheControl = "private, no-store";
         return File(download.Stream, "application/octet-stream", download.Name);
@@ -69,7 +70,9 @@ public sealed partial class FilesController(TenantFiles files, FilePreviews prev
     /// <summary>受控在线预览文件。</summary>
     [HttpGet("{id:long}/preview"), RequirePermission("file.download", "file.view", "file.manage")]
     [Produces("image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/avif", "application/pdf", "text/plain")]
-    public FileStreamResult Preview(long id) => previews.Inline(Response, files.Download(id));
+    [ProducesResponseType<FileStreamResult>(200)]
+    public async Task<FileStreamResult> Preview(long id, CancellationToken token) =>
+        previews.Inline(Response, await files.Download(id, token, seek: true));
 
     /// <summary>读取文件转交可选账号和组织。</summary>
     [HttpGet("transfer-options"), RequirePermission("file.transfer", "file.manage")]

@@ -5,9 +5,10 @@ public sealed class EmployeeAccountController(Users users, Profiles profiles, Em
 {
     /// <summary>读取账号头像。</summary>
     [HttpGet("avatar"), RequirePermission("user.view")]
-    public FileStreamResult Read(long id)
+    [ProducesResponseType<FileStreamResult>(200)]
+    public async Task<FileStreamResult> Read(long id, CancellationToken token)
     {
-        var (stream, mime) = profiles.EmployeeAvatar(users.Get(id));
+        var (stream, mime) = await profiles.EmployeeAvatar(users.Get(id), token);
         Response.Headers.XContentTypeOptions = "nosniff";
         Response.Headers.CacheControl = "private, no-store";
         return File(stream, mime);

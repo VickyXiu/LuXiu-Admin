@@ -36,14 +36,14 @@ public sealed class Profiles(Database db, Access access, AuthService auth, Tenan
     }
 
     /// <summary>仅可读取归属租户中仍有效的头像。</summary>
-    public (FileStream Stream, string Mime) Avatar(long fileId, Store? source = null)
+    public async Task<(Stream Stream, string Mime)> Avatar(long fileId, CancellationToken token, Store? source = null)
     {
         var store = source ?? Home;
         var url = "/api/v1/account/avatar/" + fileId;
         var row = store.Get<FileObject>(fileId);
         if (row.BizType != "AVATAR" || !long.TryParse(row.BizId, out var uid) ||
             !store.Rows<User>().Any(u => u.Id == uid && u.Avatar == url)) throw Fault.Missing();
-        return (files.Open(store, row).Stream, row.ContentType);
+        return ((await files.Open(store, row, token)).Stream, row.ContentType);
     }
     internal static async Task CheckImage(IFormFile file, CancellationToken token, int limit = 2 * 1024 * 1024)
     {
@@ -74,11 +74,11 @@ public sealed class Profiles(Database db, Access access, AuthService auth, Tenan
         RemoveOld(store, user, old);
     }
 
-    internal (FileStream Stream, string ContentType) EmployeeAvatar(User user)
+    internal Task<(Stream Stream, string ContentType)> EmployeeAvatar(User user, CancellationToken token)
     {
         var avatar = user.Avatar;
         if (!avatar.StartsWith("/api/v1/account/avatar/", StringComparison.Ordinal) ||
             !long.TryParse(avatar.Split('/').Last(), out var file)) throw Fault.Missing();
-        return Avatar(file, access.Current);
+        return Avatar(file, token, access.Current);
     }
 }

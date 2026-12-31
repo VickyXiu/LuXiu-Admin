@@ -41,7 +41,10 @@ public sealed class ApiContract(IConfiguration cfg) : IOperationFilter
         if (action.HttpMethod == "POST" && Api.CreatesResource("/" + action.RelativePath) &&
             operation.Responses?.Remove("200", out var success) == true)
             operation.Responses.Add("201", success);
-        if (typeof(FileResult).IsAssignableFrom(context.MethodInfo.ReturnType) &&
+        var binary = typeof(FileResult).IsAssignableFrom(context.MethodInfo.ReturnType) ||
+            action.ActionDescriptor.EndpointMetadata.OfType<ProducesResponseTypeAttribute>()
+                .Any(x => x.StatusCode == StatusCodes.Status200OK && typeof(FileResult).IsAssignableFrom(x.Type));
+        if (binary &&
             operation.Responses?["200"] is OpenApiResponse fileResponse)
         {
             var media = action.ActionDescriptor.EndpointMetadata.OfType<ProducesAttribute>()

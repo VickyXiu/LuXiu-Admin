@@ -351,13 +351,13 @@ public sealed class Notices(Access access, DictionaryService dictionaries, TimeP
     }
 
     /// <summary>公告附件只允许有范围的管理者或当前有效受众访问。</summary>
-    public (FileStream Stream, string Name) Attachment(long id, long fileId)
+    public Task<(Stream Stream, string Name)> Attachment(long id, long fileId, CancellationToken token, bool seek = false)
     {
         var row = Store.Get<Notice>(id);
         if (row.AttachmentFileIds?.Contains(fileId) != true || (Store.Actor.ActorType == ActorTypes.OpenApi || !CanRead(row)) && !InRange(row, "view")) throw Fault.Missing();
         var file = Store.Get<FileObject>(fileId);
         if (file.BizType == "AVATAR" || file.TrashedAt != null) throw Fault.Missing();
-        return tenantFiles.Open(Store, file);
+        return tenantFiles.Open(Store, file, token, seek);
     }
 
     internal Page<Notice> Mine(Query query, string? noticeType, string? priority, string language)

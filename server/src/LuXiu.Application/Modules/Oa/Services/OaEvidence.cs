@@ -57,7 +57,8 @@ internal sealed class OaEvidence : IFileReference
     {
         if (row.CreatedBy != userId || row.PreviewType is not ("image/png" or "image/jpeg" or "image/webp"))
             throw new Fault(ErrorCodes.OaSignatureRequired);
-        using var input = files.Open(store, row).Stream;
+        if (row.SizeBytes > 1024 * 1024) throw new Fault(ErrorCodes.OaSignatureRequired);
+        using var input = files.Open(store, row, CancellationToken.None, seek: true).GetAwaiter().GetResult().Stream;
         if (input.Length > 1024 * 1024 || FilePreviews.Detect(input, row.OriginalName) != row.PreviewType)
             throw new Fault(ErrorCodes.OaSignatureRequired);
         var bytes = new byte[input.Length];

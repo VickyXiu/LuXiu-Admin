@@ -109,11 +109,8 @@ internal sealed partial class OaRuntime
         if (OaFlow.Passed(node.Mode!, node.Ratio, yes, voters.Length))
         {
             foreach (var other in tasks.Where(t => t.BatchId == task.BatchId && t.FinishedAt == null)) EndTask(other, "CANCELLED");
-            state.Active.Remove(node.Key);
-            state.Done.Add(node.Key);
             state.Reviewed.Add(node.Key);
             state.ApprovedBy[node.Key] = voters.Where(t => t.Status == "APPROVED").Select(t => t.AssigneeId).ToArray();
-            Advance();
         }
         else if (node.Mode == "SEQ" && voters.All(t => t.Status is "APPROVED" or "WAITING"))
         {
@@ -234,14 +231,13 @@ internal sealed partial class OaRuntime
         else
         {
             MoveTo(target.Key, false);
-            Advance();
         }
     }
 
     private void CancelOpen()
     {
         foreach (var other in tasks.Where(t => t.FinishedAt == null)) EndTask(other, "CANCELLED");
-        state.Active.Clear();
+        reenter = true;
         CancelChildren();
     }
 
@@ -249,23 +245,20 @@ internal sealed partial class OaRuntime
     private void MoveTo(string key, bool direct)
     {
         var before = Predecessors(key, out var enclosing);
-        state.Done.IntersectWith(before);
+        state.Completed.IntersectWith(before);
         state.Reviewed.IntersectWith(before);
-        state.Bypassed.IntersectWith(before);
+        state.Waived.IntersectWith(before);
         foreach (var old in state.ApprovedBy.Keys.Where(k => !before.Contains(k)).ToArray())
             state.ApprovedBy.Remove(old);
-        foreach (var old in state.Choices.Keys.Where(k => !before.Contains(k) && !enclosing.Contains(k)).ToArray())
-            state.Choices.Remove(old);
-        foreach (var old in state.Lanes.Keys.Where(k => !before.Contains(k) && !enclosing.Contains(k)).ToArray())
-            state.Lanes.Remove(old);
+        foreach (var old in state.Branches.Keys.Where(k => !before.Contains(k) && !enclosing.Contains(k)).ToArray())
+            state.Branches.Remove(old);
         if (!direct) return;
-        state.Bypassed.UnionWith(before.Except(state.Done));
+        state.Waived.UnionWith(before.Except(state.Completed));
         foreach (var parent in enclosing)
         {
             var gateway = nodes[parent];
             var index = Array.FindIndex(gateway.Branches!, b => OaFlow.Flatten(b.Nodes).Any(n => n.Key == key));
-            if (gateway.Type == "CONDITION") state.Choices[parent] = index;
-            else state.Lanes[parent] = [index];
+            state.Branches[parent] = [index];
         }
     }
 }

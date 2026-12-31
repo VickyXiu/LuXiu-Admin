@@ -81,9 +81,10 @@ public sealed partial class NoticesController(Notices notices, Parameters parame
 
     /// <summary>校验公告受众及附件归属后下载，无需文件中心权限。</summary>
     [HttpGet("{id:long}/attachments/{fileId:long}/download"), Produces("application/octet-stream")]
-    public FileStreamResult Download(long id, long fileId)
+    [ProducesResponseType<FileStreamResult>(200)]
+    public async Task<FileStreamResult> Download(long id, long fileId, CancellationToken token)
     {
-        var download = notices.Attachment(id, fileId);
+        var download = await notices.Attachment(id, fileId, token);
         Response.Headers.XContentTypeOptions = "nosniff";
         Response.Headers.CacheControl = "private, no-store";
         return File(download.Stream, "application/octet-stream", download.Name);
@@ -92,7 +93,9 @@ public sealed partial class NoticesController(Notices notices, Parameters parame
     /// <summary>预览本人受众或管理范围中的公告附件。</summary>
     [HttpGet("{id:long}/attachments/{fileId:long}/preview")]
     [Produces("image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/avif", "application/pdf", "text/plain")]
-    public FileStreamResult AttachmentPreview(long id, long fileId) => previews.Inline(Response, notices.Attachment(id, fileId));
+    [ProducesResponseType<FileStreamResult>(200)]
+    public async Task<FileStreamResult> AttachmentPreview(long id, long fileId, CancellationToken token) =>
+        previews.Inline(Response, await notices.Attachment(id, fileId, token, seek: true));
 
     /// <summary>读取新公告的生效默认值。</summary>
     [HttpGet("draft-defaults"), RequirePermission("notice.create", "notice.edit", "settings.view", "settings.manage")]

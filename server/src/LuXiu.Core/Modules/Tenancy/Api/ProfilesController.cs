@@ -17,9 +17,10 @@ public sealed class ProfilesController(Profiles profiles) : Api
 
     /// <summary>读取所属租户的头像。</summary>
     [HttpGet("avatar/{fileId:long}"), Produces("image/png", "image/jpeg", "image/webp")]
-    public FileStreamResult Avatar(long fileId)
+    [ProducesResponseType<FileStreamResult>(200)]
+    public async Task<FileStreamResult> Avatar(long fileId, CancellationToken token)
     {
-        var (stream, mime) = profiles.Avatar(fileId);
+        var (stream, mime) = await profiles.Avatar(fileId, token);
         Response.Headers.XContentTypeOptions = "nosniff";
         Response.Headers.CacheControl = "private, max-age=300";
         return File(stream, mime);

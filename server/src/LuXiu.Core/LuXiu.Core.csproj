@@ -9,6 +9,7 @@
     <PackageReference Include="SqlSugarCore" Version="$(SqlSugarVersion)" />
     <PackageReference Include="zxcvbn-core" Version="7.0.92" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="AWSSDK.S3" Version="4.1.100.3" />
     <PackageReference Include="MiniExcel" Version="2.0.1" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(JwtVersion)" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />

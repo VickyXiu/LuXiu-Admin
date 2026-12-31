@@ -20,7 +20,7 @@ public sealed partial class OaProcesses
                 {
                     var runtime = ForTask(id);
                     if (runtime.BatchSkip(id, item.Version) is { } reason) return new OaBatchResult(id, "SKIPPED", reason);
-                    runtime.Decide(id, item.Version, true, comment, null, files, null, null);
+                    runtime.Apply(r => r.Decide(id, item.Version, true, comment, null, files, null, null));
                     runtime.Commit();
                     return new OaBatchResult(id, "APPROVED", null);
                 });
@@ -29,7 +29,13 @@ public sealed partial class OaProcesses
         }).ToArray();
     }
 
-    internal OaInstance Force(long id, OaForceTransferInput input) => Change(() => Runtime(id), r => r.Force(input));
+    internal OaInstance Force(long id, OaForceTransferInput input) => Db.Atomic(() =>
+    {
+        var runtime = Runtime(id);
+        runtime.ApplyTransfer(input);
+        return runtime.Commit();
+    });
+
     internal OaInstance Terminate(long id, OaTerminateInput input) => Change(() => Runtime(id), r => r.Terminate(input));
     internal OaInstance Jump(long id, OaJumpInput input) => Change(() => Runtime(id), r => r.Jump(input));
 

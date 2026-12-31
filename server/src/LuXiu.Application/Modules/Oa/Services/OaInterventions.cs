@@ -49,14 +49,17 @@ internal sealed partial class OaRuntime
         return Required(reason, 1000);
     }
 
-    internal void Force(OaForceTransferInput input)
+    internal void ApplyTransfer(OaForceTransferInput input)
     {
         var reason = CheckIntervention(input.Version, input.Reason);
         var task = tasks.SingleOrDefault(t => t.Id == input.TaskId && t.Status == "PENDING")
             ?? throw new Fault(ErrorCodes.OaInterventionInvalid);
-        var user = candidates.One(Present(input.TargetUserId));
-        Reassign(task, user);
-        Record("FORCE_TRANSFER", task.NodeKey, task, task.AssigneeId, comment: reason);
+        // 强制转办从实例入口发起，仍须恢复目标任务所属分支，不能改写其他等待中的书签。
+        Target(task).Apply(run =>
+        {
+            run.Reassign(task, run.candidates.One(Present(input.TargetUserId)));
+            run.Record("FORCE_TRANSFER", task.NodeKey, task, task.AssigneeId, comment: reason);
+        });
     }
 
     internal void Terminate(OaTerminateInput input)
@@ -80,10 +83,18 @@ internal sealed partial class OaRuntime
             return;
         }
         instance.Status = "RUNNING";
-        Advance();
     }
 
-    internal bool Expire(long id)
+    internal bool ApplyDeadline(long id)
+    {
+        var task = tasks.FirstOrDefault(t => t.Id == id);
+        if (task == null) return false;
+        var applied = false;
+        Target(task).Apply(r => applied = r.Expire(id));
+        return applied;
+    }
+
+    private bool Expire(long id)
     {
         var task = tasks.FirstOrDefault(t => t.Id == id && t.Status == "PENDING" && t.TimeoutAt == null && t.DueAt <= now);
         if (task == null || instance.Status != "RUNNING" || nodes[task.NodeKey].Sla is not { } sla) return false;

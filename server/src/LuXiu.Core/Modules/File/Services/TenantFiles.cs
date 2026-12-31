@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 namespace LuXiu.Core;
 
 /// <summary>租户文件与业务关联。</summary>
-public sealed class TenantFiles(Access access, LocalFiles storage, Parameters settings, IEnumerable<IFileReference> references,
+public sealed class TenantFiles(Access access, LocalFiles storage, S3Objects objects, IEventPublisher events, Parameters settings, IEnumerable<IFileReference> references,
     Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Features.FormOptions> forms, TimeProvider clock)
 {
     private Store Current => access.Current;
@@ -149,57 +149,75 @@ public sealed class TenantFiles(Access access, LocalFiles storage, Parameters se
         Check(file, max);
         var config = store.Rows<StorageConfig>().First(s => s.IsDefault && s.Status == 1)
             ?? throw new Fault(ErrorCodes.StorageUnavailable);
-        // Phase 4A uses local objects for every provider. Persist the original key, independent of later config changes.
+        // 将租户及上传时的前缀固定在对象键中，切换默认存储不会改变既有文件的定位。
         var key = string.Join('/', new[] { store.TenantId.ToString(), config.RelativeRoot, Guid.NewGuid().ToString("N") }.Where(p => p != ""));
         var row = new FileObject { OrgId = access.User.OrgId, OwnerUserId = access.User.Id, Visibility = "SCOPE", StorageConfigId = config.Id, OriginalName = file.FileName, StoredKey = key,
             ContentType = Optional(file.ContentType, 128), BizType = Optional(bizType, 64), BizId = Optional(bizId, 64) };
-        var path = storage.Resolve(store.TenantId, key, true);
+        var path = config.Provider == "LOCAL" ? storage.Resolve(store.Owner, key, true) : null;
         bool saved = false, created = false;
         try
         {
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
+            await using var source = file.OpenReadStream();
+            await using var buffered = source.CanSeek ? null :
+                new Microsoft.AspNetCore.WebUtilities.FileBufferingReadStream(source, 64 * 1024, max, Path.GetTempPath);
+            var input = (Stream?)buffered ?? source;
+            var hash = await SHA256.HashDataAsync(input, cancellation);
+            if (input.Length == 0) throw new Fault(ErrorCodes.FileEmpty);
+            if (input.Length > max) throw new Fault(ErrorCodes.FileTooLarge, ("max", max));
+            row.SizeBytes = checked((int)input.Length);
+            row.Sha256 = Convert.ToHexStringLower(hash);
+            input.Position = 0;
+            row.PreviewType = FilePreviews.Detect(input, row.OriginalName);
+            if (path == null)
             {
+                await objects.Put(config, key, input, cancellation);
                 created = true;
-                await using var input = file.OpenReadStream();
-                var buffer = new byte[65536];
-                int count;
-                while ((count = await input.ReadAsync(buffer, cancellation)) != 0)
-                {
-                    row.SizeBytes += count;
-                    if (row.SizeBytes > max) throw new Fault(ErrorCodes.FileTooLarge, ("max", max));
-                    hash.AppendData(buffer, 0, count);
-                    await output.WriteAsync(buffer.AsMemory(0, count), cancellation);
-                }
             }
-            if (row.SizeBytes == 0) throw new Fault(ErrorCodes.FileEmpty);
-            row.Sha256 = Convert.ToHexStringLower(hash.GetHashAndReset());
-            using (var savedContent = File.OpenRead(path))
-                row.PreviewType = FilePreviews.Detect(savedContent, row.OriginalName);
-            store.Add(row);
+            else
+            {
+                await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
+                created = true;
+                await input.CopyToAsync(output, cancellation);
+            }
+            store.Atomic(() =>
+            {
+                // 上传不占用数据库锁。提交前锁定并重新校验所选配置，和配置修改、删除互斥。
+                store.Db.Updateable<StorageConfig>().SetColumns(s => s.Version == s.Version)
+                    .Where(s => s.TenantId == store.Owner && s.Id == config.Id).ExecuteCommand();
+                if (!store.Rows<StorageConfig>().Any(s => s.Id == config.Id && s.Version == config.Version && s.Status == 1))
+                    throw Fault.Conflict();
+                return store.Add(row);
+            });
             saved = true;
             return RestrictPreview(row);
         }
         finally
         {
-            if (created && !saved) File.Delete(path);
+            if (created && !saved)
+            {
+                if (path != null) File.Delete(path);
+                else await objects.Delete(config, key, CancellationToken.None);
+            }
         }
     }
 
-    /// <summary>读取文件用于下载。</summary>
-    public (FileStream Stream, string Name) Download(long id)
+    /// <summary>读取文件用于下载或受控预览。</summary>
+    public Task<(Stream Stream, string Name)> Download(long id, CancellationToken token, bool seek = false)
     {
         var action = access.Permissions.Contains("file.download") ? "file.download" : "file.view";
         if (action == "file.view" && !access.DirectGrant("file.view") && !access.DirectGrant("file.manage"))
             throw Fault.Denied();
-        return Open(Current, PublicFile(id, action));
+        return Open(Current, PublicFile(id, action), token, seek);
     }
 
-    /// <summary>打开已由业务模块鉴权的文件。</summary>
-    public (FileStream Stream, string Name) Open(Store store, FileObject row)
+    /// <summary>打开已由业务模块鉴权的文件，下载按流传输，需要检查内容时按限定长度缓冲。</summary>
+    public async Task<(Stream Stream, string Name)> Open(Store store, FileObject row, CancellationToken token, bool seek = false)
     {
-        if (row.TenantId != store.TenantId || row.TrashedAt != null) throw Fault.Missing();
-        var path = storage.Resolve(store.TenantId, row.StoredKey);
+        if (row.TenantId != store.Owner || row.TrashedAt != null) throw Fault.Missing();
+        var config = store.Get<StorageConfig>(row.StorageConfigId);
+        LocalFiles.CheckKey(store.Owner, row.StoredKey);
+        if (config.Provider != "LOCAL") return (await objects.Read(config, row, seek, token), row.OriginalName);
+        var path = storage.Resolve(store.Owner, row.StoredKey);
         if (!File.Exists(path)) throw Fault.Missing();
         return (File.OpenRead(path), row.OriginalName);
     }
@@ -238,7 +256,16 @@ public sealed class TenantFiles(Access access, LocalFiles storage, Parameters se
         foreach (var row in rows)
         {
             if (row.PurgeAt <= clock.GetUtcNow().UtcDateTime) throw new Fault(ErrorCodes.FileTrashExpired);
-            if (!File.Exists(storage.Resolve(Current.TenantId, row.StoredKey))) throw Fault.Missing();
+            var config = Current.Get<StorageConfig>(row.StorageConfigId);
+            if (config.Provider == "LOCAL")
+            {
+                if (!File.Exists(storage.Resolve(Current.Owner, row.StoredKey))) throw Fault.Missing();
+            }
+            else
+            {
+                LocalFiles.CheckKey(Current.Owner, row.StoredKey);
+                objects.CheckExists(config, row.StoredKey, CancellationToken.None).GetAwaiter().GetResult();
+            }
             row.TrashedAt = row.PurgeAt = null;
             Current.Save(row, row.Version);
         }
@@ -279,6 +306,7 @@ public sealed class TenantFiles(Access access, LocalFiles storage, Parameters se
                 foreach (var row in rows)
                 {
                     if (references.Any(r => r.InUse(store, row.Id))) throw new Fault(ErrorCodes.FileReferenced);
+                    if (QueueRemoteDelete(store, row)) continue;
                     var path = storage.Resolve(store.TenantId, row.StoredKey);
                     if (File.Exists(path))
                     {
@@ -301,12 +329,22 @@ public sealed class TenantFiles(Access access, LocalFiles storage, Parameters se
         return result;
     }
 
+    private bool QueueRemoteDelete(Store store, FileObject row)
+    {
+        if (store.Get<StorageConfig>(row.StorageConfigId).Provider == "LOCAL") return false;
+        LocalFiles.CheckKey(store.Owner, row.StoredKey);
+        row.TrashedAt ??= clock.GetUtcNow().UtcDateTime;
+        store.Remove(row);
+        events.Publish(store, new RemoveStoredObject(row.Id));
+        return true;
+    }
+
     internal void RemoveObject(Store store, long id)
     {
         var row = store.Get<FileObject>(id);
         if (row.TenantId != store.TenantId || row.TrashedAt != null) throw Fault.Missing();
-        var path = storage.Resolve(store.TenantId, row.StoredKey);
-        var staged = path + ".deleting";
+        string? path = null;
+        string? staged = null;
         bool moved = false;
         try
         {
@@ -314,7 +352,10 @@ public sealed class TenantFiles(Access access, LocalFiles storage, Parameters se
             {
                 LockFiles(store, [id]);
                 if (references.Any(r => r.InUse(store, id))) throw new Fault(ErrorCodes.FileReferenced);
+                if (QueueRemoteDelete(store, row)) return true;
                 store.Remove(row);
+                path = storage.Resolve(store.Owner, row.StoredKey);
+                staged = path + ".deleting";
                 if (File.Exists(path))
                 {
                     File.Move(path, staged);
@@ -325,10 +366,10 @@ public sealed class TenantFiles(Access access, LocalFiles storage, Parameters se
         }
         catch
         {
-            if (moved) File.Move(staged, path);
+            if (moved) File.Move(staged!, path!);
             throw;
         }
-        if (moved) File.Delete(staged);
+        if (moved) File.Delete(staged!);
     }
 
     /// <summary>锁定本租户文件行，在关联和删除之间保持事务互斥。</summary>
@@ -390,11 +431,11 @@ public sealed class TenantFiles(Access access, LocalFiles storage, Parameters se
         .Any(f => f.Id == id && f.BizType == "SITE_BACKGROUND" && f.BizId == owner.ToString() && f.TrashedAt == null);
 
     /// <summary>按域、用途和关联标识核准可匿名访问的站点图片。</summary>
-    public (FileStream Stream, string ContentType) OpenSiteImage(Store store, long fileId, string kind, string owner)
+    public async Task<(Stream Stream, string ContentType)> OpenSiteImage(Store store, long fileId, string kind, string owner, CancellationToken token)
     {
         var row = store.Get<FileObject>(fileId);
         if (kind is not ("SITE_BACKGROUND" or "SITE_LOGO") || row.BizType != kind ||
             row.BizId != owner || row.TrashedAt != null) throw Fault.Missing();
-        return (Open(store, row).Stream, row.ContentType);
+        return ((await Open(store, row, token, seek: true)).Stream, row.ContentType);
     }
 }

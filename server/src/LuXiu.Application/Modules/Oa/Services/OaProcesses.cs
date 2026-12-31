@@ -3,7 +3,7 @@ using System.Globalization;
 namespace LuXiu.Application;
 
 /// <summary>审批单和个人任务的权限边界与事务入口。</summary>
-public sealed partial class OaProcesses(Access access, OaReader reader, TenantFiles files, OaCandidates candidates, OaHooks hooks, Inbox inbox, Parameters parameters, Templates templates, TimeProvider clock)
+public sealed partial class OaProcesses(Access access, OaReader reader, TenantFiles files, OaCandidates candidates, OaHooks hooks, OaWorkflows workflows, Inbox inbox, Parameters parameters, Templates templates, TimeProvider clock)
 {
     private Store Db => access.Current;
     private long Uid => access.User.Id;
@@ -16,7 +16,7 @@ public sealed partial class OaProcesses(Access access, OaReader reader, TenantFi
         if (version.VersionNo != Present(input.ProcessVersion)) throw new Fault(ErrorCodes.OaDefinitionUnavailable);
         if (access.User.TenantId != Db.Owner) throw Fault.Denied();
         var row = OaBinding.Create(version, access.User, input.Title, input.BusinessKey, input.BusinessType);
-        var runtime = new OaRuntime(Db, access.User, Now, inbox, candidates, hooks, row, version);
+        var runtime = new OaRuntime(Db, access.User, Now, inbox, candidates, hooks, workflows, row, version);
         runtime.Start(input.Data, input.Selections);
         return runtime.Commit();
     });
@@ -27,27 +27,27 @@ public sealed partial class OaProcesses(Access access, OaReader reader, TenantFi
         var version = OaDefinitions.Active(Db, Db.Get<OaDefinition>(id));
         if (version.VersionNo != Present(input.ProcessVersion)) throw new Fault(ErrorCodes.OaDefinitionUnavailable);
         var row = OaBinding.Create(version, access.User, version.Name, input.BusinessKey, input.BusinessType);
-        var runtime = new OaRuntime(Db, access.User, Now, inbox, candidates, hooks, row, version);
+        var runtime = new OaRuntime(Db, access.User, Now, inbox, candidates, hooks, workflows, row, version);
         return runtime.Preview(input.Data, input.Selections);
     }
 
     private OaRuntime Runtime(long instanceId)
     {
         var row = Db.Get<OaInstance>(instanceId);
-        return new(Db, access.User, Now, inbox, candidates, hooks, row, Db.Get<OaVersion>(row.ProcessVersionId));
+        return new(Db, access.User, Now, inbox, candidates, hooks, workflows, row, Db.Get<OaVersion>(row.ProcessVersionId));
     }
 
     private OaRuntime ForTask(long id)
     {
         var task = Db.Get<OaTask>(id);
         if (task.AssigneeId != Uid) throw Fault.Denied();
-        return Runtime(task.InstanceId);
+        return Runtime(task.InstanceId).Target(task);
     }
 
     private OaInstance Change(Func<OaRuntime> load, Action<OaRuntime> apply) => Db.Atomic(() =>
     {
         var runtime = load();
-        apply(runtime);
+        runtime.Apply(apply);
         return runtime.Commit();
     });
 
@@ -162,10 +162,10 @@ public sealed partial class OaProcesses(Access access, OaReader reader, TenantFi
         return files.UploadApprovalEvidence(file, id, cancellation);
     }
 
-    internal (FileStream Stream, string Name) Evidence(long id, long fileId, string? scope)
+    internal Task<(Stream Stream, string Name)> Evidence(long id, long fileId, string? scope, CancellationToken token)
     {
         var detail = Detail(id, null, null, scope);
         if (!detail.Records.Any(r => r.SignatureFileId == fileId || r.AttachmentIds.Contains(fileId))) throw Fault.Missing();
-        return files.Open(Db, Db.Get<FileObject>(fileId));
+        return files.Open(Db, Db.Get<FileObject>(fileId), token);
     }
 }

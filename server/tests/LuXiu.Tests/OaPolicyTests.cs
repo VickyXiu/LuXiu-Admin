@@ -20,16 +20,15 @@ public sealed class OaPolicyTests
                 new(null, null, [Node("four", "APPROVAL")])),
             Node("join", "CC"), Node("end", "END")
         ];
-        var row = new OaInstance
+        var row = new OaInstance { Status = "RUNNING" };
+        var workflow = new Elsa.Workflows.State.WorkflowState();
+        foreach (var key in new[] { "two", "four" })
+            workflow.Bookmarks.Add(new() { Metadata = new Dictionary<string, string> { ["node"] = key, ["batch"] = "987654" } });
+        var checkpoint = new OaCheckpoint(workflow, new()
         {
-            Status = "RUNNING",
-            StateJson = OaFlow.Write(new OaState
-            {
-                Done = ["start", "one"], Choices = { ["route"] = 0 },
-                Active = { ["two"] = 987654, ["four"] = 765432 }
-            })
-        };
-        var graph = OaGraphProjection.Create(tree, row, []);
+            Completed = ["start", "one"], Branches = { ["route"] = [0], ["fork"] = [0, 1] }
+        });
+        var graph = OaGraphProjection.Create(tree, row, [], checkpoint);
         Assert.Equal(9, graph.Nodes.Length);
         Assert.Equal(10, graph.Edges.Length);
         Assert.Contains(new OaGraphEdge("fork", "one", 0), graph.Edges);
@@ -69,8 +68,8 @@ public sealed class OaPolicyTests
     public void NumericConditionsUseValuesAndDoNotMatchMissingData(string op, string value, bool expected)
     {
         var condition = new OaCondition("FIELD", "count", op, value, null);
-        Assert.Equal(expected, OaFlow.Matches(condition, new() { ["count"] = JsonSerializer.SerializeToElement(12) }, [], []));
-        Assert.False(OaFlow.Matches(condition, [], [], []));
+        Assert.Equal(expected, OaGateways.Bind(condition, new() { ["count"] = JsonSerializer.SerializeToElement(12) }, new())());
+        Assert.False(OaGateways.Bind(condition, [], new())());
     }
 
     [Theory]

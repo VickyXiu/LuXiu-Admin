@@ -42,9 +42,10 @@ public sealed class OaInstancesController(OaProcesses service) : Api
     /// <summary>按审批单查看权限下载已提交的证据原件。</summary>
     [HttpGet("{id:long}/evidence/{fileId:long}"), Produces("application/octet-stream")]
     [RequirePermission("oa.instance.view", "oa.start", "oa.task.view", "oa.cc.view", "oa.monitor")]
-    public FileStreamResult Evidence(long id, long fileId, string? scope)
+    [ProducesResponseType<FileStreamResult>(200)]
+    public async Task<FileStreamResult> Evidence(long id, long fileId, string? scope, CancellationToken token)
     {
-        var file = service.Evidence(id, fileId, scope);
+        var file = await service.Evidence(id, fileId, scope, token);
         Response.Headers.XContentTypeOptions = "nosniff";
         Response.Headers.CacheControl = "private, no-store";
         return File(file.Stream, "application/octet-stream", file.Name);

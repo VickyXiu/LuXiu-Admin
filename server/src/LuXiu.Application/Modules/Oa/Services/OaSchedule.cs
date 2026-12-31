@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 namespace LuXiu.Application;
 
 /// <summary>沿用调度器已选中的物理库与租户，单条失败不回滚其它审批单。</summary>
-internal sealed class OaSchedule(Database db, TimeProvider clock, Inbox inbox, OaHooks hooks, ILogger<OaSchedule> logger)
+internal sealed class OaSchedule(Database db, TimeProvider clock, Inbox inbox, OaHooks hooks, OaWorkflows workflows, ILogger<OaSchedule> logger)
     : IApprovalSchedule
 {
     public int Run(CancellationToken cancellation)
@@ -29,8 +29,8 @@ internal sealed class OaSchedule(Database db, TimeProvider clock, Inbox inbox, O
                     {
                         var row = store.Get<OaInstance>(task.InstanceId);
                         var system = new User { Id = Actor.System.Id, RealName = Actor.System.Name, TenantId = store.Owner };
-                        var runtime = new OaRuntime(store, system, now, inbox, candidates, hooks, row, store.Get<OaVersion>(row.ProcessVersionId));
-                        if (runtime.Expire(task.Id)) runtime.Commit();
+                        var runtime = new OaRuntime(store, system, now, inbox, candidates, hooks, workflows, row, store.Get<OaVersion>(row.ProcessVersionId));
+                        if (runtime.ApplyDeadline(task.Id)) runtime.Commit();
                         return true;
                     });
                 }

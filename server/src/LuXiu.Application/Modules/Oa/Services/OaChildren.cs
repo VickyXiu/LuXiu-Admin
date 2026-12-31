@@ -14,29 +14,28 @@ internal sealed partial class OaRuntime
         row.ParentNodeKey = node.Key;
         var mapped = (node.SubProcess!.FieldMap ?? []).Where(p => data.ContainsKey(p.Value))
             .ToDictionary(p => p.Key, p => data[p.Value]);
-        return (new(db, initiator, now, inbox, candidates, hooks, row, version), mapped);
+        return (new(db, initiator, now, inbox, candidates, hooks, workflows, row, version), mapped);
     }
 
-    private bool StartChild(OaNodeInput node)
+    private long? StartChild(OaNodeInput node)
     {
         var (runtime, mapped) = Child(node);
         runtime.Start(mapped, null);
         var row = runtime.Commit(false);
         Record("SUB_START", node.Key);
-        if (node.SubProcess!.Mode == "ASYNC") return false;
+        if (node.SubProcess!.Mode == "ASYNC") return null;
         if (row.Status == "APPROVED")
         {
             Record("SUB_END", node.Key);
-            return false;
+            return null;
         }
-        state.WaitingFor[node.Key] = row.Id;
-        return true;
+        return row.Id;
     }
 
     private OaRuntime Related(long instanceId)
     {
         var row = db.Get<OaInstance>(instanceId);
-        return new(db, actor, now, inbox, candidates, hooks, row, db.Get<OaVersion>(row.ProcessVersionId));
+        return new(db, actor, now, inbox, candidates, hooks, workflows, row, db.Get<OaVersion>(row.ProcessVersionId));
     }
 
     // 只有仍在等待该次子实例的父节点才可被唤醒，异步子流程与旧批次均无权推进父单。
@@ -44,31 +43,29 @@ internal sealed partial class OaRuntime
     {
         var parent = Related(instance.ParentInstanceId!.Value);
         var key = instance.ParentNodeKey!;
-        if (parent.instance.Status != "RUNNING" || parent.state.WaitingFor.GetValueOrDefault(key) != instance.Id) return;
-        parent.state.WaitingFor.Remove(key);
-        if (instance.Status == "APPROVED")
+        if (parent.instance.Status != "RUNNING" || parent.checkpoint.Find("child", instance.Id) is not { } bookmark ||
+            bookmark.Metadata!["node"] != key) return;
+        parent.ResumeAt(bookmark, run =>
         {
-            parent.Record("SUB_END", key);
-            parent.state.Done.Add(key);
-            parent.Advance();
-        }
-        else
-        {
-            parent.Record("SUB_REJECT", key);
-            parent.Finish("REJECTED");
-        }
+            run.completedChild = instance.Id;
+            if (instance.Status == "APPROVED") run.Record("SUB_END", key);
+            else
+            {
+                run.Record("SUB_REJECT", key);
+                run.Finish("REJECTED");
+            }
+        });
         parent.Commit();
     }
 
     private void CancelChildren()
     {
-        foreach (var id in state.WaitingFor.Values)
+        foreach (var id in checkpoint.References("child"))
         {
             var child = Related(id);
             if (child.instance.Status is not ("RUNNING" or "RETURNED")) continue;
-            child.Finish("TERMINATED");
+            child.Apply(r => r.Finish("TERMINATED"));
             child.Commit(false);
         }
-        state.WaitingFor.Clear();
     }
 }

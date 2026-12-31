@@ -1,13 +1,10 @@
-using System.Net.Sockets;
-
 namespace LuXiu.Core;
 
 /// <summary>存储配置管理。</summary>
-public sealed class StorageConfigs(Database db, SecretValues secrets, LocalFiles files, IErrorMessageLocalizer errors, RuntimeSettings settings)
+public sealed class StorageConfigs(Database db, SecretValues secrets, LocalFiles files, S3Objects objects, IErrorMessageLocalizer errors, RuntimeSettings settings)
 {
     private Store Main => db.Context;
     private ISugarQueryable<StorageConfig> Rows() => Main.Rows<StorageConfig>();
-    private static bool KnownProvider(string provider) => Dictionaries.StorageProviders.Any(p => p.Value == provider);
 
     /// <summary>按存储配置所属范围读取。</summary>
     public StorageConfig Detail(long id) => Rows().First(s => s.Id == id) ?? throw Fault.Missing();
@@ -15,7 +12,7 @@ public sealed class StorageConfigs(Database db, SecretValues secrets, LocalFiles
     /// <summary>分页查询脱敏配置。</summary>
     public Page<StorageConfig> List(Query query, string? provider)
     {
-        if (!string.IsNullOrEmpty(provider) && !KnownProvider(provider)) throw new Fault(ErrorCodes.StorageProviderInvalid);
+        if (!string.IsNullOrEmpty(provider) && !StorageRules.KnownProvider(provider)) throw new Fault(ErrorCodes.StorageProviderInvalid);
         var key = query.Text;
         return query.Read(Rows().WhereIF(query.Status.HasValue, s => s.Status == query.Status)
             .WhereIF(!string.IsNullOrEmpty(provider), s => s.Provider == provider)
@@ -54,10 +51,11 @@ public sealed class StorageConfigs(Database db, SecretValues secrets, LocalFiles
     {
         LockDefault();
         var row = id.HasValue ? Detail(id.Value) : new StorageConfig();
-        if (!KnownProvider(input.Provider) || id.HasValue && row.Code != input.Code)
+        if (!StorageRules.KnownProvider(input.Provider) || id.HasValue && row.Code != input.Code)
             throw new Fault(ErrorCodes.StorageProviderInvalid);
         if ((row.IsDefault && !Present(input.IsDefault)) || (input.Status != 1 && Present(input.IsDefault)))
             throw new Fault(ErrorCodes.StorageDefaultProtected);
+        var location = (row.Provider, row.Endpoint, row.Bucket);
         row.Code = Key(input.Code);
         row.Name = Required(input.Name, 100);
         row.Provider = input.Provider;
@@ -68,23 +66,39 @@ public sealed class StorageConfigs(Database db, SecretValues secrets, LocalFiles
         row.BasePath = LocalFiles.Validate(Optional(input.BasePath, 255));
         row.Status = Status(input.Status);
         row.Remark = Optional(input.Remark, 500);
+        var changedEndpoint = row.Provider != location.Provider;
         if (row.Provider != "LOCAL")
         {
-            StorageRules.Endpoint(row.Endpoint);
-            if (row.Bucket == "" || row.Bucket.Contains("..") || row.Bucket.Contains('/') || row.Bucket.Contains('\\')) throw new Fault(ErrorCodes.StorageProviderInvalid);
+            var endpoint = StorageRules.CheckRemote(row.Endpoint, row.Bucket, row.Region);
+            changedEndpoint = changedEndpoint || endpoint != StorageRules.Endpoint(location.Endpoint);
+            // 端点或供应商发生变化时，不得拿旧配置的受保护凭证向新服务签名。
+            if (id.HasValue && changedEndpoint &&
+                (row.AccessKey.Length > 0 && SecretValues.Keep(input.AccessKey) ||
+                 row.SecretKey.Length > 0 && SecretValues.Keep(input.SecretKey)))
+                throw new Fault(ErrorCodes.StorageProviderInvalid);
         }
         else
         {
             row.Endpoint = "";
             LocalFiles.Validate(row.Bucket);
         }
+        // 已有对象按上传时的配置定位，允许轮换密钥或前缀，禁止切换到另一存储位置。
+        if (id.HasValue && (changedEndpoint || row.Bucket != location.Bucket)) CheckUnused(row.Id);
         var purpose = $"{Main.Owner}:{row.Code}";
-        row.AccessKey = secrets.Protect("storage:access:" + purpose, Optional(input.AccessKey, 1024), row.AccessKey);
-        row.SecretKey = secrets.Protect("storage:secret:" + purpose, Optional(input.SecretKey, 1024), row.SecretKey);
+        row.AccessKey = row.Provider == "LOCAL" ? "" : secrets.Protect("storage:access:" + purpose, Optional(input.AccessKey, 1024), row.AccessKey);
+        row.SecretKey = row.Provider == "LOCAL" ? "" : secrets.Protect("storage:secret:" + purpose, Optional(input.SecretKey, 1024), row.SecretKey);
         if (Present(input.IsDefault)) Reset(row.Id);
         row.IsDefault = Present(input.IsDefault);
         return id.HasValue ? Main.Save(row, input.Version) : Main.Add(row);
     });
+
+    private void CheckUnused(long configId)
+    {
+        // 包括回收站和 CAP 尚未确认物理删除的云对象。
+        if (Main.Rows<FileObject>().ClearFilter<ISoftDelete>().Any(f => f.TenantId == Main.Owner &&
+            f.StorageConfigId == configId && (!f.IsDeleted || f.TrashedAt != null)))
+            throw new Fault(ErrorCodes.FileReferenced);
+    }
 
     /// <summary>删除未被引用的配置。</summary>
     public void Delete(long id) => Main.Atomic(() =>
@@ -92,6 +106,7 @@ public sealed class StorageConfigs(Database db, SecretValues secrets, LocalFiles
         LockDefault();
         var row = Detail(id);
         if (row.IsDefault) throw new Fault(ErrorCodes.StorageDefaultProtected);
+        CheckUnused(id);
         row.Code = "#deleted-" + id;
         row.SecretKey = row.AccessKey = "";
         Main.Remove(row);
@@ -106,19 +121,17 @@ public sealed class StorageConfigs(Database db, SecretValues secrets, LocalFiles
         bool ok;
         try
         {
-            if (row.Provider == "LOCAL") files.Probe(row.RelativeRoot);
+            if (row.Provider == "LOCAL") files.Probe(string.Join('/', new[] { Main.Owner.ToString(), row.RelativeRoot }.Where(p => p.Length > 0)));
             else
             {
-                var uri = StorageRules.Endpoint(row.Endpoint);
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
                 limit.CancelAfter(settings.Number("file.probe_timeout_ms"));
-                using var client = new TcpClient();
-                await client.ConnectAsync(uri.Host, uri.Port, limit.Token);
+                await objects.Probe(row, limit.Token);
             }
             ok = true;
         }
         catch (Exception ex) when (!cancellation.IsCancellationRequested &&
-            ex is IOException or UnauthorizedAccessException or SocketException or OperationCanceledException)
+            ex is IOException or UnauthorizedAccessException or Fault or OperationCanceledException)
         {
             ok = false;
         }

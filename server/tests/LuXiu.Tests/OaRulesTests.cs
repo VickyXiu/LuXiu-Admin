@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using LuXiu.Application;
 using LuXiu.Core;
 using Xunit;
@@ -53,7 +54,19 @@ public sealed class OaRulesTests
             new(1, [new("FIELD", "amount", "GT", "50", null)], [])
         ];
         var node = new OaNodeInput("g", "Gateway", kind, null, null, null, null, null, branches);
-        var selected = OaFlow.SelectBranches(node, new() { ["amount"] = JsonSerializer.SerializeToElement(amount) }, new());
+        var services = new ServiceCollection().AddLogging();
+        services.AddOaWorkflows();
+        using var host = services.BuildServiceProvider();
+        using var scope = host.CreateScope();
+        List<int> selected = [];
+        var gate = OaGateways.Build(node, new() { ["amount"] = JsonSerializer.SerializeToElement(amount) },
+            new(), index => new Capture(index, selected) { Id = $"lane:{index}" });
+        scope.ServiceProvider.GetRequiredService<OaWorkflows>().Run(0, new OaInstance { ProcessVersion = 1 }, gate);
         Assert.Equal(indexes, string.Join(',', selected));
+    }
+
+    private sealed class Capture(int index, List<int> selected) : Elsa.Workflows.CodeActivity
+    {
+        protected override void Execute(Elsa.Workflows.ActivityExecutionContext context) => selected.Add(index);
     }
 }

@@ -78,7 +78,7 @@ public sealed class SiteSettings(Access access, Database db, TenantFiles files)
             !long.TryParse(file, out var fileId) || tenantId < 0 || fileId <= 0 || id != $"{tenantId}-{fileId}") throw Fault.Missing();
         var tenant = db.Workspace(tenantId);
         if (tenant.Status != 1) throw Fault.Missing();
-        var (stream, contentType) = files.OpenSiteImage(db.For(tenant), fileId, kind, owner);
+        var (stream, contentType) = await files.OpenSiteImage(db.For(tenant), fileId, kind, owner, token);
         try
         {
             var header = new byte[12];

@@ -30,7 +30,7 @@ public sealed class FilePreviews(Parameters parameters)
     }
 
     /// <summary>忽略上传声明的 MIME，重新检查内容，禁用嗅探、脚本和缓存。</summary>
-    public FileStreamResult Inline(HttpResponse response, (FileStream Stream, string Name) file)
+    public FileStreamResult Inline(HttpResponse response, (Stream Stream, string Name) file)
     {
         try
         {

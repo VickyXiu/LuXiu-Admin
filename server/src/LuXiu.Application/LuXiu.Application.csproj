@@ -2,6 +2,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="LuXiu.Tests" />
     <ProjectReference Include="../LuXiu.Core/LuXiu.Core.csproj" />
+    <PackageReference Include="Elsa.Workflows.Management" Version="3.11.3" />
+    <PackageReference Include="Elsa.Workflows.Core" Version="3.11.3" />
     <PackageReference Include="MailKit" Version="5.2.0" />
     <PackageReference Include="AngleSharp" Version="1.11.3" />
     <PackageReference Include="HtmlSanitizer" Version="11.0.103" />

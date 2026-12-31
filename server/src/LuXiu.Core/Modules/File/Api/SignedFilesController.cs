@@ -18,8 +18,9 @@ public sealed partial class FilesController
 
     /// <summary>开放接口，下载文件。</summary>
     [HttpGet("/api/v1/open/files/{id:long}/download"), OpenScope("tenant.file.download"), Produces("application/octet-stream")]
-    public FileStreamResult OpenTenantFileDownload(long id)
-        => Download(id);
+    [ProducesResponseType<FileStreamResult>(200)]
+    public Task<FileStreamResult> OpenTenantFileDownload(long id, CancellationToken token)
+        => Download(id, token);
 
     /// <summary>开放接口，转交文件。</summary>
     [HttpPut("/api/v1/open/files/{id:long}/department"), OpenScope("tenant.file.transfer")]

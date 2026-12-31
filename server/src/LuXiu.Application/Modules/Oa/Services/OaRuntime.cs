@@ -2,22 +2,6 @@ using Yitter.IdGenerator;
 
 namespace LuXiu.Application;
 
-/// <summary>实例执行游标。条件选择进入后锁定，已汇合的节点不会在下次投票时重复执行。</summary>
-internal sealed class OaState
-{
-    public HashSet<string> Done { get; set; } = [];
-    public HashSet<string> Reviewed { get; set; } = [];
-    public Dictionary<string, int> Choices { get; set; } = [];
-    public Dictionary<string, int[]> Lanes { get; set; } = [];
-    public Dictionary<string, long[]> ApprovedBy { get; set; } = [];
-    public Dictionary<string, long> WaitingFor { get; set; } = [];
-    public HashSet<string> Bypassed { get; set; } = [];
-    public Dictionary<string, long> Active { get; set; } = [];
-    public long[] Organizations { get; set; } = [];
-    public long[] Positions { get; set; } = [];
-    public Dictionary<string, long[]> Selections { get; set; } = [];
-}
-
 /// <summary>一次命令一个执行器。先在内存计算变化，再以审批单版本为并发边界提交整个事务。</summary>
 internal sealed partial class OaRuntime
 {
@@ -30,7 +14,7 @@ internal sealed partial class OaRuntime
     private readonly OaNodeInput[] tree;
     private readonly Dictionary<string, OaNodeInput> nodes;
     private readonly Dictionary<string, JsonElement> data;
-    private readonly OaState state;
+    private readonly OaParticipation state;
     private readonly OaPeople people;
     private readonly OaVersion published;
     private readonly OaHooks hooks;
@@ -47,7 +31,7 @@ internal sealed partial class OaRuntime
     private readonly HashSet<long> reminders = [];
     private string? returnedTo;
 
-    internal OaRuntime(Store db, User actor, DateTime now, Inbox inbox, OaCandidates candidates, OaHooks hooks, OaInstance instance, OaVersion version)
+    internal OaRuntime(Store db, User actor, DateTime now, Inbox inbox, OaCandidates candidates, OaHooks hooks, OaWorkflows workflows, OaInstance instance, OaVersion version)
     {
         this.db = db;
         this.hooks = hooks;
@@ -61,12 +45,14 @@ internal sealed partial class OaRuntime
         form = OaForm.Frozen(version);
         tree = OaFlow.Read<OaNodeInput[]>(version.NodesJson);
         nodes = OaFlow.Flatten(tree).ToDictionary(n => n.Key);
-        state = creating ? new() : OaFlow.Read<OaState>(instance.StateJson);
+        this.workflows = workflows;
+        checkpoint = workflows.Read(instance);
+        state = checkpoint.Participation;
         data = creating ? [] : OaFlow.Read<Dictionary<string, JsonElement>>(instance.DataJson);
         this.candidates = candidates;
         people = new OaPeople(db, instance, state, candidates, data);
         var id = instance.Id;
-        var batches = state.Active.Values.ToArray();
+        var batches = checkpoint.References("batch").ToArray();
         tasks = batches.Length == 0 ? [] : db.Rows<OaTask>().Where(t => t.InstanceId == id && batches.Contains(t.BatchId))
             .OrderBy(t => t.SortNo).ToList();
         prior = tasks.ToDictionary(t => t.Id, t => (t.Status, t.AssigneeId));
@@ -101,7 +87,7 @@ internal sealed partial class OaRuntime
         Prepare(values, selections);
         events.Add(("START", tree[0].Key, null));
         Record("START", tree[0].Key);
-        Advance();
+        StartWorkflow();
     }
 
     private void CheckInitiator(int? version)
@@ -119,7 +105,7 @@ internal sealed partial class OaRuntime
         ApplyData(tree[0], input.Data);
         instance.Status = "RUNNING";
         Record("RESUBMIT", tree[0].Key, comment: input.Comment);
-        Advance();
+        skipOnEntry = [.. state.Completed, .. state.Waived];
     }
 
     internal void Withdraw(OaActionInput input)
@@ -152,72 +138,21 @@ internal sealed partial class OaRuntime
         Comment = Optional(comment, 1000)
     });
 
-    private void Advance()
-    {
-        if (Run(tree)) Finish("APPROVED");
-    }
-
-    private bool Run(OaNodeInput[] sequence)
-    {
-        foreach (var node in sequence)
-        {
-            if (state.Done.Contains(node.Key) || state.Bypassed.Contains(node.Key)) continue;
-            switch (node.Type)
-            {
-                case "APPROVAL":
-                    if (state.Active.ContainsKey(node.Key) || OpenBatch(node)) return false;
-                    break;
-                case "CC":
-                    var recipients = people.Resolve(node);
-                    if (recipients.Length > 0) Copy(node.Key, recipients, null, null);
-                    else Record("AUTO_PASS", node.Key);
-                    break;
-                case "SUB_PROCESS":
-                    if (state.WaitingFor.ContainsKey(node.Key) || StartChild(node)) return false;
-                    break;
-                case "CONDITION":
-                case "PARALLEL":
-                case "INCLUSIVE":
-                    // 首次进入即冻结命中结果，恢复执行时不能根据其他分支新填的内容重选。
-                    var joined = true;
-                    foreach (var index in Lanes(node))
-                        joined &= Run(node.Branches![index].Nodes);
-                    if (!joined) return false;
-                    break;
-            }
-            state.Done.Add(node.Key);
-        }
-        return true;
-    }
-
-    private int[] Lanes(OaNodeInput node)
-    {
-        if (state.Choices.TryGetValue(node.Key, out var choice)) return [choice];
-        if (state.Lanes.TryGetValue(node.Key, out var selected)) return selected;
-        var matches = OaFlow.SelectBranches(node, data, state);
-        if (node.Type == "CONDITION") state.Choices[node.Key] = matches.Single();
-        else state.Lanes[node.Key] = matches;
-        if (node.Type != "PARALLEL")
-            foreach (var i in matches) Record("BRANCH", node.Key, targetNode: node.Branches![i].Nodes[0].Key);
-        return matches;
-    }
-
-    private bool OpenBatch(OaNodeInput node)
+    private long? OpenBatch(OaNodeInput node)
     {
         var votes = Plan(node);
         if (votes.Length == 0)
         {
             Record("AUTO_PASS", node.Key);
-            return false;
+            return null;
         }
-        var batch = state.Active[node.Key] = YitIdHelper.NextId();
+        var batch = YitIdHelper.NextId();
         var auto = votes.Where(v => v.Automatic != null).ToArray();
         if (OaFlow.Passed(node.Mode!, node.Ratio, auto.Length, votes.Length))
         {
             foreach (var vote in auto) Record(vote.Automatic!, node.Key, target: vote.Receiver.Id);
             state.ApprovedBy[node.Key] = auto.Select(v => v.Receiver.Id).ToArray();
-            state.Active.Remove(node.Key);
-            return false;
+            return null;
         }
         bool first = true;
         foreach (var (i, vote) in votes.Index())
@@ -234,7 +169,7 @@ internal sealed partial class OaRuntime
             if (first || node.Mode != "SEQ") Activate(task, vote.User);
             first = false;
         }
-        return true;
+        return batch;
     }
 
     private OaTask NewTask(OaNodeInput node, long batch, User user, string kind, int index, long? parent)
@@ -304,7 +239,6 @@ internal sealed partial class OaRuntime
         instance.Status = status;
         instance.FinishedAt = now;
         foreach (var task in tasks.Where(t => t.FinishedAt == null)) EndTask(task, "CANCELLED");
-        state.Active.Clear();
         CancelChildren();
         if (status is "APPROVED" or "REJECTED" or "TERMINATED") events.Add((status, tree[^1].Key, null));
         Record(status, tree[^1].Key);
@@ -325,7 +259,8 @@ internal sealed partial class OaRuntime
 
     internal OaInstance Commit(bool notifyParent = true)
     {
-        instance.StateJson = OaFlow.Write(state);
+        if ((instance.Status is "RETURNED" or "RUNNING") != checkpoint.Bookmarks.Any()) throw OaFlow.Invalid();
+        instance.StateJson = workflows.Write(checkpoint);
         instance.DataJson = OaFlow.Write(data);
         if (creating) db.Add(instance);
         else db.Save(instance, instance.Version);
@@ -349,7 +284,8 @@ internal sealed partial class OaRuntime
         db.AddRange(copies);
         if (previousStatus == "RETURNED") closed.Add(instance.Id);
         inbox.ApprovalEvents(db, instance, opened, copies, closed, tasks.Where(t => reminders.Contains(t.Id)), returnedTo);
-        hooks.Enqueue(db, published, instance, events, now);
+        if (published.WebhookCipher != null && events.Count > 0)
+            workflows.Run(db.Owner, instance, new PublishCallbacks(this) { Id = "publish" });
         if (notifyParent && !creating && instance.ParentInstanceId.HasValue && instance.FinishedAt.HasValue)
             NotifyParent();
         return instance;

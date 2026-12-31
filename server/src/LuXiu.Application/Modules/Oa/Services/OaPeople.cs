@@ -1,7 +1,7 @@
 namespace LuXiu.Application;
 
 /// <summary>按发起人所在租户解析当前有效账号，发起时保留组织与岗位的条件判断快照。</summary>
-internal sealed class OaPeople(Store db, OaInstance instance, OaState state, OaCandidates candidates, Dictionary<string, JsonElement> data)
+internal sealed class OaPeople(Store db, OaInstance instance, OaParticipation state, OaCandidates candidates, Dictionary<string, JsonElement> data)
 {
     internal void Snapshot(User initiator)
     {

@@ -59,6 +59,7 @@ public sealed partial class NoticesController
 
     /// <summary>开放接口，下载公告附件。</summary>
     [HttpGet("/api/v1/open/inbox/notices/{id:long}/attachments/{fileId:long}/download"), OpenScope("tenant.notice.attachment.download"), Produces("application/octet-stream")]
-    public FileStreamResult OpenTenantNoticeAttachmentDownload(long id, long fileId)
-        => Download(id, fileId);
+    [ProducesResponseType<FileStreamResult>(200)]
+    public Task<FileStreamResult> OpenTenantNoticeAttachmentDownload(long id, long fileId, CancellationToken token)
+        => Download(id, fileId, token);
 }

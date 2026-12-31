@@ -30,6 +30,7 @@ public static class ServiceRegistration
             AllowAutoRedirect = false, UseCookies = false
         });
         services.AddScoped<LocalFiles>();
+        S3Objects.Register(services);
         services.AddScoped<StorageConfigs>();
         services.AddScoped<TenantFiles>();
         services.AddScoped<FilePreviews>();

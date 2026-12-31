@@ -1,7 +1,7 @@
 namespace LuXiu.Application;
 
 /// <summary>详情、打印、评论统一按当前参与节点或监控权限裁剪。</summary>
-public sealed class OaReader(Access access)
+public sealed class OaReader(Access access, OaWorkflows workflows)
 {
     private Store Db => access.Current;
     private long Uid => access.User.Id;
@@ -57,7 +57,7 @@ public sealed class OaReader(Access access)
             .Select(i => new OaChildLink(i.Id, i.ParentNodeKey!, i.Status)).ToArray();
         return new(row, OaForm.Frozen(version).Visible(permissions), permissions, data, tasks, records, copies,
             !monitor && version.PrintTemplateVersionId.HasValue && access.Permissions.Contains("oa.instance.print"),
-            owner && row.Status == "RETURNED" ? OaFlow.Selections(tree) : [], OaGraphProjection.Create(tree, row, records), policy, children);
+            owner && row.Status == "RETURNED" ? OaFlow.Selections(tree) : [], OaGraphProjection.Create(tree, row, records, workflows.Read(row)), policy, children);
     }
 
     private Dictionary<string, string> ParticipantPermissions(OaNodeInput[] tree, OaInstance row,

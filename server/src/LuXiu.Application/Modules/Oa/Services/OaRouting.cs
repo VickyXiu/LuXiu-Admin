@@ -50,37 +50,55 @@ internal sealed partial class OaRuntime
         return votes.ToArray();
     }
 
+    private Dictionary<string, OaRouteStep>? preview;
+
     internal OaRouteStep[] Preview(Dictionary<string, JsonElement> values, Dictionary<string, long[]>? selections)
     {
         Prepare(values, selections);
-        static OaPerson Person(User user) => new(user.Id, user.RealName);
-        List<OaRouteStep> steps = [];
-        void Visit(OaNodeInput[] sequence)
+        preview = [];
+        StartWorkflow();
+        // Elsa 可交错调度不同分支。响应沿设计器的层级顺序展示已经执行的活动，不能据表单重新选路。
+        IEnumerable<OaRouteStep> Ordered(OaNodeInput[] sequence)
         {
             foreach (var node in sequence)
             {
-                var votes = node.Type == "APPROVAL" ? Plan(node) : [];
-                var peopleToCopy = node.Type == "CC" ? people.Resolve(node) : [];
-                var branches = node.Branches is { Length: > 0 } ? OaFlow.SelectBranches(node, data, state) : [];
-                OaRouteStep[] children = [];
-                if (node.Type == "SUB_PROCESS")
+                var step = preview[node.Key];
+                if (!state.Branches.TryGetValue(node.Key, out var selected))
                 {
-                    var (child, mapped) = Child(node);
-                    children = child.Preview(mapped, null);
+                    yield return step;
+                    continue;
                 }
-                OaPerson[] Receivers(string? action) =>
-                    votes.Where(v => v.Automatic == action).Select(v => Person(v.Receiver)).ToArray();
-                steps.Add(new(node.Key, node.Name, node.Type, node.Mode ?? node.SubProcess?.Mode,
-                    Receivers(null), peopleToCopy.Select(Person).ToArray(),
-                    Receivers("AUTO_APPROVE"), Receivers("AUTO_SKIP"), branches, children));
-                // 或签、比例签的实际同意人未知，预览不预先假定候选人全部同意。
-                if (node.Type == "APPROVAL")
-                    state.ApprovedBy[node.Key] = votes.Where(v => v.Automatic != null || node.Mode is "AND" or "SEQ" ||
-                        votes.Length == 1).Select(v => v.Receiver.Id).ToArray();
-                foreach (var index in branches) Visit(node.Branches![index].Nodes);
+                yield return step with { Branches = selected.ToArray() };
+                foreach (var lane in selected)
+                    foreach (var child in Ordered(node.Branches![lane].Nodes))
+                        yield return child;
             }
         }
-        Visit(tree);
-        return steps.ToArray();
+        return Ordered(tree).ToArray();
+    }
+
+    // 预览运行同一张 Elsa 图，只采集活动的人员和路径，不创建业务行或等待书签。
+    private bool PreviewStep(OaNodeInput node)
+    {
+        if (preview == null) return false;
+        static OaPerson Person(User user) => new(user.Id, user.RealName);
+        var votes = node.Type == "APPROVAL" ? Plan(node) : [];
+        var peopleToCopy = node.Type == "CC" ? people.Resolve(node) : [];
+        OaRouteStep[] children = [];
+        if (node.Type == "SUB_PROCESS")
+        {
+            var (child, mapped) = Child(node);
+            children = child.Preview(mapped, null);
+        }
+        OaPerson[] Receivers(string? action) =>
+            votes.Where(v => v.Automatic == action).Select(v => Person(v.Receiver)).ToArray();
+        preview.Add(node.Key, new(node.Key, node.Name, node.Type, node.Mode ?? node.SubProcess?.Mode,
+            Receivers(null), peopleToCopy.Select(Person).ToArray(),
+            Receivers("AUTO_APPROVE"), Receivers("AUTO_SKIP"), [], children));
+        // 或签、比例签的实际同意人未知，预览不预先假定候选人全部同意。
+        if (node.Type == "APPROVAL")
+            state.ApprovedBy[node.Key] = votes.Where(v => v.Automatic != null || node.Mode is "AND" or "SEQ" ||
+                votes.Length == 1).Select(v => v.Receiver.Id).ToArray();
+        return true;
     }
 }

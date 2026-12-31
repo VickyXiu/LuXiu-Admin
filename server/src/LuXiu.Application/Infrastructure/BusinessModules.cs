@@ -37,6 +37,7 @@ public static class BusinessModules
         services.AddScoped<IMenuReports>(sp => sp.GetRequiredService<Reports>());
         services.AddScoped<Templates>();
         services.AddScoped<Workbench>();
+        services.AddOaWorkflows();
         services.AddScoped<OaCandidates>();
         services.AddScoped<OaDefinitions>();
         services.AddScoped<OaHooks>();
