@@ -39,18 +39,21 @@ it('keeps workbench tab feedback on the underline and leaves room around text-bu
     scoped('collaboration/components/PendingBar'), scoped('devtools/pages/FormBuilderPage'),
   ].join('\n').replace(/:(hover|focus-visible|active)\b/g, '[data-state="$1"]')
   const sample = document.createElement('div')
-  sample.style.cssText = '--accent:#b82030;--ink:#101010;--border:#cccccc;--td-bg-color-container-hover:#ededed'
+  sample.style.cssText = '--accent:#b82030;--ink:#101010;--border:#cccccc;--td-bg-color-container-hover:#ededed;--panel-inset:16px;--radius:8px'
   sample.innerHTML = `
-    <div class="workbench"><a class="metric"></a><button role="tab" aria-selected="false"><b>0</b></button></div>
+    <div class="workbench">
+      <nav class="metrics"><a class="panel metric"></a><button class="panel metric t-button t-button--variant-outline"></button></nav>
+      <button role="tab" aria-selected="false"><b>0</b></button>
+    </div>
     <div class="workspace-tools"><span class="account-separator"></span><button class="account-toggle"></button></div>
     <div class="login-form"><button class="login-forgot"></button></div>
     <div class="inbox-preview"><button class="mark-all"></button><button class="all-messages"></button></div>
     <div class="pending-bar"><button></button></div><div class="field-actions"><button></button></div>`
-  for (const button of sample.querySelectorAll('button')) button.classList.add('t-button','t-button--variant-text')
+  for (const button of sample.querySelectorAll('button:not(.metric)')) button.classList.add('t-button','t-button--variant-text')
   document.head.append(style)
   document.body.append(sample)
   try {
-    const tab = sample.querySelector('button')!
+    const tab = sample.querySelector<HTMLElement>('[role=tab]')!
     for (const state of ['hover','focus-visible','active']) {
       tab.dataset.state = state
       tab.setAttribute('aria-selected','false')
@@ -60,11 +63,15 @@ it('keeps workbench tab feedback on the underline and leaves room around text-bu
       tab.setAttribute('aria-selected','true')
       expect(getComputedStyle(tab).borderBottomColor).toBe('rgb(184, 32, 48)')
     }
-    const metric = getComputedStyle(sample.querySelector('.metric')!)
-    expect(metric.padding).toBe('8px 12px')
-    expect(metric.borderRadius).toBe('8px')
-    expect(metric.borderLeftColor).toBe('rgba(0, 0, 0, 0)')
-    for (const control of sample.querySelectorAll('button:not([role=tab])')) {
+    for (const card of sample.querySelectorAll('.metrics .metric')) {
+      const metric = getComputedStyle(card)
+      expect(metric.padding).toBe('16px')
+      expect(metric.borderRadius).toBe('12px')
+      expect(metric.borderLeftColor).toBe('rgb(204, 204, 204)')
+      expect(metric.whiteSpace).toBe('normal')
+      expect(metric.flexDirection).toBe('column')
+    }
+    for (const control of sample.querySelectorAll('button:not([role=tab],.metric)')) {
       const css = getComputedStyle(control)
       expect(css.padding, control.className).toBe('4px 8px')
       expect(css.borderRadius, control.className).toBe('8px')

@@ -71,7 +71,7 @@ function keyboard(event: KeyboardEvent, node: MenuNode) {
       : { onClick: () => emit('choose', node) }">
     <template #icon>
       <button type="button" class="nav-row" :data-key="node.key" :style="{ '--depth': depth }"
-        :class="{ active: currentItem(node, path), 'rail-root': compact, 'nav-root': !depth }"
+        :class="{ active: currentItem(node, path), 'rail-root': compact }"
         :aria-label="compact ? node.label : undefined"
         :aria-current="node.path && currentItem(node, path) ? 'page' : undefined"
         :aria-haspopup="rail && node.children ? 'true' : undefined"
@@ -81,7 +81,6 @@ function keyboard(event: KeyboardEvent, node: MenuNode) {
         <span v-if="!compact" :title="node.label">{{ node.label }}</span><MenuBadge :node="node" />
         <span v-if="node.newTabUrl" class="visually-hidden">{{ t('menus.newTab') }}</span>
         <component :is="rail ? ChevronRightIcon : ChevronDownIcon" v-if="!compact && node.children" class="nav-chevron" aria-hidden="true" />
-        <i v-else-if="!compact && currentItem(node, path)" class="nav-marker" aria-hidden="true" />
       </button>
     </template>
     <template v-if="node.children">

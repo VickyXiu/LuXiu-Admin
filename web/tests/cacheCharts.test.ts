@@ -29,47 +29,37 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(100)
 })
 
-it('hides unauthorized workbench panels and renders localized empty states without creating empty charts', async () => {
-  const view = mount(WorkbenchCharts, { props: { trend: [], health:null } })
-  expect(view.find('.analytics').exists()).toBe(false)
-  await view.setProps({ trend:[{date:'2026-12-20',logins:0,operations:0}] })
-  expect(view.get('.trend-card').text()).toContain(t('common.noRecords'))
+it('omits unavailable task health and shows the empty state without creating an empty chart', async () => {
+  const view = mount(WorkbenchCharts, { props: { health:null } })
   expect(view.find('.health-card').exists()).toBe(false)
-  await view.setProps({ trend:null, health:{ total:0, failed:0, succeeded:0, successRate:null } })
-  expect(view.find('.trend-card').exists()).toBe(false)
+  await view.setProps({ health:{ total:0, failed:0, succeeded:0, successRate:null } })
   expect(view.get('.health-card').text()).toContain(t('common.noRecords'))
   expect(view.text()).not.toContain('%')
+  expect(view.findComponent(EChart).exists()).toBe(false)
   expect(init).not.toHaveBeenCalled()
 })
-it('charts all seven dates, including zero days, and uses the server success percentage without recomputing it', async () => {
+it('uses one round-capped gauge with the server success percentage and localized execution counts', async () => {
   const previousLocale = localeState.code
-  const trend = Array.from({length:7},(_,i)=>({date:'2026-12-'+(20+i),logins:i,operations:10-i}))
   const health = { total: 3, succeeded:2, failed:1, successRate:66.67 }
-  const view=mount(WorkbenchCharts,{attachTo:document.body,props:{trend,health}})
+  const view=mount(WorkbenchCharts,{attachTo:document.body,props:{health}})
   try {
     await vi.dynamicImportSettled()
-    expect(init).toHaveBeenCalledTimes(2)
-    const [lines,ring] = init.mock.results.map(x=>x.value.setOption)
-    expect(lines.mock.calls.at(-1)?.[0]).toMatchObject({
-      xAxis:{data:trend.map(d=>d.date)}, tooltip:{trigger:'axis',confine:true},
-      yAxis:{splitLine:{lineStyle:{type:'dashed'}}},
-      series:[{type:'line',data:[0,1,2,3,4,5,6]},{type:'line',data:[10,9,8,7,6,5,4]}],
-    })
-    expect(view.findAll('.legend strong').map(n=>n.text())).toEqual(['21','49'])
+    expect(init).toHaveBeenCalledOnce()
+    const ring = init.mock.results[0].value.setOption
+    expect(view.get('.health-card header').text()).toContain(t('workbench.sevenDays'))
     expect(view.findAll('.health-body dd').map(n=>n.text())).toEqual(['3','2','1'])
     expect(ring.mock.calls.at(-1)?.[0]).toMatchObject({series:[{
-      type:'gauge', progress:{show:true,roundCap:true}, data:[{value:66.67}],
+      type:'gauge', axisLine:{roundCap:true}, progress:{show:true,roundCap:true}, data:[{value:66.67}],
     }]})
     expect(view.find('.ring').exists()).toBe(false)
     expect(view.get('.health-ring .center strong').text()).toBe('66.67%')
     for (const code of ['zh-CN','en-US']) {
       localeState.code=code
       await nextTick()
-      expect(lines.mock.calls.at(-1)?.[0].series[0].name).toBe(t('workbench.logins'))
       expect(ring.mock.calls.at(-1)?.[0].series[0].data[0].name).toBe(t('workbench.successRate'))
       expect(view.get('.health-body .failed').text()).toBe(t('status.FAILURE'))
     }
-    await view.setProps({health:{total:1,succeeded:0,failed:1,successRate:0},trend:null})
+    await view.setProps({health:{total:1,succeeded:0,failed:1,successRate:0}})
     expect(view.get('.health-ring .center strong').text()).toBe('0%')
     expect(ring.mock.calls.at(-1)?.[0].series[0].progress.show).toBe(false)
     await view.setProps({health:{total:1,succeeded:1,failed:0,successRate:100}})
@@ -78,7 +68,8 @@ it('charts all seven dates, including zero days, and uses the server success per
     await view.setProps({health:{total:1,succeeded:0,failed:0,successRate:null}})
     expect(view.get('.health-ring .center strong').text()).toBe('—')
     expect(ring.mock.calls.at(-1)?.[0].series[0].data).toEqual([])
-    expect(view.find('.trend-card').exists()).toBe(false)
+    await view.setProps({ health:null })
+    expect(view.find('.health-card').exists()).toBe(false)
     expect(init.mock.results[0].value.dispose).toHaveBeenCalledOnce()
   } finally {
     view.unmount()
@@ -86,30 +77,26 @@ it('charts all seven dates, including zero days, and uses the server success per
   }
 })
 
-it('keeps theme and contrasting gradients synchronized with the legend in every light and dark palette', async () => {
+it('uses distinct success and failure tones in the same gauge across all light and dark palettes', async () => {
   const previous = { ...appearance }
   const view = mount(WorkbenchCharts, { attachTo:document.body, props:{
-    trend:[{ date:'2026-12-27', logins:4, operations:7 }],
+    health:{ total:4, succeeded:3, failed:1, successRate:75 },
   } })
   try {
     await vi.dynamicImportSettled()
     for (const theme of Object.keys(palette) as Array<keyof typeof palette>) {
       for (const mode of ['light','dark'] as const) {
-        const accent = palette[theme][mode][4]
         changeAppearance({theme,mode})
         await nextTick()
         const {series,darkMode} = init.mock.results[0].value.setOption.mock.calls.at(-1)[0]
-        const secondary = (view.get('.analytics').element as HTMLElement).style.getPropertyValue('--secondary-series')
         expect(darkMode).toBe(mode === 'dark')
-        expect(series[0].lineStyle.color).toBe(accent)
-        expect(series[1].lineStyle.color).toBe(secondary)
-        expect(secondary).not.toBe(accent)
-        for (const line of series) {
-          expect(line.smooth).toBeGreaterThan(0)
-          expect(line.areaStyle.color.colorStops).toEqual([
-            {offset:0,color:line.lineStyle.color}, {offset:1,color:'transparent'},
-          ])
-        }
+        expect(series).toHaveLength(1)
+        expect(series[0].type).toBe('gauge')
+        const success = series[0].progress.itemStyle.color
+        const failure = series[0].axisLine.lineStyle.color[0][1]
+        expect(success).toBeTruthy()
+        expect(failure).toBeTruthy()
+        expect(success).not.toBe(failure)
       }
     }
     expect(init).toHaveBeenCalledOnce()
@@ -119,7 +106,7 @@ it('keeps theme and contrasting gradients synchronized with the legend in every 
   }
 })
 
-it('renders the workbench options in the offline ECharts engine at narrow and wide sizes', async () => {
+it('renders task health in the offline ECharts engine at narrow and wide ring sizes', async () => {
   // 组件测试用真实引擎的 SSR 渲染器校验图形，生产仍按需加载 Canvas。
   const engine = await vi.importActual<typeof import('../src/components/chartEngine')>('../src/components/chartEngine')
   const { use } = await import('echarts/core')
@@ -127,21 +114,14 @@ it('renders the workbench options in the offline ECharts engine at narrow and wi
   use(SVGRenderer)
   vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null)
   const view = mount(WorkbenchCharts, { attachTo:document.body, props:{
-    trend:Array.from({length:7}, (_,i)=>({ date:'2026-12-'+(18+i), logins:i, operations:10-i })),
     health:{ total:4, succeeded:3, failed:1, successRate:75 },
   } })
   try {
     await vi.dynamicImportSettled()
-    const [trend, health] = init.mock.results.map(r => r.value.setOption.mock.calls.at(-1)[0])
-    for (const [width,height] of [[326,168],[1024,238]]) {
-      const chart = engine.init(null, undefined, {renderer:'svg',ssr:true,width,height})
+    const health = init.mock.results[0].value.setOption.mock.calls.at(-1)[0]
+    for (const size of [126, 140, 168]) {
+      const chart = engine.init(null, undefined, {renderer:'svg',ssr:true,width:size,height:size})
       try {
-        chart.setOption({...trend,animation:false})
-        const svg = chart.renderToSVGString()
-        expect(svg).not.toMatch(/NaN|Infinity|undefined/)
-        expect(svg.match(/<linearGradient\b/g)).toHaveLength(2)
-        expect(svg).toContain('12/18')
-        chart.resize({width:height,height})
         chart.setOption({...health,animation:false},{notMerge:true})
         const gauge = chart.renderToSVGString()
         expect(gauge).not.toMatch(/NaN|Infinity|undefined/)
@@ -156,15 +136,13 @@ it('defers motion, palette and data changes until the cached workbench is active
   const previous = { ...appearance }
   const home = ref(true)
   const disabled = ref(false)
-  const logins = ref(1)
+  const health = ref({ total:4, succeeded:2, failed:2, successRate:50 })
   const warn = vi.spyOn(console, 'warn')
   const error = vi.spyOn(console, 'error')
   const root = document.documentElement
   const view = mount({
     render: () => h(KeepAlive, null, {
-      default: () => home.value ? h(WorkbenchCharts, {
-        trend: [{ date: '2026-12-27', logins: logins.value, operations: 2 }],
-      }) : null,
+      default: () => home.value ? h(WorkbenchCharts, { health:health.value }) : null,
     }),
   }, { attachTo:document.body, global:{ provide:{ [motionDisabledKey]: disabled } } })
   try {
@@ -172,7 +150,7 @@ it('defers motion, palette and data changes until the cached workbench is active
     const chart = init.mock.results[0].value
     const el = view.get('.e-chart').element
     const series = () => chart.setOption.mock.calls.at(-1)[0].series[0]
-    for (const stop of series().areaStyle.color.colorStops) expect(stop.color.trim()).toBeTruthy()
+    expect(series().data[0].value).toBe(50)
     chart.setOption.mockClear()
     chart.resize.mockClear()
     home.value = false
@@ -181,14 +159,14 @@ it('defers motion, palette and data changes until the cached workbench is active
     disabled.value = true
     await nextTick()
     changeAppearance({ theme:'sky', mode:previous.mode === 'light' ? 'dark' : 'light' })
-    logins.value = 5
+    health.value = { total:4, succeeded:3, failed:1, successRate:75 }
     resize()
     await nextTick()
     expect(chart.setOption).not.toHaveBeenCalled()
     expect(chart.resize).not.toHaveBeenCalled()
     expect(chart.dispose).not.toHaveBeenCalled()
-    root.style.setProperty('--accent', '#123abc')
-    root.style.setProperty('--panel', '#345def')
+    root.style.setProperty('--good', '#123abc')
+    root.style.setProperty('--bad', '#345def')
     home.value = true
     await nextTick()
     await nextTick()
@@ -197,15 +175,15 @@ it('defers motion, palette and data changes until the cached workbench is active
     expect(chart.resize).toHaveBeenCalled()
     expect(chart.setOption).toHaveBeenCalledOnce()
     expect(chart.setOption.mock.calls[0][0]).toMatchObject({ animation:false, darkMode:appearance.mode === 'dark' })
-    expect(series().data).toEqual([5])
-    expect(series().areaStyle.color.colorStops.map((s:{color:string})=>s.color)).toEqual(['#123abc','transparent'])
-    expect(chart.setOption.mock.calls[0][0].tooltip.backgroundColor).toBe('#345def')
+    expect(series().data[0].value).toBe(75)
+    expect(series().progress.itemStyle.color).toBe('#123abc')
+    expect(series().axisLine.lineStyle.color[0][1]).toBe('#345def')
     expect(warn).not.toHaveBeenCalled()
     expect(error).not.toHaveBeenCalled()
   } finally {
     view.unmount()
-    root.style.removeProperty('--accent')
-    root.style.removeProperty('--panel')
+    root.style.removeProperty('--good')
+    root.style.removeProperty('--bad')
     changeAppearance(previous)
   }
 })

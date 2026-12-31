@@ -54,7 +54,7 @@ describe('平台概览和企业工作台共用欢迎条', () => {
   }
 })
 
-describe('双栏一级导航与工作区页签', () => {
+describe('三种导航、折叠菜单和工作区页签', () => {
   for (const {theme, mode} of palettes) {
     it(theme + ' ' + mode + ' 的导航和页签浅底保留至少 4.5 的文字对比度', () => {
       const tokens = surfaces(mode)
@@ -63,6 +63,8 @@ describe('双栏一级导航与工作区页签', () => {
       expect(contrast(tokens['ink-secondary'], rail)).toBeGreaterThanOrEqual(4.5)
       expect(contrast(tokens.ink, mix(rail,tokens.ink,.05))).toBeGreaterThanOrEqual(4.5)
       expect(contrast(accent, mix(rail,accent,.12))).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(mix(tokens['ink-secondary'],tokens.ink,.78), tokens.surface)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(accent, mix(tokens.surface,accent,.05))).toBeGreaterThanOrEqual(4.5)
       expect(contrast(accent, mix(tokens.surface,accent,.10))).toBeGreaterThanOrEqual(4.5)
     })
   }

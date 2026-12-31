@@ -14,15 +14,12 @@ export default defineComponent({
   setup(props, { emit }) {
     // HeadMenu 根据插槽中每个 Submenu / MenuItem 的实际宽度折入「更多」。
     function item(node: MenuNode): VNode {
-      const title = () => [
-        h(node.icon, { class: 'nav-symbol', 'aria-hidden': true }),
-        h('span', node.label),
-        h(MenuBadge, { node }),
-      ]
+      const icon = () => h(node.icon, { class: 'nav-symbol', 'aria-hidden': true })
+      const title = () => [h('span', node.label), h(MenuBadge, { node })]
       const key = { key: node.key, value: node.key }
       return node.children
-        ? h(Submenu, key, { title, default: () => node.children?.map(item) })
-        : h(MenuItem, { ...key, onClick: () => emit('choose', node) }, title)
+        ? h(Submenu, key, { icon, title, default: () => node.children?.map(item) })
+        : h(MenuItem, { ...key, onClick: () => emit('choose', node) }, { icon, default: title })
     }
     return () => h(HeadMenu, {
       class: 'top-navigation', 'aria-label': t('workspace.navigation'), expandType: 'popup',

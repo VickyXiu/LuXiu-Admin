@@ -23,6 +23,7 @@ import InboxLink from '../src/modules/collaboration/components/InboxLink.vue'
 import homeSource from '../src/modules/collaboration/pages/HomePage.vue?raw'
 import chartSource from '../src/modules/collaboration/components/WorkbenchCharts.vue?raw'
 import shortcutSource from '../src/modules/collaboration/components/ShortcutCard.vue?raw'
+import ExpiryCard from '../src/modules/collaboration/components/ExpiryCard.vue'
 import HomePage from '../src/modules/collaboration/pages/HomePage.vue'
 import OfflineIcon from '../src/components/icons/OfflineIcon.vue'
 import NoticeTranslations from '../src/modules/collaboration/components/NoticeTranslations.vue'
@@ -47,7 +48,7 @@ const record: Notice = {
   contentVersion: 3, version: 8, confirmed: false, confirmedCount: 0, remark: '', updatedAt: '', availableActions: ['approve'],
 }
 const groups = [{ businessType: 'NOTICE_APPROVAL', count: 19, targetPath: '/notices' }]
-it('keeps identity, independent KPIs, analytics with shortcuts, and workflow in four separate workbench rows', async () => {
+it('places workflow first below identity and KPIs, then shortcuts, task health, reports and the tenant plan', async () => {
   const session = useSessionStore()
   session.current = { ...session.current!, permissions:['settings.view','notice.view'] }
   api.mockResolvedValue({
@@ -58,32 +59,48 @@ it('keeps identity, independent KPIs, analytics with shortcuts, and workflow in 
   })
   const view = mount(HomePage, { global:{ stubs:{ ...global.stubs, EChart:true, HistoryDialog:true, NoticeDetail:true } } })
   await flushPromises()
-  const rows = ['identity-card','metrics','overview-grid','activity-card']
+  const rows = ['identity-card','metrics','overview-grid']
   expect(Array.from(view.get('.workbench').element.children)
     .flatMap(el => rows.filter(name => el.classList.contains(name)))).toEqual(rows)
   const identity = view.get('.identity-card')
   expect(identity.getComponent(RouterLinkStub).props('to')).toBe('/account')
   expect(identity.findAll('button').map(button => button.text())).toEqual([t('wave.deliveries'),t('common.refresh')])
-  expect(view.findAll('.workbench > .metrics > .metric.panel strong').map(n => n.text())).toEqual(['20','17'])
+  expect(view.findAll('.metrics > .metric').map(card => card.attributes('data-metric')))
+    .toEqual(['pending','unread','enabledUsers','notices'])
+  expect(view.findAll('.workbench > .metrics > .metric.panel strong').map(n => n.text())).toEqual(['19','0','17 / 20','1'])
+  expect(view.findAllComponents(RouterLinkStub).filter(link => link.element.closest('.metrics')).map(link => link.props('to')))
+    .toEqual(['/messages?unreadOnly=true','/users'])
   expect(view.get('[data-metric=enabledUsers] .share').text()).toContain('85%')
-  expect(view.findAll('.overview-grid > .analytics > .panel')).toHaveLength(2)
-  expect(view.get('.overview-grid > .secondary-column > .shortcuts + .quick-reports').text()).toContain('Usage')
+  expect(view.find('.overview-grid > .activity-card:first-child + .secondary-column').exists()).toBe(true)
+  expect(view.get('.secondary-column > .shortcuts + .health-card .center strong').text()).toBe('87.5%')
+  expect(view.get('.secondary-column > .health-card + .quick-reports').text()).toContain('Usage')
+  expect(view.findAll('e-chart-stub')).toHaveLength(1)
+  expect(view.text()).not.toContain(t('workbench.activityTrend'))
   expect(view.get('.quick-reports + .package-card').text()).toContain('Business')
-  expect(view.findAll('.activity-card [role=tab]')).toHaveLength(3)
+  const tabs = view.findAll('.activity-card [role=tab]')
+  expect(tabs).toHaveLength(3)
+  expect(tabs[0].attributes('aria-selected')).toBe('true')
+  await tabs[0].trigger('keydown', { key: 'End' })
+  expect(tabs[2].attributes('aria-selected')).toBe('true')
+  expect(view.get('.alerts .quiet-state').text()).toContain(t('workbench.noAlerts'))
   await identity.get('button').trigger('click')
   view.getComponent(HistoryDialog).vm.$emit('close')
-  await view.get('[aria-controls$="-panel-notices"]').trigger('click')
+  await view.get('button[data-metric=notices]').trigger('click')
+  expect(tabs[1].attributes('aria-selected')).toBe('true')
   expect(view.findComponent(HistoryDialog).exists()).toBe(false)
   await view.get('.notice-list button').trigger('click')
   expect(view.getComponent(NoticeDetail).props('id')).toBe(id)
   view.unmount()
 })
-it('uses fluid KPI tiles, a 2:1 overview only with charts, and full-width workflow at every size', () => {
-  expect(homeSource).toMatch(/\.metrics\s*\{[^}]*repeat\(auto-fit,minmax\(min\(100%,[\d.]+rem\),1fr\)\)/)
-  expect(homeSource).toMatch(/@container workbench \(min-width: [\d.]+rem\)\s*\{\s*\.overview-grid:has\(> \.analytics\) \{ grid-template-columns:minmax\(0,2fr\) minmax\(0,1fr\)/)
-  expect(homeSource).toContain('.overview-grid:not(:has(> .analytics)) > .secondary-column')
-  expect(chartSource).toMatch(/\.trend-body\s*\{[^}]*min-block-size:clamp\(/)
-  expect(chartSource).toContain('.health-card:only-child')
+it('keeps the 2:1 workflow layout independent of chart access and stacks both columns in narrow containers', () => {
+  expect(homeSource).toMatch(/\.metrics\s*\{[^}]*repeat\(4,minmax\(0,1fr\)\)/)
+  expect(homeSource).toMatch(/@container workbench \(max-width: [\d.]+rem\)\s*\{\s*\.metrics \{ grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
+  expect(homeSource).toMatch(/\.overview-grid, \.secondary-column\s*\{[^}]*grid-template-columns:minmax\(0,1fr\)/)
+  expect(homeSource).toMatch(/@container workbench \(min-width: [\d.]+rem\)\s*\{\s*\.overview-grid \{ grid-template-columns:minmax\(0,2fr\) minmax\(0,1fr\)/)
+  expect(homeSource).not.toContain('activityTrend')
+  expect(chartSource).toContain('container:health / inline-size')
+  expect(chartSource).toMatch(/\.health-ring\s*\{[^}]*aspect-ratio:1/)
+  expect(chartSource).toMatch(/@container health \(max-width: [\d.]+rem\)\s*\{\s*\.health-body \{ grid-template-columns:minmax\(0,1fr\)/)
   expect(chartSource).not.toMatch(/(?:height|block-size):\s*\d+px/)
   expect(shortcutSource).toContain('grid-template-columns:repeat(3,minmax(0,1fr))')
   expect(shortcutSource).not.toContain('text-overflow:ellipsis')
@@ -169,48 +186,90 @@ it('uses server totals and retries summary failures without exposing platform da
   await view.findAll('button').find(b => b.text() === t('common.retry'))!.trigger('click')
   await flushPromises()
   expect(view.text()).toContain('19')
-  expect(view.find('.expiry-card').exists()).toBe(false)
+  expect(view.find('[data-metric=tenantExpiry]').exists()).toBe(false)
   useSessionStore().current = { ...useSessionStore().current!, tenantId:'0',isSuperAdmin:true,tenant:{id:'0',name:'System',code:''}, permissions:['system.tenants.view'] }
   await flushPromises()
-  expect(view.findAllComponents(RouterLinkStub).filter(link => link.props('to').toString().startsWith('/tenants?')).map(link => link.props('to')))
-    .toEqual(['EXPIRED', 'EXPIRING_7D', 'EXPIRING_30D', 'UPDATED_TODAY'].map(k => '/tenants?expiryBucket=' + k))
+  expect(view.find('[data-metric=tenants]').exists()).toBe(false)
+  expect(view.get('[data-metric=tenantExpiry] strong').text()).toBe('6')
   view.unmount()
 })
 it('combines the feeds into tabs and shows expiry only for authorized platform users', async () => {
   const session = useSessionStore()
   session.current = { ...session.current!, tenantId:'0',isSuperAdmin:true,tenant:{id:'0',name:'System',code:''}, permissions: [] }
   api.mockResolvedValue({ ...summary, identity:{...summary.identity,tenantName:'DemoCorp',orgName:'DemoCorp'}, todos: { total: 0, groups: [], items: [] }, statistics: { tenants: 0 } })
-  const view = mount(HomePage, { global })
+  const view = mount(HomePage, { global, attachTo:document.body })
   await flushPromises()
   expect(view.get('.identity-card .avatar').text()).toBe('D')
   expect(view.get('.identity-card h1').text()).toContain('Demo')
   expect(view.get('.identity-card').text().split('DemoCorp')).toHaveLength(2)
   expect(view.get('.identity-card .heading-actions').text()).toContain(t('common.refresh'))
-  expect(view.findAll('.workbench > .activity-card')).toHaveLength(1)
+  expect(view.findAll('.workbench > .overview-grid > .activity-card:first-child')).toHaveLength(1)
   expect(view.find('.secondary-column > .shortcuts:first-child').exists()).toBe(true)
   expect(view.get('.activity-card').text()).toContain(t('workbench.pendingHint'))
-  expect(view.find('.expiry-card, .notices, .package-card').exists()).toBe(false)
+  expect(view.find('.expiry-card, [data-metric=tenantExpiry], .notices, .package-card').exists()).toBe(false)
   session.current = { ...session.current!, permissions: ['system.tenants.view'] }
   await flushPromises()
-  expect(view.findAll('.secondary-column > .shortcuts ~ .expiry-card .expiry-grid a')).toHaveLength(4)
-  expect(view.get('.expiry-grid [data-bucket="EXPIRED"] strong').text()).toBe('2')
-  expect(view.find('.notices').exists()).toBe(false)
+  expect(view.findAll('.metrics > .metric').map(card => card.attributes('data-metric')))
+    .toEqual(['tenants','tenantExpiry','pending','alerts'])
+  expect(view.findAll('.metrics strong').map(el => el.text())).toEqual(['0','6','0','0'])
+  expect(view.findAllComponents(RouterLinkStub).filter(link => link.element.closest('.metrics')).map(link => link.props('to'))).toEqual(['/tenants','/tenants'])
+  expect(view.get('[data-metric=alerts]').attributes('data-status')).toBe('good')
+  expect(view.find('.expiry-card, .notices, .package-card').exists()).toBe(false)
+  await view.get('[data-metric=alerts]').trigger('click')
+  expect(view.get('[role=tab][aria-selected=true]').text()).toContain(t('workbench.alerts'))
+  expect(view.get('.alerts').isVisible()).toBe(true)
+  await view.get('[data-metric=pending]').trigger('click')
+  expect(view.get('[role=tab][aria-selected=true]').text()).toContain(t('dashboard.pending'))
+  expect(view.get('.alerts').isVisible()).toBe(false)
   view.unmount()
 })
 
-it('renders the four expiry counts proportionally and keeps an empty track for zero counts', async () => {
+it('sums expired and next-seven-day renewals only and updates urgency without duplicating the right column', async () => {
   const session = useSessionStore()
-  session.current = { ...session.current!, tenantId:'0',isSuperAdmin:true,tenant:{id:'0',name:'System',code:''}, permissions: ['system.tenants.view'] }
-  const tenantExpiry = { ...summary.tenantExpiry, expiring30DaysCount: 5, updatedTodayCount: 1 }
-  api.mockResolvedValueOnce({ ...summary, tenantExpiry })
-    .mockResolvedValueOnce({ ...summary, tenantExpiry: { ...tenantExpiry, expiredCount: 0, expiring7DaysCount: 0, expiring30DaysCount: 0, updatedTodayCount: 0 } })
-  const view = mount(HomePage, { global })
+  session.current = { ...session.current!, tenantId:'0',isSuperAdmin:true,tenant:{id:'0',name:'System',code:''}, permissions: ['system.tenants.view','ops.view'] }
+  const payload = {
+    ...summary, statistics:{ tenants:48, onlineSessions:23, users:4 }, quickReports:[{id,name:'Revenue'}],
+    taskHealth:{total:3,succeeded:3,failed:0,successRate:100}, tenantPackage:{packageName:'Business'},
+  }
+  const tenantExpiry = { ...summary.tenantExpiry, expiring30DaysCount: 12, updatedTodayCount: 9 }
+  api.mockResolvedValueOnce({ ...payload, tenantExpiry })
+    .mockResolvedValueOnce({ ...payload, tenantExpiry: { ...tenantExpiry, expiredCount: 0 } })
+    .mockResolvedValueOnce({ ...payload, tenantExpiry: { ...tenantExpiry, expiredCount: 0, expiring7DaysCount: 0 } })
+    .mockResolvedValueOnce({ ...payload, tenantExpiry: null })
+  const view = mount(HomePage, { global:{stubs:{ ...global.stubs, EChart:true }} })
   await flushPromises()
+  expect(view.find('.secondary-column > .shortcuts + .health-card + .quick-reports:last-child').exists()).toBe(true)
+  expect(view.find('.expiry-card, .package-card, [data-metric=onlineSessions]').exists()).toBe(false)
+  const renewal = () => view.get('[data-metric=tenantExpiry]')
+  const refresh = async () => {
+    await view.get('.heading-actions button:last-child').trigger('click')
+    await flushPromises()
+  }
+  expect(renewal().get('strong').text()).toBe('6')
+  expect(renewal().attributes('data-status')).toBe('bad')
+  expect(renewal().findAll('.expiry-summary > span').map(el=>el.text()))
+    .toEqual([t('expiry.EXPIRED') + ' 2', t('expiry.EXPIRING_7D') + ' 4'])
+  await refresh()
+  expect(renewal().get('strong').text()).toBe('4')
+  expect(renewal().attributes('data-status')).toBe('warning')
+  await refresh()
+  expect(renewal().get('strong').text()).toBe('0')
+  expect(renewal().attributes('data-status')).toBe('good')
+  expect(renewal().text()).toContain(t('monitor.healthy'))
+  await refresh()
+  expect(view.find('[data-metric=tenantExpiry]').exists()).toBe(false)
+  view.unmount()
+})
+
+it('preserves individual expiry filter links on the standalone expiry card', async () => {
+  const expiry = { ...summary.tenantExpiry, enabledCount:5, disabledCount:0, expiring30DaysCount:5, updatedTodayCount:1 }
+  const view = mount(ExpiryCard, { props:{expiry}, global })
+  expect(view.findAllComponents(RouterLinkStub).filter(link=>link.element.closest('.expiry-grid')).map(link=>link.props('to')))
+    .toEqual(['EXPIRED','EXPIRING_7D','EXPIRING_30D','UPDATED_TODAY'].map(key=>'/tenants?expiryBucket='+key))
   const weights = () => view.findAll('.expiry-track span').map(el => (el.element as HTMLElement).style.flexGrow)
-  expect(weights()).toEqual(['2', '4', '5', '1'])
-  await view.get('.heading-actions button:last-child').trigger('click')
-  await flushPromises()
-  expect(weights()).toEqual(['0', '0', '0', '0'])
+  expect(weights()).toEqual(['2','4','5','1'])
+  await view.setProps({expiry:{ ...expiry, expiredCount:0, expiring7DaysCount:0, expiring30DaysCount:0, updatedTodayCount:0 }})
+  expect(weights()).toEqual(['0','0','0','0'])
   view.unmount()
 })
 
@@ -231,11 +290,14 @@ it('switches feeds by click and keyboard without fetching again and retains noti
   expect(view.findAll('.metric-title .metric-icon svg')).toHaveLength(view.findAll('.metric-title').length)
   expect(view.find('.notices .quiet-state').exists()).toBe(false)
   expect(view.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toEqual(expect.arrayContaining(['/notices','/messages?unreadOnly=true']))
+  expect(view.findAll('.metrics strong').map(el=>el.text())).toEqual(['19','6','1','2'])
+  expect(view.get('[data-metric=alerts]').attributes('data-status')).toBe('bad')
   const [tasks, notices, alerts] = view.findAll('[role=tab]')
   expect(tasks.get('b').text()).toBe('19')
   expect(alerts.get('b').text()).toBe('2')
   expect(view.get('.alerts').isVisible()).toBe(false)
-  await alerts.trigger('click')
+  await view.get('button[data-metric=alerts]').trigger('click')
+  expect(document.activeElement).toBe(alerts.element)
   expect(alerts.attributes('aria-selected')).toBe('true')
   expect(view.get('.alerts').isVisible()).toBe(true)
   expect(view.get('.groups').isVisible()).toBe(false)
@@ -405,7 +467,9 @@ it('reapplies expiry links but preserves tab filters and reads back after a vers
   expect(api).toHaveBeenLastCalledWith('/tenants',{signal:expect.any(AbortSignal),query:expect.objectContaining({expiryBucket:'EXPIRED'})})
   await router.push('/home')
   await flushPromises()
-  expect(view.get('a[href="' + destination + '"] strong').text()).toContain('0')
+  const renewedCard = view.get('a[data-metric=tenantExpiry][href="/tenants"]')
+  expect(renewedCard.get('strong').text()).toBe('4')
+  expect(renewedCard.get('.expiry-summary span').text()).toBe(t('expiry.EXPIRED') + ' 0')
   view.unmount()
 })
 
@@ -518,17 +582,21 @@ it('shows zero counts, hides absent counts, and only offers history for an autho
   const view = mount(HomePage,{global})
   await flushPromises()
   expect(view.findAll('.metrics a')).toHaveLength(2)
-  expect(view.get('.metrics').text()).toContain('0')
+  expect(view.get('[data-metric=enabledUsers] strong').text()).toBe('— / 0')
+  expect(view.get('[data-metric=unread] strong').text()).toBe('3')
+  expect(view.find('[data-metric=roles], .share').exists()).toBe(false)
   expect(view.text()).not.toContain(t('wave.deliveries'))
   view.unmount()
 })
-it('omits unavailable metrics and charts so a member sees tasks, shortcuts and announcements first',async()=>{
-  api.mockResolvedValue({...summary,statistics:{users:null,onlineSessions:null},activityTrend:[],taskHealth:null,quickReports:[],tenantPackage:null})
+it('retains the four personal metrics and omits unavailable charts and admin cards for a member',async()=>{
+  api.mockResolvedValue({...summary,statistics:{users:null,onlineSessions:null},activityTrend:[{date:'2026-12-30',logins:121,operations:456}],taskHealth:null,quickReports:[],tenantPackage:null})
   const view = mount(HomePage,{global})
   await flushPromises()
-  expect(view.find('.metrics,.analytics,.quick-reports,.package-card,.expiry-card').exists()).toBe(false)
+  expect(view.findAll('.metrics > .metric').map(card=>card.attributes('data-metric'))).toEqual(['pending','unread','notices','alerts'])
+  expect(view.findAll('.metrics strong').map(el=>el.text())).toEqual(['19','0','0','0'])
+  expect(view.find('.health-card,.trend-card,.quick-reports,.package-card,.expiry-card').exists()).toBe(false)
   expect(view.get('.activity-card [role="tablist"]').text()).toContain(t('dashboard.pending'))
-  expect(view.find('.secondary-column > .shortcuts').exists()).toBe(true)
+  expect(view.find('.activity-card + .secondary-column > .shortcuts:only-of-type').exists()).toBe(true)
   expect(view.find('.activity-card .notices[role=tabpanel]').exists()).toBe(true)
   expect(view.get('.notices .quiet-state').text()).toContain(t('dashboard.noNotices'))
   expect(view.find('.notices .notice-list').exists()).toBe(false)
@@ -552,7 +620,8 @@ it('keeps metric icons distinct and only links the online count with operations 
   const view = mount(HomePage,{global})
   await flushPromises()
   const icons=view.findAllComponents(OfflineIcon).filter(icon=>icon.element.closest('.metrics')).map(icon=>icon.props('name'))
-  expect(new Set(icons).size).toBe(7)
+  expect(view.findAll('.metrics > .metric').map(card=>card.attributes('data-metric'))).toEqual(['pending','unread','enabledUsers','onlineSessions'])
+  expect(new Set(icons).size).toBe(4)
   expect(icons.every(icon => icon.startsWith('ri:'))).toBe(true)
   expect(view.get('.share').text()).toContain('85%')
   expect(view.get('div[data-metric="onlineSessions"] strong').text()).toBe('3')
@@ -562,7 +631,23 @@ it('keeps metric icons distinct and only links the online count with operations 
   expect(view.findAllComponents(RouterLinkStub).map(item=>item.props('to'))).toContain('/online-users')
   view.unmount()
 })
+it('uses enterprise permissions while acting for a tenant and treats zero online sessions as available', async () => {
+  const session = useSessionStore()
+  session.current = { ...session.current!, isSuperAdmin:true, originTenantId:'0', permissions:['ops.view','system.tenants.view'] }
+  api.mockResolvedValueOnce({ ...summary, statistics:{ tenants:9, users:3, enabledUsers:2, onlineSessions:0 } })
+    .mockResolvedValueOnce({ ...summary, statistics:{ tenants:9, users:null, onlineSessions:7 } })
+  const view = mount(HomePage,{global})
+  await flushPromises()
+  expect(view.get('[data-metric=onlineSessions] strong').text()).toBe('0')
+  expect(view.get('[data-metric=enabledUsers] .share').text()).toContain('66.67%')
+  expect(view.find('[data-metric=tenantExpiry], [data-metric=tenants]').exists()).toBe(false)
+  await view.get('.heading-actions button:last-child').trigger('click')
+  await flushPromises()
+  expect(view.findAll('.metrics > .metric').map(card=>card.attributes('data-metric'))).toEqual(['pending','unread','notices','alerts'])
+  view.unmount()
+})
 it('shows the tenant plan, server expiry days and scoped reports in the supplied order with exact string IDs',async()=>{
+  const session=useSessionStore()
   const quickReports=[id,'14','12','10','7','5','2'].map(value=>({id:value,name:'Report '+value}))
   const plan={packageName:'Business',enabledUsers:6,totalUsers:8,daysRemaining:7,expiresAt:'2030-07-18T12:00:00Z'}
   api.mockResolvedValue({...summary,tenantPackage:plan,quickReports:[{id:'1&next=2'},...quickReports]})
@@ -576,7 +661,6 @@ it('shows the tenant plan, server expiry days and scoped reports in the supplied
   expect(card.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('75')
   expect(view.findAllComponents(RouterLinkStub).filter(link=>link.element.closest('.quick-reports')).map(link=>link.props('to')))
     .toEqual(quickReports.slice(0,6).map(r=>'/reports?reportId='+r.id))
-  const session=useSessionStore()
   session.current={...session.current!,tenantId:'0',isSuperAdmin:true,tenant:{...session.tenant!,id:'0'}}
   await flushPromises()
   expect(view.find('.package-card').exists()).toBe(false)
@@ -588,6 +672,7 @@ it('never fabricates an expiry or account percentage for an indefinite plan with
   const view=mount(HomePage,{global})
   await flushPromises()
   expect(view.get('.package-card').text()).toContain(t('platform.indefinite'))
+  expect(view.get('[data-metric=enabledUsers] strong').text()).toBe('0 / 0')
   expect(view.text()).not.toContain(t('workbench.daysRemaining'))
   expect(view.text()).not.toMatch(/NaN|Infinity|0%/)
   expect(view.find('[role="progressbar"],.share').exists()).toBe(false)
@@ -1069,6 +1154,7 @@ it('opens recent notices and receipt tasks on the workbench and refreshes after 
     await view.get('.dialog-close').trigger('click')
   }
   expect(view.find('.notices .confirmed').exists()).toBe(true)
+  expect(view.get('[data-metric=notices] strong').text()).toBe('0')
   expect(api.mock.calls.filter(([url])=>url==='/workbench/summary')).toHaveLength(2)
   view.unmount()
 })

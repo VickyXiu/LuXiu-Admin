@@ -14,7 +14,7 @@ export type Pending = Fields<V1.PendingSummary,'total'> & {
 export type Shortcut = Fields<V1.Shortcut, 'code'|'routePath'|'title'> & Pick<V1.Shortcut,'titleKey'|'icon'>
 export type Expiry = Fields<V1.ExpirySummary>
 export interface Summary extends Pick<V1.WorkSummary,
-  'statistics' | 'unread' | 'activityTrend' | 'taskHealth' | 'tenantPackage' | 'quickReports'> {
+  'statistics' | 'unread' | 'taskHealth' | 'tenantPackage' | 'quickReports'> {
   identity: Fields<V1.WorkIdentity>
   shortcuts: Shortcut[]
   todos: Pending & { items: Fields<V1.TodoItem>[] }

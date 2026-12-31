@@ -26,6 +26,9 @@ import { Button as TButton, RadioGroup as TRadioGroup, Switch as TSwitch } from 
 import { Palette } from '../src/components/icons/offlineIcons'
 import { readLoginAppearance } from '../src/appearance/preferences'
 import WorkspaceSidebar from '../src/layout/WorkspaceSidebar.vue'
+import TopMenuItems from '../src/layout/TopMenuItems.vue'
+import { AppIcon } from 'tdesign-icons-vue-next'
+import menuCss from 'tdesign-vue-next/es/menu/style/index.css?raw'
 import ScreenLock from '../src/layout/ScreenLock.vue'
 import MenuBadge from '../src/layout/MenuBadge.vue'
 import { contextMenu } from '../src/layout/contextMenu'
@@ -319,6 +322,88 @@ it('opens preferences from the offline palette and syncs the header and drawer m
     expect(readLoginAppearance().mode).toBe('light')
     expect(request).not.toHaveBeenCalled()
   } finally { host.unmount() }
+})
+
+const navigationItems = [
+  { key:'home', label:'工作台', icon:AppIcon, path:'/home' },
+  { key:'org', label:'组织', icon:AppIcon, children:[
+    { key:'users', label:'账号管理', icon:AppIcon, path:'/users' },
+    { key:'roles', label:'角色管理', icon:AppIcon, path:'/roles' },
+  ] },
+]
+
+function mountMenuStyles() {
+  // 替换混色值以便 jsdom 检查真实菜单和传送浮层的 CSS 级联。各套色板的对比度另行验证。
+  const style = document.createElement('style')
+  style.textContent = [
+    ':root { --accent:#125cbb; --td-comp-size-l:36px; --hair:#ccddee; }',
+    menuCss, workspaceCss,
+  ].join('\n').replaceAll('color-mix(in srgb, var(--ink) 78%, var(--muted))', '#505764')
+    .replaceAll('color-mix(in srgb, var(--accent) 10%, transparent)', 'rgba(18,92,187,.1)')
+    .replaceAll('color-mix(in srgb, var(--accent) 5%, transparent)', 'rgba(18,92,187,.05)')
+    .replace(/:hover\b/g, '[data-hover]')
+  document.head.append(style)
+  return style
+}
+
+function expectMenuItem(row:Element, selected:boolean) {
+  expect(row.querySelector('.nav-marker')).toBeNull()
+  const icon = row.querySelector('.nav-symbol')!
+  expect(getComputedStyle(icon).fontSize).toBe('16px')
+  const css = getComputedStyle(row)
+  expect(css.fontWeight).toBe(selected ? '600' : '400')
+  expect(css.color).toBe(selected ? 'rgb(18, 92, 187)' : 'rgb(80, 87, 100)')
+  expect(getComputedStyle(icon).color).toBe(css.color)
+  expect(css.borderRadius).toBe('18px')
+  if (selected) expect(css.backgroundColor).toBe('rgba(18, 92, 187, 0.1)')
+  row.setAttribute('data-hover','')
+  expect(getComputedStyle(row).backgroundColor).toBe(selected ? 'rgba(18, 92, 187, 0.1)' : 'rgba(18, 92, 187, 0.05)')
+  row.removeAttribute('data-hover')
+}
+
+it.each(['classic','split','drawer'])('shares the compact active, hover and idle treatments in %s navigation', async layout => {
+  const style = mountMenuStyles()
+  const view = mount(WorkspaceSidebar, { attachTo:document.body, props:{
+    nodes:navigationItems, path:'/users', mobile:layout==='drawer', split:layout==='split', rail:false, showing:true,
+  } })
+  try {
+    await flushPromises()
+    const sidebar = document.querySelector('.workspace-sidebar .sidebar-frame')!
+    expect(getComputedStyle(sidebar.querySelector('.sidebar-brand')!).borderBlockEndWidth).toBe('1px')
+    expectMenuItem(sidebar.querySelector('[aria-current=page]')!, true)
+    expectMenuItem(sidebar.querySelector('[data-key=roles]')!, false)
+    sidebar.querySelector<HTMLButtonElement>('[data-key=roles]')!.click()
+    expect(view.emitted('navigate')).toEqual([['/roles']])
+    if (layout==='drawer') expect(view.emitted('update:showing')).toEqual([[false]])
+  } finally { view.unmount(); style.remove() }
+})
+
+it('keeps the selected capsule and the same item styles in the collapsed menu flyout and top dropdown', async () => {
+  const style = mountMenuStyles()
+  const props = { nodes:navigationItems, path:'/users' }
+  const sidebar = mount(WorkspaceSidebar, { attachTo:document.body, props:{...props,rail:true,mobile:false} })
+  const top = mount(TopMenuItems, { attachTo:document.body, props })
+  try {
+    await flushPromises()
+    expectMenuItem(sidebar.get('.rail-root.active').element, true)
+    expectMenuItem(sidebar.get('[data-key=home]').element, false)
+    await sidebar.get('.t-submenu').trigger('mouseenter')
+    const flyout = '.group-fly.t-is-opened'
+    await vi.waitFor(() => expect(document.querySelector(flyout+' [aria-current=page]')).toBeTruthy())
+    expectMenuItem(document.querySelector(flyout+' [aria-current=page]')!, true)
+    expectMenuItem(document.querySelector(flyout+' [data-key=roles]')!, false)
+    expectMenuItem(top.get('.t-menu > .t-menu__item').element, false)
+    const group = top.get('.t-submenu')
+    expectMenuItem(group.get('.t-menu__item').element, true)
+    await group.trigger('mouseenter')
+    const popup = '.t-is-head-menu .t-menu__popup.t-is-opened'
+    await vi.waitFor(() => expect(document.querySelector(popup+' .t-menu__item.t-is-active')).toBeTruthy())
+    const [current, other] = document.querySelectorAll<HTMLElement>(popup+' .t-menu__item')
+    expectMenuItem(current, true)
+    expectMenuItem(other, false)
+    other.click()
+    expect(top.emitted('choose')?.[0]).toEqual([navigationItems[1].children![1]])
+  } finally { top.unmount(); sidebar.unmount(); style.remove() }
 })
 
 it('only wraps the full brand in the expanded classic sidebar and preserves collapse and home navigation', async () => {

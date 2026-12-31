@@ -6,7 +6,7 @@
 
 ## 安装与本地开发
 
-建议使用 Node.js 24.15+ 的 24.x 或 26.x 与 `pnpm@12.25.1`。以下命令从 `web/` 目录执行。首次安装需要本机缓存或可达的软件源。可先按[零表启动](../README.md#本地快速上手)准备后端。
+建议使用 Node.js 24.15+ 的 24.x 或 26.x 与 `pnpm@12.25.1`。以下命令从 `web/` 目录执行。首次安装需要本机缓存或可达的软件源。可先按[零表启动](../README.md#-快速开始)准备后端。
 
 ```powershell
 pnpm install --frozen-lockfile
@@ -48,6 +48,8 @@ pnpm run dev
 
 ## 目录与职责
 
+`src/` 共 314 个文件，含 194 个 Vue 单文件组件、106 个 TypeScript 文件、12 份 CSS、1 份 SVG 和 1 份图标说明。测试及构建脚本单列。
+
 ```text
 web/
 ├── public/                  浏览器配置、站点图标及离线图标许可
@@ -76,7 +78,7 @@ web/
 
 ### 十个业务域
 
-每个一级目录与[对应后端模块](../README.md#十个业务域)同名，前端使用小写。下方列出当前存在的子目录。新功能按需增加分层，不建空目录或别名目录。
+每个一级目录与[对应后端模块](../README.md#-十大业务域)同名，前端使用小写。下方列出当前存在的子目录。新功能按需增加分层，不建空目录或别名目录。
 
 ```text
 src/modules/
@@ -128,14 +130,14 @@ src/modules/
 先按[后端导出步骤](../server/README.md)生成当前 OpenAPI 3.0.4 文件。传入既有 JSON 的完整路径。生成会更新 [v1.generated.ts](src/types/v1.generated.ts)，追加 `--check` 仅比较结果。当前 370 条路径、482 个操作，包含三个健康端点。
 
 ```powershell
-$spec = (Resolve-Path -LiteralPath (Read-Host 'OpenAPI JSON 完整路径')).Path
+$spec = (Resolve-Path -ErrorAction Stop -LiteralPath (Read-Host 'OpenAPI JSON 完整路径')).Path
 pnpm run generate:v1 $spec
 if ($LASTEXITCODE -ne 0) { throw '接口类型生成失败' }
 pnpm run generate:v1 $spec --check
 if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 ```
 
-[生成脚本](scripts/generate_v1_api.mjs) 也可从 `OPENAPI_FILE` 读取输入，文件头记录输入摘要。接口数据使用十进制字符串传递长整型标识，关联对象在界面上显示可读名称。业务辅助类型和职工账号声明分别位于 [businessApi.generated.ts](src/types/businessApi.generated.ts) 与 [employeeAccount.generated.ts](src/modules/organization/api/employeeAccount.generated.ts)，不重复计入 v1 操作数。
+[生成脚本](scripts/generate_v1_api.mjs) 也可从 `OPENAPI_FILE` 读取输入，文件头记录输入摘要。长整型标识以十进制字符串传输，界面显示可读名称。当前接口规模按 `v1.generated.ts` 的路径和方法计算，辅助类型声明不重复计数。开发与测试环境可通过 [Scalar](http://127.0.0.1:5180/scalar) 或 [Swagger UI](http://127.0.0.1:5180/swagger) 查阅同一份契约，示例链接使用开发端口。
 
 [在线用户](src/modules/operations/pages/OperationsPage.vue)及[员工与部门会话](src/modules/organization/components/EmployeeSessions.vue)默认显示 `OnlineUser.ip` 的脱敏登录地址。具备 `audit.ip` 权限时，可在会话详情或员工会话行内确认[查看完整 IP](src/modules/operations/components/SessionIp.vue)。该操作调用 `POST /api/v1/ops/online-users/{sid}/reveal-ip` 并登记审计。明文只在当前查看位置显示，关闭、切换会话或失去权限即清除。
 
@@ -159,22 +161,37 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 
 在[外观设置](src/layout/WorkspacePreferences.vue)切换工作台布局。选择和折叠状态按浏览器、账号、当前企业分别保存。窄屏统一使用抽屉，代管状态始终保留目标企业和返回系统管理入口。
 
+三种布局统一使用风格 1。菜单行采用 16px 图标和柔和的中性色，当前页以浅主题色胶囊和加粗的主题色文字标识。折叠浮层、顶部下拉与手机抽屉沿用相同的状态样式。
+
 | 布局 | 本地值 | 桌面导航 |
 | --- | --- | --- |
 | 双栏分列（默认） | `split` | 68px 一级域栏与 184px 二级菜单。浅色使用云雾灰底，暗色跟随侧栏表面，当前业务域和卡片式活动页签以浅主题底和强调色标识。收起二级栏仍能切换业务域。 |
 | 经典单栏 | `classic` | 左侧完整菜单树，展开时长品牌名可换行，支持折叠为图标栏。 |
 | 顶部通栏 | `top` | 横向菜单，空间不足时由 TDesign 收纳溢出项。 |
 
-[工作台首页](src/modules/collaboration/pages/HomePage.vue)依次展示身份与操作、指标卡、数据与快捷入口、通栏待办与通知。宽屏按 2∶1 展示[近七日趋势和任务健康度](src/modules/collaboration/components/WorkbenchCharts.vue)与快捷卡。趋势图合计来自每日记录，成功率取自服务端。没有图表权限时快捷卡占满可用宽度。\n\n[登录页](src/modules/tenancy/pages/AccountLoginPage.vue)优先显示企业配置的背景图。无图或加载失败时使用纯色表面。右上角保留主题、明暗和语言控件。桌面卡片按视口顶部留白定位，高度随认证方式自然变化。左侧品牌与右侧登录标题顶端对齐，工作台插画共用主题变量。手机保留品牌与单列表单。图形验证码内嵌在输入框右侧，可点击刷新。必填项缺失时，账号、密码与验证码同步标红并复用预留的提示空间。企业域名决定品牌和验证码策略，登录前无需选择企业。账号与邮箱均可登录。忘记密码只提交账号或邮箱，成功后统一提示用户查收邮件，不显示账号归属或投递结果。
+[工作台首页](src/modules/collaboration/pages/HomePage.vue)按身份问候、核心指标和办事区排列。指标取自 `/workbench/summary`，桌面四列、平板和手机两列。点击待办、待确认公告或异常提醒可切换到对应页签。
+
+| 当前身份 | 核心指标 |
+| --- | --- |
+| 系统超管 | 企业租户、租户到期跟进（已过期与 7 天内到期合计）、我的待办、异常提醒。未授权或未返回的租户指标不显示。 |
+| 企业管理员 | 我的待办、未读、启用账号数与总数及占比、在线会话。没有会话统计时显示待确认公告，有 `ops.view` 权限才能从会话数进入在线用户。 |
+| 企业普通员工 | 我的待办、未读、待确认公告、异常提醒。 |
+
+宽屏办事区按 2∶1 分栏，左侧直接展示待办、通知和告警，右侧依次展示常用入口、[近七日定时任务健康度](src/modules/collaboration/components/WorkbenchCharts.vue)、快捷报表和企业套餐。各卡片按权限与数据展示，ECharts 6 无指针环形仪表使用服务端成功率。窄屏办事区先展示工作流，再按顺序展示右栏卡片。
+
+[登录页](src/modules/tenancy/pages/AccountLoginPage.vue)默认使用居中白色面板，支持企业背景图。内容随认证方式和屏幕宽度重排，桌面左侧品牌与右侧登录标题顶端对齐，手机保留品牌与单列表单。右上角提供主题、明暗和语言切换。图形验证码内嵌在输入框右侧，可点击刷新。账号、密码与验证码的必填提示各自预留空间。域名决定品牌和验证策略，首屏无需选择企业。找回密码仅提交账号或邮箱，统一提示不泄露账号归属或投递结果。
 
 - [登录步骤](src/modules/tenancy/composables/useSignIn.ts)依次处理已验密工作区选择、六位动态口令和正式会话。多个工作区符合时只显示名称。LDAP 和 OAuth 登录同样处理动态口令，OAuth 绑定成功只返回个人中心。两类临时凭证只在内存中保存，最多保留 120 秒，请求发出时取走，不自动重试。仅收到完整的访问令牌、刷新令牌和用户资料后安装会话。
-- [个人中心双因素认证](src/modules/tenancy/components/TotpSettings.vue)使用 [QrCodeCanvas](src/components/QrCodeCanvas.vue) 本地绘制二维码，可手动复制密钥。请在五分钟内输入当前密码和六位动态口令。启用时若密码已通过而口令校验失败，需要重新扫码。关闭弹窗或离开页面即清除绑定信息。代管时须先返回本人工作区。
+- [个人中心 TOTP 双因素认证](src/modules/tenancy/components/TotpSettings.vue)使用 [QrCodeCanvas](src/components/QrCodeCanvas.vue) 本地绘制二维码，可手动复制密钥。请在五分钟内输入当前密码和六位动态口令。启用时若密码已通过而口令校验失败，需要重新扫码。关闭弹窗或离开页面即清除绑定信息。代管时须先返回本人工作区。
+
+[七套色板](src/appearance/palette.ts)共用[明暗表面](src/assets/styles/palettes.css)。浅色实心主按钮在常态、悬停、按下时均为纯白前景。深色使用低眩光画布与面板，按钮前景按各色板独立配置。链接、选中项和深色实心按钮的对比度断言见[色彩测试](tests/semanticColors.test.ts)。
 
 ### 导航、表格与浮层
 
 - [路由进度](src/router/progress.ts)使用主题色顶栏。完成、重定向、取消和加载错误均收尾，交叠跳转只由当前导航结束进度。
-- [全局指令](src/directives/access.ts)中，`v-auth="'users.view'"` 复用会话的 `allowed`，`v-role="'SuperAdmin'"` 复用 `hasRole`。数组默认满足任意一个，`.all` 要求全部满足，空集合拒绝。内置身份按会话判定 `SuperAdmin`、`TenantAdmin`、`User`，自定义角色仅接受会话明确提供的 `roleCodes`。指令控制展示，服务端仍须校验权限。
-- [拼音匹配](src/utils/pinyin.ts)支持原文、全拼、首字母和混合输入。分类树本地检索可输入 `yh` 或 `yonghu` 查找“用户”，远程检索直接使用接口结果。接口分组同时检索接口摘要，结构浏览同时检索列说明，技术名称保持原样。\n- 结构浏览沿用运维监控的可见导航路径，切换页签后保留所属业务域。接口文档在手机上只滚动表格内容，分组、搜索和分页常显。
+- [全局指令](src/directives/access.ts)中，`v-auth="'user.view'"` 复用会话的 `allowed`，`v-role="'SuperAdmin'"` 复用 `hasRole`。数组默认满足任意一个，`.all` 要求全部满足，空集合拒绝。内置身份按会话判定 `SuperAdmin`、`TenantAdmin`、`User`，自定义角色仅接受会话明确提供的 `roleCodes`。指令控制展示，服务端仍须校验权限。
+- [拼音匹配](src/utils/pinyin.ts)支持原文、全拼、首字母和混合输入。分类树本地检索可输入 `yh` 或 `yonghu` 查找“用户”，远程检索直接使用接口结果。接口分组同时检索接口摘要，结构浏览同时检索列说明，技术名称保持原样。
+- 结构浏览沿用运维监控的可见导航路径，切换页签后保留所属业务域。接口文档在手机上只滚动表格内容，分组、搜索和分页常显。长请求路径由 [CodeSegments](src/components/CodeSegments.vue) 优先在斜杠后换行，复制时保留完整原文。
 
 - [MenuTree](src/layout/MenuTree.vue) 与 [TopMenuItems](src/layout/TopMenuItems.vue) 使用 TDesign 菜单项和子菜单。[FacetNavigation](src/components/FacetNavigation.vue) 使用 Tree，窄屏改用选择弹窗。权限过滤和页签激活归壳层，树展开状态与页面筛选分开维护。
 - [RowActions](src/components/RowActions.ts) 组合 Button、Dropdown 和 Tooltip。上下文菜单由 [useContextMenu](src/hooks/useContextMenu.ts) 结合 Floating UI 定位。下拉框浮层与控件等宽对齐，要验证缩放、边界翻转和长选项。
@@ -200,17 +217,20 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 
 ## 定向验收与构建
 
-以下命令仍在 `web/` 运行。示例覆盖动态表单、流程画布及组件替换。单独核对词条时运行 `node scripts/check_locale_keys.mjs` 即可。改动范围不同须替换为相关 [测试文件](tests/)。当前 58 个 `*.test.ts` 文件含 681 处 `it` 与 151 处 `it.each` 声明，执行数由参数化数据展开。
+以下命令在 `web/` 执行。按实际范围选择[测试文件](tests/)。当前 58 个 `*.test.ts` 文件含 682 处 `it` 与 151 处 `it.each` 声明，共 833 处。参数化展开后的执行数由 Vitest 报告给出。
 
 ```powershell
-# 三端双语键校验 + TypeScript 类型检查
+# 语言检查和 TypeScript 类型检查
 pnpm run typecheck
+if ($LASTEXITCODE -ne 0) { throw '类型检查失败' }
 
-# 按改动范围执行定向单测
-pnpm exec vitest run tests/formCreate.test.ts tests/oaCanvas.test.ts tests/waveOneA.test.ts
+# 验证登录、动态口令与会话查看
+pnpm exec vitest run tests/signInSteps.test.ts tests/profileTotp.test.ts tests/operationsAndTools.test.ts
+if ($LASTEXITCODE -ne 0) { throw '定向测试失败' }
 
-# 生产构建（输出至 dist/）
-pnpm run build
+# 使用独立的空目录构建生产站点
+$site = (Resolve-Path -ErrorAction Stop -LiteralPath (Read-Host '站点构建输出目录')).Path
+pnpm exec vite build --outDir $site
 ```
 
-`typecheck` 依次执行语言检查和 `vue-tsc --noEmit`。构建输出目录须独立可写。发布前核对配置、异步资源、图标许可与代理路径。在相同模式的真实服务上按[定向验收流程](../ops/工程对照与验收.md)检查主页面、二级弹窗、失败与空态、双语及双端视口。只有负责人明确要求时才跑全量。完整约束见 [AGENTS.md](../AGENTS.md)。
+`typecheck` 依次执行语言检查和 `vue-tsc --noEmit`。构建输出目录须独立可写。发布前核对配置、异步资源、图标许可与代理路径。实机联调复用运行中的前后端与开发库，保留实际写入的业务和审计记录。按[定向验收流程](../ops/工程对照与验收.md)检查主页面、二级弹窗、失败与空态、双语及双端视口。只有负责人明确要求时才跑全量。完整约束见 [AGENTS.md](../AGENTS.md)。

@@ -47,7 +47,7 @@ function sync(resize = false) {
   } else if (resize) chart.resize()
   if (!needsRender) return
 
-  // 工作台渐变的色标必须是有效颜色，主题样式尚未生效时沿用当前色板。
+  // 主题样式尚未生效时，图表沿用当前色板。
   const style = getComputedStyle(document.documentElement)
   const color = (key: keyof ChartPalette) => style.getPropertyValue('--' + key).trim()
   const darkMode = appearance.mode === 'dark'

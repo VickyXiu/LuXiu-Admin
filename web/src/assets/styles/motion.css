@@ -141,7 +141,7 @@
 .code-preview pre, .library .icon-grid, .request-grid, .workflow-group,
 .step-editor > :is(.t-form,section), .step-editor .rule, .builder .inspector, .designer-workspace .properties,
 .slide-challenge .puzzle, .slide-track .slide-label,
-.workbench :is(.activity-grid,.metrics,.analytics), .jump-dialog .search-results {
+.workbench :is(.overview-grid,.metrics), .jump-dialog .search-results {
   animation: content-in var(--motion-base) var(--ease-standard);
 }
 .workbench .panel, .workbench .activity-line, .action-pill, .step-editor .insert .t-button,

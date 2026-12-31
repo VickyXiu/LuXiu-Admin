@@ -11,7 +11,6 @@ import { dateTime } from '../../../utils/displayFormatters'
 import { onPageVisit, useSnapshot, useActivity } from '../composables/useActivity'
 import { safeTarget, groupPath, noticeInbox, noticeId, resolveNotificationAction, type Summary, type Business } from '../model/collaboration'
 import ShortcutCard from '../components/ShortcutCard.vue'
-import ExpiryCard from '../components/ExpiryCard.vue'
 import WorkbenchCharts from '../components/WorkbenchCharts.vue'
 import OfflineIcon from '../../../components/icons/OfflineIcon.vue'
 import { numberLabel, ratioLabel } from '../../operations/model/monitorFormat'
@@ -39,21 +38,6 @@ function greeting() {
   const period = hour < 11 ? 'morning' : hour < 14 ? 'noon' : hour < 18 ? 'afternoon' : 'evening'
   return name.value ? t('dashboard.' + period, { name: name.value }) : t('workbench.home.title')
 }
-const metrics = [
-  ['tenants', 'wave.tenants', '/tenants', 'ri:building-2-line'],
-  ['orgs', 'wave.orgs', '/orgs', 'ri:organization-chart'],
-  ['users', 'wave.users', '/users', 'ri:team-line'],
-  ['enabledUsers', 'wave.enabledUsers', '/users', 'ri:user-follow-line'],
-  ['roles', 'wave.roles', '/roles', 'ri:shield-user-line'],
-  ['positions', 'workbench.positions', '/positions', 'ri:briefcase-4-line'],
-  ['onlineSessions', 'workbench.onlineSessions', '/online-users', 'ri:computer-line'],
-] as const
-const visibleMetrics = computed(() => metrics.flatMap(([key, label, path, icon]) => {
-  const value = data.value?.statistics?.[key]
-  // 拥有全量账号权限的企业管理员能看到会话数，但未必有运维页权限。
-  const to = key === 'onlineSessions' && !session.allowed('ops.view') ? undefined : path
-  return value == null ? [] : [{ key, label, to, icon, value }]
-}))
 function accountShare(enabled?: number | null, total?: number | null) {
   return enabled != null && total != null && total > 0 ? enabled / total : undefined
 }
@@ -70,9 +54,6 @@ const groupIcons: Record<Business, string> = {
 const unread = computed(() => activity.unreadCount.value ?? data.value?.unread?.unreadCount)
 const canReadHistory = computed(() => ['system.tenants.view','system.tenants.manage','settings.view','settings.manage'].some(session.allowed))
 
-const expiry = computed(() => session.isSystem && session.allowed('system.tenants.view')
-  ? data.value?.tenantExpiry : undefined)
-
 const tabId = useId()
 const identityLine = computed(() => {
   const tenant = data.value?.identity.tenantName || session.tenant?.name
@@ -82,6 +63,70 @@ const identityLine = computed(() => {
 type FocusTab = 'pending' | 'notices' | 'alerts'
 const tabs = computed<FocusTab[]>(() => session.isSystem ? ['pending','alerts'] : ['pending','notices','alerts'])
 const selected = ref<FocusTab>('pending')
+const feedLabels = { pending:'dashboard.pending', notices:'dashboard.notice', alerts:'workbench.alerts' }
+const feedCounts = computed(() => ({
+  pending: data.value?.todos.total ?? 0,
+  notices: data.value?.recentNotices.filter(notice => !notice.confirmed).length ?? 0,
+  alerts: data.value?.alerts.length ?? 0,
+}))
+interface Metric {
+  key: string
+  label: string
+  icon: string
+  value?: number | null
+  total?: number
+  status?: 'good' | 'warning' | 'bad'
+  to?: string
+  tab?: FocusTab
+}
+const expiry = computed(() => {
+  if (!session.isSystem || !session.allowed('system.tenants.view')) return
+  const summary = data.value?.tenantExpiry
+  if (summary?.expiredCount != null && summary.expiring7DaysCount != null) return summary
+})
+const visibleMetrics = computed<Metric[]>(() => {
+  if (!data.value) return []
+  const stats = data.value.statistics
+  const { pending, alerts, notices } = feedCounts.value
+  const pendingCard: Metric = { key:'pending', label:feedLabels.pending, icon:'ri:task-line', value:pending, tab:'pending' }
+  const warnings: Metric = { key:'alerts', label:feedLabels.alerts, icon:'ri:alarm-warning-line',
+    value:alerts, tab:'alerts', status:alerts ? 'bad' : 'good' }
+  if (session.isSystem) {
+    const system: Metric[] = []
+    if (stats?.tenants != null) system.push({
+      key:'tenants', label:'wave.tenants', icon:'ri:building-2-line', value:stats.tenants, to:'/tenants',
+    })
+    if (expiry.value) {
+      // 只统计已过期和未来七天，避免与三十天口径重复计数。
+      const { expiredCount, expiring7DaysCount } = expiry.value
+      system.push({ key:'tenantExpiry', label:'workbench.expiry', icon:'ri:time-line', to:'/tenants',
+        value:expiredCount + expiring7DaysCount, status:expiredCount ? 'bad' : expiring7DaysCount ? 'warning' : 'good' })
+    }
+    return [...system, pendingCard, warnings]
+  }
+  const inbox: Metric = { key:'unread', label:'dashboard.unread', icon:'ri:mail-unread-line',
+    value:unread.value ?? 0, to:'/messages?unreadOnly=true' }
+  const confirmations: Metric = { key:'notices', label:'messages.category.NOTICE', icon:'ri:notification-3-line',
+    value:notices, tab:'notices' }
+  if (stats?.users == null) return [pendingCard, inbox, confirmations, warnings]
+  return [pendingCard, inbox, {
+    key:'enabledUsers', label:'wave.enabledUsers', icon:'ri:user-follow-line', value:stats.enabledUsers,
+    total:stats.users, to:'/users',
+  }, stats.onlineSessions == null ? confirmations : {
+    key:'onlineSessions', label:'workbench.onlineSessions', icon:'ri:computer-line', value:stats.onlineSessions,
+    to:session.allowed('ops.view') ? '/online-users' : undefined,
+  }]
+})
+function metricProps({ tab, to }: Metric) {
+  if (!tab) return to ? { to } : {}
+  return {
+    type:'button', variant:'outline', theme:'default', 'aria-controls':tabId + '-panel-' + tab,
+    onClick: () => {
+      selected.value = tab
+      document.getElementById(tabId + '-' + tab)?.focus()
+    },
+  } as const
+}
 function moveTab(event: KeyboardEvent) {
   if (event.key === 'Home') selected.value = 'pending'
   else if (event.key === 'End') selected.value = 'alerts'
@@ -118,63 +163,37 @@ function moveTab(event: KeyboardEvent) {
     <ListQueryError :error="error" retryable @retry="load()" />
 
     <nav v-if="visibleMetrics.length" class="metrics" :aria-label="t('workbench.home.title')">
-      <component v-for="{ key, label, icon, to, value } in visibleMetrics" :key="key"
-        :is="to ? 'router-link' : 'div'" :to="to" class="panel metric min-w-0" :data-metric="key">
+      <component v-for="item in visibleMetrics" :key="item.key" :is="item.tab ? TButton : item.to ? 'router-link' : 'div'"
+        v-bind="metricProps(item)" class="panel metric min-w-0" :data-metric="item.key" :data-status="item.status">
         <span class="metric-title">
-          <span class="metric-icon" aria-hidden="true"><OfflineIcon :name="icon" /></span>{{ t(label) }}
+          <span class="metric-icon" aria-hidden="true"><OfflineIcon :name="item.icon" /></span>
+          <span>{{ t(item.label) }}<template v-if="item.tab === 'notices'"> · {{ t('dashboard.confirm') }}</template></span>
         </span>
         <span class="metric-value">
-          <strong>{{ numberLabel(value) }}</strong>
-          <span v-if="key === 'enabledUsers' && enabledShare != null" class="share">
+          <strong>{{ numberLabel(item.value) }}<small v-if="item.total != null"> / {{ numberLabel(item.total) }}</small></strong>
+          <span v-if="item.key === 'enabledUsers' && enabledShare != null" class="share">
             <span class="visually-hidden">{{ t('workbench.accountShare') }}</span>{{ ratioLabel(enabledShare) }}
+          </span>
+          <span v-if="item.key === 'tenantExpiry' && expiry" class="expiry-summary">
+            <template v-if="item.value">
+              <span>{{ t('expiry.EXPIRED') }} {{ numberLabel(expiry.expiredCount) }}</span>
+              <span>{{ t('expiry.EXPIRING_7D') }} {{ numberLabel(expiry.expiring7DaysCount) }}</span>
+            </template>
+            <template v-else>{{ t('monitor.healthy') }}</template>
           </span>
         </span>
       </component>
     </nav>
 
-    <template v-if="data">
-      <div class="overview-grid">
-        <WorkbenchCharts :trend="data.activityTrend" :health="data.taskHealth" />
-        <aside class="secondary-column min-w-0">
-          <ShortcutCard :shortcuts="data.shortcuts" @saved="shortcuts => { if (data) replace({ ...data, shortcuts }) }" />
-          <section v-if="reports.length" class="panel quick-reports min-w-0">
-            <h2>{{ t('workbench.quickReports') }}</h2>
-            <nav :aria-label="t('workbench.quickReports')">
-              <router-link v-for="report in reports" :key="report.id" :to="'/reports?reportId=' + report.id"
-                :title="report.description || undefined">
-                <OfflineIcon name="ri:file-chart-line" aria-hidden="true" />
-                <span>{{ report.name?.trim() || '—' }}</span>
-                <OfflineIcon name="ri:arrow-right-up-line" aria-hidden="true" />
-              </router-link>
-            </nav>
-          </section>
-          <ExpiryCard v-if="expiry" :expiry="expiry" />
-          <section v-if="plan" class="panel package-card min-w-0">
-            <h2>{{ t('workbench.package') }}</h2>
-            <strong class="plan-name"><OfflineIcon name="ri:vip-diamond-line" aria-hidden="true" />{{ plan.packageName || '—' }}</strong>
-            <p>{{ t('wave.deadline') }}<span>{{ plan.expiresAt ? dateTime(plan.expiresAt) : t('platform.indefinite') }}</span></p>
-            <p v-if="plan.expiresAt && plan.daysRemaining != null">
-              {{ t('workbench.daysRemaining') }}
-              <b :class="{ waiting: plan.daysRemaining <= 7 }">{{ plan.daysRemaining < 0 ? t('expiry.EXPIRED') : numberLabel(plan.daysRemaining) }}</b>
-            </p>
-            <p class="usage">
-              {{ t('workbench.accountShare') }}
-              <span>{{ numberLabel(plan.enabledUsers) }} / {{ numberLabel(plan.totalUsers) }} · <b>{{ ratioLabel(planShare) }}</b></span>
-            </p>
-            <t-progress v-if="planShare != null" role="progressbar" :aria-valuenow="planShare * 100" :percentage="planShare * 100"
-              :label="false" :aria-label="t('workbench.accountShare')" :stroke-width="8" color="var(--accent)" />
-          </section>
-        </aside>
-      </div>
-
+    <div v-if="data" class="overview-grid">
       <section class="panel activity-card min-w-0">
         <header class="workflow-header">
           <div role="tablist" :aria-label="t('workbench.home.title')" @keydown="moveTab">
             <t-button variant="text" v-for="tab in tabs" :id="tabId + '-' + tab" :key="tab" role="tab"
               :aria-selected="selected === tab" :aria-controls="tabId + '-panel-' + tab"
               :tabindex="selected === tab ? 0 : -1" @click="selected = tab"><template #icon><component :is="tab === 'pending' ? Tickets : tab === 'notices' ? Bell : Warning" /></template>
-              {{ t(tab === 'pending' ? 'dashboard.pending' : tab === 'notices' ? 'dashboard.notice' : 'workbench.alerts') }}
-              <b>{{ tab === 'pending' ? data.todos.total : tab === 'notices' ? data.recentNotices.filter(n => !n.confirmed).length : data.alerts.length }}</b>
+              {{ t(feedLabels[tab]) }}
+              <b>{{ feedCounts[tab] }}</b>
             </t-button>
           </div>
           <router-link to="/messages">
@@ -242,7 +261,38 @@ function moveTab(event: KeyboardEvent) {
           </div>
         </div>
       </section>
-    </template>
+
+      <aside class="secondary-column min-w-0">
+        <ShortcutCard :shortcuts="data.shortcuts" @saved="shortcuts => { if (data) replace({ ...data, shortcuts }) }" />
+        <WorkbenchCharts :health="data.taskHealth" />
+        <section v-if="reports.length" class="panel quick-reports min-w-0">
+          <h2>{{ t('workbench.quickReports') }}</h2>
+          <nav :aria-label="t('workbench.quickReports')">
+            <router-link v-for="report in reports" :key="report.id" :to="'/reports?reportId=' + report.id"
+              :title="report.description || undefined">
+              <OfflineIcon name="ri:file-chart-line" aria-hidden="true" />
+              <span>{{ report.name?.trim() || '—' }}</span>
+              <OfflineIcon name="ri:arrow-right-up-line" aria-hidden="true" />
+            </router-link>
+          </nav>
+        </section>
+        <section v-if="plan" class="panel package-card min-w-0">
+          <h2>{{ t('workbench.package') }}</h2>
+          <strong class="plan-name"><OfflineIcon name="ri:vip-diamond-line" aria-hidden="true" />{{ plan.packageName || '—' }}</strong>
+          <p>{{ t('wave.deadline') }}<span>{{ plan.expiresAt ? dateTime(plan.expiresAt) : t('platform.indefinite') }}</span></p>
+          <p v-if="plan.expiresAt && plan.daysRemaining != null">
+            {{ t('workbench.daysRemaining') }}
+            <b :class="{ waiting: plan.daysRemaining <= 7 }">{{ plan.daysRemaining < 0 ? t('expiry.EXPIRED') : numberLabel(plan.daysRemaining) }}</b>
+          </p>
+          <p class="usage">
+            {{ t('workbench.accountShare') }}
+            <span>{{ numberLabel(plan.enabledUsers) }} / {{ numberLabel(plan.totalUsers) }} · <b>{{ ratioLabel(planShare) }}</b></span>
+          </p>
+          <t-progress v-if="planShare != null" role="progressbar" :aria-valuenow="planShare * 100" :percentage="planShare * 100"
+            :label="false" :aria-label="t('workbench.accountShare')" :stroke-width="8" color="var(--accent)" />
+        </section>
+      </aside>
+    </div>
     <p v-else-if="loading" class="muted">{{ t('common.loading') }}</p>
   </div>
   <NoticeDetail v-if="reading" :key="reading" :id="reading" perspective="mine" @close="reading = ''" />
@@ -278,21 +328,27 @@ function moveTab(event: KeyboardEvent) {
 header a { color:var(--work-link); font-size:13px; font-weight:600 }
 .metrics {
   display:grid; gap:12px;
-  grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));
+  grid-template-columns:repeat(4,minmax(0,1fr));
 }
-.metric {
-  --tone:var(--accent);
-  display:flex; flex-direction:column; justify-content:space-between; gap:12px;
-  padding:var(--panel-inset);
+@container workbench (max-width: 60rem) {
+  .metrics { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+.metrics .metric {
+  display:flex; flex-direction:column; align-items:stretch; justify-content:space-between; gap:12px;
+  min-inline-size:0; block-size:auto; padding:var(--panel-inset); text-align:start; white-space:normal;
+  background:var(--panel); border:1px solid var(--border); border-radius:calc(var(--radius) + 4px);
   transition:background-color var(--motion-fast),border-color var(--motion-fast);
 }
-[data-metric="orgs"], [data-group="NOTICE_APPROVAL"] { --tone:#3774cb }
-[data-metric="roles"], [data-group="NOTICE_PUBLISH"] { --tone:#8751be }
-[data-metric="positions"], [data-group="TENANT_EXPIRY"] { --tone:var(--warning) }
-[data-metric="enabledUsers"], [data-group="NOTICE_RECEIPT"] { --tone:var(--good) }
+.metric :deep(.t-button__text) { display:contents }
+.metric { --tone:var(--accent) }
+[data-metric="notices"], [data-group="NOTICE_APPROVAL"] { --tone:#3774cb }
+[data-metric="unread"], [data-group="NOTICE_PUBLISH"] { --tone:#8751be }
+[data-status="warning"], [data-group="TENANT_EXPIRY"] { --tone:var(--warning) }
+[data-status="bad"] { --tone:var(--bad) }
+[data-status="good"], [data-metric="enabledUsers"], [data-group="NOTICE_RECEIPT"] { --tone:var(--good) }
 [data-metric="onlineSessions"] { --tone:#0787a3 }
 [data-metric="tenants"] { --tone:#5365c9 }
-.metric-title { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:500; color:var(--text); line-height:1.4 }
+.metric-title { display:flex; align-items:center; gap:4px; font-size:13px; font-weight:500; color:var(--text); line-height:1.4 }
 .metric-icon {
   display:grid; place-items:center; flex:none; padding:8px; border-radius:var(--radius); font-size:16px;
   color:color-mix(in srgb,var(--tone) 76%,var(--ink)); background:color-mix(in srgb,var(--tone) 12%,var(--panel));
@@ -303,11 +359,15 @@ header a { color:var(--work-link); font-size:13px; font-weight:600 }
   font-size:clamp(1.75rem,1.5rem + .5cqi,2.125rem); font-variant-numeric:tabular-nums;
   font-weight:700; letter-spacing:normal; line-height:1.15; color:var(--ink);
 }
+.metric-value small { font-size:.7em; font-weight:500; color:var(--muted) }
+.metric[data-status] strong, .expiry-summary { color:var(--tone) }
+.expiry-summary { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:12px; font-weight:500 }
+.expiry-summary span + span { border-inline-start:1px solid var(--border); padding-inline-start:8px }
 .share {
   padding-inline:8px; line-height:1.75; font-size:12px; font-weight:600; color:var(--good);
   background:color-mix(in srgb,var(--good) 10%,var(--panel)); border-radius:2em;
 }
-a.metric:is(:hover,:focus-visible) {
+.metrics :is(a,button).metric:is(:hover,:focus-visible) {
   background:color-mix(in srgb,var(--tone) 4%,var(--panel));
   border-color:color-mix(in srgb,var(--tone) 45%,var(--border)); text-decoration:none;
 }
@@ -315,16 +375,10 @@ a.metric:is(:hover,:focus-visible) {
   background:var(--hover); border-color:var(--accent); text-decoration:none;
 }
 .overview-grid, .secondary-column {
-  display:grid; grid-template-columns:minmax(0,1fr); gap:var(--gap); align-items:stretch; min-inline-size:0;
-}
-.overview-grid:not(:has(> .analytics)) > .secondary-column {
-  grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));
+  display:grid; grid-template-columns:minmax(0,1fr); gap:var(--gap); align-items:start; min-inline-size:0;
 }
 @container workbench (min-width: 62rem) {
-  .overview-grid:has(> .analytics) { grid-template-columns:minmax(0,2fr) minmax(0,1fr) }
-  .overview-grid:has(> .analytics) > .secondary-column { display:flex; flex-direction:column }
-  .secondary-column > :deep(.panel:last-of-type) { flex:1 0 auto; display:flex; flex-direction:column }
-  .quick-reports nav, .secondary-column > :deep(.shortcuts:last-of-type nav) { flex:1 0 auto; align-content:center }
+  .overview-grid { grid-template-columns:minmax(0,2fr) minmax(0,1fr) }
 }
 .activity-card, .quick-reports, .package-card { display:flex; flex-direction:column; padding:var(--panel-inset) }
 h2 { font-size:15px }
@@ -399,8 +453,8 @@ h2 { font-size:15px }
 .notices .quiet-state > span { color:var(--work-link); background:var(--hover) }
 @container workbench (max-width: 34rem) {
   .metrics { gap:8px }
-  .metric { gap:8px; padding:12px }
-  .metric:last-child:nth-child(odd) { grid-column:1 / -1; flex-direction:row; align-items:center; flex-wrap:wrap }
+  .metrics .metric { gap:8px; padding:12px }
+  .metric:last-child:nth-child(odd) { grid-column:1 / -1 }
   .workflow-header [role=tablist] { gap:4px 12px }
   .heading-actions { margin-inline-start:auto }
   .profile h1 { font-size:17px }

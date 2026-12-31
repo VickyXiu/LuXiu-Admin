@@ -1,7 +1,7 @@
 import { init, use, type ComposeOption } from 'echarts/core'
 import {
-  BarChart, GaugeChart, LineChart, PieChart,
-  type BarSeriesOption, type GaugeSeriesOption, type LineSeriesOption, type PieSeriesOption,
+  BarChart, GaugeChart, PieChart,
+  type BarSeriesOption, type GaugeSeriesOption, type PieSeriesOption,
 } from 'echarts/charts'
 import {
   GridComponent, LegendComponent, TooltipComponent,
@@ -9,11 +9,11 @@ import {
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 
-use([GaugeChart, PieChart, BarChart, LineChart, TooltipComponent, LegendComponent, GridComponent, CanvasRenderer])
+use([GaugeChart, PieChart, BarChart, TooltipComponent, LegendComponent, GridComponent, CanvasRenderer])
 
 export { init }
 export type ChartOption = ComposeOption<
-  GaugeSeriesOption | PieSeriesOption | BarSeriesOption | LineSeriesOption |
+  GaugeSeriesOption | PieSeriesOption | BarSeriesOption |
   TooltipComponentOption | LegendComponentOption | GridComponentOption
 >
 export interface ChartPalette {
