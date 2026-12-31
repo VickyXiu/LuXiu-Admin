@@ -7,8 +7,8 @@ import {
   Switch as TSwitch, Textarea as TTextarea, TreeSelect as TTreeSelect, Upload as TUpload, type TableRowData
 } from 'tdesign-vue-next'
 import { AddIcon, CheckIcon, CloseIcon, EditIcon{{ if sub }}, DeleteIcon{{ end }} } from 'tdesign-icons-vue-next'
-import ListPagination from '../../components/ListPagination.vue'
-import { t } from '../localization/locale'
+import ListPagination from '../../../components/ListPagination.vue'
+import { t } from '../../configuration/composables/messageStore'
 
 type Row = TableRowData
 type Choice = { value: string | number; label: string; children?: Choice[] }
@@ -22,7 +22,7 @@ const props = defineProps<{
   pagination?: { total: number; page: number; size: number }
 }>()
 const emit = defineEmits<{ save: [command: Command]; {{ if sub }}edit: [row: Row]; {{ end }}page: [page: number]; size: [size: number] }>()
-const TiptapEditor = defineAsyncComponent(() => import('../../components/TiptapEditor.vue'))
+const TiptapEditor = defineAsyncComponent(() => import('../../../components/TiptapEditor.vue'))
 const [DefineEditor, FieldEditor] = createReusableTemplate<{ field: Field; row: Row }>()
 const fields: Field[] = {{ fields }}
 const listFields = fields.filter(field => field.inList)

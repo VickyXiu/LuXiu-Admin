@@ -74,8 +74,6 @@ updated: 2026-12-31
 | 预览与下载 | `GET /api/v1/devtools/codegen/tables/{id}/preview` 返回文件列表（路径、语言、内容）；`GET /api/v1/devtools/codegen/tables/{id}/download` 打包为 `code-{id}.zip`（UTF-8、无 BOM）；预览与下载同源，**服务端不写入项目文件、不自动执行生成代码** |
 | 接入要求 | 下载后按模块目录归位，复核主键、租户与组织、审计列、SQL 类型与长度、字典选项、数据范围，接入菜单、路由、模块注册与业务校验 |
 
-> **接入前检查相对导入。** 当前 [Vue 模板](../../server/src/LuXiu.Core/Modules/Devtools/Templates/Page.vue.sbn) 中分页、翻译和编辑器的导入与生成页面的 `pages/` 层级不符。接入时从目标页面核对 [ListPagination](../../web/src/components/ListPagination.vue)、[翻译入口](../../web/src/modules/configuration/composables/messageStore.ts) 与 [TiptapEditor](../../web/src/components/TiptapEditor.vue) 的实际位置，完成类型检查与构建后再启用路由。
-
 ## 3. 表单构建器（24 栅格）
 
 | 环节 | 规则 |
