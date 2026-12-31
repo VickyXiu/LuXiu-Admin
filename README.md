@@ -83,37 +83,37 @@ flowchart TB
 <table>
   <tr>
     <td width="50%" align="center">
-      <a href="docs/screenshots/login.jpg"><img src="docs/screenshots/login.jpg" alt="统一登录页" /></a><br/>
+      <img src="docs/screenshots/login.jpg" alt="统一登录页" /><br/>
       <sub><b>统一登录入口</b> · 域名自动锁定企业，统一入口留空直登宿主</sub>
     </td>
     <td width="50%" align="center">
-      <a href="docs/screenshots/workbench.jpg"><img src="docs/screenshots/workbench.jpg" alt="宿主工作台" /></a><br/>
+      <img src="docs/screenshots/workbench.jpg" alt="宿主工作台" /><br/>
       <sub><b>工作台总览</b> · ECharts 趋势图表、待办办理与快捷入口</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <a href="docs/screenshots/notification-rules.jpg"><img src="docs/screenshots/notification-rules.jpg" alt="通知规则全局基线" /></a><br/>
+      <img src="docs/screenshots/notification-rules.jpg" alt="通知规则全局基线" /><br/>
       <sub><b>通知规则</b> · 五类全局基线 + 企业增量覆盖与一键恢复默认</sub>
     </td>
     <td width="50%" align="center">
-      <a href="docs/screenshots/scheduled-tasks.jpg"><img src="docs/screenshots/scheduled-tasks.jpg" alt="定时任务调度中心" /></a><br/>
+      <img src="docs/screenshots/scheduled-tasks.jpg" alt="定时任务调度中心" /><br/>
       <sub><b>Quartz.NET 定时任务</b> · Cron 可读解析、集群防重入与执行历史</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <a href="docs/screenshots/schema-browser.jpg"><img src="docs/screenshots/schema-browser.jpg" alt="数据库结构浏览" /></a><br/>
+      <img src="docs/screenshots/schema-browser.jpg" alt="数据库结构浏览" /><br/>
       <sub><b>数据库结构浏览</b> · 桌面左树检索、表列定义与注释核对</sub>
     </td>
     <td width="50%" align="center">
-      <a href="docs/screenshots/interface-docs.jpg"><img src="docs/screenshots/interface-docs.jpg" alt="在线接口文档" /></a><br/>
+      <img src="docs/screenshots/interface-docs.jpg" alt="在线接口文档" /><br/>
       <sub><b>在线接口文档</b> · 364 路径 / 476 操作按分组检索与权限对照</sub>
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center">
-      <a href="docs/screenshots/form-builder.jpg"><img src="docs/screenshots/form-builder.jpg" alt="24 栅格表单构建器" width="75%" /></a><br/>
+      <img src="docs/screenshots/form-builder.jpg" alt="24 栅格表单构建器" width="75%" /><br/>
       <sub><b>可视化表单构建器</b> · 基于 @form-create/tdesign，设计器 / 预览 / OA 发起 / 详情四处 24 栅格 100% 一致</sub>
     </td>
   </tr>
