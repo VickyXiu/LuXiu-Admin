@@ -8,16 +8,14 @@
 宿主超管与双模式企业隔离 · 反射自动建表与种子同步 · 全局基线与租户增量覆盖 · 全栈主流开源框架
 
 <p>
-  <img src="https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square&logo=dotnet&logoColor=white&labelColor=2B1B66" alt=".NET 10" />
-  <img src="https://img.shields.io/badge/Vue-3.5-42B883?style=flat-square&logo=vuedotjs&logoColor=white&labelColor=1F4E3D" alt="Vue 3.5" />
-  <img src="https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat-square&logo=typescript&logoColor=white&labelColor=1B3A63" alt="TypeScript 6" />
-  <img src="https://img.shields.io/badge/TDesign-Vue%20Next-0052D9?style=flat-square&labelColor=002B73" alt="TDesign Vue Next" />
-  <img src="https://img.shields.io/badge/Tailwind%20CSS-v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white&labelColor=0E4F61" alt="Tailwind CSS v4" />
-  <img src="https://img.shields.io/badge/SqlSugar-5.1-EA580C?style=flat-square&labelColor=7C2D12" alt="SqlSugar" />
-  <img src="https://img.shields.io/badge/Elsa%20Workflows-3.11-7C3AED?style=flat-square&labelColor=3B1C7A" alt="Elsa Workflows 3" />
-  <img src="https://img.shields.io/badge/Quartz.NET-3.22-0284C7?style=flat-square&labelColor=0C4A6E" alt="Quartz.NET" />
-  <img src="https://img.shields.io/badge/DotNetCore.CAP-10.1-059669?style=flat-square&labelColor=064E3B" alt="DotNetCore.CAP" />
-  <img src="https://img.shields.io/badge/Deploy-Self--Hosted-2563EB?style=flat-square&labelColor=1E3A8A" alt="支持私有化部署" />
+  <img src="https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square&logo=dotnet&logoColor=white" alt=".NET 10" />
+  <img src="https://img.shields.io/badge/Vue-3.5-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue 3.5" />
+  <img src="https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 6" />
+  <img src="https://img.shields.io/badge/Vite-8.4-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 8" />
+  <img src="https://img.shields.io/badge/Tailwind%20CSS-v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
+  <img src="https://img.shields.io/badge/MySQL-8.0-4479A1?style=flat-square&logo=mysql&logoColor=white" alt="MySQL 8" />
+  <img src="https://img.shields.io/badge/Redis-Stack-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis" />
+  <img src="https://img.shields.io/badge/OpenAPI-3.0.4-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white" alt="OpenAPI 3.0.4" />
 </p>
 
 [快速开始](#-快速开始) · [核心特性](#-核心特性) · [界面预览](#-界面实机预览) · [业务模块](#-十大业务域前后端-11-对齐) · [后端手册](server/README.md) · [前端手册](web/README.md) · [知识库](wiki/README.md)
