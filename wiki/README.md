@@ -26,40 +26,36 @@ LuXiu 是采用 .NET 10、SqlSugar、Vue 3、TDesign Vue Next 和 Tailwind CSS v
 | 交付形态 | 后端 HTTP 服务（Swagger + SignalR），前端 SPA 静态站点；开放接口通过 HMAC 签名网关对外提供 |
 | 工程红线 | [AGENTS.md](../AGENTS.md) 要求模块内 `Api/ → Services/ → Domain/ & Entity/`，界面复用 TDesign 与离线图标，按影响范围验收。不得擅改布局或删减业务种子，由总控审核并按阶段提交 |
 
-## 2. 技术栈总览（版本取自 `Directory.Build.props`、`*.csproj`、`web/package.json`）
+## 2. 技术栈与责任边界
 
-| 层 | 关键组件 | 版本 / 说明 |
+版本和命令集中在[后端工程手册](../server/README.md)及[前端工程手册](../web/README.md)。下表按问题选择入口，源码数量及契约统计见[总索引](./INDEX.md)。
+
+| 遇到的问题 | 先看哪里 | 关键边界 |
 | --- | --- | --- |
-| 后端运行时 | .NET | `net10.0`（`Nullable`/`ImplicitUsings` 开启，`src` 下生成 XML 文档） |
-| ORM / 结构同步 | SqlSugarCore | `5.1.4.222`，实体扫描、按差异同步表列与索引、租户和软删除过滤 |
-| 发号 | Yitter.IdGenerator | `1.0.15`（`SnowId` 节点租约，Redis 60 秒租约 / 20 秒续期） |
-| 缓存 / 会话 / 锁 / 事件 | StackExchange.Redis | `3.6.0`（会话、分布式锁、事件队列、SignalR backplane、在线用户索引） |
-| 认证 | JwtBearer | `10.0.16`（`MapInboundClaims=false`，HS256，`ClockSkew=Zero`） |
-| 接口文档 | Swashbuckle.AspNetCore | `11.0.1`（`/swagger`、`/swagger/v1/swagger.json`） |
-| 日志 | Serilog.AspNetCore + Console/File | `11.0.1`（按天与 32MB 滚动，保留 14 天；Testing 不落文件） |
-| 表格 / 邮件 / 清洗 | MiniExcel `2.0.1`、MailKit `5.2.0`、AngleSharp `1.11.3` + HtmlSanitizer `11.0.103` | 导入导出、SMTP 发信、公告 HTML 清洗 |
-| 验证码 | Lazy.Captcha.Core `2.2.11` + Lazy.SlideCaptcha.Core `2.0.1` | 算术 / 动态 / 滑块拼图，挑战摘要走 `ISessions` 原子消费 |
-| 其他 | Cronos `0.13.0`（六段 Cron）、UAParser `3.1.47`、IP2Region.Net `3.0.2`（离线归属地）、zxcvbn-core `7.0.92`、System.DirectoryServices.Protocols `11.0.1`（LDAP） | 调度、客户端信息、密码强度、外部认证 |
-| 前端框架 | Vue / Vue Router / Pinia | `3.5.48` / `5.7.6` / `4.1.1` |
-| 构建与类型 | Vite / TypeScript / vue-tsc | `8.4.5` / `6.0.3` / `3.4.4` |
-| UI 与图标 | TDesign Vue Next `1.21.1`、`tdesign-icons-vue-next` `0.4.12`、Tailwind CSS 和 `@tailwindcss/vite` `4.3.5`、`clsx`、`tailwind-merge` | 组件图标与 5 套 Iconify 资源离线使用，见[前端与 UI 底座](./foundation/frontend-and-ui.md) |
-| 数据与实时 | `@tanstack/vue-query`、`openapi-fetch`、`@microsoft/signalr` | 缓存查询、类型化 API、实时通道 |
-| 专业控件（复用主流库） | ECharts `6`、Tiptap `3`、LogicFlow `2`、`vue-plugin-hiprint 0.0.62`、JsBarcode、bwip-js、signature_pad、highlight.js、dompurify、vue-draggable-plus、jquery-minicolors | 图表、富文本、流程画布、打印、条码、手写签名、代码高亮、XSS 清洗、拖拽 |
-| 测试 | Vitest `5.1.2` + jsdom + `@vue/test-utils`，后端 xUnit `2.9.3` + `Mvc.Testing` | 前端 53 个、后端 61 个测试文件。默认按受影响模块定向验收 |
+| 零表初始化、独立库与全局配置 | [后端与数据](./foundation/backend-and-data.md) | .NET 10、SqlSugar 实体对比、按序种子、双层缓存修订号 |
+| 分布式部署和消息一致性 | [系统架构](./foundation/architecture.md) | Redis 会话、DistributedLock.Redis、FusionCache 与 HybridCache、CAP 事务发布和消费去重 |
+| 登录与接口安全 | [接口契约](./foundation/api-and-errors.md) | JWT、OpenID Connect、LDAP、ALTCHA、分区限流、签名入口 |
+| 上传后找不到文件 | [文件与对象存储](./modules/file-and-storage.md) | 本地卷或 AWSSDK.S3 兼容端点，按上传时的存储配置读取 |
+| 定时任务与消息投递 | [运维、审计与通知](./modules/ops-and-audit.md) | Quartz.NET 触发器、任务互斥、Health Checks、Polly v8、CAP |
+| 审批挂起与恢复 | [OA 工作流](./modules/oa-workflow.md) | 发布版本、Elsa Workflows 3 书签、LogicFlow 布局与业务表单 |
+| 数据集、报表与打印 | [报表与数据集](./modules/reporting-and-datasets.md) | 数据集授权、来源权限、行范围及打印快照 |
+| 表单、代码预览和图标 | [开发工具](./modules/devtools.md) | form-create、Scriban、离线图标注册表 |
+| 菜单、语言与页面状态 | [前端与 UI](./foundation/frontend-and-ui.md) | Vue 3、TDesign、Tailwind CSS v4、Vue I18n 与查询缓存 |
+| 联调、测试与上线 | [开发与运维](./foundation/dev-and-ops.md) | xUnit、Vitest、OpenAPI 类型核对、定向实机与部署检查 |
 
-## 3. 已完成核心里程碑（以当前代码实查为准）
+## 3. 业务能力与代码索引
 
-| 里程碑 | 落地证据（真实代码） |
+| 能力 | 源码入口 |
 | --- | --- |
 | 多租户底座、套餐授权、自动建表与全局种子 | [启动入口](../server/src/LuXiu.Core/Infrastructure/Bootstrap.cs)、[实体发现](../server/src/LuXiu.Application/Infrastructure/EntitySchemaPlan.cs)、[基线合并](../server/src/LuXiu.Core/SqlSugar/Baseline.cs) |
-| 身份与权限：登录/刷新/切租户/外部认证绑定、菜单权限矩阵、数据范围 | `Modules/Tenancy/Api/AuthController.cs`、`Infrastructure/Access.cs`、`Modules/Organization/Services/Roles.cs` |
+| 身份与权限：登录/刷新/切租户/外部认证绑定、菜单权限矩阵、数据范围 | `Modules/Tenancy/Api/AuthController.cs`、`Infrastructure/Access.cs`、`Modules/Organization/Services/RoleService.cs` |
 | 系统配置：字典、参数（含本地化 `optionLabels`）、语种与词条发布、行政区划高德同步 | `Modules/Configuration/*` |
 | 协作办理：公告（受众/审批/回执/预约）、站内消息、通知规则与多渠道投递、工作台 | `LuXiu.Application/Modules/Collaboration/*` |
 | OA 审批：流程设计发布、8 类节点、子流程、SLA、候选池、加减签、转办委派、监控干预、统计与台账导出、JSON 导入导出/克隆 | `LuXiu.Application/Modules/Oa/*`（10 张 `oa_process_*` 表） |
 | 报表与打印：数据集目录与授权、统计报表查询/导出、hiprint 模板发布快照与渲染 | `LuXiu.Application/Modules/Reporting/*` |
 | 运维与审计：9 个内置任务、审计三分类 + `traceId` 联查、在线用户、缓存分组清理、运行监控、结构浏览、接口文档 | `LuXiu.Core/Modules/Operations/*` |
 | 开放接口：72 端点目录、签名网关、幂等与重放、调用记录 | `LuXiu.Core/Modules/OpenApi/*`、`SignatureGateway.cs` |
-| 前端工作台：页签 + KeepAlive、三种导航布局、7 套主题 × 明暗、三档密度、紧凑弹窗表格、离线图标、24 栅格表单、三端双语 | `web/src/layout/*`、`web/src/appearance/*`、`web/src/components/formGrid.ts`、`web/src/modules/localization/*` |
+| 前端工作台：页签 + KeepAlive、三种导航布局、7 套主题 × 明暗、三档密度、紧凑弹窗表格、离线图标、24 栅格表单、三端双语 | `web/src/layout/*`、`web/src/appearance/*`、`web/src/components/formGrid.ts`、`web/src/modules/configuration/*` |
 | 质量体系：后端隔离集成宿主（SQLite/内存默认，真实 MySQL/Redis 可选）、OpenAPI 契约导出、错误目录导出、前端 Vitest + `check_locale_keys` | `server/tests/LuXiu.Tests/*`、`web/tests/*`、`web/scripts/*` |
 
 > 首次部署见[部署与恢复](../ops/部署与恢复.md)。定向回归和业务数据保留规则见[工程对照与验收](../ops/工程对照与验收.md)。

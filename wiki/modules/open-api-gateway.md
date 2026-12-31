@@ -1,5 +1,5 @@
 ---
-title: 开放接口网关（补充模块）：应用与密钥、签名认证、幂等与重放、调用记录
+title: 开放接口网关：应用与密钥、签名认证、幂等与重放、调用记录
 module: modules.open-api-gateway
 scope: fullstack
 code_paths:
@@ -10,40 +10,38 @@ code_paths:
 updated: 2026-12-31
 ---
 
-# 开放接口网关（补充模块）：应用与密钥、签名认证、幂等与重放、调用记录
+# 开放接口网关：应用与密钥、签名认证、幂等与重放、调用记录
 
 `SignatureGateway` 在模型绑定前校验签名和时效、限流、检查端点策略并处理幂等。请求路径统一以 `/api/v1/open/` 开头。主库维护 72 项全局策略，默认启用 3 项。企业可覆盖企业域策略和默认额度。
-
-> 本篇为实查后补充的独立核心模块文档（负责人确认的 5 个模块之外）。
 
 ## 1. 核心代码入口表
 
 | 关注点 | 真实代码路径 |
 | --- | --- |
 | 网关中间件 | `server/src/LuXiu.Web.Entry/Infrastructure/SignatureGateway.cs` |
-| 签名与时效 | `server/src/LuXiu.Core/Modules/OpenApi/Domain/SignatureRules.cs`、`Services/SignatureAuth.cs` |
-| 目录与策略 | `Services/OpenCatalog.cs`（72 端点）、`Services/OpenGovernance.cs`、`Entity/{EndpointPolicy,OpenDefaults}.cs` |
-| 应用与密钥 | `Services/OpenApps.cs`、`Entity/{OpenApiApp,ApplicationKey}.cs`、`Dto/AppInput.cs` |
-| 幂等与日志 | `Services/OpenExecution.cs`、`Entity/{OpenRequest,OpenApiCallLog,OpenCallItem}.cs`、`Services/RequestWindow.cs` |
-| 管理接口 | `Api/{OpenAppsController,OpenDirectoryController,OpenPoliciesController,OpenGatewayController}.cs` |
+| 签名与时效 | `server/src/LuXiu.Core/Modules/OpenApi/Domain/SignatureRules.cs`、`Services/SignatureAuthService.cs` |
+| 目录与策略 | `Services/OpenCatalogSeed.cs`（72 端点）、`Services/OpenPolicyService.cs`、`Entity/{EndpointPolicy,OpenDefaults}.cs` |
+| 应用与密钥 | `Services/OpenAppService.cs`、`Entity/{OpenApiApp,ApplicationKey}.cs`、`Dto/OpenAppDtos.cs` |
+| 幂等与日志 | `Services/OpenExecutionService.cs`、`Entity/{OpenRequest,OpenApiCallLog,OpenCallItem}.cs`、`Infrastructure/RequestLimits.cs` |
+| 管理接口 | `server/src/LuXiu.Core/Modules/OpenApi/Api/{OpenAppsController,OpenDirectoryController,OpenPoliciesController,OpenGatewayController}.cs` |
 | 身份绑定 | `server/src/LuXiu.Core/Infrastructure/Access.cs`（`LoadApplication`） |
-| 前端 | `web/src/modules/openapi/{AppCatalog,AppKeys,CallRecords,CallTimeline,EndpointGrants,OpenPolicies}.vue`、`governance.ts` |
+| 前端 | `web/src/modules/openapi/pages/{AppCatalogPage,CallRecordsPage,OpenPoliciesPage}.vue`、`web/src/modules/openapi/components/{AppKeys,CallTimeline,EndpointGrants}.vue`、`governance.ts` |
 
-## 2. 端点目录（`OpenCatalog` 实查 72 个）
+## 2. 端点目录（`OpenCatalogSeed` 实查 72 个）
 
 | 维度 | 分布 |
 | --- | --- |
 | 域 | `SYSTEM` 11 个（概览及企业管理 9 个、系统日志查询 2 个），`TENANT` 61 个（组织、账号、角色、字典、参数、公告、文件、审计、报表、打印、菜单、语种、消息） |
 | 载荷类型 | `READ` 32｜`WRITE` 32｜`ISSUE` 2（开户、账号创建）｜`UPLOAD` 2（文件、公告附件）｜`BINARY` 4（文件下载、公告附件下载、审计导出 ×2） |
-| 初始启用 | `OpenCatalog.Seed` 按编码补齐全局策略，只有 `orgs.read`、`users.read`、`notices.write` 默认启用。`PUT /api/v1/open-api/settings/{code}` 按当前域维护策略 |
+| 初始启用 | `OpenCatalogSeed.Seed` 按编码补齐全局策略，只有 `orgs.read`、`users.read`、`notices.write` 默认启用。`PUT /api/v1/open-api/settings/{code}` 按当前域维护策略 |
 | 目录项 | `code`、`method`、`path`、中英文描述、`realm`、`payload`、关联权限码（部分为空，如 `menus.read`、`languages.read`、`messages.read`） |
 | 策略 | `sys_open_api_endpoint`：`enabled`、`maintenance`、`rate_limit_per_min`（可为 null 表示不单独限流）、`record_mode`（`SUMMARY` / `METADATA`） |
-| 记录模式选项 | `OpenPolicies.vue` 使用会话字典 `open_record_mode` 的 `value` 和 `label`，不自动选中首项 |
-| 默认额度 | `sys_open_api_defaults`：每分钟 300 次、密钥有效期 90 天、幂等窗口 1440 分钟、重试上限 3、批次上限 100（可由 `PUT /api/v1/open-api/defaults` 调整，范围校验见 `OpenGovernance.Update`） |
+| 记录模式选项 | `OpenPoliciesPage.vue` 使用会话字典 `open_record_mode` 的 `value` 和 `label`，不自动选中首项 |
+| 默认额度 | `sys_open_api_defaults`：每分钟 300 次、密钥有效期 90 天、幂等窗口 1440 分钟、重试上限 3、批次上限 100（可由 `PUT /api/v1/open-api/defaults` 调整，范围校验见 `OpenPolicyService.Update`） |
 
 ### 签名范围、请求方法与路径
 
-下表逐项对应 `OpenCatalog.All`。末列为空仍须签名。宿主应用只可访问系统域端点，企业应用只可访问企业域端点。`OpenGovernance` 在宿主域维护全部基线，企业只读取和维护企业域策略。验签时按应用归属域读取生效策略。
+下表逐项对应 `OpenCatalogSeed.All`。末列为空仍须签名。宿主应用只可访问系统域端点，企业应用只可访问企业域端点。`OpenPolicyService` 在宿主域维护全部基线，企业只读取和维护企业域策略。验签时按应用归属域读取生效策略。
 
 | 域 | 范围码 | 请求 | 载荷 | 关联权限 |
 | --- | --- | --- | --- | --- |
@@ -126,19 +124,21 @@ updated: 2026-12-31
 sequenceDiagram
   participant C as 开放应用
   participant G as SignatureGateway
-  participant A as SignatureAuth
-  participant W as RequestWindow
-  participant E as OpenExecution
+  participant A as SignatureAuthService
+  participant W as RequestLimits
+  participant E as OpenExecutionService
   participant B as 业务控制器（OpenScope）
   C->>G: 请求 /api/v1/open/* + X-App-Key / X-Timestamp / X-Nonce / X-Signature [/ X-Key-Id]
   G->>G: 校验正文大小（普通 1 MiB；表单用 Multipart:MaxRequestSize）并流式计算 SHA-256
-  G->>A: Verify(key, method, rawTarget, timestamp, nonce, bodyHash, signature, scopeCode, keyId)
+  G->>A: VerifyAsync(key, method, target, timestamp, nonce, bodyHash, signature, required, keyId, ct)
   A->>A: SignatureRules.Validate（时间戳 ±300 秒；随机串 1–128 可打印 ASCII 且不含逗号）
   A->>A: 校验 AppKey 为 48 位十六进制，前 16 位解析为宿主 0 或真实企业 ID
   A->>A: 取密钥（默认主密钥或 X-Key-Id 指定），DataProtection 解密
   A->>A: SignatureRules.Matches（固定时间比较 HMAC-SHA256）
-  A->>A: 校验应用启用与有效期、AllowedScopes 含该端点、端点域与租户一致、端点策略启用且非维护
-  A->>W: 按应用与（可选）端点限流（60 秒窗口）
+  A->>A: 检查应用状态和有效期，原子消费 nonce（10 分钟）
+  A->>W: 应用额度，60 秒滑动窗口
+  A->>A: 核对授权、工作域与端点策略，拒绝未启用或维护中的端点
+  A->>W: 已配置时再检查应用与端点组合的 60 秒额度
   A->>A: Access.LoadApplication（绑定租户、审计主体 OPEN_API、按目录授权计算权限）
   G->>E: 写操作：Begin(Idempotency-Key, target, bodyHash, log)
   E-->>G: 命中已完成请求 → 直接回放（Idempotency-Replayed: true）
@@ -149,7 +149,8 @@ sequenceDiagram
 | 规则 | 说明 |
 | --- | --- |
 | 签名原文 | `HTTP 方法` + `带查询串的原始路径` + `时间戳` + `随机串` + `原始正文 SHA-256 小写十六进制`，以 LF 连接、末尾无换行；签名值为 HMAC-SHA256 小写十六进制（64 位） |
-| 代理要求 | 需保留原始路径、查询串顺序与编码 |
+| 代理要求 | 保留原始路径、查询串顺序与编码。应用额度和端点额度分别由 [RequestLimits](../../server/src/LuXiu.Core/Infrastructure/RequestLimits.cs) 校验，多节点通过 RedisRateLimiting 共享计数 |
+| 被限流后 | 已通过验签且应用有效的随机串在检查配额前消费。HTTP 429 后遵守 `Retry-After`，重新生成时间戳、随机串与签名。重试同一写请求沿用原幂等键和请求正文，详见[接口契约](../foundation/api-and-errors.md) |
 | 密钥 | `sys_open_api_key`：密文（DataProtection `LuXiu.OpenApp.v1` + AppKey）、是否主密钥、过期时间、吊销时间；创建与轮换时**仅一次**返回明文密钥 |
 | 轮换 | `POST /api/v1/open-api/apps/{id}/rotate-secret`（`graceMinutes` 0–10080，0 表示立即撤销旧密钥）；可并行签发（`POST /api/v1/open-api/apps/{id}/keys`）与独立吊销（`POST /api/v1/open-api/apps/{id}/keys/{keyId}/revoke`）；缺少加密密钥的应用返回 `requiresRotation=true` |
 | 应用标识 | 新建应用 `AppKey = {租户ID:x16}{GUID:N}`（48 位十六进制） |
@@ -159,7 +160,7 @@ sequenceDiagram
 
 ## 4. 幂等、重试与批次
 
-| 规则 | 实现（`OpenExecution`） |
+| 规则 | 实现（`OpenExecutionService`） |
 | --- | --- |
 | 幂等键 | 写、签发与上传须传 `Idempotency-Key`（`\A[a-zA-Z0-9._:-]{8,128}\z`）；缺失返回 `OPEN_IDEMPOTENCY_REQUIRED`；`SignatureGateway` 仅为现有 `notices.write` 保留省略分支，新增端点不得照搬（用 `X-Nonce` 摘要代替） |
 | 指纹与身份 | `fingerprint = SHA256(key)`；`identity = SHA256(端点码\n原始路径\n应用版本\n正文摘要)`；同一指纹下身份不一致返回 `OPEN_REQUEST_CONFLICT` |
@@ -182,10 +183,10 @@ sequenceDiagram
 | `PUT /api/v1/open-api/settings/{code}`、`PUT /api/v1/open-api/defaults` | `settings.manage` |
 | `POST /api/v1/open-api/settings/{code}/reset` | `settings.manage`，移除当前企业一项端点策略覆盖，返回继承的 `EndpointPolicy` |
 | `POST /api/v1/open-api/defaults/reset` | `settings.manage`，移除企业默认额度覆盖，返回全局 `OpenDefaults`。不改变逐端点策略 |
-| 直达配置页 | `SettingsPage.vue`、`AppCatalog.vue` 进入 `/open-api/settings`，前端需 `settings.manage`。读取策略的 GET 接口也接受 `settings.view` |
-| 密钥标签 | `GET /api/v1/open-api/apps/{id}/keys` 返回 `keyLabel`（创建时间和八位十六进制短标记）。`AppKeys.vue` 在列表和吊销确认中使用标签。`AppCatalog.vue` 不展示应用或密钥数字主键 |
+| 直达配置页 | `SettingsPage.vue`、`AppCatalogPage.vue` 进入 `/open-api/settings`，前端需 `settings.manage`。读取策略的 GET 接口也接受 `settings.view` |
+| 密钥标签 | `GET /api/v1/open-api/apps/{id}/keys` 返回 `keyLabel`（创建时间和八位十六进制短标记）。`AppKeys.vue` 在列表和吊销确认中使用标签。`AppCatalogPage.vue` 不展示应用或密钥数字主键 |
 | 批次资源 | `GET /api/v1/open-api/calls/{id}/items` 需 `openapi.view`。当前用户批处理返回本地化 `resourceType` 和可空 `resourceName`。仅有 `user.view` 且 `users.Visible()` 组织范围内可见时才补真实姓名。`CallTimeline.vue` 无名称显示 `—`，不回退 `resourceId` |
-| 弹窗与分页 | `AppKeys.vue` 的密钥列表与 `CallRecords.vue` 中的 `CallTimeline.vue` 使用 `AdaptiveTable` 和 `ListPagination`，弹窗限高、表格内部滚动，分页贴底 |
+| 弹窗与分页 | `AppKeys.vue` 的密钥列表与 `CallRecordsPage.vue` 中的 `CallTimeline.vue` 使用 `AdaptiveTable` 和 `ListPagination`，弹窗限高、表格内部滚动，分页贴底 |
 
 调用记录（`sys_open_api_call_log`）：调用时间、HTTP 方法、端点路径、范围码、`traceId`、来源 IP（列表与详情统一遮蔽）、验签耗时、总耗时、状态码、错误码、请求/响应摘要、关联幂等请求编号、第几次尝试、是否复用、批次数、应用与密钥标识；支持 `source=LIVE`、`ARCHIVE` 或 `ALL` 与归档联查，`traceId` 可与审计、任务日志联查。
 

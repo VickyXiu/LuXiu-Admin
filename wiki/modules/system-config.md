@@ -8,27 +8,27 @@ code_paths:
   - server/src/LuXiu.Core/SeedData/ParameterSeed.cs
   - server/src/LuXiu.Core/SeedData/InterfaceTexts.json
   - web/src/modules/configuration/
-  - web/src/modules/settings/
-  - web/src/modules/localization/
+  - web/src/modules/configuration/
+  - web/src/modules/configuration/
 updated: 2026-12-31
 ---
 
 # 系统配置与本地化：业务字典（SysDict）、系统参数、行政区划与三端双语文本
 
-字典、系统参数和内置语言包在主库各维护一份全局基线。企业读取基线并叠加自己的改动。区划按整套数据选择来源，字段译文按目标和语言解析。三端内置目录每种语言各 3201 键。
+字典、系统参数和内置语言包在主库各维护一份全局基线。企业读取基线并叠加自己的改动。区划按整套数据选择来源，字段译文按目标和语言解析。三端内置目录每种语言各 3205 键。
 
 ## 1. 核心代码入口表
 
 | 关注点 | 真实代码路径 |
 | --- | --- |
 | 字典 | `server/src/LuXiu.Core/Modules/Configuration/Api/{DictController,SignedDictController}.cs`、`Services/DictionaryService.cs`、`Domain/DictionaryRules.cs`、`Services/IDictionaryReferences.cs`、`Entity/{DictType,DictItem}.cs`、`SeedData/{Dictionaries,DictionarySeed}.cs` |
-| 系统参数 | `server/src/LuXiu.Core/Modules/Configuration/Api/{ParametersController,SignedParametersController,ReminderSettingsController}.cs`、`Services/{Parameters,ParameterManagement,RuntimeSettings,SecretValues}.cs`、`Dto/EffectiveParameter.cs`、`Entity/Parameter.cs`、`SeedData/ParameterSeed.cs` |
-| 行政区划 | `server/src/LuXiu.Core/Modules/Configuration/Api/RegionsController.cs`、`Services/{RegionDirectory,RegionSync,RegionSyncWorker,AmapDistrictClient}.cs`、`Domain/AmapRegionTree.cs`、`Entity/Region.cs` |
-| 语种与译文 | `server/src/LuXiu.Core/Modules/Configuration/Api/{LanguagesController,LanguageTextsController,ContentTranslationsController,SignedLanguagesController}.cs`、`Services/{LanguageService,Translations,ContentTranslations,LocalizedErrors,TranslationTargets,InterfaceDelta}.cs`、`Domain/TranslationKeys.cs`、`Entity/{Language,LangText,InterfacePack}.cs`、`server/src/LuXiu.Core/SeedData/{LanguageSeed,InterfacePackSeed}.cs` |
+| 系统参数 | `server/src/LuXiu.Core/Modules/Configuration/Api/{ParametersController,SignedParametersController,ReminderSettingsController}.cs`、`Services/{ParameterService,ParameterManagementService,RuntimeSettingService,SecretValueService}.cs`、`Dto/ParameterDtos.cs`、`Entity/Parameter.cs`、`SeedData/ParameterSeed.cs` |
+| 行政区划 | `server/src/LuXiu.Core/Modules/Configuration/Api/RegionsController.cs`、`Services/{RegionService,RegionSyncService,RegionSyncSchedulerService,AmapDistrictService}.cs`、`Domain/AmapRegionTree.cs`、`Entity/Region.cs` |
+| 语种与译文 | `server/src/LuXiu.Core/Modules/Configuration/Api/{LanguagesController,LanguageTextsController,ContentTranslationsController,SignedLanguagesController}.cs`、`Services/{LanguageService,TranslationService,ContentTranslationService,LocalizedErrorService}.cs`、`Domain/TranslationKeys.cs`、`Entity/{Language,LangText,InterfacePack}.cs`、`server/src/LuXiu.Core/SeedData/{LanguageSeed,InterfacePackSeed}.cs` |
 | 本地化输出 | `server/src/LuXiu.Core/Localization/{OutputLabels,BuiltInLabels,BuiltInErrorMessageLocalizer,ErrorCatalog}.cs`、`SeedData/InterfaceTexts.json` |
-| 前端字典 | `web/src/modules/configuration/pages/TenantDictionaryPage.vue`、`web/src/components/{SysDict,DictTag,DictOptionDialog}.vue`、`web/src/modules/directory/dictionaryStatus.ts`、`web/src/modules/identity/stores/sessionStore.ts`（`dicts` 上下文） |
-| 前端参数与区划 | `web/src/modules/settings/{SettingsPage,settings,SettingsOptions,RegionsPage,RegionSync,BundlePanel,BundleEditor,useBundleDrafts,bundleTerms,translationTargets}.ts/vue`、`web/src/components/RegionCascader.vue` |
-| 前端多语言 | `web/src/modules/localization/*`、`web/scripts/check_locale_keys.mjs` |
+| 前端字典 | `web/src/modules/configuration/pages/TenantDictionaryPage.vue`、`web/src/components/{SysDict,DictTag,DictOptionDialog}.vue`、`web/src/modules/configuration/api/dictionaryStatus.ts`、`web/src/modules/tenancy/composables/sessionStore.ts`（`dicts` 上下文） |
+| 前端参数与区划 | `web/src/modules/configuration/pages/{SettingsPage,RegionsPage}.vue`、`web/src/modules/configuration/model/{settings,bundleTerms}.ts`、`web/src/modules/configuration/components/{SettingsOptions,RegionSync,BundlePanel,BundleEditor}.vue`、`web/src/modules/configuration/composables/{useBundleDrafts,useTranslationTargets}.ts`、`web/src/components/RegionCascader.vue` |
+| 前端多语言 | `web/src/modules/configuration/*`、`web/scripts/check_locale_keys.mjs` |
 
 ## 2. 业务字典（`SysDict`）
 
@@ -79,18 +79,18 @@ updated: 2026-12-31
 
 | 字典编码 | 用途 | 值与中文标签 | 前端使用方 |
 | --- | --- | --- | --- |
-| `menu_type` | 菜单类型 | `GROUP`（目录）、`ROUTE`（页面）、`BUTTON`（按钮）、`EXTERNAL`（外链）、`REPORT`（报表） | [`RecordEditor.vue`](../../web/src/modules/directory/RecordEditor.vue) |
-| `menu_open_mode` | 菜单打开方式 | `NEW_WINDOW`（在新标签页打开）、`EMBED`（内嵌显示） | [`RecordEditor.vue`](../../web/src/modules/directory/RecordEditor.vue) |
-| `dict_tag_type` | 字典标签样式 | `default`（常规）、`primary`（主题）、`success`（成功）、`warning`（警告）、`danger`（危险）、`info`（信息） | [`RecordEditor.vue`](../../web/src/modules/directory/RecordEditor.vue) |
-| `tenant_expiry_bucket` | 企业到期筛选 | `EXPIRING_7D`（7 天内到期）、`EXPIRING_30D`（30 天内到期）、`EXPIRED`（已过期）、`UPDATED_TODAY`（今日调整到期日） | [`DirectoryPage.vue`](../../web/src/modules/directory/DirectoryPage.vue) |
-| `language_direction` | 语言书写方向 | `LTR`（从左到右）、`RTL`（从右到左） | [`settings.ts`](../../web/src/modules/settings/settings.ts) |
-| `parameter_value_type` | 参数值类型 | `STRING`（文本）、`NUMBER`（数值）、`BOOLEAN`（布尔值）、`JSON`（JSON 文档） | [`settings.ts`](../../web/src/modules/settings/settings.ts) |
-| `auth_provider_type` | 外部认证源类型 | `LDAP`（域账号（LDAP））、`WECOM`（企业微信）、`DINGTALK`（钉钉）、`FEISHU`（飞书）、`OIDC`（开放身份认证（OIDC）） | [`AuthProvidersPage.vue`](../../web/src/modules/settings/AuthProvidersPage.vue) |
-| `translation_target` | 翻译对象 | `SysMenu`（菜单标题）、`SysDictType`（字典类型名称）、`SysDictData`（字典项标签）、`SysErrorCode`（错误提示译文）、`custom`（其他自定义实体） | [`translationTargets.ts`](../../web/src/modules/settings/translationTargets.ts) |
-| `region_level` | 行政区划层级 | `1`（省级）、`2`（市级）、`3`（区县）、`4`（乡镇/街道） | [`RegionsPage.vue`](../../web/src/modules/settings/RegionsPage.vue) |
-| `region_sync_level` | 行政区划同步层级 | `4`（四级 · 省 / 市 / 区县 / 乡镇或街道）、`3`（三级 · 省 / 市 / 区县） | [`RegionSync.vue`](../../web/src/modules/settings/RegionSync.vue) |
-| `region_sync_scope` | 行政区划同步范围 | `false`（全国全量）、`true`（指定省份） | [`RegionSync.vue`](../../web/src/modules/settings/RegionSync.vue) |
-| `import_mode` | 批量导入模式 | `CREATE_ONLY`（仅新增）、`UPSERT`（新增并更新） | [`ImportCsvDialog.vue`](../../web/src/modules/directory/ImportCsvDialog.vue) |
+| `menu_type` | 菜单类型 | `GROUP`（目录）、`ROUTE`（页面）、`BUTTON`（按钮）、`EXTERNAL`（外链）、`REPORT`（报表） | [`RecordEditor.vue`](../../web/src/modules/organization/components/RecordEditor.vue) |
+| `menu_open_mode` | 菜单打开方式 | `NEW_WINDOW`（在新标签页打开）、`EMBED`（内嵌显示） | [`RecordEditor.vue`](../../web/src/modules/organization/components/RecordEditor.vue) |
+| `dict_tag_type` | 字典标签样式 | `default`（常规）、`primary`（主题）、`success`（成功）、`warning`（警告）、`danger`（危险）、`info`（信息） | [`RecordEditor.vue`](../../web/src/modules/organization/components/RecordEditor.vue) |
+| `tenant_expiry_bucket` | 企业到期筛选 | `EXPIRING_7D`（7 天内到期）、`EXPIRING_30D`（30 天内到期）、`EXPIRED`（已过期）、`UPDATED_TODAY`（今日调整到期日） | [`DirectoryPage.vue`](../../web/src/modules/organization/pages/DirectoryPage.vue) |
+| `language_direction` | 语言书写方向 | `LTR`（从左到右）、`RTL`（从右到左） | [`settings.ts`](../../web/src/modules/configuration/model/settings.ts) |
+| `parameter_value_type` | 参数值类型 | `STRING`（文本）、`NUMBER`（数值）、`BOOLEAN`（布尔值）、`JSON`（JSON 文档） | [`settings.ts`](../../web/src/modules/configuration/model/settings.ts) |
+| `auth_provider_type` | 外部认证源类型 | `LDAP`（域账号（LDAP））、`WECOM`（企业微信）、`DINGTALK`（钉钉）、`FEISHU`（飞书）、`OIDC`（开放身份认证（OIDC）） | [`AuthProvidersPage.vue`](../../web/src/modules/configuration/pages/AuthProvidersPage.vue) |
+| `translation_target` | 翻译对象 | `SysMenu`（菜单标题）、`SysDictType`（字典类型名称）、`SysDictData`（字典项标签）、`SysErrorCode`（错误提示译文）、`custom`（其他自定义实体） | [`useTranslationTargets.ts`](../../web/src/modules/configuration/composables/useTranslationTargets.ts) |
+| `region_level` | 行政区划层级 | `1`（省级）、`2`（市级）、`3`（区县）、`4`（乡镇/街道） | [`RegionsPage.vue`](../../web/src/modules/configuration/pages/RegionsPage.vue) |
+| `region_sync_level` | 行政区划同步层级 | `4`（四级 · 省 / 市 / 区县 / 乡镇或街道）、`3`（三级 · 省 / 市 / 区县） | [`RegionSync.vue`](../../web/src/modules/configuration/components/RegionSync.vue) |
+| `region_sync_scope` | 行政区划同步范围 | `false`（全国全量）、`true`（指定省份） | [`RegionSync.vue`](../../web/src/modules/configuration/components/RegionSync.vue) |
+| `import_mode` | 批量导入模式 | `CREATE_ONLY`（仅新增）、`UPSERT`（新增并更新） | [`ImportCsvDialog.vue`](../../web/src/modules/organization/components/ImportCsvDialog.vue) |
 
 #### OA 审批（19 组）
 
@@ -98,25 +98,25 @@ updated: 2026-12-31
 
 | 字典编码 | 用途 | 值与中文标签 | 前端使用方 |
 | --- | --- | --- | --- |
-| `oa_binding_mode` | 审批流程绑定方式 | `FORM_SCHEMA`（动态表单）、`CUSTOM_ROUTE`（站内业务页面） | [`Designer.vue`](../../web/src/modules/oa/Designer.vue) |
-| `oa_node_type` | 审批节点类型 | `APPROVAL`（审批）、`CC`（抄送）、`CONDITION`（条件分支）、`PARALLEL`（并行分支）、`INCLUSIVE`（包容分支）、`SUB_PROCESS`（子流程） | [`StepEditor.vue`](../../web/src/modules/oa/StepEditor.vue) |
-| `oa_selector_type` | 审批选人方式 | `USER`（指定人员）、`MANAGER`（第 N 级主管）、`MANAGER_CHAIN`（连续多级主管）、`FORM_USER`（按表单字段选人）、`ROLE`（按角色）、`POSITION`（按岗位）、`ORG_LEADER`（组织负责人）、`SELF_SELECT`（发起人自选） | [`StepSettings.vue`](../../web/src/modules/oa/StepSettings.vue) |
-| `oa_chain_end` | 主管链终止条件 | `LEVELS`（按层级）、`ROLE`（直至指定角色）、`POSITION`（直至指定岗位） | [`StepSettings.vue`](../../web/src/modules/oa/StepSettings.vue) |
-| `oa_empty_policy` | 审批人为空时的处理方式 | `MANAGER`（转直属主管）、`ADMIN`（转管理员）、`AUTO_PASS`（自动通过） | [`StepSettings.vue`](../../web/src/modules/oa/StepSettings.vue) |
-| `oa_approval_mode` | 多人审批方式 | `OR`（或签）、`AND`（会签）、`RATIO`（比例签）、`SEQ`（依次审批） | [`StepSettings.vue`](../../web/src/modules/oa/StepSettings.vue) |
-| `oa_field_access` | 审批字段权限 | `EDIT`（可编辑）、`READONLY`（只读）、`HIDDEN`（隐藏） | [`StepSettings.vue`](../../web/src/modules/oa/StepSettings.vue) |
-| `oa_self_policy` | 发起人自审策略 | `AUTO_APPROVE`（本人票自动同意）、`MANAGER`（转直属主管） | [`PolicySettings.vue`](../../web/src/modules/oa/PolicySettings.vue) |
-| `oa_resubmit_mode` | 审批退回重提方式 | `RESTART`（从头审批）、`DIRECT_BACK`（直达退回节点） | [`PolicySettings.vue`](../../web/src/modules/oa/PolicySettings.vue) |
-| `oa_timeout_action` | 审批超时动作 | `REMIND`（提醒办理）、`ESCALATE`（升级转办）、`AUTO_APPROVE`（自动同意）、`AUTO_REJECT`（自动拒绝） | [`PolicySettings.vue`](../../web/src/modules/oa/PolicySettings.vue) |
-| `oa_escalate_to` | 审批超时升级对象 | `MANAGER`（办理人直属主管）、`USER`（指定人员） | [`PolicySettings.vue`](../../web/src/modules/oa/PolicySettings.vue) |
-| `oa_sub_mode` | 子流程执行方式 | `SYNC`（同步等待）、`ASYNC`（异步执行） | [`SubProcessSettings.vue`](../../web/src/modules/oa/SubProcessSettings.vue) |
-| `oa_step_action` | 审批节点操作 | `APPROVE`（同意）、`REJECT`（拒绝）、`RETURN`（退回）、`TRANSFER`（转办）、`DELEGATE`（委派）、`ADD_BEFORE`（前加签）、`ADD_AFTER`（后加签）、`REMOVE_SIGN`（减签）、`CC`（抄送）、`CLAIM`（签收）、`UNCLAIM`（反签收） | [`PolicySettings.vue`](../../web/src/modules/oa/PolicySettings.vue) |
-| `oa_condition_source` | 审批条件来源 | `FIELD`（数值字段）、`DICT`（字典选项）、`ORG`（发起人组织）、`POSITION`（发起人岗位） | [`ConditionEditor.vue`](../../web/src/modules/oa/ConditionEditor.vue) |
-| `oa_condition_operator` | 审批条件运算符 | `EQ`（等于）、`NE`（不等于）、`GT`（大于）、`GE`（大于等于）、`LT`（小于）、`LE`（小于等于） | [`ConditionEditor.vue`](../../web/src/modules/oa/ConditionEditor.vue) |
-| `oa_intervention_action` | 审批干预操作 | `force-transfer`（强制转办）、`jump`（跳转节点）、`terminate`（强制终止） | [`Intervention.vue`](../../web/src/modules/oa/Intervention.vue) |
-| `oa_task_state` | 审批任务状态 | `PENDING`（待办理）、`RESERVED`（他人已签收）、`APPROVED`（已通过）、`REJECTED`（已拒绝）、`RETURNED`（已退回）、`BLOCKED`（等待委派或前加签）、`AFTER`（等待后加签）、`REMOVED`（已减签）、`CANCELLED`（已取消） | [`ApprovalCenter.vue`](../../web/src/modules/oa/ApprovalCenter.vue) |
-| `oa_instance_state` | 审批实例状态 | `RUNNING`（审批中）、`RETURNED`（已退回）、`APPROVED`（已通过）、`REJECTED`（已拒绝）、`WITHDRAWN`（已撤回）、`TERMINATED`（已终止） | [`ApprovalCenter.vue`](../../web/src/modules/oa/ApprovalCenter.vue) |
-| `oa_cc_unread` | 审批抄送阅读状态 | `true`（未读）、`false`（已读） | [`ApprovalCenter.vue`](../../web/src/modules/oa/ApprovalCenter.vue) |
+| `oa_binding_mode` | 审批流程绑定方式 | `FORM_SCHEMA`（动态表单）、`CUSTOM_ROUTE`（站内业务页面） | [`Designer.vue`](../../web/src/modules/oa/components/Designer.vue) |
+| `oa_node_type` | 审批节点类型 | `APPROVAL`（审批）、`CC`（抄送）、`CONDITION`（条件分支）、`PARALLEL`（并行分支）、`INCLUSIVE`（包容分支）、`SUB_PROCESS`（子流程） | [`StepEditor.vue`](../../web/src/modules/oa/components/StepEditor.vue) |
+| `oa_selector_type` | 审批选人方式 | `USER`（指定人员）、`MANAGER`（第 N 级主管）、`MANAGER_CHAIN`（连续多级主管）、`FORM_USER`（按表单字段选人）、`ROLE`（按角色）、`POSITION`（按岗位）、`ORG_LEADER`（组织负责人）、`SELF_SELECT`（发起人自选） | [`StepSettings.vue`](../../web/src/modules/oa/components/StepSettings.vue) |
+| `oa_chain_end` | 主管链终止条件 | `LEVELS`（按层级）、`ROLE`（直至指定角色）、`POSITION`（直至指定岗位） | [`StepSettings.vue`](../../web/src/modules/oa/components/StepSettings.vue) |
+| `oa_empty_policy` | 审批人为空时的处理方式 | `MANAGER`（转直属主管）、`ADMIN`（转管理员）、`AUTO_PASS`（自动通过） | [`StepSettings.vue`](../../web/src/modules/oa/components/StepSettings.vue) |
+| `oa_approval_mode` | 多人审批方式 | `OR`（或签）、`AND`（会签）、`RATIO`（比例签）、`SEQ`（依次审批） | [`StepSettings.vue`](../../web/src/modules/oa/components/StepSettings.vue) |
+| `oa_field_access` | 审批字段权限 | `EDIT`（可编辑）、`READONLY`（只读）、`HIDDEN`（隐藏） | [`StepSettings.vue`](../../web/src/modules/oa/components/StepSettings.vue) |
+| `oa_self_policy` | 发起人自审策略 | `AUTO_APPROVE`（本人票自动同意）、`MANAGER`（转直属主管） | [`PolicySettings.vue`](../../web/src/modules/oa/components/PolicySettings.vue) |
+| `oa_resubmit_mode` | 审批退回重提方式 | `RESTART`（从头审批）、`DIRECT_BACK`（直达退回节点） | [`PolicySettings.vue`](../../web/src/modules/oa/components/PolicySettings.vue) |
+| `oa_timeout_action` | 审批超时动作 | `REMIND`（提醒办理）、`ESCALATE`（升级转办）、`AUTO_APPROVE`（自动同意）、`AUTO_REJECT`（自动拒绝） | [`PolicySettings.vue`](../../web/src/modules/oa/components/PolicySettings.vue) |
+| `oa_escalate_to` | 审批超时升级对象 | `MANAGER`（办理人直属主管）、`USER`（指定人员） | [`PolicySettings.vue`](../../web/src/modules/oa/components/PolicySettings.vue) |
+| `oa_sub_mode` | 子流程执行方式 | `SYNC`（同步等待）、`ASYNC`（异步执行） | [`SubProcessSettings.vue`](../../web/src/modules/oa/components/SubProcessSettings.vue) |
+| `oa_step_action` | 审批节点操作 | `APPROVE`（同意）、`REJECT`（拒绝）、`RETURN`（退回）、`TRANSFER`（转办）、`DELEGATE`（委派）、`ADD_BEFORE`（前加签）、`ADD_AFTER`（后加签）、`REMOVE_SIGN`（减签）、`CC`（抄送）、`CLAIM`（签收）、`UNCLAIM`（反签收） | [`PolicySettings.vue`](../../web/src/modules/oa/components/PolicySettings.vue) |
+| `oa_condition_source` | 审批条件来源 | `FIELD`（数值字段）、`DICT`（字典选项）、`ORG`（发起人组织）、`POSITION`（发起人岗位） | [`ConditionEditor.vue`](../../web/src/modules/oa/components/ConditionEditor.vue) |
+| `oa_condition_operator` | 审批条件运算符 | `EQ`（等于）、`NE`（不等于）、`GT`（大于）、`GE`（大于等于）、`LT`（小于）、`LE`（小于等于） | [`ConditionEditor.vue`](../../web/src/modules/oa/components/ConditionEditor.vue) |
+| `oa_intervention_action` | 审批干预操作 | `force-transfer`（强制转办）、`jump`（跳转节点）、`terminate`（强制终止） | [`Intervention.vue`](../../web/src/modules/oa/components/Intervention.vue) |
+| `oa_task_state` | 审批任务状态 | `PENDING`（待办理）、`RESERVED`（他人已签收）、`APPROVED`（已通过）、`REJECTED`（已拒绝）、`RETURNED`（已退回）、`BLOCKED`（等待委派或前加签）、`AFTER`（等待后加签）、`REMOVED`（已减签）、`CANCELLED`（已取消） | [`ApprovalCenterPage.vue`](../../web/src/modules/oa/pages/ApprovalCenterPage.vue) |
+| `oa_instance_state` | 审批实例状态 | `RUNNING`（审批中）、`RETURNED`（已退回）、`APPROVED`（已通过）、`REJECTED`（已拒绝）、`WITHDRAWN`（已撤回）、`TERMINATED`（已终止） | [`ApprovalCenterPage.vue`](../../web/src/modules/oa/pages/ApprovalCenterPage.vue) |
+| `oa_cc_unread` | 审批抄送阅读状态 | `true`（未读）、`false`（已读） | [`ApprovalCenterPage.vue`](../../web/src/modules/oa/pages/ApprovalCenterPage.vue) |
 
 #### 协作、任务、开发与打印（10 组）
 
@@ -124,16 +124,16 @@ updated: 2026-12-31
 
 | 字典编码 | 用途 | 值与中文标签 | 前端使用方 |
 | --- | --- | --- | --- |
-| `notify_category` | 通知分类 | `NOTICE`（公告）、`APPROVAL`（审批）、`TENANT_EXPIRY`（到期提醒）、`SECURITY`（安全）、`SYSTEM`（系统） | [`MessagesPage.vue`](../../web/src/modules/collaboration/MessagesPage.vue) |
-| `notify_business_type` | 通知业务类型 | `NOTICE_APPROVAL`（公告审批）、`NOTICE_PUBLISH`（公告发布）、`NOTICE_RECEIPT`（公告回执）、`TENANT_EXPIRY`（租户到期）、`SYSTEM_ALERT`（系统提醒）、`OA_APPROVAL`（待我审批）、`OA_CC`（审批抄送）、`OA_RETURN`（审批退回）、`OA_FINISHED`（审批结束）、`OA_REMINDER`（审批催办） | [`MessagesPage.vue`](../../web/src/modules/collaboration/MessagesPage.vue) |
-| `task_schedule_mode` | 任务调度方式 | `CRON`（Cron 表达式）、`INTERVAL`（固定间隔） | [`ScheduleEditor.vue`](../../web/src/modules/operations/ScheduleEditor.vue) |
-| `task_misfire_policy` | 任务错过执行策略 | `DEFAULT`（默认策略（补执行一次））、`FIRE_ONCE`（补执行一次）、`IGNORE`（忽略错过的触发）、`SKIP`（跳过错过的执行） | [`ScheduleEditor.vue`](../../web/src/modules/operations/ScheduleEditor.vue) |
-| `task_trigger_type` | 任务触发方式 | `SCHEDULED`（定时触发）、`MANUAL`（手动触发）、`MANUAL_RETRY`（手动重试） | [`TaskExecutionHistory.vue`](../../web/src/modules/operations/TaskExecutionHistory.vue) |
-| `task_result` | 任务执行结果 | `SUCCESS`（执行成功）、`FAILED`（执行失败）、`SKIPPED_LOCKED`（已有任务执行，已跳过） | [`TaskExecutionHistory.vue`](../../web/src/modules/operations/TaskExecutionHistory.vue) |
-| `codegen_template_category` | 代码生成模板类型 | `CRUD`（单表增删改查）、`TREE`（树形表）、`SUB`（主子表） | [`preview.ts`](../../web/src/modules/devtools/preview.ts) |
-| `form_field_kind` | 表单字段类型 | `text`（单行文本）、`textarea`（多行文本）、`integer`（整数）、`select`（下拉选择）、`user`（人员选择）、`switch`（开关）、`date`（日期） | [`fieldKinds.ts`](../../web/src/modules/devtools/fieldKinds.ts) |
-| `print_paper_size` | 打印纸张规格 | `A3`（A3 纸）、`A4`（A4 纸）、`A5`（A5 纸）、`LETTER`（美式信纸） | [`DefinitionPage.vue`](../../web/src/modules/reporting/DefinitionPage.vue)、[`PrintSnapshot.vue`](../../web/src/modules/reporting/PrintSnapshot.vue)、[`TemplateDesigner.vue`](../../web/src/modules/reporting/TemplateDesigner.vue) |
-| `print_orientation` | 打印方向 | `PORTRAIT`（纵向）、`LANDSCAPE`（横向） | [`DefinitionPage.vue`](../../web/src/modules/reporting/DefinitionPage.vue)、[`PrintSnapshot.vue`](../../web/src/modules/reporting/PrintSnapshot.vue)、[`TemplateDesigner.vue`](../../web/src/modules/reporting/TemplateDesigner.vue) |
+| `notify_category` | 通知分类 | `NOTICE`（公告）、`APPROVAL`（审批）、`TENANT_EXPIRY`（到期提醒）、`SECURITY`（安全）、`SYSTEM`（系统） | [`MessagesPage.vue`](../../web/src/modules/collaboration/pages/MessagesPage.vue) |
+| `notify_business_type` | 通知业务类型 | `NOTICE_APPROVAL`（公告审批）、`NOTICE_PUBLISH`（公告发布）、`NOTICE_RECEIPT`（公告回执）、`TENANT_EXPIRY`（租户到期）、`SYSTEM_ALERT`（系统提醒）、`OA_APPROVAL`（待我审批）、`OA_CC`（审批抄送）、`OA_RETURN`（审批退回）、`OA_FINISHED`（审批结束）、`OA_REMINDER`（审批催办） | [`MessagesPage.vue`](../../web/src/modules/collaboration/pages/MessagesPage.vue) |
+| `task_schedule_mode` | 任务调度方式 | `CRON`（Cron 表达式）、`INTERVAL`（固定间隔） | [`ScheduleEditor.vue`](../../web/src/modules/operations/components/ScheduleEditor.vue) |
+| `task_misfire_policy` | 任务错过执行策略 | `DEFAULT`（默认策略（补执行一次））、`FIRE_ONCE`（补执行一次）、`IGNORE`（忽略错过的触发）、`SKIP`（跳过错过的执行） | [`ScheduleEditor.vue`](../../web/src/modules/operations/components/ScheduleEditor.vue) |
+| `task_trigger_type` | 任务触发方式 | `SCHEDULED`（定时触发）、`MANUAL`（手动触发）、`MANUAL_RETRY`（手动重试） | [`TaskExecutionHistory.vue`](../../web/src/modules/operations/components/TaskExecutionHistory.vue) |
+| `task_result` | 任务执行结果 | `SUCCESS`（执行成功）、`FAILED`（执行失败）、`SKIPPED_LOCKED`（已有任务执行，已跳过） | [`TaskExecutionHistory.vue`](../../web/src/modules/operations/components/TaskExecutionHistory.vue) |
+| `codegen_template_category` | 代码生成模板类型 | `CRUD`（单表增删改查）、`TREE`（树形表）、`SUB`（主子表） | [`useCodePreview.ts`](../../web/src/modules/devtools/composables/useCodePreview.ts) |
+| `form_field_kind` | 表单字段类型 | `text`（单行文本）、`textarea`（多行文本）、`integer`（整数）、`select`（下拉选择）、`user`（人员选择）、`switch`（开关）、`date`（日期） | [`useFieldKinds.ts`](../../web/src/modules/devtools/composables/useFieldKinds.ts) |
+| `print_paper_size` | 打印纸张规格 | `A3`（A3 纸）、`A4`（A4 纸）、`A5`（A5 纸）、`LETTER`（美式信纸） | [`DefinitionPage.vue`](../../web/src/modules/reporting/pages/DefinitionPage.vue)、[`PrintSnapshot.vue`](../../web/src/modules/reporting/components/PrintSnapshot.vue)、[`TemplateDesigner.vue`](../../web/src/modules/reporting/components/TemplateDesigner.vue) |
+| `print_orientation` | 打印方向 | `PORTRAIT`（纵向）、`LANDSCAPE`（横向） | [`DefinitionPage.vue`](../../web/src/modules/reporting/pages/DefinitionPage.vue)、[`PrintSnapshot.vue`](../../web/src/modules/reporting/components/PrintSnapshot.vue)、[`TemplateDesigner.vue`](../../web/src/modules/reporting/components/TemplateDesigner.vue) |
 
 ### 2.2 规则（`DictionaryRules` + `DictionaryService`）
 
@@ -170,7 +170,7 @@ updated: 2026-12-31
 | 分组 | 代表参数 |
 | --- | --- |
 | `auth` / `security` | `auth.session_idle_minutes`(60)、`auth.session_max_minutes`(720)、`auth.session_limit`(0)、`auth.minimum_score`(3)、`auth.check_score_on_login`、`auth.wait_threshold`(5)、`auth.wait_minutes`(5)、`auth.temporary_minutes`(30)、`auth.credential_delivery`、`auth.logout_mode`(BOTH)、`auth.session_admin`(BOTH)、`auth.session_limit_apply`、`auth.session_time_apply`、`auth.recovery_mode`、`auth.admin_grant_mode`、`auth.dedicated_reset_mode`、`auth.admin_demotion_mode`、`password.minLength`(8)、`login.maxAttempts`(5)、`login.lockMinutes`(15) |
-| `captcha` | `captcha.enabled`(1)、`captcha.mode`（`SLIDE`/`ANIMATED`/`ARITHMETIC`/`TURNSTILE`，内置初值 `ARITHMETIC`）、`captcha.ttl_seconds`(120)、`captcha.issue_window_seconds`(60)、`captcha.issue_limit`(60)、`captcha.site_key`、`captcha.secret`（敏感）、`captcha.verify_url` |
+| `captcha` | `captcha.enabled`(1)、`captcha.mode`（`ALTCHA`/`ANIMATED`/`ARITHMETIC`/`TURNSTILE`，内置初值 `ARITHMETIC`）、`captcha.ttl_seconds`(120)、`captcha.issue_window_seconds`(60)、`captcha.issue_limit`(60)、`captcha.site_key`、`captcha.secret`（敏感）、`captcha.verify_url` |
 | `mail` | `mail.mode`(CAPTURE/SMTP)、`mail.host`、`mail.port`(587)、`mail.transport`(STARTTLS/SMTPS)、`mail.from`、`mail.username`、`mail.password`（敏感）、`mail.capture_from`、`mail.capture_folder`、`mail.delivery_interval_ms`(2000)、`mail.delivery_batch_size`(20)、`mail.connect_timeout_ms`/`read`/`write`(5000) |
 | `file` / `excel` | `file.maxUploadMB`(10)、`file.recycle_days`(30)、`file.allowed_extensions`、`file.blocked_extensions`、`file.preview_media_types`、`file.probe_timeout_ms`(3000)、`excel.import.max_upload_bytes`(5242880)、`excel.import.max_rows`(500) |
 | `pagination` / `localization` | `pagination.defaultSize`(20)、`pagination.max_size`(100)、`localization.max_interface_text_length`(2000) |
@@ -187,12 +187,12 @@ updated: 2026-12-31
 | 规则 | 实现 |
 | --- | --- |
 | 类型与范围校验 | `ParameterSeed.Accepts` 按参数逐项校验（数值范围、枚举选项、HTTPS/回环地址、时区、邮箱、扩展名正则、区划 Key 字符集等）；内置参数不可改 `code`/`is_secret`/`value_type`/`is_tenant_overridable`（`PARAMETER_PROTECTED`）；内置参数不可删除 |
-| 敏感值 | `captcha.secret`、`mail.password`、`region.amap_key` 用数据保护密钥环按 `{租户}:parameter:{code}` 加密；编辑留空或传 `******` 保留原密文（`SecretValues.Keep`）；列表、详情、导出均不返回明文 |
+| 敏感值 | `captcha.secret`、`mail.password`、`region.amap_key` 用数据保护密钥环按 `{租户}:parameter:{code}` 加密；编辑留空或传 `******` 保留原密文（`SecretValueService.Keep`）；列表、详情、导出均不返回明文 |
 | 企业覆盖 | 仅允许修改 `is_tenant_overridable` 的内置参数。企业不得设置非空 `mail.capture_folder`。`isOverridden` 与 `canReset` 用于区分企业覆盖、继承和自建项 |
-| 生效值 | `Parameters.Resolve` 读取目标域合并后的内置非敏感项。缺值或站点标题为空时才取 `ParameterSeed.Initial`，校验失败报 `PARAMETER_INVALID` |
-| 缓存 | `RuntimeSettings` 按目标域及全局、本域修订号读取参数快照，事务内未提交的值不进入共享缓存 |
+| 生效值 | `ParameterService.Resolve` 读取目标域合并后的内置非敏感项。缺值或站点标题为空时才取 `ParameterSeed.Initial`，校验失败报 `PARAMETER_INVALID` |
+| 缓存 | `RuntimeSettingService` 按目标域及全局、本域修订号读取参数快照，事务内未提交的值不进入共享缓存 |
 | 热更新联动 | 保存 `captcha.*` 时校验「启用 + TURNSTILE 必须有 site_key 与 secret」；保存 `mail.delivery_interval_ms`、`oa.sla_scan_ms` 会同步更新对应任务（`mail_delivery`、`oa_sla`）的 Cron 表达式；保存 `log_archive.zone` 会重算任务下次触发时间 |
-| `optionLabels` | `Parameters.Describe` 在 `AllowedValues` 非空时用 `OutputLabels.ParameterOption(code, value)` 生成按请求语言的选项名（优先租户字典译文，其次 `parameters.*` 词条，最后内置中英文），仅用于展示，**不改变存储值**；`AuditSchemaFilter` 将其标记为只读 |
+| `optionLabels` | `ParameterService.Describe` 在 `AllowedValues` 非空时用 `OutputLabels.ParameterOption(code, value)` 生成按请求语言的选项名（优先租户字典译文，其次 `parameters.*` 词条，最后内置中英文），仅用于展示，**不改变存储值**；`AuditSchemaFilter` 将其标记为只读 |
 
 ### 3.4 接口
 
@@ -201,7 +201,7 @@ updated: 2026-12-31
 | `GET /api/v1/parameters`、`GET /api/v1/parameters/{id}` | `settings.view` / `settings.manage` |
 | `POST /api/v1/parameters`、`PUT /api/v1/parameters/{id}`、`DELETE /api/v1/parameters/{id}` | `settings.manage` |
 | `POST /api/v1/parameters/{id}/reset` | `settings.manage`，恢复继承值。恢复 `oa.sla_scan_ms` 时仅联动仍沿用原间隔的任务，保留手工改写的调度 |
-| `GET /api/v1/expiry-reminders`、`PUT /api/v1/expiry-reminders`、`GET /api/v1/expiry-reminders/deliveries` | `settings.view` / `settings.manage`（投递查询另允许 `system.tenants.view` 或 `system.tenants.manage`）。`ExpiryDelivery.tenantName` 是到期企业的当前名称。`ExpiryReminders.Deliveries` 先过滤分页，再按当页 `tenantId` 批量查名。该字段只读、不入库，企业已删除时可为空。 |
+| `GET /api/v1/expiry-reminders`、`PUT /api/v1/expiry-reminders`、`GET /api/v1/expiry-reminders/deliveries` | `settings.view` / `settings.manage`（投递查询另允许 `system.tenants.view` 或 `system.tenants.manage`）。`ExpiryDelivery.tenantName` 是到期企业的当前名称。`ExpiryReminderService.Deliveries` 先过滤分页，再按当页 `tenantId` 批量查名。该字段只读、不入库，企业已删除时可为空。 |
 | `GET /api/v1/site-settings` | 当前租户品牌原值和版本，`settings.view` 或 `settings.manage` |
 | `PUT /api/v1/site-settings` | `settings.manage`，按 `version` 保存标题、副标题、徽标、登录背景、水印、备案和版权 |
 | `POST /api/v1/site-settings/logo`、`POST /api/v1/site-settings/login-background` | `settings.manage`，以 multipart 上传，返回的图片引用随品牌一起保存 |
@@ -222,9 +222,9 @@ updated: 2026-12-31
 ```mermaid
 sequenceDiagram
   participant U as 管理员（settings.manage）
-  participant RC as RegionsController
-  participant W as RegionSyncWorker
-  participant S as RegionSync + AmapDistrictClient
+  participant RC as RegionsController 与 RegionService
+  participant W as RegionSyncSchedulerService
+  participant S as RegionSyncService + AmapDistrictService
   participant A as 高德 Web 服务
   U->>RC: POST /api/v1/regions/sync-amap {} 或 {maxLevel, provinceCodes}
   RC->>RC: 层级取 maxLevel ?? 参数 region.sync_level（仅 3 或 4）；校验省码（2 位或 6 位且后四位 0000）
@@ -232,8 +232,8 @@ sequenceDiagram
   RC->>W: Start(access, level, provinces, traceId)
   W->>W: 抢分布式锁 regions:amap:{tenantId}，已运行返回 409 REGION_AMAP_BUSY
   W-->>U: 200 + 任务快照（RUNNING）
-  W->>S: 后台独立作用域执行（并行度 32，按租户隔离）
-  S->>A: 全国一次 + 四级模式下所选各二级节点请求（间隔 Amap:IntervalMs=250ms，超时 20s，限流退避重试 3 次）
+  W->>S: Quartz 立即调度 SyncJob，独立作用域执行并记录进度
+  S->>A: 全国一次，四级模式追加所选二级节点请求。瞬时异常最多重试 3 次
   S->>S: 按当前租户与编码批量写入，保留 ID/启停/备注与源中未返回记录
   W->>W: 写审计 REGION_AMAP_SYNC（状态、层级、省码、增改未变统计、错误码）
   U->>RC: GET /api/v1/regions/sync-amap/status（SUCCEEDED / FAILED / RUNNING / IDLE）
@@ -244,9 +244,9 @@ sequenceDiagram
 | 空表与继承 | 新库 `sys_region` 为空。超管同步后，无本地记录的企业读取全局区划。企业同步产生本地记录后，整套查询切到本域，不逐行混合。两处都为空时返回空数组 |
 | 恢复 | `POST /api/v1/regions/reset` 需 `settings.manage`，仅企业可清除本域区划并恢复读取全局数据。无单条手工增删改入口 |
 | 权限 | 同步与状态查询需 `settings.manage`；列表 `GET /api/v1/regions` 与详情 `GET /api/v1/regions/{id}` 登录即可 |
-| 幂等与冲突 | 同一租户重复发起返回 409；异常停机后状态查询会探测租约并把超过 1 分钟的 `RUNNING` 修正为 `FAILED` |
+| 幂等与冲突 | 同域同步持有 `regions:amap:{tenantId}` 租约，重复发起返回 409。`RegionSyncSchedulerService` 通过 `BusinessCache` 保存快照，`SyncJob` 在请求结束后继续执行。查询超过 1 分钟的 `RUNNING` 快照时探查租约，确认执行已中断才改为 `FAILED` |
 | 错误码 | `REGION_AMAP_KEY_MISSING`、`REGION_AMAP_LEVEL_INVALID`、`REGION_AMAP_BUSY`、`REGION_AMAP_REJECTED`（502）、`REGION_AMAP_FAILED`（502）、`REGION_CYCLE`（父路径循环） |
-| 密钥 | 企业可配置本域 `region.amap_key` 独立同步，`RuntimeSettings.AmapKey` 按生效参数所属域解密。共用同一密钥时共享上游配额 |
+| 密钥 | 企业可配置本域 `region.amap_key` 独立同步，`RuntimeSettingService.AmapKey` 按生效参数所属域解密。共用同一密钥时共享上游配额 |
 
 ## 5. 语种、词条与字段译文
 
@@ -271,13 +271,14 @@ sequenceDiagram
 | `GET /api/v1/lang-texts`、`POST /api/v1/lang-texts`、`PUT /api/v1/lang-texts/{id}`、`PUT /api/v1/lang-texts/batch` | `languages.manage`；批量写入空白译文即删除对应翻译 |
 | `GET /api/v1/lang-texts/menu-options` | `languages.manage`，返回扁平 `{id,parentId,title,sortNo}[]`。宿主超管可见全部菜单，其他场景按 `Access.Grantable` 限定。译文记录的 `targetLabel` 为只读名称，缺名时不显示内部 ID |
 | `DELETE /api/v1/lang-texts/{id}` | `languages.manage`，移除本域覆盖后显示全局译文，企业自建译文按软删除处理，不能删除继承项 |
-| `GET /api/v1/lang-texts/error-options` | 需 `languages.manage`。`LanguageTextsController.ErrorOptions` 将 `ErrorCatalog.All` 的 242 项按错误码（`StringComparer.Ordinal`）排序，返回 `TranslationErrorOption[]`，`value` 为错误码，`label` 为请求语言对应的英文或中文内置提示。 `settings/translationTargets.ts` 选择 `SysErrorCode` 时从此接口加载翻译目标 |
+| `GET /api/v1/lang-texts/error-options` | 需 `languages.manage`。`LanguageTextsController.ErrorOptions` 将 `ErrorCatalog.All` 的 242 项按错误码（`StringComparer.Ordinal`）排序，返回 `TranslationErrorOption[]`，`value` 为错误码，`label` 为请求语言对应的英文或中文内置提示。 `configuration/composables/useTranslationTargets.ts` 选择 `SysErrorCode` 时从此接口加载翻译目标 |
 | `GET /api/v1/content-translations`、`PUT /api/v1/content-translations` | 业务内容译文（公告、字典项等），按记录复核数据权限 |
 | `GET /api/v1/open/languages` | 开放应用签名（`languages.read`） |
 
 ### 5.3 运行时解析
 
-- `Translations`：按全局与当前域的组合修订号缓存启用语种；`Resolve(preferences, excluded)` 按 `Accept-Language` 权重匹配；`Menus/Types/Items` 为菜单标题、字典类型名与字典项标签批量套用当前语言译文（不同租户同名词条独立保存）；`Error(code, language)` 为错误码提供数据库译文。
+- `TranslationService`：按全局与当前域的组合修订号缓存启用语种；`Resolve(preferences, excluded)` 按 `Accept-Language` 权重匹配；`Menus/Types/Items` 为菜单标题、字典类型名与字典项标签批量套用当前语言译文（不同租户同名词条独立保存）；`Error(code, language)` 为错误码提供数据库译文。
+- [messageStore](../../web/src/modules/configuration/composables/messageStore.ts) 用 Vue I18n 解析扁平键与命名参数。[activeLanguagesStore](../../web/src/modules/configuration/composables/activeLanguagesStore.ts) 读取可用语种，[localeStore](../../web/src/modules/configuration/composables/localeStore.ts) 读取已发布语言包并按工作域切换资源。新增词条需覆盖服务端资源与本地首屏。
 - `LanguageService.Write` 在锁和事务内串行写入，提交后刷新对应域的修订号并清理请求缓存。
 - 输出标签：`OutputLabels` 按当前租户与请求语言批量解析参数选项、导出表头、打印字段与枚举标签（优先租户字典译文 → `reports.*`/`status.*`/`common.*` 词条 → 内置 `InterfaceTexts.json`），**不改变查询、筛选与聚合的原值**。
 
@@ -285,7 +286,7 @@ sequenceDiagram
 
 [InterfacePackSeed](../../server/src/LuXiu.Core/SeedData/InterfacePackSeed.cs) 从 [InterfaceTexts.json](../../server/src/LuXiu.Core/SeedData/InterfaceTexts.json) 生成全局包，并将 `DraftEdits` 和 `PublishedEdits` 分别应用到新基线。草稿单独保留，只有发布内容改变才提升已有包的发布版本。
 
-- 新企业直接读取全局发布包。编辑内置语种时，[InterfaceDelta](../../server/src/LuXiu.Core/Modules/Configuration/Services/InterfaceDelta.cs) 仅保存相对全局发布包的 `{changed, removed}`。前者存改写的键值，后者存主动删除的键。企业生效发布版本为全局发布版本加本域发布次数。
+- 新企业直接读取全局发布包。编辑内置语种时，[InterfaceDelta](../../server/src/LuXiu.Core/Modules/Configuration/Services/LanguageService.cs) 仅保存相对全局发布包的 `{changed, removed}`。前者存改写的键值，后者存主动删除的键。企业生效发布版本为全局发布版本加本域发布次数。
 - `LanguageService` 只把请求版本的差异应用到全局发布包。`LanguageBundle.isOverridden` 表示当前版本有差异，`canReset` 表示存在可恢复的企业包，`overriddenKeys` 是草稿与发布两套改写和删除键的有序并集。另一版本只提供键名，草稿值不会出现在公开包中。
 - `POST /api/v1/languages/{code}/bundle/reset` 需 `languages.manage`。查询参数 `key` 指定单键，省略则恢复整包，可传 `version` 检查并发。恢复同时移除草稿和发布差异，返回恢复后的草稿包。两侧都无差异时移除本域包。
 - `POST /api/v1/languages/{id}/reset` 恢复语种资料，独立于词条包。入口按 `languages.manage` 授权。回归覆盖见[全局基线测试](../../server/tests/LuXiu.Tests/GlobalBaselineTests.cs)与[企业覆盖测试](../../web/tests/tenantOverrides.test.ts)。
@@ -294,9 +295,9 @@ sequenceDiagram
 
 | 端 | 文件 | 实查键数 |
 | --- | --- | --- |
-| 前端中文默认 | `web/src/modules/localization/localeTexts.ts` | 3201 |
-| 前端英文回退 | `web/src/modules/localization/englishFallbacks.ts` | 3201 |
-| 后端种子 | `server/src/LuXiu.Core/SeedData/InterfaceTexts.json` | `zh-CN` 3201 / `en-US` 3201 |
+| 前端中文默认 | `web/src/modules/configuration/model/localeTexts.ts` | 3205 |
+| 前端英文回退 | `web/src/modules/configuration/model/englishFallbacks.ts` | 3205 |
+| 后端种子 | `server/src/LuXiu.Core/SeedData/InterfaceTexts.json` | `zh-CN` 3205 / `en-US` 3205 |
 
 三端键集和对应中英文逐值一致，无重复键或首尾空白。仓库根目录运行 `node web/scripts/check_locale_keys.mjs` 检查引用，另对照 JSON 的两套文本逐值核验。
 

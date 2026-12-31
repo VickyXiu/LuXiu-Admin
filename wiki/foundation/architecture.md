@@ -8,7 +8,7 @@ code_paths:
   - server/src/LuXiu.Core/Infrastructure/
   - server/src/LuXiu.Core/SqlSugar/
   - web/src/router/
-  - web/src/modules/identity/stores/sessionStore.ts
+  - web/src/modules/tenancy/composables/sessionStore.ts
 updated: 2026-12-31
 ---
 
@@ -25,10 +25,10 @@ LuXiu 采用单体 .NET 后端与 Vue 单页应用。宿主身份和目标工作
 | 接口守卫与审计 | `server/src/LuXiu.Web.Entry/Infrastructure/ApiGuard.cs`、`Errors.cs`、`SignatureGateway.cs` | 权限校验 + 审计落库、统一错误体、开放接口验签与幂等 |
 | 身份与权限上下文 | `server/src/LuXiu.Core/Infrastructure/Access.cs` | 租户身份、菜单授权、权限码集合、数据范围计算 |
 | 会话与刷新 | `server/src/LuXiu.Core/Infrastructure/Sessions.cs`、`RefreshTickets.cs`、`Modules/Tenancy/Services/AuthService.cs` | Redis/内存会话、刷新令牌轮换、登录与换发 |
-| 租户数据路由 | `server/src/LuXiu.Core/Infrastructure/Database.cs`、`SqlSugar/Store.cs`、`SqlSugar/Actor.cs` | 每租户 `Store`、全局过滤器、乐观锁、事务与审计主体 |
+| 租户数据路由 | `server/src/LuXiu.Core/Infrastructure/Database.cs`、`server/src/LuXiu.Core/SqlSugar/Store.cs`、`server/src/LuXiu.Core/SqlSugar/Actor.cs` | 每租户 `Store`、全局过滤器、乐观锁、事务与审计主体 |
 | 结构与种子 | [EntitySchemaPlan](../../server/src/LuXiu.Application/Infrastructure/EntitySchemaPlan.cs)、[EntitySchemaSync](../../server/src/LuXiu.Core/SqlSugar/EntitySchemaSync.cs)、[Bootstrap](../../server/src/LuXiu.Core/Infrastructure/Bootstrap.cs) | 启动锁、模型发现、按差异同步表列与索引、按顺序同步全局基线 |
-| 前端会话与路由 | `web/src/modules/identity/stores/sessionStore.ts`、`web/src/router/index.ts`、`web/src/router/adminRouteRegistry.ts` | 令牌、身份、菜单、字典上下文与路由守卫 |
-| 组件与样式 | `web/src/main.ts`、`App.vue`、`assets/styles/{palettes,tokens,tailwind}.css` | TDesign Vue Next + Tailwind CSS v4。主题、密度、动效由文档根节点传递至页面和挂载在 `body` 的弹层，见[前端与 UI 底座](frontend-and-ui.md) |
+| 前端会话与路由 | `web/src/modules/tenancy/composables/sessionStore.ts`、`web/src/router/index.ts`、`web/src/router/adminRouteRegistry.ts` | 令牌、身份、菜单、字典上下文与路由守卫 |
+| 组件与样式 | `web/src/main.ts`、`App.vue`、`web/src/assets/styles/{palettes,tokens,tailwind}.css` | TDesign Vue Next + Tailwind CSS v4。主题、密度、动效由文档根节点传递至页面和挂载在 `body` 的弹层，见[前端与 UI 底座](frontend-and-ui.md) |
 
 ## 2. 分层架构
 
@@ -36,21 +36,21 @@ LuXiu 采用单体 .NET 后端与 Vue 单页应用。宿主身份和目标工作
 flowchart TB
   subgraph Web["web/（Vue 3 SPA + TDesign Vue Next + Tailwind CSS v4）"]
     W1["router/index.ts + adminRouteRegistry.ts<br/>路由守卫 / 权限判定 canOpenRoute"]
-    W2["modules/identity/stores/sessionStore.ts<br/>令牌 · 身份 · 菜单 · 字典"]
+    W2["modules/tenancy/composables/sessionStore.ts<br/>令牌 · 身份 · 菜单 · 字典"]
     W3["utils/apiClient.ts<br/>openapi-fetch + 401 续期 + 错误解析"]
     W4["layout/AdminLayout.vue<br/>页签 · KeepAlive · 导航布局"]
   end
 
   subgraph Host["server/src/LuXiu.Web.Entry（宿主）"]
     H1["Program.cs 管线"]
-    H2["Errors → Swagger → Routing → CORS → SignatureGateway → AuthN/AuthZ"]
+    H2["Errors → Swagger → Routing → CORS → RateLimiter → SignatureGateway → AuthN/AuthZ"]
     H3["ApiGuard（Order = -3000）<br/>身份 · 权限 · 分页 · 变更快照 · 审计"]
     H4["Hubs/RealtimeHub.cs（/hubs/realtime）"]
   end
 
   subgraph App["server/src/LuXiu.Application（企业业务）"]
     A1["Modules/Collaboration（公告 · 消息 · 通知 · 工作台）"]
-    A2["Modules/Oa（审批引擎）"]
+    A2["Modules/Oa（发布版本 · Elsa 工作流 · 回调）"]
     A3["Modules/Reporting（报表 · 打印）"]
     A4["Infrastructure/BusinessModules.cs + EntitySchemaPlan.cs"]
   end
@@ -59,12 +59,13 @@ flowchart TB
     C1["Modules/Tenancy · Organization · Configuration · File · Operations · OpenApi · Devtools"]
     C2["Infrastructure（Access · Sessions · Database · Captcha · Pagination · Workbooks）"]
     C3["SqlSugar（Store · Actor · EntitySchemaSync）"]
-    C4["Localization · SeedData · EventBus · Locking"]
+    C4["Localization · SeedData · CAP 事务消息 · DistributedLock.Redis"]
   end
 
   subgraph Infra["外部依赖"]
     I1[("MySQL / SQL Server / SQLite / Oracle / PostgreSQL")]
-    I2[("Redis（会话 · 锁 · 事件 · SignalR）")]
+    I2[("Redis（会话 · 锁 · 缓存 · Streams · SignalR）")]
+    I4["本地文件卷 / S3 兼容对象存储"]
     I3["数据保护密钥环 Storage:Directory 下的 keys 目录"]
   end
 
@@ -76,7 +77,14 @@ flowchart TB
 
 依赖方向固定为 `LuXiu.Web.Entry → LuXiu.Application → LuXiu.Core`（`server/README.md` 与 `*.csproj` 一致）；公共模块调用上层业务时在 Core 定义接口（如 `INoticeSchedule`、`IApprovalSchedule`、`IFileReference`、`IDictionaryReferences`），由 Application 提供实现。
 
-模块内部单向调用。`Api/` 绑定请求、执行鉴权并调用 `Services/`。服务访问本模块 `Entity/`、编排事务并调用 `Domain/` 纯规则。领域逻辑不依赖数据库、IO 或 HTTP 上下文。跨模块经公开服务、Core 抽象或事件总线协作，详见[后端分层和种子](backend-and-data.md)。
+模块内部单向调用。`Api/` 绑定请求、执行鉴权并调用 `Services/`。服务访问本模块 `Entity/`、编排事务并调用 `Domain/` 纯规则。领域层不依赖数据库、IO 或 HTTP 上下文。前后端十个业务域按[目录对照表](../../README.md#十个业务域)配对，跨模块协作只通过公开服务、Core 抽象或事件。公共图标位于 [components/icons](../../web/src/components/icons/)。
+
+| 运行职责 | 装配与调用 |
+| --- | --- |
+| 数据与缓存 | SqlSugar 负责业务事务，FusionCache 保存按修订号分域的业务缓存。HybridCache 供探针和 OIDC 公共元数据使用。共享部署接入 Redis，详见[缓存与消息](backend-and-data.md) |
+| 作业与事件 | Quartz.NET 根据数据库任务定义建立触发器。CAP 与业务库共用物理事务，提交后经 Redis Streams 或单机内存传输消息。任务调度和消息重试各有状态，见[运维与审计](../modules/ops-and-audit.md) |
+| 集成与文件 | OpenID Connect 对接外部身份源，Polly 为命名 HTTP 客户端提供超时和熔断。文件服务按记录定位原存储，云端经 AWSSDK.S3 读写，见[存储约束](../modules/file-and-storage.md) |
+| 业务界面 | TDesign 负责导航、树、表格与浮层，form-create 承载动态字段，LogicFlow 和 Dagre 处理流程画布，Vue I18n 负责文案。前端画布与 Elsa 的业务执行分工见[流程引擎](../modules/oa-workflow.md) |
 
 ## 3. 请求管线与关键流程
 
@@ -92,9 +100,9 @@ sequenceDiagram
   P->>C: HostConfiguration.ListenUrl（urls/http_ports 优先，否则 Server:Address+Port/DevelopmentPort/TestingPort）
   P->>P: AddStructuredLogging / AddInfrastructure / AddApplicationServices / AddWebApi
   P->>S: SnowIdLease.Acquire()（先抢发号租约，再访问数据库）
-  P->>B: Bootstrap.Initialize()（启动锁 → 主库结构 → 主库种子 → 启用且有效的独立库结构）
+  P->>B: Bootstrap.Initialize()（启动锁 → 主库模型和 CAP 存储 → 全局种子 → 有效独立库模型和 CAP 存储）
   P->>P: PreviewOnly / ExitAfterInitialization 时直接 return（不起 HTTP）
-  P->>P: Errors → UseSwagger → UseRouting → UseCors → SignatureGateway → UseAuthentication → UseAuthorization
+  P->>P: Errors → Swagger 与 UI → Routing → CORS → RateLimiter → SignatureGateway → 身份认证与授权
   P->>P: MapHub("/hubs/realtime") + MapControllers
 ```
 
@@ -102,7 +110,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  R["HTTP 请求"] --> SG{"带 OpenScope?"}
+  R["HTTP 请求"] --> RL["路由与 CORS 后进入分区限流中间件"] --> SG{"带 OpenScope?"}
   SG -- 是 --> SIG["SignatureGateway<br/>验签 · 限流 · 幂等 · 调用记录"]
   SIG --> AG["ApiGuard"]
   SG -- 否 --> AG
@@ -123,7 +131,7 @@ flowchart LR
 
 `ApiGuard` 关键事实：
 - `Order = -3000`，在动作执行前完成校验，在 `finally` 中写审计；
-- 审计 `LogType` 由 `Audits.Category(action, status)` 判定（`LOGIN` / `OPERATION` / `RUNTIME`）；
+- 审计 `LogType` 由 `AuditService.Category(action, status)` 判定（`LOGIN` / `OPERATION` / `RUNTIME`）；
 - `ApiGuard` 从 `access.Origin` 取原操作人，从当前工作域取 `TargetTenantId`。切企动作记录为 `CHANGE_TENANT`，操作审计按 `AuditLog.TenantId` 路由。仅运行日志写入失败时进入 `RuntimeLogSpool`。
 
 ### 3.3 认证与会话
@@ -132,10 +140,10 @@ flowchart LR
 | --- | --- | --- |
 | 登录 | `POST /api/v1/auth/login`（`AuthController` 与 `AuthService`） | 实际域名命中时锁定企业。未命中且留空时进入宿主，选择企业则按目标企业校验账号与验证码 |
 | 令牌 | JWT（`ValidIssuer=LuXiu`、`ValidAudience=LuXiu.Web`、HS256、`ClockSkew=Zero`） | 访问令牌 2 小时；刷新令牌 7 天，轮换后旧令牌吊销（`RefreshTickets`） |
-| 会话存储 | `RedisSessions` / `MemorySessions`（`Sessions.cs`） | Redis 键 `{namespace}:{tenantId}:session:{userId}`，在线索引为有序集合 `{namespace}:active-users`；验证码用 `GETDEL` 原子消费（需 Redis ≥ 6.2） |
+| 会话存储 | `RedisSessions` / `MemorySessions`（`Sessions.cs`） | Redis 键 `{namespace}:{tenantId}:session:{userId}`，在线索引为有序集合 `{namespace}:active-users`；验证码通过 `StringGetDelete` 原子消费，Redis 需支持 `GETDEL` |
 | 会话失效 | `Session.ComputeStamp` | 由来源/目标租户 `session_stamp` 与用户 `SecurityStamp` 计算，停用、改密、到期即失效 |
 | 时限策略 | 租户参数 `auth.session_idle_minutes`、`auth.session_max_minutes`、`auth.session_limit` | `session_limit` 内置初值 `0`（不限）；仅 Development/Testing 可 `Redis:InMemory=true` |
-| 外部认证 | `ExternalAuthController`、`AuthProviders`、`LdapAuthenticator`、`OAuthProviderClient` | 仅允许已绑定身份登录，未绑定返回 403 `EXTERNAL_IDENTITY_UNBOUND`；无自动开户、无自助注册 |
+| 外部认证 | `ExternalAuthController`、`AuthProviderService`、`LdapAuthenticatorService`、`OAuthProviderService`、`OidcService` | 仅允许已绑定身份登录，未绑定返回 403 `EXTERNAL_IDENTITY_UNBOUND`；无自动开户、无自助注册 |
 | 实时通道 | `MapHub<RealtimeHub>("/hubs/realtime")` | 连接时校验 JWT 与有效会话；多节点通过同一 Redis 命名空间转发 |
 
 ### 3.4 多租户隔离
@@ -163,7 +171,7 @@ flowchart TB
 | 路由 | `Database.Workspace`、`Database.For`、`Database.Route` | 按工作域选择存储。独立库主从连接加密保存并掩码返回，SQLite 不支持从库 |
 | 过滤 | `Store` 构造函数 | 每个 `Store` 独立 `SqlSugarClient`，同时注册软删除与租户过滤器，避免同异步流共享连接互相覆盖 |
 | 写入 | `Store.Add` / `Save` / `Remove` | `Save` 以 `Id + Version + tenant_id + !IsDeleted` 乐观锁更新，冲突抛 `VERSION_CONFLICT`；`Remove` 为软删除 |
-| 事务 | `Store.Atomic` / `AfterCommit` | 本地事务提交后执行回调，回滚丢弃；事件在事务内 `IEventPublisher.Publish` |
+| 事务 | `Store.Atomic` / `AfterCommit` | 事务内 `IEventPublisher.Publish` 写入同物理库的 CAP 消息。提交后释放待发缓冲并执行回调，回滚时一并丢弃 |
 | 审计主体 | `Actor` / `Database.SetActor` | `USER` / `SYSTEM` / `OPEN_API`；更新保留创建主体 |
 | 时区 | `Database.ConfigureSession` | MySQL 连接打开时 `SET time_zone = '+00:00'`；接口时区由 `Json:TimeZone` 控制 |
 | 多节点 | `SnowIdLease`、`IDistributedLock`、SignalR backplane | 共享 Redis 命名空间、签名密钥与 `Storage:Directory` 下的 `keys` 密钥环，各节点不同 `SnowId__WorkerId` |
@@ -184,7 +192,7 @@ flowchart TB
 | 行级校验 | `Access.CheckRow` | 范围不含该行且非「本人」时拒绝 |
 | 跨域访问 | `ApiGuard`、`Access.Require` | 标有 `AllowCrossTenant` 的管理操作要求超管。签名开放接口另按应用域和端点授权执行 |
 | 授权上界 | `Access.Grantable` | 超管切入企业给角色授权时仍受目标企业可用菜单限制，不能下放超管专属节点 |
-| 授权下放约束 | `Roles.ValidateRole` | 操作者只能授予自身权限与可见部门范围内的权限与数据范围 |
+| 授权下放约束 | `RoleService.ValidateRole` | 操作者只能授予自身权限与可见部门范围内的权限与数据范围 |
 
 ## 4. 常见注意事项与 `AGENTS.md` 红线关联
 

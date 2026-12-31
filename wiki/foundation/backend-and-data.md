@@ -23,7 +23,7 @@ updated: 2026-12-31
 | 解决方案与版本 | `server/LuXiu.sln`、`server/Directory.Build.props`（`net10.0`、SqlSugar `5.1.4.222`、Jwt `10.0.16`、Redis `3.6.0`、Swagger `11.0.1`） |
 | 公共底座 | `server/src/LuXiu.Core/`（`Modules/{Tenancy,Organization,Configuration,File,Operations,OpenApi,Devtools}`、`Infrastructure/`、`SqlSugar/`、`Localization/`、`SeedData/`、`EventBus/`、`Locking/`、`Entity/Base/`、`Enum/`） |
 | 企业业务 | `server/src/LuXiu.Application/`（`Modules/{Collaboration,Oa,Reporting}`、`Infrastructure/BusinessModules.cs`、`Infrastructure/EntitySchemaPlan.cs`） |
-| 宿主 | `server/src/LuXiu.Web.Entry/`（`Program.cs`、`Infrastructure/*`、`Hubs/RealtimeHub.cs`、`appsettings*.json`、`Properties/launchSettings.json`） |
+| 宿主 | `server/src/LuXiu.Web.Entry/`（`Program.cs`、`Infrastructure/*`、`server/src/LuXiu.Web.Entry/Hubs/RealtimeHub.cs`、`appsettings*.json`、`Properties/launchSettings.json`） |
 | 结构同步 | [EntitySchemaPlan](../../server/src/LuXiu.Application/Infrastructure/EntitySchemaPlan.cs)、[ISchemaPlan](../../server/src/LuXiu.Core/SqlSugar/ISchemaPlan.cs)、[EntitySchemaSync](../../server/src/LuXiu.Core/SqlSugar/EntitySchemaSync.cs) |
 | 测试 | `server/tests/LuXiu.Tests/`（61 个测试文件，`Host` 夹具在 `ApiTests.cs`） |
 | 运行说明 | [后端入口](../../server/README.md)、[当前配置与环境覆盖](../../server/配置迁移对照.md) |
@@ -42,24 +42,26 @@ flowchart LR
 | --- | --- |
 | `LuXiu.Core` | 7 个公共模块；`Entity/Base` 与 `Enum` 公共基类/枚举；`SqlSugar` 存储、过滤与自动建表；`EventBus`、`Locking`；`Localization`、`SeedData`、`Infrastructure`（`Access`、`Sessions`、`Database`、`Captcha`、`Pagination`、`Workbooks`、`Documents`、`StartupChecks`、`StoragePaths` 等） |
 | `LuXiu.Application` | `Collaboration`（公告/消息/通知/工作台）、`Oa`（审批）、`Reporting`（报表/打印）；`BusinessModules.cs` 注册业务服务与公共扩展点；`EntitySchemaPlan.cs` 发现主库与独立库的模型 |
-| `LuXiu.Web.Entry` | `Program.cs` 启动；`Infrastructure` 装配依赖、认证、异常、OpenAPI、审计过滤器、后台 Worker；`Hubs` 实时通信；`WebApiRegistration` 按 Core → Application 顺序 `AddApplicationPart` 并加载三个程序集的 XML 注释 |
+| `LuXiu.Web.Entry` | `Program.cs` 启动，`Infrastructure` 装配认证、缓存、限流、健康检查、调度与事件，`Hubs` 提供实时通信。`WebApiRegistration` 发现 Core 与 Application 控制器并加载三个程序集的 XML 注释 |
 | `LuXiu.Tests` | 领域单测、HTTP 契约、隔离库结构同步与业务回归（`InternalsVisibleTo` 访问 Application 内部类型） |
 
 **模块内部结构（新增模块必须遵循）**：
 
 ```text
 Modules/<模块>/
-├── Api/       HTTP 路由、鉴权与参数绑定，只注入并调用本层所需服务
+├── Api/       HTTP 路由、鉴权与参数绑定，只注入和调用 Services 层服务
 ├── Domain/    纯业务规则与状态机，禁止依赖数据库、IO、HttpRequest、HttpResponse 或 HttpContext
-├── Dto/       请求和响应模型
+├── Dto/       <资源>Dtos.cs，按资源组织请求和响应模型
 ├── Entity/    模块所属数据表实体（[SugarTable] + [SugarColumn]）
 ├── Enum/      有专属枚举时创建
 └── Services/  调用领域规则，访问本模块实体，管理事务、事件和调度
 ```
 
-依赖方向为 `Api/ → Services/ → Domain/ & Entity/`。两个产品程序集共 63 个 `Api/` 控制器文件，合并分部类型后是 49 个控制器。按构造参数类型和领域类型引用检查，控制器直接注入 `Database` 和直接调用 `Domain/` 均为 0。例见 [NotificationRulesController](../../server/src/LuXiu.Application/Modules/Collaboration/Api/NotificationRulesController.cs) 调用 [NotificationRules](../../server/src/LuXiu.Application/Modules/Collaboration/Services/NotificationRules.cs)，服务调用 [NotificationPolicy](../../server/src/LuXiu.Application/Modules/Collaboration/Domain/NotificationPolicy.cs) 校验业务规则，再由服务持久化实体。
+依赖方向为 `Api/ → Services/ → Domain/ & Entity/`。两个产品程序集共 63 个 `Api/` 控制器文件，合并分部类型后是 49 个控制器。按构造参数类型和领域类型引用检查，控制器直接注入 `Database` 和直接调用 `Domain/` 均为 0。例见 [NotificationRulesController](../../server/src/LuXiu.Application/Modules/Collaboration/Api/NotificationRulesController.cs) 调用 [NotificationRuleService](../../server/src/LuXiu.Application/Modules/Collaboration/Services/NotificationRuleService.cs)，服务调用 [NotificationPolicy](../../server/src/LuXiu.Application/Modules/Collaboration/Domain/NotificationPolicy.cs) 校验业务规则，再由服务持久化实体。
 
-跨模块联动通过公开服务、Core 抽象接口或 `EventBus`，禁止直接读写其他模块的实体表。菜单树由宿主统一维护。企业通过功能授权和角色选择节点，通过业务译文覆盖可见菜单的名称。
+生产代码共 448 个 C# 文件。模块内 `Services/` 有 103 份 `*Service.cs`、15 份接口、7 份 `*Job.cs`、4 份 `*Handler.cs`、4 份 `*Seed.cs`。44 份 `*Dtos.cs` 按资源组织契约，可在同一个文件中声明多个请求和响应类型。主服务名与对应控制器资源对齐，实体与专属枚举用单数。领域文件按规则、策略、流程和计划命名，具体约束以 [AGENTS.md](../../AGENTS.md) 为准。
+
+跨模块联动通过公开服务、Core 抽象或事件，禁止直接读写其他模块的实体表。菜单树由宿主统一维护。企业通过功能授权和角色选择节点，通过业务译文覆盖可见菜单名称。
 
 ## 3. 实体、审计字段与数据表全景
 
@@ -87,7 +89,8 @@ Modules/<模块>/
 | 协作办理（6） | `sys_notice`、`sys_notice_read`、`sys_notice_receipt`、`sys_notification`、`sys_notification_rule`、`sys_notification_template` |
 | OA 审批（10） | `oa_process_def`、`oa_process_version`、`oa_process_node`、`oa_process_instance`、`oa_process_task`、`oa_process_record`、`oa_process_cc`、`oa_process_delegate`、`oa_process_comment`、`oa_process_delivery` |
 | 报表与打印（5） | `sys_report_dataset`、`sys_report_dataset_grant`、`sys_report_definition`、`sys_print_template`、`sys_print_template_version` |
-| 运维与审计（8） | `sys_audit_log`、`sys_log_archive`、`sys_log_archive_setting`、`sys_scheduled_task`、`sys_scheduled_task_log`、`sys_task_progress`、`sys_instance_pulse`、`sys_event_outbox` |
+| 运维与审计（7） | `sys_audit_log`、`sys_log_archive`、`sys_log_archive_setting`、`sys_scheduled_task`、`sys_scheduled_task_log`、`sys_task_progress`、`sys_instance_pulse` |
+| 事务消息回执（1） | [`sys_event_receipt`](../../server/src/LuXiu.Core/EventBus/EventReceipt.cs) |
 | 开放接口（7） | `sys_open_api_app`、`sys_open_api_key`、`sys_open_api_endpoint`、`sys_open_api_defaults`、`sys_open_api_request`、`sys_open_api_call_log`、`sys_open_api_call_item` |
 | 开发工具（2） | `sys_form_schema`、`sys_gen_table` |
 
@@ -101,8 +104,9 @@ Modules/<模块>/
 
 1. [StartupChecks.Prepare](../../server/src/LuXiu.Core/Infrastructure/StartupChecks.cs) 连接主库。`AutoUpgrade=true` 且 `PreviewOnly=false` 才允许常规启动写入。`CreateDatabase` 控制 MySQL 主库缺库时的创建，`InitializeTables` 控制结构同步，`InitializeSeedData` 控制全局种子。各开关的组合与独立库开户例外见[配置说明](../../server/配置迁移对照.md)。
 2. [EntitySchemaSync.InitTable](../../server/src/LuXiu.Core/SqlSugar/EntitySchemaSync.cs) 比对表清单、非忽略列、可空性、类型、字符宽度、MySQL 物理列注释和声明索引。缺表或结构有差异才调用 `Store.InitializeModels`。仅注释不同则在 MySQL 上单独修正注释。索引按名称补缺，沿用声明的唯一性、列顺序与升降序。额外物理表、列保留。
-3. 允许补种时，`Bootstrap.InitSeedData` 在一个主库事务内依次执行模块种子。随后对启用且有效的独立库企业逐库检查结构。共享库无需重复建表。新建或重新启用独立库企业时也要检查目标库。
-4. 同一模型再次启动时无结构差异，不执行 DDL。只读核验发现缺项或定义差异时返回 `MIGRATION_CONFLICT`，按 `table`、`kind`、`name` 定位表、列、列注释或索引。`PreviewOnly` 禁止写入，即使关闭普通结构检查也会执行预检。
+3. [CapDatabases.Prepare](../../server/src/LuXiu.Core/EventBus/CapDatabases.cs) 检查当前物理库的 CAP 发布表、接收表和按提供程序及配置启用的锁表。缺表且允许写入时调用提供程序初始化。MySQL 和 SQLite 的表名含句点，SQL Server 和 PostgreSQL 单独使用 `cap` 架构，Oracle 使用项目适配。CAP 表不计入 70 / 61 个实体模型。
+4. 允许补种时，`Bootstrap.InitSeedData` 在主库事务内依次执行种子，再逐库处理已启用且有效的独立企业。共享企业复用主库。独立企业开户或重新启用时也检查目标库。
+5. 同一模型再次启动时无结构差异，不执行 DDL。只读核验发现缺项或定义差异时返回 `MIGRATION_CONFLICT`，按 `table`、`kind`、`name` 定位表、列、列注释或索引。`PreviewOnly` 禁止写入，即使关闭普通结构检查也会执行预检。
 
 [SafeMySqlCodeFirst](../../server/src/LuXiu.Core/SqlSugar/SafeMySqlCodeFirst.cs) 与 [AuditSqliteCodeFirst](../../server/src/LuXiu.Core/SqlSugar/AuditSqliteCodeFirst.cs) 处理有数据表的非空列变更。`EntitySchemaSync.InitialValue` 优先使用列声明的默认值，再按类型提供空字符串、Unix 纪元、JSON 空数组或空对象、数值零等物理填充值。这些值仅供结构同步，表单仍须遵守参数与字典默认项规则。
 
@@ -116,15 +120,15 @@ Modules/<模块>/
 | --- | --- | --- |
 | 10 | `ParameterSeed` | 102 个参数，含密码最短长度与会话限制 |
 | 20 | `SystemSeed` | 宿主品牌、根组织和唯一超管。`sys_tenant` 为零行，已有品牌时不重建管理员 |
-| 30 | `LanguageSeed` | 两种内置语种，界面词条各 3201 键 |
+| 30 | `LanguageSeed` | 两种内置语种，界面词条各 3205 键 |
 | 40 | `StorageSeed` | 宿主本地默认存储 |
 | 50 | `ScheduledTaskSeed` | 9 个定时任务与 1 份归档策略 |
-| 60 | `OpenCatalog` | 72 项端点策略及 1 份开放应用默认策略 |
+| 60 | `OpenCatalogSeed` | 72 项端点策略及 1 份开放应用默认策略 |
 | 70 | `MenuSeed` | 全局菜单 93 个节点，其中 10 个分组、40 个路由和 43 个按钮 |
 | 80 | `DictionarySeed` | 80 组、309 项，含 68 组只读枚举 |
 | 90 | `ReportDatasetSeed` | 4 个内置数据集，目录预选列排除 `id` 并保留 `orgId` |
 | 100 | `NotificationSeed` | 5 条全局生效规则，按业务类型生成标识，企业继承时清除宿主回调凭据和开关 |
-| 110 | `NotificationTemplateSeed` | 5 种业务 × 2 渠道 × 2 语种共 20 份模板。两类通知种子见[声明](../../server/src/LuXiu.Application/Modules/Collaboration/Services/NotificationSeed.cs) |
+| 110 | [NotificationTemplateSeed](../../server/src/LuXiu.Application/Modules/Collaboration/Services/NotificationTemplateSeed.cs) | 5 类业务 × 2 渠道 × 2 语种共 20 份模板，与[规则种子](../../server/src/LuXiu.Application/Modules/Collaboration/Services/NotificationSeed.cs)分开执行 |
 
 ### 4.3 全局基线与企业覆盖
 
@@ -149,17 +153,27 @@ Modules/<模块>/
 
 - [Store.Effective](../../server/src/LuXiu.Core/SqlSugar/Baseline.cs) 先取允许共享的全局记录，再按 `SettingKey()` 合并当前企业行。可用不变业务键预筛选，状态、标签、排序和分页在合并后处理。覆盖项对外沿用全局 ID，`isOverridden` 与 `canReset` 标明是否可恢复。
 - `Store.SaveSetting` 首次修改基线时创建本企业覆盖行，后续用本地标识和版本更新。`Store.Reset` 校验归属与版本，只删除匹配的覆盖行，重新读取当前全局值。企业自建记录与宿主记录不能按此方式删除。区划、词条包和关联任务按各自业务规则恢复，见[恢复接口清单](api-and-errors.md)。
-- [IDictionaryRevision.Stamp](../../server/src/LuXiu.Core/Infrastructure/DictionaryRevision.cs) 使用 `(globalRev, tenantRev)` 双层修订号。企业缓存标记为 `全局修订号:本企业修订号`，宿主第二段固定为 0。全局变更使所有继承方失效，企业变更只影响本企业。`DictionaryService`、`RuntimeSettings` 与 `Translations` 都使用该标记。
+- [IDictionaryRevision.Stamp](../../server/src/LuXiu.Core/Infrastructure/DictionaryRevision.cs) 使用 `(globalRev, tenantRev)` 双层修订号。企业缓存标记为 `全局修订号:本企业修订号`，宿主第二段固定为 0。全局变更使所有继承方失效，企业变更只影响本企业。`DictionaryService`、`RuntimeSettingService` 与 `TranslationService` 都使用该标记。
 - [Store.Invalidate](../../server/src/LuXiu.Core/SqlSugar/Store.cs) 在事务内按域去重并于提交后递增修订号，事务外立即递增。`RedisRevision` 在命名空间下使用 `:rev:global` 与 `:rev:tenant:{tenant}` 跨节点共享计数，`MemoryRevision` 只在当前进程生效。
 - [界面词条](../modules/system-config.md)分别存草稿和已发布增量。全局菜单按授权实时过滤。任务定义与企业执行进度分表保存，见[任务与审计](../modules/ops-and-audit.md)。
 
-## 5. 事件总线、锁与后台 Worker
+## 5. 缓存、互斥、消息与后台调度
 
-| 能力 | 实现 | 关键规则 |
-| --- | --- | --- |
-| 领域事件 | `LuXiu.Core/EventBus/*`（`EventPublisher`、`IEventQueue`、`EventPump`、`EventRegistration`、`RetryEventHandlerExecutor`） | 在 `Store.Atomic` 内 `Publish`，事件与业务数据同事务写入 `sys_event_outbox`；提交后发内存通道或 Redis List；消费成功同事务删除记录；每 30 秒按库补取最多 100 条；失败按 100/200/400ms 重试，四次失败记错误并保留死信 |
-| 分布式锁 | `LuXiu.Core/Locking/{IDistributedLock,RedisDistributedLock,MemoryDistributedLock}.cs` | Redis 租约 60 秒、每 20 秒续期、续期与释放校验持有者；Redis 故障拒绝执行；内存模式仅单进程 |
-| 后台 Worker | `NoticeWorker`（轮询 `Operations.Poll`，周期 `min(1000, Notice:TickMs)`）、`ApprovalDeliveryWorker`（审批回调投递）、`RegionSyncWorker`（区划同步）、`SnowIdLease`（发号租约） | 任务频率、锁与暂停状态统一由调度器（`Operations`）控制；`NotificationWorker` 作为 `IHostJobs` 适配运行日志补写与邮件投递 |
+### 5.1 按使用场景分开存取
+
+| 数据 | 实现与失效方式 |
+| --- | --- |
+| 字典、参数、译文等业务数据 | [BusinessCache](../../server/src/LuXiu.Core/Infrastructure/BusinessCache.cs) 封装 FusionCache，以命名空间和租户隔离业务键。全局与本域的修订号进入适用的缓存键。共享部署启用 Redis 二级缓存和背板，不在后台异步提交分布式写入，关闭失效后继续使用旧值的选项 |
+| 监控与身份发现 | [HealthProbeService](../../server/src/LuXiu.Core/Modules/Operations/Services/HealthProbeService.cs) 和 [OidcService](../../server/src/LuXiu.Core/Modules/Tenancy/Services/OidcService.cs) 使用 HybridCache。业务缓存清理与认证会话撤销是不同操作 |
+| 互斥与租约 | [RedisDistributedLock](../../server/src/LuXiu.Core/Locking/RedisDistributedLock.cs) 使用 DistributedLock.Redis，持有期 60 秒，每 20 秒续期，失锁向调用方发出取消信号。发号节点用独立键。单机内存模式使用 `MemoryDistributedLock` |
+| 作业计划 | [TaskPlanHostedService](../../server/src/LuXiu.Core/Modules/Operations/Services/TaskPlanHostedService.cs) 与 [TaskRegistryService](../../server/src/LuXiu.Core/Modules/Operations/Services/TaskRegistryService.cs) 管理 Quartz.NET 计划和触发器。手动任务与区划同步使用独立作业，见[调度细节](../modules/ops-and-audit.md) |
+
+### 5.2 一条事务消息的生命周期
+
+1. [EventPublisher](../../server/src/LuXiu.Core/EventBus/EventPublisher.cs) 通过当前 `Store` 的物理事务发布即时或延迟事件。CAP 写入业务所在库，事务由 `Store.Atomic` 提交。回滚时业务变更和待发记录一起撤销。提交后发送失败时，保留持久化记录供 CAP 恢复。
+2. [EventRegistration](../../server/src/LuXiu.Core/EventBus/EventRegistration.cs) 以 `Redis:Namespace` 加 `:cap` 区分主题，消费者组追加 `:workers`。共享部署使用 Redis Streams，单机内存模式使用进程内消息队列。两者使用同一套订阅与数据库存储。消费者并行度为 8，`FailedRetryCount` 为 4。
+3. [DomainSubscriber](../../server/src/LuXiu.Core/EventBus/DomainSubscriber.cs) 校验工作域与物理库，普通业务订阅（公告分发、缓存失效）与 `sys_event_receipt` 回执在同一事务中处理。外部投递经 `ExternalSubscription<T>` 直接交给处理器，审批回调与对象清理分别使用自身的重复投递保护。对端已执行而本地未确认时仍可能重复投递，外部系统需按业务事件标识去重。
+4. [CapDatabases.Visit](../../server/src/LuXiu.Core/EventBus/CapDatabases.cs) 遍历主库与有效独立库，处理重试、延时和回收。共享库只访问一次。`EventPump` 仅在 Testing 跟踪已提交消息的发布和消费确认，便于测试等待断言。
 
 ## 6. OpenAPI 契约导出
 
@@ -187,7 +201,7 @@ flowchart TB
   K --> R{"LUXIU_TEST_REDIS_PORT ?"}
   R -- 是 --> R1["真实 Redis + 命名空间 luxiu:isolated:&lt;GUID&gt;"]
   R -- 否 --> R2["内存会话/锁/修订号"]
-  R1 --> W["移除 NoticeWorker / ApprovalDeliveryWorker / NotificationWorker<br/>（用例显式轮询，避免后台竞争）"]
+  R1 --> W["默认不注册 TaskPlanHostedService 的周期计划<br/>保留手动执行、区划作业和 CAP 订阅"]
   R2 --> W
   W --> A["断言最终生效配置（DbType / 库名 / Redis 模式与命名空间）"]
   A --> T["Dispose：仅删除本轮创建的库与命名空间键、删除临时目录"]
@@ -195,11 +209,13 @@ flowchart TB
 
 | 事实 | 说明 |
 | --- | --- |
-| 规模 | 61 个测试文件，327 处声明（242 个 `[Fact]`、85 个 `[Theory]`）。参数化用例展开后单独计数 |
+| 规模 | 67 个 C# 文件，含 `OidcFixture.cs` 等辅助代码。66 个文件声明 256 个 `[Fact]`、89 个 `[Theory]`，合计 345 处，参数化后的实际用例数另计 |
+| 基础设施 | [FrameworkIntegrationTests](../../server/tests/LuXiu.Tests/FrameworkIntegrationTests.cs)、[InfrastructureReplacementTests](../../server/tests/LuXiu.Tests/InfrastructureReplacementTests.cs)、[EventTests](../../server/tests/LuXiu.Tests/EventTests.cs)、[QuartzTests](../../server/tests/LuXiu.Tests/QuartzTests.cs) 覆盖框架接入与事务、缓存、调度 |
+| 边界场景 | [OidcTests](../../server/tests/LuXiu.Tests/OidcTests.cs)、[ObjectStorageTests](../../server/tests/LuXiu.Tests/ObjectStorageTests.cs)、[OaWorkflowTests](../../server/tests/LuXiu.Tests/OaWorkflowTests.cs) 覆盖外部身份、对象存储与工作流 |
 | 自动建表 | [EntitySchemaTests.cs](../../server/tests/LuXiu.Tests/EntitySchemaTests.cs) 验证预检、类型与列宽、非空列、额外列保留、MySQL 列注释、索引及独立库重新启用 |
 | 身份与基线 | [SystemIdentityTests.cs](../../server/tests/LuXiu.Tests/SystemIdentityTests.cs) 验证宿主、域名和双主体审计。[GlobalBaselineTests.cs](../../server/tests/LuXiu.Tests/GlobalBaselineTests.cs) 验证覆盖与恢复、缓存隔离、词条增量及两类企业的任务执行 |
 | 规则隔离 | [NotificationRuleTests.cs](../../server/tests/LuXiu.Tests/NotificationRuleTests.cs) 验证五类种子、恢复权限、密文用途、试投递与实际入队，覆盖两类企业均不继承宿主 Webhook |
-| 默认形态 | SQLite + 内存 Redis + 内存密钥环，无需外部依赖即可跑通领域与 HTTP 契约 |
+| 默认形态 | SQLite、内存会话与锁、内存消息传输、内存密钥环。夹具默认关闭周期计划，手动作业仍由 Quartz 执行 |
 | 真实依赖 | `LUXIU_TEST_MYSQL=1`（+ `LUXIU_TEST_MYSQL_USER`、`LUXIU_TEST_MYSQL_PASSWORD`、`LUXIU_TEST_MYSQL_PORT`，默认 3306）与 `LUXIU_TEST_REDIS_PORT`（1024–65535） |
 | 安全边界 | 库名必须以 `luxiu_test_` 开头且后缀为 32 位 GUID，删除前再次断言；自动化测试**不会**使用固定 `luxiu_test` 库 |
 | 验证码 | 业务夹具通过 `DisableChallengeForFixture` 在首次初始化时关闭 `captcha.enabled`，登录专项与零表初始化用例保留默认验证码配置 |

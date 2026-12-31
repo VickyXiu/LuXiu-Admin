@@ -14,7 +14,7 @@ updated: 2026-12-31
 
 # 接口契约与错误体系：统一响应、错误码、验证码与认证、打印/导入导出/回调
 
-**一句话结论**：业务接口位于 `/api/v1`（健康检查在 `/health*`，开放接口在 `/api/v1/open`）。常规成功响应使用 `Result<T>`，文件与流式响应按各自契约传输。业务错误返回 `ErrorBody{code,message,details,traceId}`；错误码共 242 个且全部有中英文模板与 HTTP 状态，客户端按稳定 `code` 分支、用 `traceId` 联查。
+业务接口位于 `/api/v1`（健康检查在 `/health*`，开放接口在 `/api/v1/open`）。常规成功响应使用 `Result<T>`，文件与流式响应按各自契约传输。业务错误返回 `ErrorBody{code,message,details,traceId}`；错误码共 242 个且全部有中英文模板与 HTTP 状态，客户端按稳定 `code` 分支、用 `traceId` 联查。
 
 ## 1. 核心代码入口表
 
@@ -23,14 +23,14 @@ updated: 2026-12-31
 | 统一成功体与基类 | `server/src/LuXiu.Core/Infrastructure/Http/Api.cs`（`Result<T>`、`Api.Send`、`Api.Done`、`CreatesResource`） |
 | 错误体与异常 | `server/src/LuXiu.Core/Infrastructure/Http/ErrorBody.cs`、`server/src/LuXiu.Core/Localization/Fault.cs`、`server/src/LuXiu.Web.Entry/Infrastructure/Errors.cs` |
 | 错误目录 | `server/src/LuXiu.Core/Localization/ErrorCodes.cs`（242 常量）、`ErrorCatalog.cs`（242 条状态 + 中英文）、`BuiltInErrorMessageLocalizer.cs`、`IErrorMessageLocalizer.cs` |
-| 错误与标签本地化 | `server/src/LuXiu.Core/Modules/Configuration/Services/LocalizedErrors.cs`、`server/src/LuXiu.Core/Localization/{OutputLabels,BuiltInLabels}.cs`、`Infrastructure/Http/RequestLanguage.cs` |
+| 错误与标签本地化 | `server/src/LuXiu.Core/Modules/Configuration/Services/LocalizedErrorService.cs`、`server/src/LuXiu.Core/Localization/{OutputLabels,BuiltInLabels}.cs`、`Infrastructure/Http/RequestLanguage.cs` |
 | 分页 | `server/src/LuXiu.Core/Infrastructure/Pagination.cs`（`Query`、`Page<T>`） |
 | 权限与作用域特性 | `server/src/LuXiu.Core/Infrastructure/Http/{Permissions,OpenScopeAttribute}.cs` |
-| 验证码 | `server/src/LuXiu.Core/Infrastructure/{Captcha,CaptchaWindow}.cs`、`Modules/Tenancy/Api/AuthController.cs` |
-| 认证 | `server/src/LuXiu.Core/Modules/Tenancy/Api/AuthController.cs`、`Services/AuthService.cs`、`Infrastructure/{Sessions,RefreshTickets}.cs`、`Api/ExternalAuthController.cs`、`Api/AuthProvidersController.cs` |
-| 导入导出 | `server/src/LuXiu.Core/Infrastructure/Workbooks.cs`、`Modules/Organization/Services/OrganizationImports.cs`、`Modules/Operations/Services/ManagementLists.cs`、`Api/ExportsController.cs` |
-| 打印 | `server/src/LuXiu.Application/Modules/Reporting/{Services/Templates,Services/PrintRendering,Services/PrintRecordOptions,Services/ApprovalPrinting,Domain/PrintDocument}.cs`、`Api/PrintTemplatesController.cs` |
-| 回调 | `server/src/LuXiu.Application/Modules/Oa/Services/{OaHooks,OaDispatcher}.cs`、`Collaboration/Services/NotificationChannels.cs` |
+| 验证码 | `server/src/LuXiu.Core/Infrastructure/{Captcha,RequestLimits}.cs`、`Modules/Tenancy/Api/AuthController.cs` |
+| 认证 | `server/src/LuXiu.Core/Modules/Tenancy/Api/{AuthController,ExternalAuthController,AuthProvidersController}.cs`、`Services/{AuthService,LoginEntryService,CaptchaIssueService,ExternalAuthService,OidcService}.cs`、`Infrastructure/{Sessions,RefreshTickets}.cs` |
+| 导入导出 | `server/src/LuXiu.Core/Infrastructure/Workbooks.cs`、`Modules/Organization/Services/OrganizationImportService.cs`、`Modules/Operations/Services/ManagementListService.cs`、`Api/ExportsController.cs` |
+| 打印 | `server/src/LuXiu.Application/Modules/Reporting/Services/PrintTemplateService.cs`、`server/src/LuXiu.Application/Modules/Reporting/Domain/PrintDocument.cs`、`Api/PrintTemplatesController.cs` |
+| 回调 | `server/src/LuXiu.Application/Modules/Oa/Services/{OaWebhookService,OaDeliveryHandler}.cs`、`server/src/LuXiu.Application/Modules/Collaboration/Services/{NotificationChannelService,WebhookChannelService}.cs` |
 | 前端客户端 | `web/src/utils/apiClient.ts`、`web/src/types/v1.generated.ts` |
 
 ## 2. 接口契约概览
@@ -68,11 +68,11 @@ public record Result<T>(T Data, string TraceId, string Code = "OK", string Messa
 | 响应 | `Page<T>(items, total, page, pageSize)`；`page` 字段序列化为 `page` |
 | 排序 | `Query.Read` 只接受映射到真实列且未标 `[JsonIgnore]` 的属性，否则 `SORT_FIELD_INVALID`；非主键排序追加 `id` 同向排序保证稳定 |
 | 导出 | `ExportAll = true` 时忽略分页，最多 10000 行，超出抛 `EXPORT_LIMIT_EXCEEDED` |
-| 主键 | `long` 主键以十进制字符串传输，Swagger 将 `long` 映射为 `string`。宿主域标识为 `"0"`。OA 表单的 [validId](../../web/src/modules/oa/formModel.ts) 只接受正整数形式的关联标识，不能用来判断宿主域 |
+| 主键 | `long` 主键以十进制字符串传输，Swagger 将 `long` 映射为 `string`。宿主域标识为 `"0"`。OA 表单的 [validId](../../web/src/modules/oa/model/formModel.ts) 只接受正整数形式的关联标识，不能用来判断宿主域 |
 
 ### 2.4 企业配置恢复默认
 
-以下 12 个 POST 操作都不发送请求体，成功状态码为 200。路径标识和查询参数见下表，成功后读取 `data` 并刷新对应视图。页面使用查询结果中的稳定 ID 或编码，按 `canReset` 和管理权限展示操作。单键恢复另看 `overriddenKeys`。审计列按 [logPresentation.ts](../../web/src/modules/operations/logPresentation.ts) 中的资源名与动作联合解释，区分配置恢复、密码重置和文件还原。
+以下 12 个 POST 操作都不发送请求体，成功状态码为 200。路径标识和查询参数见下表，成功后读取 `data` 并刷新对应视图。页面使用查询结果中的稳定 ID 或编码，按 `canReset` 和管理权限展示操作。单键恢复另看 `overriddenKeys`。审计列按 [logPresentation.ts](../../web/src/modules/operations/model/logPresentation.ts) 中的资源名与动作联合解释，区分配置恢复、密码重置和文件还原。
 
 | 方法与路径 | 所需权限 | `data` 类型 | 审计映射 | 作用范围 |
 | --- | --- | --- | --- | --- |
@@ -102,7 +102,7 @@ flowchart LR
   A["业务代码 throw new Fault(code, details)"] --> B["Errors 中间件 catch"]
   C["模型校验失败"] --> D["InvalidModelStateResponseFactory → RequestLanguage.Validation"] --> B
   E["框架返回 4xx/5xx（/api 路径，响应未开始）"] --> B
-  B --> F["Errors.Convert：Fault 原样；唯一约束 → DUPLICATE；BadHttpRequest → Fault.Http；其他 → INTERNAL_ERROR"]
+  B --> F["Errors.Convert：Fault 原样；唯一约束 → DUPLICATE；BadHttpRequestException → Fault.Http；其他 → INTERNAL_ERROR"]
   F --> G["Errors.Body：Cache-Control: no-store；details.retryAfter → Retry-After；IErrorMessageLocalizer.Localize；Content-Language"]
   G --> H["ErrorBody { code, message, details, traceId }"]
 ```
@@ -116,28 +116,30 @@ flowchart LR
 | 状态分布示例 | 400 参数/业务校验（`OA_FLOW_INVALID`、`FIELD_TOO_LONG` 等）、401 认证（`UNAUTHORIZED`、`EXTERNAL_AUTH_FAILED`）、403 权限（`FORBIDDEN`、`OA_ACTION_DISABLED`、`EXTERNAL_IDENTITY_UNBOUND`）、404（`NOT_FOUND`、`ENDPOINT_NOT_FOUND`）、409 并发与状态（`VERSION_CONFLICT`、`OA_INSTANCE_CLOSED`、`OA_TASK_CLOSED`、`OA_DEFINITION_UNAVAILABLE`、`MIGRATION_CONFLICT`）、429 限流（`TOO_MANY_REQUESTS`、`OA_REMIND_LIMITED`）、502 外部依赖（`REGION_AMAP_REJECTED`、`REGION_AMAP_FAILED`）、500（`INTERNAL_ERROR`） |
 | 动态参数 | 模板参数放 `details`（如 `FIELD_TOO_LONG` 带 `field`/`max`；`MODEL_VALIDATION_FAILED` 带 `details.fields` 字段名数组；租户到期带字符串 `details.tenantId`）；**不回传绑定器原始消息或用户提交的值** |
 | 模型校验 | `RequestLanguage.Validation` 只暴露公开参数/属性名（驼峰），无字段名时返回 `REQUEST_BODY_INVALID` |
-| 数据库译文 | `LocalizedErrors` 优先查 `SysErrorCode`（实体 ID `0` + 大写错误码）的译文，查无或服务不可用时回退内置双语目录，并回写 `Content-Language` |
+| 数据库译文 | `LocalizedErrorService` 优先查 `SysErrorCode`（实体 ID `0` + 大写错误码）的译文，查无或服务不可用时回退内置双语目录，并回写 `Content-Language` |
 | 语言选择 | `RequestLanguage.Resolve` 按 `Accept-Language` 权重匹配启用语种（精确优先，其次同主语言），无匹配优先 `zh-CN`；响应加 `Vary: Accept-Language` |
 | 前端处理 | `apiClient.ts` 导出的 `ApiError` 暴露 `status`/`body`/`retryAfterSeconds`/`code`；`resolveApiErrorMessage` 优先同语种业务译文，过滤含堆栈/网络诊断的消息 |
 
 ## 4. 验证码与认证流程
 
-### 4.1 验证码（`Captchas` + `CaptchaWindow`）
+### 4.1 验证码（`Captchas` + `RequestLimits`）
 
 | 模式（`captcha.mode`） | 签发与校验 |
 | --- | --- |
 | `ARITHMETIC`（内置初值） | `GET /api/v1/auth/captcha?tenantCode=` 返回动态 GIF 个位数加减算式，填写结果（最多两位数） |
 | `ANIMATED` | 四位动态 GIF，答案不区分大小写 |
-| `SLIDE` | 返回背景图、拼块与 `sliderY`；`POST /api/v1/auth/captcha/verify` 提交 `{captchaId, tracks:[{x,y,t}]}`：以按下为原点的整数像素位移与相对毫秒，10～1200 点、时长 ≥300ms，**仅一次校验机会** |
+| `ALTCHA` | `GET /api/v1/auth/captcha` 返回 `mode`、`captchaId`、`expiresIn`、`challenge`，`imageBase64` 为空。客户端将签名挑战原样交给本地组件，向 `POST /api/v1/auth/captcha/verify` 提交 `{captchaId, payload}`。`payload` 是组件输出的完整 Base64 字符串，最多 16 384 字符，请求体上限 20 KiB |
 | `TURNSTILE` | 使用 Cloudflare 组件；须先保存 `captcha.site_key`、`captcha.secret`（`captcha.verify_url` 默认官方地址），登录时提交 `challengeResponse` |
 
 | 规则 | 值 / 实现 |
 | --- | --- |
 | 开关与时效 | `captcha.enabled` 初值 1；`captcha.ttl_seconds` 默认 120 秒 |
-| 签发限流 | `captcha.issue_window_seconds` 默认 60、`captcha.issue_limit` 默认 60，按直连来源 IP 计数（Redis Lua `INCR`+`EXPIRE`，内存模式进程内），超限 429；反向代理下同出口共享额度 |
-| 原子消费 | 挑战摘要存 `ISessions`（Redis 用 `GETDEL`，需 Redis ≥ 6.2），通行凭证 `CaptchaPass{captchaId, captchaCode}` 最多 60 秒且仅可消费一次 |
-| 租户隔离 | 键前缀 `{tenantId}:captcha:{id}`；滑块拼图位置仅存服务端 |
-| 渲染 | `CaptchaRenderer` 使用内置字体离线生成（`SkiaSharp`），滑块用 `Lazy.SlideCaptcha.Core` + `CaptchaBackgrounds/*.jpg` |
+| 签发限流 | [CaptchaIssueService](../../server/src/LuXiu.Core/Modules/Tenancy/Services/CaptchaIssueService.cs) 在生成验证码前按工作域和直连来源 IP 分区，代理共用出口时注意共享额度。`captcha.issue_window_seconds` 和 `captcha.issue_limit` 初值均为 60 |
+| 原子消费 | `ISessions` 分别保存图形答案摘要、受保护的 ALTCHA 验证材料及通行码摘要。ALTCHA 先消费挑战再校验，失败需重新签发。成功返回 `CaptchaPass{captchaId,captchaCode,expiresIn}`，有效期为 `min(60, captcha.ttl_seconds)` 秒，只用于一次登录 |
+| 租户隔离 | 图形答案与通行码键为 `{tenantId}:captcha:{id}`，签名材料键为 `{tenantId}:captcha:altcha:{id}`。签发、校验与登录使用同一域名和企业选择，前两步用查询参数 `tenantCode` |
+| 离线资源 | `CaptchaRenderer` 使用 Lazy.Captcha.Core 的内置字体。[AltchaVerificationDialog](../../web/src/modules/tenancy/components/AltchaVerificationDialog.vue) 通过同源 PBKDF2 Worker 求解，不加载外网脚本。Turnstile 另走外部服务 |
+
+[RequestLimits](../../server/src/LuXiu.Core/Infrastructure/RequestLimits.cs) 按工作域、用途、窗口、额度与资源摘要区分分区。验证码签发、找回密码、邮箱和外部授权使用固定窗口，开放应用与端点使用 60 秒滑动窗口。多节点通过 RedisRateLimiting 共享计数。超限返回 HTTP 429、`Retry-After`、`RateLimit-Limit`、`RateLimit-Remaining` 和 `RateLimit-Reset`（距离恢复的秒数）。
 
 ### 4.2 认证接口与令牌
 
@@ -148,13 +150,18 @@ sequenceDiagram
   participant S as AuthService / Sessions
   W->>A: GET /auth/tenant-branding?host&tenantCode
   A-->>W: 品牌 · 验证码开关/模式 · siteKey · 登录背景 · 可选租户列表
-  W->>A: GET /auth/captcha?tenantCode
-  A-->>W: captchaId + 图片 Data URL + expiresIn
-  opt 滑块模式
-    W->>A: POST /auth/captcha/verify {captchaId, tracks}
-    A-->>W: CaptchaPass {captchaId, captchaCode}
+  alt 算术或动态图形
+    W->>A: GET /auth/captcha?tenantCode
+    A-->>W: captchaId + imageBase64 + expiresIn
+  else ALTCHA
+    W->>A: GET /auth/captcha?tenantCode
+    A-->>W: captchaId + challenge + expiresIn
+    W->>A: POST /auth/captcha/verify?tenantCode {captchaId, payload}
+    A-->>W: CaptchaPass {captchaId, captchaCode, expiresIn}
+  else Turnstile
+    W->>W: 取得 challengeResponse
   end
-  W->>A: POST /auth/login {account, password, captchaId, captchaCode, tenantId?}
+  W->>A: POST /auth/login 账号密码、工作域和当前模式的验证凭据
   A-->>W: accessToken(2h) + refreshToken(7d) + user + 租户与权限
   W->>A: GET /auth/me
   A-->>W: 当前用户 · 租户 · 权限码 · siteTitle · 分页 · 水印配置
@@ -171,7 +178,7 @@ sequenceDiagram
 | 域名定位 | 实际请求域名命中时锁定企业，登录页隐藏选择框。企业编码或标识冲突返回 `TENANT_HOST_MISMATCH`。统一入口未选择企业时登录宿主域 `"0"` |
 | 切换工作域 | `GET /api/v1/tenants/switchable` 列出可进入的真实企业。`POST /api/v1/auth/change-tenant` 提交 `tenantId`，超管传目标企业 ID 切入、传 `"0"` 返回。`isSuperAdmin` 保持为真，`originTenantId` 与 `actingTenant` 区分操作人来源和当前企业。详见[身份与审计](../modules/iam-and-tenant.md) |
 | 强制改密 | `mustChangePassword` 时仅允许 `auth/me`、`auth/logout`、`account/password`、`account/profile`（PUT 也会被拦截），其余返回 `PASSWORD_CHANGE_REQUIRED` |
-| 登录锁定 | 租户参数 `login.maxAttempts`（默认 5）、`login.lockMinutes`（默认 15）；锁定按已配置的规则通知管理员（`AccountLocks` + `ILockNotification`） |
+| 登录锁定 | 租户参数 `login.maxAttempts`（默认 5）、`login.lockMinutes`（默认 15）；锁定按已配置的规则通知管理员（`AccountLockService` + `ILockNotification`） |
 | 会话上限与时限 | `auth.session_limit`（初值 0 不限）、`auth.session_idle_minutes`（60）、`auth.session_max_minutes`（720）、`auth.session_limit_apply`、`auth.session_time_apply` |
 | 一次性凭据 | `auth.credential_delivery`（MANUAL/EMAIL）、`auth.temporary_minutes`（30）；创建/重置密码仅一次返回初始密码 |
 | 账号找回 | `auth.recovery_mode`（ADMIN/EMAIL）；`POST /auth/forgot` → `POST /auth/recover`；邮箱确认 `PUT /account/email` → `POST /auth/confirm-email`；链接有效期 `ParameterSeed.AccountLinkMinutes = 30` |
@@ -190,7 +197,7 @@ sequenceDiagram
 | 限额 | `GET /print-templates/limits` 返回 `print.max_width`（2000）、`print.max_height`（3000）、`print.max_elements`（100）、`print.max_text_length`（2000）与系统变量 `tenant.name`/`actor.name`/`system.date`；企业可调低 |
 | 布局校验 | `PrintDocument.Validate`：仅接受静态选项（拒绝 `on*`、`formatter`、`styler`、`callback`、`script`、`handler`、`function`、`renderer`、`html`、`href`、`url`、`events`、`tid` 等键），文本拒绝 `<>`、`javascript:`、`url(`、`@import`、`=>`、`function(` 等；元素类型仅 `text/longText/table/image/hline/vline/rect/oval/barcode/qrcode`；面板 1–100 个、布局 ≤ 1,000,000 字符、深度 ≤ 16；内联图片仅 PNG/JPEG/WebP data URL 且需通过内容探测 |
 | OA 打印 | `GET /api/v1/oa/instances/{id}/print`（`oa.instance.print`）按查看人权限重新裁剪字段，输出 `process.*`、`form.*`、`records.*`（含手写签名与佐证附件名） |
-| 前端 | `web/src/modules/printing/hiprint.ts` 在 CSP 受限 iframe 中加载 `vue-plugin-hiprint`（替换其 `eval` 页码模板）、jQuery、JsBarcode、minicolors、bwip-js；`HiprintFrame.vue` 提供设计器与预览 |
+| 前端 | `web/src/modules/reporting/model/hiprint.ts` 在 CSP 受限 iframe 中加载 `vue-plugin-hiprint`（替换其 `eval` 页码模板）、jQuery、JsBarcode、minicolors、bwip-js；`HiprintFrame.vue` 提供设计器与预览 |
 
 ### 5.2 导入导出
 
@@ -205,25 +212,26 @@ sequenceDiagram
 
 | 能力 | 规则 |
 | --- | --- |
-| OA 回调 | 流程定义可配置 `webhook{url, secret, events}`；URL 必须为**公网 HTTPS**（禁回环、禁内网 IP、禁 userinfo/query/fragment），密钥 16–256 字符且仅写入（`OaHooks` + 数据保护按 `oa:webhook:{tenant}:{definitionId}` 加密）；事件白名单：`START`、`ARRIVE`、`APPROVE`、`REJECT`、`RETURN`、`WITHDRAW`、`TIMEOUT`、`APPROVED`、`REJECTED`、`TERMINATED` |
-| 投递 | 与流转同事务写入 `oa_process_delivery`（`OaHooks.Enqueue`），事件正文只含关联标识与状态（不含表单字段、评论、签名、人员资料）；`OaDispatcher` 短事务认领（`SENDING` + 1 分钟租约）、网络请求不占事务；请求头 `X-LuXiu-Event-Id`、`X-LuXiu-Timestamp`、`X-LuXiu-Signature: sha256=<hex>`，签名原文 `timestamp + "." + payload` 的 HMAC-SHA256；失败按 `10 * 2^(attempts-1)` 秒退避（上限 3600），超过 `oa.webhook_retries`（默认 4）置 `FAILED`；只记录 HTTP 状态码或 `TIMEOUT`/`TRANSPORT`/`CONFIG`，不存响应正文 |
-| 通知回调 | `WebhookChannelSender` 按租户与业务类型加密地址；仅允许 `notification.allowed_webhook_origins` 中精确来源（逗号分隔、含协议与非默认端口），留空禁止外发，不跟随重定向 |
+| OA 回调 | 流程定义可配置 `webhook{url, secret, events}`；URL 必须为**公网 HTTPS**（禁回环、禁内网 IP、禁 userinfo/query/fragment），密钥 16–256 字符且仅写入（`OaWebhookService` + 数据保护按 `oa:webhook:{tenant}:{definitionId}` 加密）；事件白名单：`START`、`ARRIVE`、`APPROVE`、`REJECT`、`RETURN`、`WITHDRAW`、`TIMEOUT`、`APPROVED`、`REJECTED`、`TERMINATED` |
+| 请求 | `OaWebhookService.Enqueue` 与流转同事务记录 `oa_process_delivery` 和 CAP 消息。只发关联标识与状态，不含表单、评论、签名或人员资料。`OaDeliveryHandler` 对同域同投递加锁，核对终态与已完成尝试数。每次发送从原发布版本读取配置，重算 `X-LuXiu-Timestamp` 和 `X-LuXiu-Signature: sha256=<hex>`，签名原文为 `timestamp + "." + payload`，算法 HMAC-SHA256。接收方按稳定的 `X-LuXiu-Event-Id` 去重 |
+| 重试 | HTTP POST 不在传输层自动重放。失败后按约 10 秒起步、指数增长并加入 ±20% 抖动、最多 3600 秒安排 CAP 延迟消息。`oa.webhook_retries` 初值为 4，耗尽后标记 `FAILED`。历史只记 HTTP 状态码或 `TIMEOUT`、`TRANSPORT`、`CONFIG`，不保存响应正文 |
+| 通知回调 | `WebhookChannelService` 按租户与业务类型加密地址；仅允许 `notification.allowed_webhook_origins` 中精确来源（逗号分隔、含协议与非默认端口），留空禁止外发，不跟随重定向 |
 | 投递日志 | `GET /api/v1/oa/definitions/{id}/deliveries`（`oa.definition.manage` / `oa.monitor`）查看状态与脱敏尝试历史 |
 
 ### 5.4 其他通用机制
 
 | 机制 | 规则 |
 | --- | --- |
-| 文件预览 | `FilePreviews.Inline`：按 `file.preview_media_types` 白名单（空串禁用）、实际内容类型、`X-Content-Type-Options: nosniff` 与沙箱响应头；文本仅按 UTF-8 纯文本处理 |
+| 文件预览 | `FilePreviewService.Inline`：按 `file.preview_media_types` 白名单（空串禁用）、实际内容类型、`X-Content-Type-Options: nosniff` 与沙箱响应头；文本仅按 UTF-8 纯文本处理 |
 | 实时推送 | `/hubs/realtime`：连接校验 JWT 与有效会话；客户端处理 `forceLogout`、`notificationChanged`、`pendingChanged`，重连后重新拉取未读数与待办 |
 | 幂等 | 开放接口写操作要求 `Idempotency-Key`（8–128 位 `[a-zA-Z0-9._:-]`），成功复用返回 `Idempotency-Replayed: true` |
-| 追踪 | 每次响应带 `traceId`；审计、开放调用与任务日志均可按 `traceId` 联查 |
+| 追踪 | 统一响应包含 `traceId`，用于关联审计、开放调用与任务记录。文件流等非 JSON 响应按各自媒体类型读取 |
 
 ## 6. 常见注意事项与 `AGENTS.md` 红线关联
 
 1. **错误码必须成对登记**：新增错误时在 `ErrorCodes.cs` 与 `ErrorCatalog.cs` 同步常量、HTTP 状态与中英文同名占位符；`Fault.Details` 只放公开元数据。
-2. **禁止回显底层异常**：第三方响应与异常文本可能含凭证，`OaDispatcher`、通知渠道与 `Errors` 均不写入日志或返回给调用方。
+2. **禁止回显底层异常**：第三方响应与异常文本可能含凭证，`OaDeliveryHandler`、通知渠道与 `Errors` 均不写入日志或返回给调用方。
 3. **必填字段严格校验**（二.2）：必填业务字段前后端均拦截，缺填返回 400；布尔与排序允许显式 `false`/`0`，缺失即报错。
-4. **禁止在界面上裸露雪花 ID 与内部枚举码**（一.7）：接口层已把 `long` 映射为字符串并由 `OaReader.Names`、`OutputLabels`、`actionLabel` 等映射为可读名称，前端不得再直接展示 ID 或未翻译枚举。
+4. **禁止在界面上裸露雪花 ID 与内部枚举码**（一.7）：接口层已把 `long` 映射为字符串并由 `OaReadService.Names`、`OutputLabels`、`actionLabel` 等映射为可读名称，前端不得再直接展示 ID 或未翻译枚举。
 5. **打印模板不得执行代码**：`PrintDocument` 只接受静态选项，新增元素类型或选项需同步更新白名单与前端工具箱。
 6. **导入模板列顺序固定**：工作簿禁止公式，提交前必须先预检；存在异常行时须显式传 `skipErrors=true`。

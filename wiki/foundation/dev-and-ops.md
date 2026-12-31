@@ -29,7 +29,7 @@ updated: 2026-12-31
 | 启动检查 | `server/src/LuXiu.Core/Infrastructure/{StartupChecks,Bootstrap}.cs`、`server/src/LuXiu.Core/SqlSugar/EntitySchemaSync.cs`、`server/src/LuXiu.Application/Infrastructure/EntitySchemaPlan.cs` |
 | 后端说明 | [工程与接口](../../server/README.md)、[配置来源与生效条件](../../server/配置迁移对照.md) |
 | 前端运行配置 | `web/public/config/.env`、`.env.dev`、`.env.test`、`.env.prod`；`web/src/config/apiConfigFiles.ts`；`web/vite.config.ts` |
-| 前端脚本 | `web/package.json` 定义 `dev`、`test`、`typecheck`、`build`、`preview`、`generate:v1` |
+| 前端脚本 | [package.json](../../web/package.json) 定义安装后可运行的开发、测试、构建、预览和契约生成命令，详见[前端手册](../../web/README.md) |
 | 发布与验收 | [部署与恢复](../../ops/部署与恢复.md)、[工程对照与验收](../../ops/工程对照与验收.md) |
 | 工程红线 | `AGENTS.md` |
 
@@ -41,9 +41,9 @@ updated: 2026-12-31
 | --- | --- | --- | --- | --- | --- |
 | Development | `127.0.0.1:5180`（`Server:DevelopmentPort`） | `luxiu_dev` | `luxiu:dev` | `http://127.0.0.1:5173/login`（`DEV_SERVER_PORT=5173`，严格端口） | `API_PROXY_TARGET=http://127.0.0.1:5180` |
 | Testing | `127.0.0.1:8180`（`Server:TestingPort`） | `luxiu_test` | `luxiu:test` | `pnpm run dev --mode test` → `5174` | `http://127.0.0.1:8180` |
-| Production / 公共默认 | `127.0.0.1:9180`（`Server:Port`） | `luxiu` | `luxiu:prod` | 本机生产模式联调站点 `5175`，`4173` 仅供 Vite 预览 | 站点网关转发 `/api`、`/hubs/realtime` |
+| Production / 公共默认 | `127.0.0.1:9180`（`Server:Port`） | `luxiu` | `luxiu:prod` | 本机后端允许的站点来源端口为 `5175`，Vite 预览端口为 `4173` | 站点网关转发 `/api`、`/hubs/realtime` |
 
-- Vite 代理规则（`vite.config.ts`）：`^/health/(live|ready)$`、`/api`、`/hubs/realtime`（`ws: true`）；非 `prod` 模式缺少 `API_PROXY_TARGET` 直接报错。
+- Vite 代理规则（`vite.config.ts`）：`^/health/(live|ready)$`、`/api`、`/hubs/realtime`（`ws: true`）。开发与测试服务缺少 `API_PROXY_TARGET` 时拒绝启动。生产模式默认未配置代理，`5175` 需要独立的站点服务。
 - 显式 `urls` / `http_ports` / `https_ports` / `ASPNETCORE_URLS` / VS `applicationUrl` 优先于 `Server:Address` + 端口组合。
 - 开发与测试启动前，`HostConfiguration.ValidateEnvironmentTargets` 要求**显式**指定主库（`DataSource:Url` 或 `ConnectionStrings:Main`，SQLite 空 Url 除外）与缓存目标（`Redis:Namespace` 或 `Redis:InMemory=true`），防止继承生产目标。
 
@@ -88,9 +88,9 @@ pnpm run dev          # 默认 dev 模式，5173
 | 真实 Redis 集成 | 设置 `LUXIU_TEST_REDIS_PORT=6379` | 命名空间 `luxiu:isolated:<GUID>`，结束即清理 |
 | 导出 OpenAPI | 设置 `LUXIU_OPENAPI_OUTPUT` 为已有目录下的 JSON 完整路径，运行 `LoginLogoutAndOpenApi` | `NotificationRulesProtectSecretsAndGovernActualDelivery` 仅在同时使用真实 MySQL、Redis 并指定输出路径时另外写环境证据 |
 | 导出错误目录 | 设置 `LUXIU_ERROR_CATALOG_OUTPUT=<文件>` | 以 `error.<CODE>` 为键 |
-| 前端全量单测 | `pnpm test`（`vitest run`） | 仅负责人明确要求全量时运行，共 53 个测试文件 |
+| 前端全量单测 | `pnpm test`（`vitest run`） | 仅负责人明确要求全量时运行，共 54 个测试文件 |
 | 前端类型与词条校验 | `pnpm typecheck` | `node scripts/check_locale_keys.mjs && vue-tsc --noEmit` |
-| 前端构建 | `pnpm build` | 先 typecheck 再 `vite build` |
+| 前端构建 | `pnpm run typecheck` 通过后执行 `pnpm exec vite build --outDir <隔离目录>` | 与 `pnpm run build` 同样先校验再打包，另行指定输出位置 |
 | 契约类型同步 | `pnpm run generate:v1 <openapi.json> [--check]` | 生成/校验 `src/types/v1.generated.ts` |
 
 [空库测试](../../server/tests/LuXiu.Tests/EmptyDatabaseBootstrapTests.cs) 验证主库从零表启动、重复启动和两类企业开户。以下示例按方法名运行，避免漏选分部测试类中的方法。
@@ -109,7 +109,7 @@ dotnet test .\LuXiu.sln --artifacts-path $build --filter 'FullyQualifiedName~Emp
 
 `appsettings.json` → `appsettings.{Environment}.json`（`Development`/`Testing`/`Production`，区分大小写）→ 环境变量（双下划线，如 `DataSource__Password`、`Jwt__Secret`、`Bootstrap__Password`）→ 命令行（`--Server:Port=5181`）。数组按索引合并；显式空字符串会通常覆盖上一层，`Storage:Directory` 则取首个非空配置。修改配置文件后需重启宿主。
 
-### 4.2 关键配置键（公共文件实查）
+### 4.2 公共配置与可选覆盖项
 
 | 键 | 默认值 / 说明 |
 | --- | --- |
@@ -123,6 +123,7 @@ dotnet test .\LuXiu.sln --artifacts-path $build --filter 'FullyQualifiedName~Emp
 | `DataSource:DbType` / `Url` / `Username` / `Password` | 公共类型 `0`（MySQL），目标库 `luxiu`，凭据另行注入。其他驱动编号见[配置对照](../../server/配置迁移对照.md) |
 | `Redis:Host` / `Port` / `Username` / `Password` / `Timeout` / `ConnectTimeout` / `Namespace` / `InMemory` / `DictionaryCacheSeconds` | 空 / `6379` / 空 / 空 / `3s` / `3s` / `luxiu:prod` / `false` / `60` |
 | `Jwt:Secret` | 公共留空；**生产必须注入 ≥32 字符独立随机密钥**，否则拒绝启动；开发/测试缺失时使用进程级随机密钥（重启后需重新登录） |
+| `Oidc:TrustedOrigins` / `Authentication:AllowedLdapServers` | OIDC 内网精确 HTTPS 来源数组与 LDAP 服务器端口清单分别配置，互不授权。见[外部认证边界](../modules/iam-and-tenant.md) |
 | `Bootstrap:Title` / `Bootstrap:ViceTitle` / `Bootstrap:Watermark` | 首次品牌标题、副标题、水印，分别最多 120、180、120 字符 |
 | `Bootstrap:Account` / `Bootstrap:RealName` / `Bootstrap:Password` | 首次宿主账号、姓名、口令。公共口令为空，首次创建前安全注入 |
 | `SnowId:WorkerId` / `WorkerIdBitLength` / `SeqBitLength` / `WorkerPrefix` | `1` / `6` / `6` / `snowid`（多节点必须不同节点号并共享前缀与位分配） |
@@ -133,7 +134,7 @@ dotnet test .\LuXiu.sln --artifacts-path $build --filter 'FullyQualifiedName~Emp
 | `Json:TimeZone` / `Localization:CacheSeconds` | `UTC` / `120` |
 | `Multipart:MaxFileSize` / `MaxRequestSize` / `FileSizeThreshold` | `1000MB` / `1024MB` / `0` |
 | `TaskSchedule:PresenceMs` / `KeyTickMs` / `MisfirePolicy` | `1000` / `15000` / `FIRE_ONCE` |
-| `LogArchive:CheckIntervalMs` | `30000` |
+| `LogArchive:InitialPolicy` | 可选种子设置。首次归档计划读取保留天数与启用标记，初始时刻为 `00:00`。随后由 [Quartz 任务](../modules/ops-and-audit.md)驱动 |
 | `Operations:InterfaceFallbackGroup` / `Health:*` | `API` / `DatabaseTimeoutMs=2000`、`RedisTimeoutMs=2000`、`ResultCacheMs=1000` |
 | `Tenants:TickMs` / `Notice:TickMs` | `60000` / `1000` |
 | `Notifications:DeferredCheckMinutes` / `ChannelTimeoutMs` / `RealtimeTimeoutMs` | `5` / `8000` / `3000` |
@@ -152,7 +153,7 @@ dotnet test .\LuXiu.sln --artifacts-path $build --filter 'FullyQualifiedName~Emp
 
 `StartupChecks` 仅在 `AutoUpgrade=true` 且 `PreviewOnly=false` 时允许常规启动写入。`CreateDatabase` 控制缺失的 MySQL 主库创建，结构和种子还须分别开启。`ExitAfterInitialization` 只决定是否退出。`PreviewOnly=true` 只检查结构并退出，零表库出现缺表冲突属于预期。独立库开户由置备流程单独建库建表。
 
-`Bootstrap.Initialize` 取得分布式锁后处理主库 70 张表，按 `SeedOrder` 依次执行 11 个主库种子模块（含 3 个单表种子），再处理启用且未到期的独立企业库各 61 张业务表。表、列、索引和 MySQL 物理列注释均匹配时再次启动不执行 DDL。见[后端与数据](./backend-and-data.md)。
+`Bootstrap.Initialize` 取得分布式锁后处理主库 70 张表，按 `SeedOrder` 依次执行 11 个主库种子模块（含 3 个单表种子），再处理启用且未到期的独立企业库各 61 张业务表。每个物理库还单独检查 [CAP 消息存储](../../server/src/LuXiu.Core/EventBus/CapDatabases.cs)。表、列、索引、MySQL 物理列注释和 CAP 存储均匹配时再次启动不执行 DDL。见[后端与数据](./backend-and-data.md)。
 
 新企业只创建所需的业务记录，不复制全局配置。首次启动核对 5 条通知规则和 20 份模板。分别在共享、独立企业验证规则继承、覆盖与恢复，确认任何企业都不会继承宿主 Webhook 地址或开关。调用方式见[12 个恢复接口](api-and-errors.md)，启动与运行期配置见[配置对照](../../server/配置迁移对照.md)。
 
@@ -164,15 +165,15 @@ dotnet test .\LuXiu.sln --artifacts-path $build --filter 'FullyQualifiedName~Emp
 | 测试 | `E:/LuXiuData/test` | `test-db-v3` |
 | 生产模式联调 | `E:/LuXiuData/prod` | `prod-db-v3` |
 
-每个环境根目录下分别放置 `keys`、`files`、`runtime-logs`、`mail`。多节点必须共享数据保护密钥环、文件根目录与 Redis 命名空间；更换物理库时同步更换 `RuntimeLog:Scope` 与日志目录。恢复时核实 `Storage__Directory` 下的密钥环与业务库配套，否则现有密文无法解密。
+本地文件默认位于数据根的 `files`，密钥环在 `keys`，运行日志暂存默认在 `runtime-logs`。多节点共享密钥环、本地文件卷、Redis 命名空间和同一套云存储配置。Redis 同时承载 FusionCache 二级缓存与背板、分布式锁、CAP 消息传输等。切换数据库时核对 `RuntimeLog:Scope` 与补写目录。恢复时密钥环、物理库和对象文件须属于同一批次。
 
 ### 4.5 健康检查与生产拓扑
 
 | 端点 | 用途 |
 | --- | --- |
-| `GET /health` | 综合健康（保持原响应） |
+| `GET /health` | 综合健康状态。由 [HealthProbeService](../../server/src/LuXiu.Core/Modules/Operations/Services/HealthProbeService.cs) 汇总 ASP.NET Core Health Checks 结果 |
 | `GET /health/live` | 存活探测 |
-| `GET /health/ready` | 就绪探测：检查主库与缓存，依赖不可用返回 503；结果按 `Operations:Health:ResultCacheMs` 缓存 |
+| `GET /health/ready` | 主库与 Redis 均可用才就绪，依赖不可用返回 503。HybridCache 仅在本节点缓存综合结果，`Operations:Health:ResultCacheMs=0` 时逐次探测 |
 
 生产建议由前端站点将 `/api/` 与 `/hubs/` 反向代理到 `http://127.0.0.1:9180`（WebSocket 需转发）；浏览器同源访问时 `Web:Origins` 保持空值，跨域直连时只填浏览器实际使用的完整来源。发信链接由当前租户参数 `web.public_origin` 单独控制。
 
@@ -189,6 +190,7 @@ dotnet test .\LuXiu.sln --artifacts-path $build --filter 'FullyQualifiedName~Emp
 | 零.1 | 架构与选型 | 开发期按长期扩展需要选择架构、框架和设计体系，不因改动量或重构成本保留历史包袱。优先复用成熟、活跃、可离线使用的主流方案，引入新库前须向负责人说明并取得确认。 |
 | 零.2 | 改动范围 | 仅改任务清单内的功能，保留既有布局、配色、壳层、分栏和内置业务种子。改动工程规则须逐条明示 |
 | 零.3 | 后端模块边界 | `Api/` 只调用服务。`Services/` 负责业务编排和本模块数据读写，`Domain/` 不依赖数据库、IO 或 HTTP。跨模块使用公开服务、Core 抽象或事件总线 |
+| 零.4 | 十域对应与命名 | [前后端目录](architecture.md)同名对应。后端控制器、服务、规则、实体、枚举、DTO 分层并统一命名。前端按需使用 `pages/`、`components/`、`composables/`、`api/`、`model/`、`styles/` 六种子目录，图标放到 `web/src/components/icons/` |
 | 一.1 | 严禁手绘业务控件 | 图表/富文本/画布/代码编辑器/拖拽/高亮/清洗一律用成熟库 |
 | 一.2 | 组件、样式与按钮 | 统一 TDesign Vue Next + Tailwind CSS v4，禁止引入旧组件和零散自制样式。采用 4px 间距栅格和 `400/500/600/700` 字重。业务按钮优先 `<t-button>`，语义匹配的图标与文字间距 4px |
 | 一.3 | 纯离线图标（0 外网请求） | `tdesign-icons-vue-next` 与 5 套离线 Iconify 图标包 + `web/src/assets/icons/custom/`；禁止手写业务 `<svg>` |
@@ -216,4 +218,4 @@ dotnet test .\LuXiu.sln --artifacts-path $build --filter 'FullyQualifiedName~Emp
 2. **本机环境文件**。三个环境文件由 Git 忽略，`LuXiu.Web.Entry.csproj` 将它们的 `CopyToOutputDirectory` 与 `CopyToPublishDirectory` 设为 `Never`。发布前另行配置运行目标。
 3. **构建与验证**。产物使用 `--artifacts-path` 隔离，验证结束核查临时服务端口已释放、临时标签页已关闭。
 4. **生产前置检查清单**：专属空库、隔离 Redis 命名空间、共享密钥环、`Jwt__Secret`（≥32 字符）、各节点 `SnowId__WorkerId`、`Web__Origins`、`web.public_origin`、SMTP 发件信息、初始超管口令交接方式。
-5. **恢复准备**。同步备份主库、各独立库、归档数据、密钥环、文件根目录与运行日志暂存目录。恢复前验证备份批次和工作域匹配。
+5. **恢复准备**。同步备份主库、各独立库、CAP 存储与消费凭据、归档数据、密钥环、原存储的本地及云端对象和运行日志暂存目录。恢复前核实数据批次与工作域，恢复后核对消息积压、审批书签和 Quartz 计划。

@@ -1,136 +1,219 @@
-# LuXiu .NET 后端
+# LuXiu 后端工程手册
 
-本目录为 LuXiu 多租户后台管理系统的 .NET 10 后端工程，采用单向三工程分层（`LuXiu.Web.Entry → LuXiu.Application → LuXiu.Core`）+ xUnit 集成测试。首次启动面向专属零表主库，宿主标识为 `0`，`sys_tenant` 仅存真实企业租户。
+[项目总览](../README.md) · [配置与生效条件](配置迁移对照.md) · [接口契约](../wiki/foundation/api-and-errors.md) · [部署与恢复](../ops/部署与恢复.md)
 
----
+服务以 .NET 10、ASP.NET Core 和 SqlSugar 为基础。一个宿主同时装配管理接口、签名开放接口、SignalR、后台作业、事务消息和 OA 工作流。本文面向开发、联调和发布人员。第一次在隔离环境启动可直接使用[零表示例](../README.md#本地快速上手)。
 
-## 技术栈
+## 工程依赖
 
-| 领域 | 选型与版本（见 `Directory.Build.props` 与各 `.csproj`） |
-| --- | --- |
-| 运行时与框架 | `.NET 10`（`net10.0`、`Nullable=enable`）、`ASP.NET Core Web API`、`System.Text.Json 11.0.1` |
-| 数据访问与多库 | `SqlSugarCore 5.1.4.222`（支持 MySQL / SQL Server / SQLite / Oracle / PostgreSQL，反射自动建表与列/索引/注释同步） |
-| Redis 与实时通信 | `StackExchange.Redis 3.6.0`、`Microsoft.AspNetCore.SignalR.StackExchangeRedis 10.0.16` |
-| 分布式锁 | `DistributedLock.Redis 1.1.1`（`Medallion.Threading.Redis`，自动续租和失锁通知），进程内独占使用 `System.Threading.RateLimiting` |
-| 业务缓存与节点失效 | `Microsoft.Extensions.Caching.Hybrid 11.1.0`、`Microsoft.Extensions.Caching.StackExchangeRedis 10.0.16`、`ZiggyCreatures.FusionCache 2.11.0`、`ZiggyCreatures.FusionCache.Backplane.StackExchangeRedis 2.11.0`、`ZiggyCreatures.FusionCache.Serialization.SystemTextJson 2.11.0` |
-| 流量与健康检查 | `Microsoft.AspNetCore.App` 内置 `Microsoft.AspNetCore.RateLimiting`、`HealthChecks`、`IHttpClientFactory`，另用 `RedisRateLimiting 1.2.1`、`Microsoft.Extensions.Http.Resilience 11.1.0`（`Polly.Core 8.7.0`） |
-| OIDC 认证源 | `Microsoft.IdentityModel.Protocols.OpenIdConnect 8.26.0`（发现文档、JWKS、ID 令牌校验） |
-| 代码生成 | `Scriban 7.7.0`，模板随程序集嵌入，预览与 ZIP 下载共用同一渲染流程。Vue 页面路径为 `web/src/modules/{module}/pages/{entity}Page.vue` |
-| 认证、安全与目录 | `Microsoft.AspNetCore.Authentication.JwtBearer 10.0.16`、`System.DirectoryServices.Protocols 11.0.1`（LDAP）、`Microsoft.Bcl.Cryptography 10.0.16`、`zxcvbn-core 7.0.92`、`HtmlSanitizer 11.0.103` |
-| 验证码与客户端识别 | `Lazy.Captcha.Core 2.2.11`、`Altcha 1.2.0`（ALTCHA v2 离线人机校验，已移除 `Lazy.SlideCaptcha.Core 2.0.1`）、`UAParser 3.1.47`、`IP2Region.Net 3.0.2`（纯离线 IP 地区库） |
-| 文档、日志与工具 | `Swashbuckle.AspNetCore 11.0.1`（OpenAPI 3.0.4）、`Serilog.AspNetCore 11.0.1`（Console/File）、`Yitter.IdGenerator 1.0.15`（雪花 ID）、`MiniExcel 2.0.1`、`MailKit 5.2.0`、`AngleSharp 1.11.3` |
-| 调度与即时作业 | [Quartz.Extensions.Hosting 3.22.17](https://www.nuget.org/packages/Quartz.Extensions.Hosting/3.22.17)（Quartz 与 Quartz.Extensions.DependencyInjection 同版），移除 Cronos 0.13.0 |
-| 对象存储 | [AWSSDK.S3 4.1.100.3](https://www.nuget.org/packages/AWSSDK.S3/4.1.100.3)（Apache-2.0），由 SDK 发送并签名。传递依赖为 `AWSSDK.Core 4.1.100.4`、`AWSSDK.Extensions.Numerics 4.1.100` |
-| OA 流程执行 | [Elsa.Workflows.Core 3.11.3](https://www.nuget.org/packages/Elsa.Workflows.Core/3.11.3)、[Elsa.Workflows.Management 3.11.3](https://www.nuget.org/packages/Elsa.Workflows.Management/3.11.3)（MIT），负责执行、活动注册、书签和状态序列化。传递引入的 `Elsa.Api.Common`、`Elsa.Caching`、`Elsa.Common`、`Elsa.Expressions`、`Elsa.Features`、`Elsa.Mediator` 均为 3.11.3 |
-| 事务消息与存储 | [DotNetCore.CAP 10.1.1](https://www.nuget.org/packages/DotNetCore.CAP/10.1.1)、DotNetCore.CAP.MySql 10.1.1、DotNetCore.CAP.SqlServer 10.1.1、DotNetCore.CAP.PostgreSql 10.1.1、[DotNetCore.CAP.Sqlite 10.0.2](https://www.nuget.org/packages/DotNetCore.CAP.Sqlite/10.0.2)，Oracle 沿用现有 SqlSugar 驱动接入 CAP 存储接口 |
-| 消息传输 | [DotNetCore.CAP.RedisStreams 10.1.1](https://www.nuget.org/packages/DotNetCore.CAP.RedisStreams/10.1.1)、[Savorboard.CAP.InMemoryMessageQueue 10.0.0](https://www.nuget.org/packages/Savorboard.CAP.InMemoryMessageQueue/10.0.0) |
-| 自动化测试 | `xUnit 2.9.3`、`Microsoft.AspNetCore.Mvc.Testing 10.0.16`、`Microsoft.NET.Test.Sdk 18.13.0` |
-
----
-
-## 后端开发红线（摘要，完整版见 [AGENTS.md](../AGENTS.md)）
-
-1. **严格单向分层**：跨工程 `Web.Entry → Application → Core`；模块内部 `Api/ → Services/ → Domain/ & Entity/`。`Api/` 只注入并调用 `Services/`，严禁注入 `Database` 或直调 `Domain/`；`Domain/` 仅放纯业务规则与状态机，严禁依赖数据库、IO 或 `HttpResponse`/`HttpContext`。
-2. **跨模块边界**：跨模块联动只允许通过公开服务、Core 抽象接口或事件总线，严禁跨模块直接读写对方实体表。
-3. **框架优先**：主流成熟开源框架优先 → 新型活跃开源框架次选 → 确无合适开源方案或无法兼得时再薄手写，严禁重复造基础轮子。
-4. **自动升级与零拷贝**：严禁手写版本迁移步进列表或迁移账本表；所有改动必须满足全新零表空库直接启动并可用，严禁删减既有内置业务种子数据。
-5. **契约与双语同步**：接口或模型变动必须同步中文 XML 注释并导出 OpenAPI 供前端重生成类型；错误码与界面文本保持三端双语 100% 一致。
-
----
-
-## 工程与模块结构
-
-### 工程分层
-
-| 工程 | 职责与入口 |
-| --- | --- |
-| `src/LuXiu.Core` | 平台基础模块（`Tenancy`、`Organization`、`Configuration`、`File`、`Operations`、`OpenApi`、`Devtools`）、实体基类（`Entity/Base`）、SqlSugar 路由与结构同步、`EventBus`、`Locking`、本地化与基础种子 |
-| `src/LuXiu.Application` | 企业业务模块（`Collaboration`、`Reporting`、`Oa`）、`Infrastructure/BusinessModules.cs` 与实体发现计划 |
-| `src/LuXiu.Web.Entry` | `Program.cs` 宿主入口、认证/异常处理/OpenAPI/审计装配、`Hubs/RealtimeHub.cs`、多环境配置 |
-| `tests/LuXiu.Tests` | 领域单测、HTTP 契约、隔离库结构同步与业务定向回归 |
-
-### 模块内部目录与调用方向
-
-```text
-Modules/<模块>/
-├── Api/       HTTP 控制器与路由（继承 Api，仅注入并调用 Services/，严禁直调 Domain/ 或注入 Database）
-├── Domain/    纯业务规则与状态机（严禁依赖数据库、IO 或 HttpResponse/HttpContext，配独立单测）
-├── Dto/       按业务资源归集请求与响应模型，文件名为 <资源>Dtos.cs，保留中文 XML 文档注释
-├── Entity/    数据表实体（[SugarTable] + [SugarColumn]）
-├── Enum/      模块专属枚举
-└── Services/  应用服务、事件处理器与任务调度（唯一调用 Domain/ 与读写本模块 Entity/）
+```mermaid
+flowchart LR
+  TEST["LuXiu.Tests<br/>测试宿主与契约校验"] -.-> HOST
+  HOST["LuXiu.Web.Entry<br/>进程入口和 HTTP 管线"] --> APP["LuXiu.Application<br/>协作、报表、OA"]
+  APP --> CORE["LuXiu.Core<br/>七个基础业务域与基础设施"]
 ```
 
-### 模块内命名
+| 工程 | 实现与职责 |
+| --- | --- |
+| [LuXiu.Web.Entry](src/LuXiu.Web.Entry/LuXiu.Web.Entry.csproj) | 22 个 C# 文件。[Program.cs](src/LuXiu.Web.Entry/Program.cs) 负责装配、租约和启动顺序，注册鉴权、审计、异常处理、Swagger、健康检查及实时通信 |
+| [LuXiu.Application](src/LuXiu.Application/LuXiu.Application.csproj) | 116 个 C# 文件。`Collaboration`、`Reporting`、`Oa`，通过 [BusinessModules](src/LuXiu.Application/Infrastructure/BusinessModules.cs) 注册业务服务、事件订阅、工作流及种子 |
+| [LuXiu.Core](src/LuXiu.Core/LuXiu.Core.csproj) | 310 个 C# 文件。`Tenancy`、`Organization`、`Configuration`、`File`、`Operations`、`OpenApi`、`Devtools` 及数据访问、锁、缓存与事件支持 |
+| [LuXiu.Tests](tests/LuXiu.Tests/LuXiu.Tests.csproj) | 67 个 C# 文件，含 OIDC 测试夹具。66 个文件声明 256 个 `Fact` 和 89 个 `Theory`，参数化后的实际用例数以测试报告为准 |
 
-- 控制器沿用 `<资源>Controller.cs`。应用服务的文件名与类名一致，以业务资源命名，例如 `NoticesController` 调用 `NoticeService`，`PrintTemplatesController` 调用 `PrintTemplateService`。运维模块的主服务为 `OperationsService`。
-- `Services/` 中的种子、调度任务和事件处理器分别使用 `*Seed.cs`、`*Job.cs`、`*Handler.cs`。跨模块接口单独存放在 `I*.cs` 中。Quartz 私有作业通过分部类保留原有的访问范围。
-- `Dto/` 按资源归集输入、查询和返回模型。例如 `TenantDtos.cs` 包含开户、启停和续期模型，`NotificationRuleDtos.cs` 包含保存、试投递和规则视图。文件分组不改变公开类型名、路由或 JSON 字段。
+### 依赖版本
 
----
+[Directory.Build.props](Directory.Build.props) 统一目标框架 `net10.0`、可空检查、隐式引用及部分包版本。下表列出四个工程直接引用的 46 个不同包，同名同版本合并展示。ASP.NET Core Rate Limiting、Health Checks、Data Protection 和 SignalR 服务端来自共享框架。Polly v8 通过 HTTP 弹性组件接入。
 
-## 多租户与自动同步机制
+| 用途 | NuGet 包与解析后的声明版本 |
+| --- | --- |
+| 数据访问与分布式 ID | `SqlSugarCore` 5.1.4.222、`Yitter.IdGenerator` 1.0.15 |
+| 认证、凭据和目录 | `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.16、`Microsoft.IdentityModel.Protocols.OpenIdConnect` 8.26.0、`System.DirectoryServices.Protocols` 11.0.1、`Microsoft.Bcl.Cryptography` 10.0.16、`zxcvbn-core` 7.0.92 |
+| 离线挑战与图形验证码 | `Altcha` 1.2.0、`Lazy.Captcha.Core` 2.2.11 |
+| 对象存储与工作簿 | `AWSSDK.S3` 4.1.100.3、`MiniExcel` 2.0.1 |
+| 流程执行与活动管理 | `Elsa.Workflows.Core` 3.11.3、`Elsa.Workflows.Management` 3.11.3 |
+| 任务调度 | `Quartz.Extensions.Hosting` 3.22.17 |
+| 事务消息与共享传输 | `DotNetCore.CAP` 10.1.1、`DotNetCore.CAP.RedisStreams` 10.1.1、`Savorboard.CAP.InMemoryMessageQueue` 10.0.0 |
+| CAP 关系库提供程序 | `DotNetCore.CAP.MySql` 10.1.1、`DotNetCore.CAP.Sqlite` 10.0.2、`DotNetCore.CAP.SqlServer` 10.1.1、`DotNetCore.CAP.PostgreSql` 10.1.1 |
+| 共享连接、节点锁与限流 | `StackExchange.Redis` 3.6.0、`DistributedLock.Redis` 1.1.1、`RedisRateLimiting` 1.2.1 |
+| 业务缓存、背板与序列化 | `ZiggyCreatures.FusionCache` 2.11.0、`ZiggyCreatures.FusionCache.Backplane.StackExchangeRedis` 2.11.0、`ZiggyCreatures.FusionCache.Serialization.SystemTextJson` 2.11.0 |
+| 缓存接口和 Redis 适配 | `Microsoft.Extensions.Caching.Hybrid` 11.1.0、`Microsoft.Extensions.Caching.StackExchangeRedis` 10.0.16 |
+| 外部 HTTP 与实时通信 | `Microsoft.Extensions.Http.Resilience` 11.1.0、`Microsoft.AspNetCore.SignalR.StackExchangeRedis` 10.0.16 |
+| 代码模板、富文本和邮件 | `Scriban` 7.7.0、`AngleSharp` 1.11.3、`HtmlSanitizer` 11.0.103、`MailKit` 5.2.0 |
+| 接口文档与序列化 | `Swashbuckle.AspNetCore` 11.0.1、`System.Text.Json` 11.0.1 |
+| 结构化日志 | `Serilog.AspNetCore` 11.0.1、`Serilog.Sinks.Console` 6.1.2、`Serilog.Sinks.File` 8.0.0 |
+| 客户端与离线归属地 | `UAParser` 3.1.47、`IP2Region.Net` 3.0.2 |
+| 服务端测试 | `Microsoft.NET.Test.Sdk` 18.13.0、`Microsoft.AspNetCore.Mvc.Testing` 10.0.16、`xunit` 2.9.3、`xunit.runner.visualstudio` 4.0.2 |
 
-- **宿主与企业分离**：宿主超管 `SuperAdmin`（`AccountType = 999`，`TenantId = 0`）默认拥有全系统菜单与权限，支持切入企业代管并记录双主体审计；`sys_tenant` 仅存真实企业（共享库 `TenantType = 1` / 独立库 `TenantType = 2`），开户零拷贝元数据。
-- **自动建表与种子同步**：启动持有分布式锁 `schema:bootstrap`，反射扫描非抽象 `[SugarTable]` 实体自动比对并同步物理表、列定义、索引及 MySQL 列注释（默认只增改、不自动删表/删列，二次启动零 DDL）；反射扫描种子模块按 `[SeedOrder]` 与确定性主键同步主库全局基线。
-- **全局基线 + 租户增量覆盖**：主库维护全局单份内置基线（`TenantId = 0`），租户修改仅写增量覆盖行（`TenantId = T`）并支持一键恢复默认，配合 `(globalRev, tenantRev)` 双层缓存修订号自动失效。
-- **发号器与节点租约**：应用与 SqlSugar 共用 `Yitter.IdGenerator`，启动抢占 `{Redis.Namespace}:{SnowId.WorkerPrefix}:worker:{WorkerId}`（60s 租约 / 20s 续期），多节点须配置不同 `SnowId:WorkerId`。
+## 模块边界与开发约定
 
----
+十个领域的目录和前端入口见[业务矩阵](../README.md#十个业务域)。模块只建立有实际实现的子目录。以通知规则为例，控制器绑定请求并鉴权，服务加载生效配置，领域策略执行纯校验，服务再提交覆盖记录。
 
-## 基础设施运行约定
+```mermaid
+flowchart LR
+  API["Api/ · 路由与鉴权"] --> S["Services/ · 用例与事务"]
+  API -.-> DTO["Dto/ · 契约"]
+  S --> D["Domain/ · 规则与状态机"]
+  S --> E["Entity/ · 持久化模型"]
+  S -.-> DTO
+  D -.-> ENUM["Enum/ · 状态与选项"]
+  E -.-> ENUM
+```
 
-- **租约**。正常停机立即释放节点号。进程异常退出后等待 Redis 键过期，最长约 60 秒。运行中收到 `HandleLostToken` 时发号节点请求停机，业务任务中止后续工作。仅单进程开发与测试可启用内存模式。
-- **缓存**。字典、参数和译文使用 FusionCache 本机缓存及共享 Redis，键含全局与企业修订号，清理时由 Redis 背板通知其他节点。导入预览和区划同步状态只使用当前部署的权威存储层。HybridCache 在本机合并并发探针和 OIDC 公开文档读取。`/health` 显示可用性，`/health/live` 表示进程存活，依赖异常时 `/health/ready` 返回 503。
-- **任务调度**。Quartz 随宿主启停，启动、租户状态切换、计划提交和 Redis 重连时根据生效配置重建或更新内存触发器。集群使用 Redis 通知其他节点。任务配置、租户进度与 `sys_scheduled_task_log` 执行历史仍由业务库保存。系统作业使用宿主域，业务巡检覆盖启用的共享库与独立库企业。每次执行重新校验计划、租户与租约，抢锁失败记作 `SKIPPED_LOCKED`。手动执行与区划同步使用即时作业。
-- **时间表达式**。按配置时区运行六段 Cron（秒在首位，星期日为 0 或 7）或毫秒间隔。下一次执行时间和错过触发点的处理均由 [Quartz](https://www.quartz-scheduler.net/documentation/quartz-3.x/tutorial/crontriggers.html) 计算。`DEFAULT` 使用 Quartz 智能策略，`FIRE_ONCE` 立即补一次，`SKIP` 和 `IGNORE` 跳到下一次。夏令时前移导致本地时刻不存在时，按下一有效时刻执行。归档任务不再读取 `LogArchive:CheckIntervalMs`。
-- **事务事件**。CAP 发布记录随业务写入同一物理库、同一事务。建表受 `schema:bootstrap` 和自动升级开关控制。启用 Redis 时使用独立命名空间下的 Streams 消费组，单机模式使用内存传输。两种传输都保留数据库收发记录、失败重试与过期清理。业务订阅与 `sys_event_receipt` 幂等凭据一起提交，后台回收超出消息保留期和恢复窗口的凭据。Redis 8.2 及以上使用 [XTRIM ACKED](https://redis.io/docs/latest/commands/xtrim/) 清理所有消费组均已确认的过期消息。更早的 Redis 版本需由运维按消费进度管理流容量。
-- **文件存储**。默认 `LOCAL` 仍在 `Files:Root` 下按企业隔离。选用 `MINIO`、`S3`、`OSS` 或 `TENCENT_COS` 时配置对应服务的 S3 兼容端点、桶、签名区域及访问密钥。端点使用 HTTPS，回环联调可用 HTTP。按服务要求选择 `pathStyle` 执行路径式或虚拟主机式寻址。连接测试会用当前密钥签名执行 `HeadBucket`，需具备桶探测权限，文件操作还需要对象读写与删除权限。
-- **对象生命周期**。文件记录绑定上传时的配置和 `{tenantId}/{basePath}/{随机对象键}`。更换默认存储仅影响后续上传。云端下载直接读取响应流，预览和打印先按记录大小与 SHA-256 复验。移入回收站只更新元数据，恢复时检查对象，永久删除通过同事务 CAP 消息在提交后执行。仍引用该配置的文件和待删对象会阻止删除配置或变更存储位置。
-- **OA 编排**。已发布的设计器节点映射为 Elsa 的 `Sequence`、`Switch`、`Fork` 和审批活动。预览与办理共用活动图，等待任务或同步子流程时将 Elsa 书签、汇聚状态及审批事实保存到租户库 `oa_process_instance.state_json`，与待办、记录、消息和回调同事务提交。每个命令按原发布版恢复，以审批单版本控制并发。无需 Elsa 独立服务、外部脚本引擎或额外数据库。
-- **部署前核对**。原版本以云配置名义写入本地的文件不会自动上传到对象桶。旧执行游标也无法作为 Elsa 书签恢复。切换前应在原环境迁移这些文件，办结进行中的审批并留存需要查阅的历史审批记录。新环境可直接空库启动。
-- **OA 回调**。审批与回调记录、CAP 事件原子提交。回调使用发布版本的签名配置，凭据不进入消息。命名 HTTP 客户端使用 Polly 超时与熔断，重试由 CAP 延迟消息按企业 `oa.webhook_retries` 配置执行，每次重新签名，以 `X-LuXiu-Event-Id` 标记同一业务事件，接收方应按此标识去重。
-- **已有实例切换**。新版本不扫描旧版发件箱或仅有业务记录的待投递审批回调。若有存量待处理事件，请在切换前由原服务排空。自动建表不会删除旧物理表。
-- **限流与回调**。验证码、找回密码及外部授权使用固定窗口，签名应用及其端点使用 60 秒滑动窗口。超限返回 429 及 `Retry-After`、`RateLimit-Limit`、`RateLimit-Remaining`、`RateLimit-Reset`，等待时间单位为秒。Webhook、OA 投递、令牌交换和外部验证的 POST 请求禁用传输层自动重试。
-- **登录校验**。`captcha.mode` 默认 `ARITHMETIC`，另支持 `ANIMATED`、`ALTCHA` 和 `TURNSTILE`。选用 [ALTCHA v2](https://github.com/altcha-org/altcha-lib-dotnet) 时，由本地组件求解 `GET /api/v1/auth/captcha` 的 `data.challenge`，把 `captchaId` 和完整的 Base64 `payload` 提交至 `POST /api/v1/auth/captcha/verify`。使用返回的 `captchaId` 与 `captchaCode` 完成一次登录，三个请求的企业上下文必须相同。挑战和通行码均一次有效。
-- **OIDC**。认证源 `configJson` 要求 `issuer`、`clientId`、`redirectUri` 和包含 `openid` 的 `scope`。默认读取颁发者的 `.well-known/openid-configuration`，可用 `metadataAddress` 指向自定义发现文档。跨源端点需显式配置 `authorizeUrl`、`tokenUrl`、`userInfoUrl` 或 `jwksUri` 对应的完整地址。内网没有发现服务时，改用 `jwks` 公钥对象及 `authorizeUrl`、`tokenUrl`，可选 `userInfoUrl`。私网 HTTPS 来源须由宿主逐一列入 `Oidc:TrustedOrigins`（例如 `Oidc__TrustedOrigins__0=https://login.corp.example`）。保留证书校验并禁用重定向。客户端密钥只通过认证源的 `secret` 字段设置，不能写入 `configJson`。
+| 目录 | 命名与职责 | 实际入口 |
+| --- | --- | --- |
+| `Api/` | `<资源>Controller.cs`。只注入、调用服务，不注入 `Database` 或直接执行业务规则 | [NotificationRulesController](src/LuXiu.Application/Modules/Collaboration/Api/NotificationRulesController.cs) |
+| `Services/` | 主服务名与控制器资源对应，`*Service.cs`。种子、作业、处理器、接口分别为 `*Seed.cs`、`*Job.cs`、`*Handler.cs`、`I*.cs` | [NotificationRuleService](src/LuXiu.Application/Modules/Collaboration/Services/NotificationRuleService.cs) |
+| `Domain/` | 新增规则采用 `*Rules.cs`、`*Policy.cs`、`*Flow.cs` 或 `*Plan.cs`。仅放纯规则和状态机，不访问数据库、文件或 HTTP 上下文 | [NotificationPolicy](src/LuXiu.Application/Modules/Collaboration/Domain/NotificationPolicy.cs) |
+| `Dto/` | 按资源归集请求、响应与辅助类型，使用 `<资源>Dtos.cs`，保留面向接口使用者的中文 XML 注释 | [NotificationRuleDtos.cs](src/LuXiu.Application/Modules/Collaboration/Dto/NotificationRuleDtos.cs) |
+| `Entity/` | 单数实体名，声明表、列、索引与租户归属 | [NotificationRule](src/LuXiu.Application/Modules/Collaboration/Entity/NotificationRule.cs) |
+| `Enum/` | 单数 `*Enum.cs`，用字典元数据提供业务选项 | [公共枚举](src/LuXiu.Core/Enum/) |
 
----
+生产代码共 448 个 C# 文件。`Api/` 下 63 份控制器文件合并为 49 个控制器类型，含 475 个动作方法。`Services/` 下 133 份文件包括 103 份应用服务、15 份接口、7 份作业、4 份事件处理器及 4 份种子。私有 Quartz 作业通过分部类保持访问边界。44 份 `*Dtos.cs` 归集 266 个类型。分层静态核验未发现控制器直调领域类型或注入数据库。
 
-## 配置与本地启动
+### 一个请求如何到达业务服务
 
-### 环境端口与配置覆盖顺序
+[宿主入口](src/LuXiu.Web.Entry/Program.cs) 在初始化完成后启用异常处理、Swagger、路由、CORS、限流和签名网关，再进入认证与授权。管理端使用 Bearer 令牌，开放端点按应用签名和策略检查。`/hubs/realtime` 在认证到期时关闭连接。常规成功 JSON 响应提供 `data` 与 `traceId`，错误按稳定业务码分支，下载和预览使用对应的流契约。
 
-配置按 `appsettings.json` → `appsettings.{Environment}.json` → 环境变量（双下划线，如 `DataSource__Password`）→ 命令行参数 依次覆盖。本机三份环境文件不入库、不随构建复制。
+OpenAPI 3.0.4 有 364 条路径、476 项操作。断开账号会话的同一个方法处理全部会话与指定终端两条 DELETE 路径。接口变化后按[契约核验](../ops/工程对照与验收.md)导出 JSON，再由[前端手册](../web/README.md)给出的命令生成并核对类型。
 
-| 环境 | 主库 | Redis 命名空间 | 默认监听 | 常规启动写入 |
-| --- | --- | --- | --- | --- |
-| Development | `luxiu_dev` | `luxiu:dev` | `127.0.0.1:5180` | 开启 |
-| Testing | `luxiu_test` | `luxiu:test` | `127.0.0.1:8180` | 开启 |
-| Production（公共默认） | `luxiu` | `luxiu:prod` | `127.0.0.1:9180` | 关闭 |
+## 宿主、企业与数据生命周期
 
-- `DataSource:DbType`：`0` MySQL、`1` SQL Server、`2` SQLite、`3` Oracle、`4` PostgreSQL。
-- `Database:Initialization`：仅当 `AutoUpgrade=true` 且 `PreviewOnly=false` 时允许启动写入；生产首次空库初始化显式开启并配合 `ExitAfterInitialization=true`，完成后关闭。
-- 数据根目录 `Storage:Directory` 下的 `keys/` 密钥环与数据库强配对，恢复或迁移环境时必须成对备份。
+### 登录与隔离
 
-### 常用命令（在 `server/` 目录执行）
+`sys_tenant` 仅登记企业。宿主采用 `TenantId=0` 和 `AccountType=999`。绑定域名锁定企业，统一入口留空访问宿主。`POST /api/v1/auth/change-tenant` 传企业 ID 进入代管，传 `{"tenantId":"0"}` 返回。代管保留超管权限，`originTenantId` 与当前域分开，审计保留原操作人与目标企业。
+
+- 共享企业使用主库。每个 [Store](src/LuXiu.Core/SqlSugar/Store.cs) 绑定租户与软删除过滤器。独立企业按加密连接路由到专库，仍使用租户过滤。
+- 主库全局菜单按 `superAdminOnly` 区分超管专属节点。普通企业账号的可用菜单受角色与企业功能授权共同约束。多语言标签、组织范围和数据权限在当前域解析。
+- 开户创建企业、授权和本域根组织、管理员与本地存储，不复制配置目录。外部认证只允许已绑定账号登录，绑定关系按企业与认证源一一对应。
+
+### 空库与重复启动
+
+1. [SnowIdLease](src/LuXiu.Web.Entry/Infrastructure/SnowIdLease.cs) 在写业务数据前占用节点号。[Bootstrap](src/LuXiu.Core/Infrastructure/Bootstrap.cs) 获取 `schema:bootstrap` 锁后先准备主库，再执行主库种子，最后处理启用且有效的独立企业库。
+2. [EntitySchemaPlan](src/LuXiu.Application/Infrastructure/EntitySchemaPlan.cs) 扫描两个产品程序集中的非抽象 `[SugarTable]` 实体。主库 70 表、79 个声明索引，独立库仅同步实现 `ITenantIdFilter` 的 61 表、70 个声明索引。CAP 自身收发与可选锁表另计。
+3. [EntitySchemaSync.InitTable](src/LuXiu.Core/SqlSugar/EntitySchemaSync.cs) 比对表与列，按名称补缺索引，处理 MySQL 物理列注释。保留未映射列，结构相同时无 DDL。预检发现差异时按 `MIGRATION_CONFLICT` 的 `table`、`kind`、`name` 定位。
+4. `Bootstrap.InitSeedData` 在主库事务中执行 11 个种子模块。先按 `SeedOrder`、再按完整类型名排序。三个单表种子通过 [ISqlSugarEntitySeedData<T>](src/LuXiu.Core/SeedData/ISqlSugarEntitySeedData.cs) 接入同一流程，以稳定业务键生成确定性主键，补齐缺项。初始仅创建一个宿主超管，企业列表和行政区划为空。
+
+### 基线、覆盖与恢复
+
+十类配置包括字典、参数、语言和译文、区划、通知规则、通知模板、报表数据集、开放策略、归档策略与定时任务。[Store.Effective](src/LuXiu.Core/SqlSugar/Baseline.cs) 按业务键合并允许继承的记录，覆盖保持对外标识稳定。`Store.SaveSetting` 首次保存差异时创建企业行，`Store.Reset` 校验归属与版本后移除该覆盖。区划、语言包和关联任务另有整套或联动规则。
+
+[通知规则种子](src/LuXiu.Application/Modules/Collaboration/Services/NotificationSeed.cs) 提供五条规则，[模板种子](src/LuXiu.Application/Modules/Collaboration/Services/NotificationTemplateSeed.cs) 提供 20 份模板。企业继承时移除宿主 Webhook 密文和启用标志。12 项 POST 恢复操作均无请求体，业务译文另有 DELETE。见[恢复接口](../wiki/foundation/api-and-errors.md)与[全局种子说明](../wiki/foundation/backend-and-data.md)。
+
+## 基础设施运行机制
+
+### 缓存与节点协调
+
+[IDictionaryRevision.Stamp](src/LuXiu.Core/Infrastructure/DictionaryRevision.cs) 合并 `(globalRev, tenantRev)`。事务内对同一域去重，提交后失效。宿主改动推进全局修订号，企业改动只推进本企业修订号。宿主的第二段固定为 0。
+
+- [BusinessCache](src/LuXiu.Core/Infrastructure/BusinessCache.cs) 通过 FusionCache 读写字典、参数和译文。共享部署使用 Redis 二级缓存与背板。导入预览和区划同步进度在启用共享层时跳过本地层，防止另一节点读到陈旧进度。
+- HybridCache 合并本节点的健康探测和 OIDC 公开文档读取。`GET /health/live` 仅检查进程，`GET /health/ready` 检查主库与缓存，依赖异常返回 503。`GET /health` 返回综合结果。健康信息不从其他节点复用。
+- [RedisDistributedLock](src/LuXiu.Core/Locking/RedisDistributedLock.cs) 基于 DistributedLock.Redis。发号节点键为 `{Redis:Namespace}:{SnowId:WorkerPrefix}:worker:{WorkerId}`，租期 60 秒，每 20 秒尝试续租。正常停止释放租约，发号节点失去所有权时请求停机。应用和 SqlSugar 共用 Yitter 发号器。集群共享前缀与位宽，每个活动节点的 `SnowId:WorkerId` 必须不同。
+
+### Quartz.NET 调度与 CAP 事务事件
+
+[TaskActionService](src/LuXiu.Core/Modules/Operations/Services/TaskActionService.cs) 注册 Quartz 托管调度器。数据库保存计划、企业进度和执行日志，Quartz 持有可重建的内存触发器。[TaskRegistryService](src/LuXiu.Core/Modules/Operations/Services/TaskRegistryService.cs) 在启动、计划提交、企业状态变化和 Redis 重连时对齐触发器。以工作域和任务代码区分作业，执行前复查版本、有效工作域与租约。手动执行和区划同步使用即时作业。
+
+[TaskSchedule](src/LuXiu.Core/Modules/Operations/Domain/TaskSchedule.cs) 处理毫秒间隔和按配置时区执行的六段 Cron。对外秒字段在首位，周日可写 0 或 7。错过触发点时，`DEFAULT` 使用 Quartz 智能策略，`FIRE_ONCE` 立即补一次，`SKIP` 和 `IGNORE` 跳至下一次。归档计划与归档策略联动。
+
+[EventPublisher](src/LuXiu.Core/EventBus/EventPublisher.cs) 把 CAP 发布记录与业务操作写在同一物理库、同一事务中，提交后再交给传输层。共享部署使用 Redis Streams，开发和测试的单进程模式使用内存传输，两者都保留关系库中的消息记录。
+
+[CapDatabases](src/LuXiu.Core/EventBus/CapDatabases.cs) 选择对应库的存储实现，Oracle 使用项目适配层。CAP 存储初始化遵守结构写入开关和启动锁。[DomainSubscriber](src/LuXiu.Core/EventBus/DomainSubscriber.cs) 校验工作域，在业务订阅事务中以消息标识写入 `sys_event_receipt` 去重。外部调用有各自的投递记录和幂等边界，接收端也需按业务事件标识去重。积压、恢复与 Redis 流保留见[部署手册](../ops/部署与恢复.md)。
+
+### 工作流与对象存储
+
+[OaWorkflowService](src/LuXiu.Application/Modules/Oa/Services/OaWorkflowService.cs) 在进程内运行 Elsa Workflows 3。[OaRuntimeService](src/LuXiu.Application/Modules/Oa/Services/OaRuntimeService.cs) 将发布版流程映射到 `Sequence`、`Switch`、`Fork` 和审批活动。预览与办理共用流程图。待办或同步子流程挂起时，工作流状态、书签和参与事实进入 `oa_process_instance.state_json`。后续命令按原发布版本匹配书签及审批单版本，事务回滚时不能推进其他分支。回调经 CAP 投递，无需单独部署 Elsa 服务。
+
+[FileService](src/LuXiu.Core/Modules/File/Services/FileService.cs) 记录上传时的配置和对象键。`LOCAL` 使用私有文件卷，`MINIO`、`S3`、`OSS` 和 `TENCENT_COS` 使用 [S3ObjectService](src/LuXiu.Core/Modules/File/Services/S3ObjectService.cs) 经 AWSSDK.S3 接入兼容端点。配置桶、区域、凭据与 `pathStyle`，连接探测使用带签名的 `HeadBucket`。切换默认配置只影响新文件。下载按流返回，云对象在要求回读时复验长度与摘要。移入回收站保留对象。永久删除时，本地文件先改名并在提交后清除，云端对象由同事务发布的 CAP 消息触发清理。
+
+### 认证、限流和外部 HTTP
+
+1. [Captchas](src/LuXiu.Core/Infrastructure/Captcha.cs) 默认使用算术图形，另支持动态图形、ALTCHA 与 Turnstile。ALTCHA 模式从 `GET /api/v1/auth/captcha` 取得 `challenge`，提交 `captchaId` 和完整 Base64 `payload` 到 `POST /api/v1/auth/captcha/verify`。使用返回的 `captchaId` 与 `captchaCode` 登录。挑战和通行码均为单次使用，三个请求的企业上下文须一致。
+2. [OidcService](src/LuXiu.Core/Modules/Tenancy/Services/OidcService.cs) 使用 OpenID Connect 授权码、PKCE 和 nonce。配置 `issuer`、`clientId`、`redirectUri` 及包含 `openid` 的 `scope`。使用发现文档，或在内网显式提供公钥 `jwks` 与授权、令牌端点。检查签名、签发方、受众、有效期与主体。公钥轮换时只重新获取一次公开元数据，不重复兑换授权码。私网 HTTPS 来源由宿主在 `Oidc:TrustedOrigins` 中列明，密钥经独立秘密字段设置。
+3. [RequestLimits](src/LuXiu.Core/Infrastructure/RequestLimits.cs) 使用分区限流器。验证码、找回密码与外部认证采用固定窗口，签名应用和端点采用 60 秒滑动窗口。共享部署使用 RedisRateLimiting。拒绝时返回 429、`Retry-After` 与限流响应头。
+4. 命名 HTTP 客户端通过 Polly v8 处理超时与熔断，令牌交换、外部验证码和回调等 POST 禁用传输层自动重放。OA 通过延迟消息管理业务重试，每次重签，同一事件使用 `X-LuXiu-Event-Id`。
+
+### 代码生成
+
+[DevtoolsService](src/LuXiu.Core/Modules/Devtools/Services/DevtoolsService.cs) 从程序集加载六个 [Scriban 模板](src/LuXiu.Core/Modules/Devtools/Templates/)，启用严格变量检查。即时预览与生成包使用同一渲染逻辑，Vue 页面放在目标业务域的 `pages/` 下。生产环境不开放代码生成器。接入前须审核范围过滤、字段、权限、模块注册、菜单及[生成页面的相对导入](../wiki/modules/devtools.md)。
+
+## 启动与配置
+
+内容根下的 `appsettings.json` 提供公共值，`appsettings.{Environment}.json`、环境变量和命令行按顺序覆盖。环境变量使用双下划线，例如 `Database__Initialization__AutoUpgrade`。三份本机环境文件不纳入版本控制，不复制到输出或发布目录。显式 URL、主机端口或调试配置优先于下表。
+
+| 环境 | 后端入口 | 前端联调 | 目标与要求 |
+| --- | --- | --- | --- |
+| Development | `127.0.0.1:5180` | `5173` | 显式选择开发库和缓存，允许单机模式 |
+| Testing | `127.0.0.1:8180` | `5174` | 独立的测试库、Redis 命名空间、数据根和日志作用域 |
+| Production | `127.0.0.1:9180` | 正式站点反向代理 | 使用共享 Redis 和稳定的 JWT 秘密，常规启动关闭自动写入 |
+
+[HostConfiguration](src/LuXiu.Web.Entry/Infrastructure/HostConfiguration.cs) 拒绝开发或测试环境误用隐式主库和共享缓存目标。`DataSource:DbType` 取 0 MySQL、1 SQL Server、2 SQLite、3 Oracle、4 PostgreSQL。`ConnectionStrings:Main` 非空时优先于分项配置。生产 `Jwt:Secret` 至少 32 字符。`Storage:Directory` 下的 `keys` 必须和数据库成对备份。首次宿主资料、数据路径及环境差异详见[配置对照](配置迁移对照.md)。
+
+| `Database:Initialization` | 生效条件 |
+| --- | --- |
+| `AutoUpgrade` | 常规初始化写入的总开关，公共值为关 |
+| `PreviewOnly` | 开启后检查结构并退出，不写入表和种子。空库会报告缺表 |
+| `CreateDatabase` | 允许写入时，按权限创建缺失的 MySQL 主库。SQLite 文件规则另见配置说明 |
+| `InitializeTables` | 允许写入时，同步实体结构并检查 CAP 存储 |
+| `InitializeSeedData` | 允许写入时，在主库补齐全局种子 |
+| `ExitAfterInitialization` | 完成初始化后退出，不启动 HTTP 或后台服务，单独开启不授予写权限 |
+
+常规启动写入要求 `AutoUpgrade=true` 且 `PreviewOnly=false`。独立企业开户走专门的目标库置备流程，预检模式下禁止置备。生产首次初始化或维护完成后撤下写开关，再以常规服务启动。
+
+## 开发、定向验证与发布
+
+以下 PowerShell 从 `server/` 运行。构建和报告目录需可写且与业务数据分离。开发运行示例以已核准的本机 Development 配置为前提。没有环境文件时使用[根目录的空库示例](../README.md#本地快速上手)。
+
+### 构建与调试
 
 ```powershell
-# 构建解决方案
-dotnet build .\LuXiu.sln
-
-# 运行定向单元测试（默认只跑受影响测试类）
-dotnet test .\tests\LuXiu.Tests\LuXiu.Tests.csproj --filter "FullyQualifiedName~<目标测试类>"
-
-# Visual Studio 调试：打开 LuXiu.sln，设 LuXiu.Web.Entry 为启动项目按 F5
-# Swagger UI: http://127.0.0.1:5180/swagger
-# OpenAPI JSON: http://127.0.0.1:5180/swagger/v1/swagger.json
+$tag = Get-Date -Format 'yyyyMMdd-HHmmss'
+$build = Join-Path 'Z:\Codex\Builds\LuXiu' "server-$tag"
+$results = Join-Path 'Z:\Codex\Tests\LuXiu' "server-$tag"
+$env:TEMP = $env:TMP = $env:TMPDIR = 'Z:\Codex\Temp'
+dotnet build .\LuXiu.sln --artifacts-path $build
+if ($LASTEXITCODE -ne 0) { throw '构建失败' }
+$env:DOTNET_ENVIRONMENT = $env:ASPNETCORE_ENVIRONMENT = 'Development'
+$entry = Join-Path $build 'bin\LuXiu.Web.Entry\debug\LuXiu.Web.Entry.dll'
+dotnet $entry --contentRoot (Resolve-Path .\src\LuXiu.Web.Entry).Path
 ```
 
----
+Visual Studio 可打开 [LuXiu.sln](LuXiu.sln)，将 LuXiu.Web.Entry 设为启动项目。[Swagger UI](http://127.0.0.1:5180/swagger) 与 [JSON 契约](http://127.0.0.1:5180/swagger/v1/swagger.json) 使用实际监听端口。停止调试后可沿用同一终端的输出变量。
 
-## 关联文档
+### 按方法执行测试并导出契约
 
-- 架构、表结构、契约与各业务模块详解：[wiki/README.md](../wiki/README.md)
-- 配置迁移对照：[配置迁移对照.md](配置迁移对照.md)
-- 部署、恢复与工程验收：[ops/部署与恢复.md](../ops/部署与恢复.md)、[ops/工程对照与验收.md](../ops/工程对照与验收.md)
+```powershell
+New-Item -ItemType Directory -Path $results -Force | Out-Null
+$filter = @(
+    'FullyQualifiedName~EmptyDatabaseBootstrapsOnceAndNewCompaniesUseGlobalBaselinesWithoutCopies'
+    'FullyQualifiedName~SystemLoginAndBoundCompaniesKeepAccountsAndActingAuditSeparate'
+    'FullyQualifiedName~LoginLogoutAndOpenApi'
+) -join '|'
+$previous = $env:LUXIU_OPENAPI_OUTPUT
+try {
+    $env:LUXIU_OPENAPI_OUTPUT = Join-Path $results 'OpenAPI-3.0.4.json'
+    dotnet test .\tests\LuXiu.Tests\LuXiu.Tests.csproj --artifacts-path $build --results-directory $results --filter $filter
+    if ($LASTEXITCODE -ne 0) { throw '定向测试失败' }
+    if (!(Test-Path -LiteralPath $env:LUXIU_OPENAPI_OUTPUT)) { throw '缺少导出契约' }
+} finally {
+    $env:LUXIU_OPENAPI_OUTPUT = $previous
+}
+```
+
+`LoginLogoutAndOpenApi` 在指定输出时写出契约。改动调度、消息、对象存储或工作流时，按[定向验收清单](../ops/工程对照与验收.md)选择关联测试及真实服务联调。测试文件常使用分部类型，筛选以实际方法名为准。
+
+### 独立发布包
+
+```powershell
+$release = Join-Path 'Z:\Codex\Builds\LuXiu' ("publish-" + (Get-Date -Format yyyyMMdd-HHmmss))
+dotnet publish .\src\LuXiu.Web.Entry\LuXiu.Web.Entry.csproj -c Release --artifacts-path "$release\artifacts" -o "$release\service"
+if ($LASTEXITCODE -ne 0) { throw '发布失败' }
+```
+
+生产环境在目标服务目录提供配置与密钥，按[部署与恢复](../ops/部署与恢复.md)预检、维护并核查就绪探针。发布物不应包含开发凭据、业务文件或密钥环。
+
+## 开发红线
+
+- 领域规则保持纯计算，跨模块联动通过公开服务、Core 接口或事件。改动公共能力须核对全部调用方。
+- 业务选项由字典或接口提供，表单和请求缺省遵守参数与显式默认项规则。保留数据库内置业务种子，新增基线须覆盖零表启动、两种企业、覆盖与恢复。
+- 严格校验必填项、归属、权限、版本和有效范围。禁止在响应、日志、诊断消息中泄露秘密。
+- 接口、实体或目录变化同步类型、三端词条和知识库。执行范围与提交要求以 [AGENTS.md](../AGENTS.md) 为准。
