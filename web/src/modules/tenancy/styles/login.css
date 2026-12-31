@@ -59,7 +59,7 @@
   --art-shadow: #000;
 }
 .login-panel {
-  display: flex; flex-direction: column; justify-content: flex-start;
+  display: flex; flex-direction: column; justify-content: center;
   min-width: 0; padding: 44px 40px;
   border-inline-start: 1px solid color-mix(in srgb, var(--lx-border) 56%, transparent);
 }
@@ -68,11 +68,24 @@
   padding-block-end: 12px; border-block-end: 2px solid var(--td-brand-color);
   font-size: 20px; line-height: 32px; font-weight: 600; color: var(--lx-accent-text);
 }
-.login-form, .login-fields { grid-template-columns: minmax(0, 1fr); }
-.login-fields > :not(.login-field) { margin-block-end: 16px; }
 .login-form {
   --field-space: 22px;
   --login-message-inset: calc(var(--field-space) - var(--field-message));
+  grid-template-columns: minmax(0, 1fr);
+}
+/* 最后一项的提示与找回密码共用一行。两列独立排版，长提示可自然增高。 */
+.login-form:has(> .login-forgot) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+}
+.login-fields, .login-fields > .login-field:last-child { display: contents; }
+.login-fields > :not(.login-field) { margin-block-end: 16px; }
+.login-fields > :not(:last-child),
+.login-fields > .login-field:last-child > :not([role=alert]),
+.login-form .login-submit { grid-column: 1 / -1; }
+.login-fields > .login-field:last-child > [role=alert], .login-form .login-alert {
+  grid-column: 1; min-width: 0; margin: 0; padding-block-start: var(--login-message-inset);
+  line-height: var(--field-message); white-space: normal; overflow-wrap: anywhere;
 }
 .login-form .login-field { row-gap: var(--login-message-inset); }
 .login-form .login-field > [role=alert]:not(:first-child) { margin-block-start: 0; }
@@ -81,17 +94,13 @@
   height: 42px; width: 100%; border-radius: 999px; font-weight: 600; font-size: 14px;
 }
 .login-form .login-forgot.t-button {
-  justify-self: end; height: auto; padding: 4px 8px; border-radius: 8px;
+  grid-column: 2; place-self: start end; min-block-size: var(--field-space);
+  height: auto; line-height: var(--field-message); padding: 4px 8px; border-radius: 8px;
   margin-block-end: 8px; margin-inline-end: -8px;
   color: var(--accent); font-size: 13px; white-space: nowrap;
 }
 .login-form .has-error .t-input { border-color:var(--td-error-color); }
 .login-form .field-error { font-size: 12px; color: var(--td-error-color); }
-/* 登录失败复用最后一格空闲提示位。字段本身已报错时，两条提示在文档流中顺排。 */
-.login-form:has(> .login-alert) .login-fields > .login-field:last-child:not(:has(> [role=alert])) {
-  padding-block-end: 0;
-}
-.login-form .login-alert { margin: 0; padding-block-start: var(--login-message-inset); line-height: var(--field-message); overflow-wrap: anywhere; }
 .login-form .captcha-row .t-input { padding-inline-end: 0; overflow: hidden; }
 .login-form .captcha-row .t-input__suffix {
   /* 42px 输入框去掉上下边框后，112 × 40 正好保持验证码 140 × 50 的比例。 */
@@ -111,7 +120,7 @@
   .login-intro { padding: 0; }
   .login-intro-copy { padding: 32px 32px 0; }
   .login-intro-copy p, .login-artwork { display: none; }
-  .login-panel, [dir='rtl'] .login-panel { padding: 24px 32px 32px; border-inline-start: 0; }
+  .login-panel, [dir='rtl'] .login-panel { justify-content: flex-start; padding: 24px 32px 32px; border-inline-start: 0; }
 }
 @media (max-width: 560px) {
   .login-screen { grid-template-rows:minmax(64px,auto) 1fr minmax(64px,auto); }

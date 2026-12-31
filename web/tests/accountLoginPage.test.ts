@@ -2,6 +2,7 @@ import controlsCss from '../src/assets/styles/controls.css?raw'
 import pagesCss from '../src/assets/styles/pages.css?raw'
 import loginCss from '../src/modules/tenancy/styles/login.css?raw'
 import { Select as TSelect } from 'tdesign-vue-next'
+import { KeyIcon } from 'tdesign-icons-vue-next'
 import AdaptiveSelect from '../src/components/AdaptiveSelect'
 import { selectOptions } from './controlQueries'
 import inputCss from 'tdesign-vue-next/es/input/style/index.css?raw'
@@ -111,12 +112,17 @@ describe('AccountLoginPage 登录页重写回归', () => {
       for (const id of ['login-username','login-password']) {
         expect(getComputedStyle(wrapper.get('#' + id).element.closest('.t-input')!).height).toBe('42px')
       }
+      expect(getComputedStyle(wrapper.get('.login-panel').element).justifyContent).toBe('center')
       expect(getComputedStyle(wrapper.get('.login-submit').element).height).toBe('42px')
+      expect(getComputedStyle(wrapper.get('.login-fields').element).display).toBe('contents')
+      expect(getComputedStyle(wrapper.get('#login-password').element.closest('.login-field')!).display).toBe('contents')
       const field = wrapper.get('#login-username').element.closest('.login-field')!
       const reserved = getComputedStyle(field).paddingBlockEnd
       expect(reserved).toBe('22px')
       await wrapper.get('.login-form').trigger('submit')
       expect(document.activeElement).toBe(wrapper.get('#login-username').element)
+      expect(getComputedStyle(wrapper.get('#login-password-error').element).gridColumn).toBe('1')
+      expect(getComputedStyle(wrapper.get('.login-forgot').element).gridColumn).toBe('2')
       const hint = getComputedStyle(wrapper.get('#login-username-error').element)
       expect(getComputedStyle(field).rowGap).toBe('2px')
       expect(hint.lineHeight).toBe('20px')
@@ -142,7 +148,18 @@ describe('AccountLoginPage 登录页重写回归', () => {
     try {
       const inputs = ['username','password','captcha'].map(key => wrapper.get('#login-' + key))
       const fields = inputs.map(input => input.element.closest('.login-field')!)
-      const reserved = fields.map(field => parseFloat(getComputedStyle(field).paddingBlockEnd))
+      // 最后一个输入框、左侧错误提示和右侧找回链接直接参与表单网格。
+      const forgot = wrapper.get('.login-forgot')
+      expect(forgot.findComponent(KeyIcon).exists()).toBe(true)
+      expect(getComputedStyle(wrapper.get('.login-form').element).gridTemplateColumns).toMatch(/^minmax\(0(?:px)?, 1fr\) auto$/)
+      expect(getComputedStyle(fields[2]).display).toBe('contents')
+      expect(getComputedStyle(fields[2].firstElementChild!).gridColumn).toBe('1 / -1')
+      expect(getComputedStyle(wrapper.get('.login-submit').element).gridColumn).toBe('1 / -1')
+      const recovery = () => getComputedStyle(forgot.element)
+      expect(recovery().gridColumn).toBe('2')
+      expect(recovery().height).toBe('auto')
+      const reserved = fields.slice(0,2).map(field => parseFloat(getComputedStyle(field).paddingBlockEnd))
+      reserved.push(parseFloat(recovery().minBlockSize))
       expect(reserved).toEqual([22,22,22])
       await wrapper.get('.login-form').trigger('submit')
       for (const [i,field] of fields.entries()) {
@@ -153,12 +170,22 @@ describe('AccountLoginPage 登录页重写回归', () => {
         expect(hint.id).toBe(inputs[i].attributes('aria-describedby'))
         expect(hint.textContent?.trim()).toBeTruthy()
         const box = getComputedStyle(field)
-        expect((parseFloat(box.paddingBlockEnd) || 0) + parseFloat(box.rowGap) + parseFloat(getComputedStyle(hint).lineHeight))
-          .toBe(reserved[i])
+        const message = getComputedStyle(hint)
+        if (i === 2) {
+          expect(message.gridColumn).toBe('1')
+          expect(message.overflowWrap).toBe('anywhere')
+          expect(message.whiteSpace).toBe('normal')
+          expect(parseFloat(message.paddingBlockStart) + parseFloat(message.lineHeight)).toBe(reserved[i])
+          expect(parseFloat(recovery().minBlockSize)).toBe(reserved[i])
+        } else {
+          expect((parseFloat(box.paddingBlockEnd) || 0) + parseFloat(box.rowGap) + parseFloat(message.lineHeight))
+            .toBe(reserved[i])
+        }
       }
       await inputs[2].setValue('4321')
       expect(fields.map(field => field.classList.contains('has-error'))).toEqual([true,true,false])
-      await vi.waitFor(() => expect(getComputedStyle(fields[2]).paddingBlockEnd).toBe('22px'))
+      await vi.waitFor(() => expect(wrapper.find('#captcha-error').exists()).toBe(false))
+      expect(parseFloat(recovery().minBlockSize)).toBe(reserved[2])
     } finally { wrapper.unmount(); style.remove() }
   })
 
@@ -487,14 +514,15 @@ describe('AccountLoginPage 登录页重写回归', () => {
     expect(wrapper.find('.login-intro .brand-mark').exists()).toBe(true)
     expect(loginCss).toMatch(/\.login-hero \.brand \{[^}]*font-size: 22px; font-weight: 600; line-height: 32px;/)
     expect(loginCss).toContain('.login-side { align-items: flex-start; padding-block-start: clamp(48px, 10vh, 112px); }')
-    expect(loginCss).not.toMatch(/\.(?:login-stage|login-intro) \{[^}]*(?:^|[;\s])(?:min-|max-)?(?:height|block-size):/m)
+    expect(loginCss).not.toMatch(/\.(?:login-stage|login-intro|login-panel) \{[^}]*(?:^|[;\s])(?:min-|max-)?(?:height|block-size):/m)
     expect(loginCss).toMatch(/\.login-hero \.brand-mark \{ inline-size: 28px; block-size: 28px;/)
     expect(loginCss).toMatch(/\.login-intro-copy p \{[^}]*font-size: 14px;/)
     expect(loginCss).toMatch(/\.login-intro \{[^}]*flex-direction: column;[^}]*justify-content: flex-start;[^}]*gap: 24px;/)
     expect(loginCss).toMatch(/\.login-panel \{[^}]*border-inline-start: 1px solid/)
     expect(loginCss).toMatch(/\.login-illustration \{[^}]*width: 100%; max-width: 400px;/)
     expect(loginCss).toMatch(/\.login-artwork \{[^}]*flex: 1; display: flex; align-items: center; justify-content: center;/)
-    expect(loginCss).toMatch(/\.login-panel \{[^}]*justify-content: flex-start;[^}]*padding: 44px 40px;/)
+    expect(loginCss).toMatch(/\.login-panel \{[^}]*justify-content: center;[^}]*padding: 44px 40px;/)
+    expect(loginCss).toMatch(/@media \(max-width: 800px\)[\s\S]*?\.login-panel \{[^}]*justify-content: flex-start;/)
     expect(loginCss).toMatch(/\.login-intro \{[^}]*padding: 44px 32px;/)
     expect(loginCss).toMatch(/\.login-artwork \{[^}]*aspect-ratio: 1;/)
     expect(wrapper.find('.login-topbar .login-utilities').exists()).toBe(true)
@@ -549,6 +577,9 @@ describe('AccountLoginPage 登录页重写回归', () => {
     await flushPromises()
     expect(root.attributes('data-theme')).toBe('celadon')
     expect(root.attributes('data-mode')).toBe('light')
+    for (const suffix of ['', '-hover', '-active']) {
+      expect(document.documentElement.style.getPropertyValue('--lx-accent-ink' + suffix)).toBe('#ffffff')
+    }
 
     await wrapper.get('.mode-trigger').trigger('click')
     expect(root.attributes('data-theme')).toBe('celadon')

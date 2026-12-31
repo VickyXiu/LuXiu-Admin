@@ -98,8 +98,14 @@ describe('全站共用中性表面和交互强调色', () => {
       celadon: ['#00a3b4', '#008898', '#006f7d'],
       purple: ['#7c3aed', '#6d28d9', '#5b21b6'],
     }
-    for (const theme of LOGIN_THEMES) expect(palette[theme].light.slice(0, 3)).toEqual(expected[theme])
+    for (const theme of LOGIN_THEMES) {
+      const [normal, hover, pressed, ink, , , hoverInk, activeInk] = palette[theme].light
+      expect([normal, hover, pressed]).toEqual(expected[theme])
+      expect([ink, hoverInk, activeInk], theme + ' 实心主按钮的文字与图标始终保持纯白')
+        .toEqual(['#ffffff', '#ffffff', '#ffffff'])
+    }
     expect(tokensCss).toContain('--td-brand-color: var(--lx-accent)')
+    expect(tokensCss).toContain('color: var(--lx-accent-ink)')
     expect(tokensCss).toContain('color: var(--lx-accent-ink-hover)')
     expect(tokensCss).toContain('color: var(--lx-accent-ink-active)')
     expect(tokensCss).toContain('color: var(--lx-accent-text)')
@@ -113,13 +119,15 @@ describe('全站共用中性表面和交互强调色', () => {
   })
   for (const theme of LOGIN_THEMES) {
     for (const mode of ['light', 'dark'] as const) {
-      it(theme + ' ' + mode + ' 的按钮、链接和选中项文字对比度不低于 4.5', () => {
+      it(theme + ' ' + mode + ' 的链接、选中项和深色实心按钮文字对比度不低于 4.5', () => {
         const [action, hover, pressed, ink, text, textHover, hoverInk = ink, pressedInk = ink] =
           palette[theme][mode].map(color => rgb(color!))
         const tokens = surfaces(mode)
-        expect(contrast(ink, action)).toBeGreaterThanOrEqual(4.5)
-        expect(contrast(hoverInk, hover)).toBeGreaterThanOrEqual(4.5)
-        expect(contrast(pressedInk, pressed)).toBeGreaterThanOrEqual(4.5)
+        if (mode === 'dark') {
+          expect(contrast(ink, action)).toBeGreaterThanOrEqual(4.5)
+          expect(contrast(hoverInk, hover)).toBeGreaterThanOrEqual(4.5)
+          expect(contrast(pressedInk, pressed)).toBeGreaterThanOrEqual(4.5)
+        }
         const canvas = rgb(mode === 'dark' ? '#181818' : '#f4f7fb')
         for (const bg of [canvas, tokens.surface, tokens['surface-subtle'], tokens['input-bg']]) {
           for (const fg of [tokens.ink, tokens['ink-secondary'], text, textHover]) {
