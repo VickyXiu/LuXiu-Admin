@@ -4,6 +4,7 @@ import { DownloadIcon as Download, RefreshIcon as Refresh } from 'tdesign-icons-
 import { computed, ref, watch } from 'vue'
 import PageHeader from '../../../components/PageHeader.vue'
 import ClearableInput from '../../../components/ClearableInput.vue'
+import CodeSegments from '../../../components/CodeSegments.vue'
 import ListQueryError from '../../../components/ListQueryError.vue'
 import AdaptiveTable, { RecordColumn } from '../../../components/AdaptiveTable'
 import { useLocalPagination } from '../../../hooks/useLocalPagination'
@@ -59,7 +60,9 @@ watch([group, keyword], () => table.value?.setScrollTop(0))
           <RecordColumn :title="t('monitor.method')" width="100">
             <template #default="{row}"><t-tag :theme="row.method === 'GET' ? 'success' : row.method === 'DELETE' ? 'danger' : 'primary'">{{ row.method }}</t-tag></template>
           </RecordColumn>
-          <RecordColumn col-key="path" :title="t('monitor.path')" min-width="290" ellipsis />
+          <RecordColumn col-key="path" :title="t('monitor.path')" min-width="290" ellipsis>
+            <template #default="{ row }"><CodeSegments :value="row.path" path-segments /></template>
+          </RecordColumn>
           <RecordColumn col-key="summary" :title="t('apiDocumentation.detail')" min-width="352" ellipsis />
           <RecordColumn :title="t('menus.permission')" min-width="185" ellipsis>
             <template #default="{ row }">{{ row.permissions?.join(', ') || '—' }}</template>

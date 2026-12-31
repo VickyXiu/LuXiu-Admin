@@ -1620,6 +1620,32 @@ it('loads SUB choices from compatible imported tables only and ignores late chil
     templateCategory:'SUB',version:12,subTableName:'second',subTableFkName:'second_ref',treeCodeColumn:null,
   })})
 })
+it('keeps API parameters together at mobile path breaks and preserves the exact copyable route', async () => {
+  const path = '/api/v1/audit/correlations/{traceId}'
+  const longPath = '/api/v1/' + 'x'.repeat(80) + '/{tenantId}'
+  api.mockResolvedValueOnce([{ group:'Audit', items:[path, longPath].map(path => ({ method:'GET', path })) }])
+  const view = mount(InterfaceDocs, { global, attachTo:document.body })
+  await flushPromises()
+  const cells = () => view.findAll('tbody td[data-label="' + t('monitor.path') + '"]')
+  await setRecordWidth(view, 358)
+  expect(tableColumn(view,'path').ellipsis).toBe(false)
+  for (const [index, original] of [path, longPath].entries()) {
+    const text = cells()[index].get('[dir="ltr"]')
+    const selection = document.createRange()
+    selection.selectNodeContents(text.element)
+    expect(selection.toString()).toBe(original)
+    const breaks = text.findAll('wbr').map(point => {
+      selection.setEndBefore(point.element)
+      return selection.toString().length
+    })
+    expect(breaks).toEqual(Array.from(original.matchAll(/\//g), match => match.index + 1))
+    expect(text.classes()).toEqual(expect.arrayContaining(['wrap-anywhere', '[word-break:normal]']))
+  }
+  await setRecordWidth(view, 1346)
+  expect(tableColumn(view,'path').ellipsis).toBe(true)
+  expect(cells().map(cell => cell.text())).toEqual([path, longPath])
+})
+
 it('pages the filtered API catalog locally and resets on group, search and capacity changes', async () => {
   const store = useSessionStore()
   store.current = { ...store.current!, defaultPageSize: 3 }
