@@ -1,6 +1,6 @@
 /** 组合式函数 --> 在当前浏览器内记住同一账号的表格列顺序和显隐。 */
 import { computed, shallowRef, watch, type Ref } from 'vue'
-import { useSessionStore } from '../modules/identity/stores/sessionStore'
+import { useSessionStore } from '../modules/tenancy/composables/sessionStore'
 
 /** 页面从当前可见的字段中声明可调整的列，详情和导出由各自权限处理。 */
 export interface TableColumn {

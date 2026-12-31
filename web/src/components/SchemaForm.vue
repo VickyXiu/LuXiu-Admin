@@ -10,7 +10,7 @@ const driver = formCreate.factory()
 for (const [name, control] of Object.entries({
   tForm:Form, tFormItem:FormItem, tButton:Button, tInput:Input, tTextarea:Textarea, tInputNumber:InputNumber,
   tDatePicker:DatePicker, adaptiveSelect:AdaptiveSelect,
-  user:defineAsyncComponent(() => import('../modules/oa/UserField.vue')),
+  user:defineAsyncComponent(() => import('../modules/oa/components/UserField.vue')),
 })) driver.component(name, control)
 driver.directive('nativeField', vNativeField)
 const FormCreate = driver.$form()

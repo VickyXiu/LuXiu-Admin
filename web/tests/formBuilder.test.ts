@@ -1,6 +1,6 @@
 import builderSource from '../src/modules/devtools/pages/FormBuilderPage.vue?raw'
 import { mockClipboardCopy } from './controlQueries'
-import { useSessionStore } from '../src/modules/identity/stores/sessionStore'
+import { useSessionStore } from '../src/modules/tenancy/composables/sessionStore'
 import { createPinia } from 'pinia'
 import { MessagePlugin, InputNumber as TInputNumber, Slider as TSlider } from 'tdesign-vue-next'
 import * as dialogs from '../src/components/confirmAction'
@@ -8,11 +8,11 @@ import { compileScript, parse } from 'vue/compiler-sfc'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { VueDraggable } from 'vue-draggable-plus'
 import { afterEach, expect, it, vi } from 'vitest'
-import { t } from '../src/modules/localization/locale'
+import { t } from '../src/modules/configuration/composables/localeStore'
 import FormBuilderPage from '../src/modules/devtools/pages/FormBuilderPage.vue'
 import CodePreviewDialog from '../src/modules/devtools/components/CodePreviewDialog.vue'
-import { changeKind, initialValues, newField, parseFields, schemaError, vueSnippet } from '../src/modules/devtools/formSchema'
-import { fieldKinds, type FieldKind } from '../src/modules/devtools/fieldKinds'
+import { changeKind, initialValues, newField, parseFields, schemaError, vueSnippet } from '../src/modules/devtools/model/formSchema'
+import { fieldKinds, type FieldKind } from '../src/modules/devtools/composables/useFieldKinds'
 
 enableAutoUnmount(afterEach)
 afterEach(() => {

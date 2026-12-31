@@ -3,7 +3,7 @@ import { inject } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { matchedRouteKey, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { confirmAction } from '../components/confirmAction'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 import { usePageGuard } from './workspaceState'
 
 /**

@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
-import { actionLabel, resourceLabel, changeLabel, changeValue, taskLabel } from '../src/modules/operations/logPresentation'
-import { localeState } from '../src/modules/localization/messages'
-import { defaultTexts, translatableErrors } from '../src/modules/localization/localeTexts'
-import { englishFallbacks } from '../src/modules/localization/englishFallbacks'
+import { actionLabel, resourceLabel, changeLabel, changeValue, taskLabel } from '../src/modules/operations/model/logPresentation'
+import { localeState } from '../src/modules/configuration/composables/messageStore'
+import { defaultTexts, translatableErrors } from '../src/modules/configuration/model/localeTexts'
+import { englishFallbacks } from '../src/modules/configuration/model/englishFallbacks'
 import { menuTitle } from '../src/layout/contextMenu'
 
 const actions = [

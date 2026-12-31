@@ -4,8 +4,8 @@ import { effectScope } from 'vue'
 import { mount } from '@vue/test-utils'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { useRequestError } from '../src/hooks/useRequestError'
-import { useSnapshot } from '../src/modules/collaboration/activity'
-import { localeState } from '../src/modules/localization/messages'
+import { useSnapshot } from '../src/modules/collaboration/composables/useActivity'
+import { localeState } from '../src/modules/configuration/composables/messageStore'
 import { ApiError, displayError, loadApiConfiguration, setAccessToken, request, requestPublicLocale } from '../src/utils/apiClient'
 
 const fetchMock = vi.fn<typeof fetch>()

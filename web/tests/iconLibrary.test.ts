@@ -13,12 +13,12 @@ import { createPinia, setActivePinia } from 'pinia'
 import { loadApiConfiguration } from '../src/utils/apiClient'
 import ListPagination from '../src/components/ListPagination.vue'
 import IconLibraryPage from '../src/modules/devtools/pages/IconLibraryPage.vue'
-import { iconNames, menuIcon } from '../src/modules/menu/iconRegistry'
-import MenuIconPicker from '../src/modules/menu/MenuIconPicker.vue'
-import { providerIcons } from '../src/modules/identity/components/AuthProviderIcon.vue'
-import { packs, packFor, shellIcon } from '../src/modules/menu/offlineIcons'
-import { customIcons, scanCustomIcons } from '../src/modules/menu/customIcons'
-import OfflineIcon from '../src/modules/menu/OfflineIcon.vue'
+import { iconNames, menuIcon } from '../src/components/icons/iconRegistry'
+import MenuIconPicker from '../src/components/icons/MenuIconPicker.vue'
+import { providerIcons } from '../src/modules/tenancy/components/AuthProviderIcon.vue'
+import { packs, packFor, shellIcon } from '../src/components/icons/offlineIcons'
+import { customIcons, scanCustomIcons } from '../src/components/icons/customIcons'
+import OfflineIcon from '../src/components/icons/OfflineIcon.vue'
 
 const newIcons = [
   ['tdesign', 'tdesign:home', 24],

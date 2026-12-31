@@ -2,8 +2,8 @@
 import { Loading as TLoading, Button as TButton, Progress as TProgress } from 'tdesign-vue-next'
 import { RefreshIcon as RefreshRight } from 'tdesign-icons-vue-next'
 import { fileSize } from '../../../utils/displayFormatters'
-import { t } from '../../localization/messages'
-import type { useUploadPolicy } from '../uploadPolicy'
+import { t } from '../../configuration/composables/messageStore'
+import type { useUploadPolicy } from '../composables/useUploadPolicy'
 const props = defineProps<{ policy: ReturnType<typeof useUploadPolicy> }>()
 const { limits, loading, error, progress, load } = props.policy
 </script>

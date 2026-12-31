@@ -4,7 +4,7 @@ import { Drawer as TDrawer, RadioGroup as TRadioGroup, RadioButton as TRadioButt
 import { computed } from 'vue'
 import { RollbackIcon as RefreshLeft } from 'tdesign-icons-vue-next'
 import AppearanceControls from '../components/AppearanceControls.vue'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 import { motionOptions, options, type WorkspaceOptions } from './useWorkspaceOptions'
 
 const open = defineModel<boolean>()

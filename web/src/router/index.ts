@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory, type RouterHistory } from 'vue-router'
 import type { Pinia } from 'pinia'
-import { identityPublicRoutes } from '../modules/identity/routes'
-import { useSessionStore } from '../modules/identity/stores/sessionStore'
+import { identityPublicRoutes } from './tenancyRoutes'
+import { useSessionStore } from '../modules/tenancy/composables/sessionStore'
 import { adminRoutes, canOpenRoute } from './adminRouteRegistry'
 import { hasAccessToken } from '../utils/apiClient'
 

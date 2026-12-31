@@ -1,11 +1,11 @@
 import { useQuery, keepPreviousData } from '@tanstack/vue-query'
 import { queryClient, queryScope } from '../utils/queryClient'
-import { localeState } from '../modules/localization/messages'
-import { t } from '../modules/localization/locale'
+import { localeState } from '../modules/configuration/composables/messageStore'
+import { t } from '../modules/configuration/composables/localeStore'
 import { computed, getCurrentInstance, inject, ref, shallowRef, toRef } from 'vue'
 import { fitPageSize, mergePagination, positiveLimit } from '../config/runtimeLimits'
 import { pageStateKey } from './workspaceState'
-import { useSessionStore, type ListSearchState } from '../modules/identity/stores/sessionStore'
+import { useSessionStore, type ListSearchState } from '../modules/tenancy/composables/sessionStore'
 import { displayError, ApiError, isRequestCancelled, request, type PageResponse, type Row } from '../utils/apiClient'
 
 /**

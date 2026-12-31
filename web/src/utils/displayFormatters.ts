@@ -1,6 +1,6 @@
 /** 展示工具 --> 统一各列表、审计详情和文件配额的时间及容量单位。 */
-import { defaultTexts } from '../modules/localization/localeTexts'
-import { localeState, t } from '../modules/localization/locale'
+import { defaultTexts } from '../modules/configuration/model/localeTexts'
+import { localeState, t } from '../modules/configuration/composables/localeStore'
 import dayjs from 'dayjs'
 import 'dayjs/locale/zh-cn'
 import 'dayjs/locale/en'

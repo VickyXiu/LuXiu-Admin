@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
-import { findStep, flowProblem, makeNode, type Step, validateRule } from '../src/modules/oa/flow'
-import { designerGraph, graphLayout, stepSize } from '../src/modules/oa/graph'
-import { t } from '../src/modules/localization/messages'
-import type { BuilderField } from '../src/modules/devtools/formSchema'
+import { findStep, flowProblem, makeNode, type Step, validateRule } from '../src/modules/oa/model/flow'
+import { designerGraph, graphLayout, stepSize } from '../src/modules/oa/model/graph'
+import { t } from '../src/modules/configuration/composables/messageStore'
+import type { BuilderField } from '../src/modules/devtools/model/formSchema'
 
 const fields: BuilderField[] = [
   {key:'cost',kind:'integer',label:'Cost'},

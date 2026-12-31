@@ -5,7 +5,7 @@ import { effectScope } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { normalizeMeta, publicMeta } from '../src/config/runtimeLimits'
 import { usePaginatedQuery } from '../src/hooks/usePaginatedQuery'
-import { activateBrowserLocale, activateLocale, browserLocale, initializeLocaleMeta, localeState } from '../src/modules/localization/locale'
+import { activateBrowserLocale, activateLocale, browserLocale, initializeLocaleMeta, localeState } from '../src/modules/configuration/composables/localeStore'
 import { loadApiConfiguration, readPaginationConfiguration } from '../src/utils/apiClient'
 
 const config = [

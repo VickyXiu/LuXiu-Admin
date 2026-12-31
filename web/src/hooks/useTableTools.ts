@@ -1,7 +1,7 @@
 import { computed, hasInjectionContext, inject, reactive } from 'vue'
 import { routeLocationKey } from 'vue-router'
-import { useSessionStore } from '../modules/identity/stores/sessionStore'
-import { t } from '../modules/localization/locale'
+import { useSessionStore } from '../modules/tenancy/composables/sessionStore'
+import { t } from '../modules/configuration/composables/localeStore'
 import { useColumnPreferences } from './useColumnPreferences'
 
 /** 仅传入可隐藏的业务列。行标识、勾选和操作列始终保留，由业务页面决定权限。 */

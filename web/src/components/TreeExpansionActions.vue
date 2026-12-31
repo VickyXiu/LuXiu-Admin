@@ -2,7 +2,7 @@
 import { Button as TButton } from 'tdesign-vue-next'
 import { MenuUnfoldIcon as Expand, MenuFoldIcon as Fold } from 'tdesign-icons-vue-next'
 import { computed } from 'vue'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 
 const props = defineProps<{ branches: string[]; disabled?: boolean }>()
 const expanded = defineModel<Set<string>>({ required: true })

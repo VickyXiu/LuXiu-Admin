@@ -5,8 +5,8 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { CloseIcon as Close, RollbackIcon, SwapIcon as Switch } from 'tdesign-icons-vue-next'
 import { request } from '../utils/apiClient'
-import { useSessionStore, type Tenant } from '../modules/identity/stores/sessionStore'
-import { t } from '../modules/localization/messages'
+import { useSessionStore, type Tenant } from '../modules/tenancy/composables/sessionStore'
+import { t } from '../modules/configuration/composables/messageStore'
 import { useRequestError } from '../hooks/useRequestError'
 
 const showRequestError = useRequestError()

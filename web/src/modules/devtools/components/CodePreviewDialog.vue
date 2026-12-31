@@ -4,8 +4,8 @@ import { computed, ref, shallowRef } from 'vue'
 import { useClipboard, useResizeObserver } from '@vueuse/core'
 import { CloseIcon as Close, FileCopyIcon as CopyDocument } from 'tdesign-icons-vue-next'
 import { PageDialog } from '../../../components/PageOverlays'
-import { t } from '../../localization/locale'
-import type { PreviewFile as CodeFile } from '../preview'
+import { t } from '../../configuration/composables/localeStore'
+import type { PreviewFile as CodeFile } from '../composables/useCodePreview'
 
 const props = defineProps<{ title: string; files: CodeFile[] }>()
 defineEmits<{ close: [] }>()
@@ -30,9 +30,9 @@ useResizeObserver(nav, () => {
   if (bar.scrollLeft) navVersion.value++
 })
 const file = computed(() => props.files[selected.value])
-const highlight = shallowRef<typeof import('../highlightCode').highlightCode>()
+const highlight = shallowRef<typeof import('../model/highlightCode').highlightCode>()
 const highlighted = computed(() => file.value && highlight.value?.(file.value))
-void import('../highlightCode').then(module => { highlight.value = module.highlightCode })
+void import('../model/highlightCode').then(module => { highlight.value = module.highlightCode })
 const { copy:copyText } = useClipboard({ legacy:true })
 async function copy() {
   if (!file.value) return

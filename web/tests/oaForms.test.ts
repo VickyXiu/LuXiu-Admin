@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { displayField, approvalFields, prepareForm, copyForStart, type ApprovalForm } from '../src/modules/oa/formModel'
+import { displayField, approvalFields, prepareForm, copyForStart, type ApprovalForm } from '../src/modules/oa/model/formModel'
 
 const schema: ApprovalForm = {
   fields: [

@@ -4,7 +4,7 @@ import { hasOpenModal } from '../components/PageOverlays'
 import { h } from 'vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { DeleteIcon as Delete, ArrowRightIcon as Right, SearchIcon as Search } from 'tdesign-icons-vue-next'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 import { destinations, visitMenu, type Destination, type MenuNode } from './navigation'
 
 const props = defineProps<{ menu: MenuNode[]; recent?: Destination[] }>()

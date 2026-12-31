@@ -1,5 +1,5 @@
 import { inject, onBeforeUnmount, type InjectionKey, type Ref } from 'vue'
-import type { ListSearchState } from '../modules/identity/stores/sessionStore'
+import type { ListSearchState } from '../modules/tenancy/composables/sessionStore'
 
 export interface EditGuard {
   dirty: () => boolean

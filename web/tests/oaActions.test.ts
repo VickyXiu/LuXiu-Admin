@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { OaInstanceDetail, OaTask } from '../src/types/v1.generated'
-import { taskActions, signTargets, assignmentExclusions, actionRequest, type ActionChoice } from '../src/modules/oa/actions'
+import { taskActions, signTargets, assignmentExclusions, actionRequest, type ActionChoice } from '../src/modules/oa/model/actions'
 
 const task: OaTask={id:'2', version:7, batchId:'a', nodeKey:'n1', kind:'APPROVAL', status:'PENDING', assigneeId:'10', originalUserId:'11'}
 const other={...task, id:'3', assigneeId:'15',originalUserId:'15'}

@@ -1,5 +1,5 @@
 import controlsCss from '../src/assets/styles/controls.css?raw'
-import loginCss from '../src/assets/styles/login.css?raw'
+import loginCss from '../src/modules/tenancy/styles/login.css?raw'
 import { Select as TSelect } from 'tdesign-vue-next'
 import AdaptiveSelect from '../src/components/AdaptiveSelect'
 import { openPopup, selectOptions } from './controlQueries'
@@ -10,13 +10,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import AccountLoginPage from '../src/modules/identity/pages/AccountLoginPage.vue'
+import AccountLoginPage from '../src/modules/tenancy/pages/AccountLoginPage.vue'
 import {
   LOGIN_APPEARANCE_STORAGE_KEY,
   readLoginAppearance,
   saveLoginAppearance,
 } from '../src/appearance/preferences'
-import { defaultLocale, localeState, t } from '../src/modules/localization/locale'
+import { defaultLocale, localeState, t } from '../src/modules/configuration/composables/localeStore'
 import { createRoutes } from '../src/router'
 import { setAccessToken, loadApiConfiguration } from '../src/utils/apiClient'
 

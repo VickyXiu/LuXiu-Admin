@@ -21,7 +21,7 @@ const operations = [
 ]
 
 const referencePrefix = '#/components/schemas/'
-const publicTarget = fileURLToPath(new URL('../src/modules/organization/pages/employeeAccount.generated.ts', import.meta.url))
+const publicTarget = fileURLToPath(new URL('../src/modules/organization/api/employeeAccount.generated.ts', import.meta.url))
 
 /** 解析对象字段，按稳定顺序输出并保留 OpenAPI 的必填约束。 */
 export function recordEntries(properties, required, render) {

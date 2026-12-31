@@ -4,7 +4,7 @@ import { Cascader as TCascader, type CascaderValue, type TreeOptionData } from '
 import { request } from '../utils/apiClient'
 import type { Region } from '../types/v1.generated'
 import { useRequestError } from '../hooks/useRequestError'
-import { t } from '../modules/localization/messages'
+import { t } from '../modules/configuration/composables/messageStore'
 import { vNativeField } from './nativeField'
 
 const props = withDefaults(defineProps<{

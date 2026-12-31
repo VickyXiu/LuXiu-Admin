@@ -3,10 +3,10 @@ import { Pagination as TPagination } from 'tdesign-vue-next'
 /** 组件 --> 将分页控件同步到服务端查询条件。 */
 import { computed, nextTick, ref } from 'vue'
 import { getActivePinia } from 'pinia'
-import { useSessionStore } from '../modules/identity/stores/sessionStore'
+import { useSessionStore } from '../modules/tenancy/composables/sessionStore'
 import { useElementBounding } from '@vueuse/core'
 import { revealPageStart } from '../hooks/revealPageStart'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 import { readPaginationConfiguration } from '../utils/apiClient'
 import { fitPageSize, positiveLimit, type PaginationLimits } from '../config/runtimeLimits'
 

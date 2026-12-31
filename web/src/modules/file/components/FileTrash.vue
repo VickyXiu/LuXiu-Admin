@@ -11,10 +11,10 @@ import ListQueryError from '../../../components/ListQueryError.vue'
 import ListPagination from '../../../components/ListPagination.vue'
 import { usePaginatedQuery } from '../../../hooks/usePaginatedQuery'
 import { useRecordAction } from '../../../hooks/useRecordAction'
-import { useSessionStore } from '../../identity/stores/sessionStore'
+import { useSessionStore } from '../../tenancy/composables/sessionStore'
 import { request } from '../../../utils/apiClient'
 import { dateTime, fileSize } from '../../../utils/displayFormatters'
-import { t } from '../../localization/messages'
+import { t } from '../../configuration/composables/messageStore'
 import type { FileObject } from '../../../types/v1.generated'
 
 defineProps<{days?:number}>()

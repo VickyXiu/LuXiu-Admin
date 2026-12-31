@@ -1,8 +1,8 @@
 import type { Component } from 'vue'
 import type { RouteMeta } from 'vue-router'
 import { UserIcon as User } from 'tdesign-icons-vue-next'
-import { openExternal } from '../modules/menu/targets'
-import { t } from '../modules/localization/locale'
+import { openExternal } from '../modules/configuration/model/targets'
+import { t } from '../modules/configuration/composables/localeStore'
 
 export interface MenuNode {
   keepAlive?: boolean

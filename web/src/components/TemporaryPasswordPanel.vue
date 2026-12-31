@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useClipboard } from '@vueuse/core'
 import { CheckIcon as Check, FileCopyIcon as CopyDocument } from 'tdesign-icons-vue-next'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 import { PageDialog } from './PageOverlays'
 /** 组件 --> 仅在签发响应后展示临时口令，关闭时由宿主清理。 */
 import { Alert as TAlert, Button as TButton, MessagePlugin } from 'tdesign-vue-next'

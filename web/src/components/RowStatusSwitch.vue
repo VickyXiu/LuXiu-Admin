@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Switch as TSwitch, Tag as TTag } from 'tdesign-vue-next'
 import { computed, ref } from 'vue'
-import { t } from '../modules/localization/messages'
-import { useSessionStore } from '../modules/identity/stores/sessionStore'
+import { t } from '../modules/configuration/composables/messageStore'
+import { useSessionStore } from '../modules/tenancy/composables/sessionStore'
 
 const props = defineProps<{
   value?: boolean | number | null

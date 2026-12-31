@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RefreshIcon as RefreshRight } from 'tdesign-icons-vue-next'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 import { Alert as TAlert, Button as TButton } from 'tdesign-vue-next'
 /** 组件 --> 统一显示列表读取失败及可用的重试操作。 */
 defineProps<{ error: string; retryable?: boolean }>()

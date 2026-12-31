@@ -6,9 +6,9 @@ import { computed } from 'vue'
 import { editorRowKey } from '../../../utils/editorRowKey'
 import { DeleteIcon as Delete, ViewModuleIcon as Grid, AddIcon as Plus } from 'tdesign-icons-vue-next'
 import { formColumns, validSpan } from '../../../components/formGrid'
-import { t } from '../../localization/locale'
-import { useFieldKinds } from '../fieldKinds'
-import { changeKind, type BuilderField } from '../formSchema'
+import { t } from '../../configuration/composables/localeStore'
+import { useFieldKinds } from '../composables/useFieldKinds'
+import { changeKind, type BuilderField } from '../model/formSchema'
 
 const kinds = useFieldKinds()
 const field = defineModel<BuilderField>({ required: true })

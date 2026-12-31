@@ -4,7 +4,7 @@ export const listClasses = ['default', 'primary', 'success', 'warning', 'danger'
 
 <script setup lang="ts">
 import { Tag as TTag } from 'tdesign-vue-next'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 
 defineProps<{ label: string; listClass?: string; isDefault?: boolean; tagStyle?: Record<string,string>; tagClass?: string }>()
 </script>

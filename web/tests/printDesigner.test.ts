@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { t } from '../src/modules/localization/messages'
-import { createEngine } from '../src/modules/printing/hiprint'
-import HiprintFrame from '../src/modules/printing/components/HiprintFrame.vue'
-import { bindingKey, dimensions, emptyLayout, readLayout, saveLayout, toolsFor } from '../src/modules/printing/layout'
+import { t } from '../src/modules/configuration/composables/messageStore'
+import { createEngine } from '../src/modules/reporting/model/hiprint'
+import HiprintFrame from '../src/modules/reporting/components/HiprintFrame.vue'
+import { bindingKey, dimensions, emptyLayout, readLayout, saveLayout, toolsFor } from '../src/modules/reporting/model/layout'
 
 enableAutoUnmount(afterEach)
 const fake = vi.hoisted(() => {
   const template = { getJson:vi.fn(), clear:vi.fn(), zoom:vi.fn(), setPaper:vi.fn(), update:vi.fn() }
   return { template, design:vi.fn(() => template), bindTools:vi.fn(), preview:vi.fn(), local:(data:object) => data }
 })
-vi.mock('../src/modules/printing/hiprint', () => ({ createEngine:vi.fn(async () => fake) }))
+vi.mock('../src/modules/reporting/model/hiprint', () => ({ createEngine:vi.fn(async () => fake) }))
 beforeEach(() => vi.clearAllMocks())
 
 it.each(['dependency', 'json', 'renderer'])('distinguishes a %s failure during preview', async failure => {
@@ -26,7 +26,7 @@ it.each(['dependency', 'json', 'renderer'])('distinguishes a %s failure during p
 })
 
 it('catches a rejected lazy import before the printing engine can be created', async () => {
-  vi.doMock('../src/modules/printing/hiprint', () => { throw new TypeError('Outdated Optimize Dep') })
+  vi.doMock('../src/modules/reporting/model/hiprint', () => { throw new TypeError('Outdated Optimize Dep') })
   try {
     const view=mount(HiprintFrame,{attachTo:document.body,props:{layoutJson:JSON.stringify(emptyLayout('A4','PORTRAIT'))}})
     await view.get('iframe').trigger('load')
@@ -35,7 +35,7 @@ it('catches a rejected lazy import before the printing engine can be created', a
     expect(view.emitted('error')).toEqual([[t('printing.loadFailed')]])
     expect(view.emitted('ready')).toBeUndefined()
   } finally {
-    vi.doMock('../src/modules/printing/hiprint', () => ({createEngine}))
+    vi.doMock('../src/modules/reporting/model/hiprint', () => ({createEngine}))
   }
 })
 

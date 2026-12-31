@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ImageViewer as TImageViewer, Alert as TAlert, Button as TButton, Image as TImage } from 'tdesign-vue-next'
 import { CloseIcon as Close, DownloadIcon as Download } from 'tdesign-icons-vue-next'
-import { t } from '../../localization/locale'
+import { t } from '../../configuration/composables/localeStore'
 import { PageDialog } from '../../../components/PageOverlays'
 /** 组件 --> 展示由业务接口授权返回的预览内容，并在窗口关闭时释放数据。 */
 import { onDeactivated, ref, shallowRef, watch } from 'vue'
 import { useObjectUrl } from '@vueuse/core'
 import { displayError } from '../../../utils/apiClient'
-import { previewType } from '../filePreview'
+import { previewType } from '../api/filePreview'
 
 const props = defineProps<{ load: () => Promise<Blob>; name: string; mediaTypes?: readonly string[]; download?: () => void }>()
 const open = defineModel<boolean>({ required: true })

@@ -5,9 +5,9 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { confirmAction } from '../src/components/confirmAction'
 import { request } from '../src/utils/apiClient'
-import { resetRequest, settingSource, useOverrides, type ResetResource } from '../src/modules/configuration/overrides'
-import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
-import { t } from '../src/modules/localization/messages'
+import { resetRequest, settingSource, useOverrides, type ResetResource } from '../src/modules/configuration/composables/useOverrides'
+import { useSessionStore, type Identity } from '../src/modules/tenancy/composables/sessionStore'
+import { t } from '../src/modules/configuration/composables/messageStore'
 
 vi.mock('../src/components/confirmAction', () => ({ confirmAction: vi.fn() }))
 vi.mock('../src/utils/apiClient', async original => ({

@@ -15,13 +15,13 @@ import { fieldColumn, formColumns } from '../../../components/formGrid'
 import PageHeader from '../../../components/PageHeader.vue'
 import { PageDialog } from '../../../components/PageOverlays'
 import { confirmFormClose, useUnsavedForm } from '../../../hooks/useUnsavedForm'
-import { t } from '../../localization/locale'
+import { t } from '../../configuration/composables/localeStore'
 import CodePreviewDialog from '../components/CodePreviewDialog.vue'
-import type { PreviewFile as CodeFile } from '../preview'
-import { useFieldKinds, type FieldKind } from '../fieldKinds'
+import type { PreviewFile as CodeFile } from '../composables/useCodePreview'
+import { useFieldKinds, type FieldKind } from '../composables/useFieldKinds'
 import {
   exampleFields, initialValues, newField, nextKey, parseFields, schemaError, vueSnippet, type BuilderField,
-} from '../formSchema'
+} from '../model/formSchema'
 import FieldProperties from '../components/FieldProperties.vue'
 import SchemaToolbar from '../components/SchemaToolbar.vue'
 

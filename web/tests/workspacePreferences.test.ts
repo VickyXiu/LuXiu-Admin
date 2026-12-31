@@ -7,7 +7,7 @@ import WorkspaceSidebar from '../src/layout/WorkspaceSidebar.vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWorkspaceOptions } from '../src/layout/useWorkspaceOptions'
 import { useTableTools } from '../src/hooks/useTableTools'
-import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
+import { useSessionStore, type Identity } from '../src/modules/tenancy/composables/sessionStore'
 
 it('isolates columns by route even for a shared endpoint and keeps them on reload, not after reset', () => {
   const pinia = createPinia()

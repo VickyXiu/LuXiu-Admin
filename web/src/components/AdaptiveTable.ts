@@ -8,7 +8,7 @@ import TableEmpty from './TableEmpty.vue'
 import { slotEntries } from './slotEntries'
 import { useElementBounding } from '@vueuse/core'
 import { tableStripeKey } from '../hooks/workspaceState'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 
 /** 业务页以 Vue 模板声明列与单元格，TDesign 负责表格渲染和选择。 */
 export const RecordColumn = defineComponent({

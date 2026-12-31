@@ -5,8 +5,8 @@ import { appearance, changeAppearance } from '../src/appearance/useAppearance'
 import { motionDisabledKey } from '../src/appearance/motion'
 import EChart from '../src/components/EChart.vue'
 import CacheCharts from '../src/modules/operations/components/CacheCharts.vue'
-import WorkbenchCharts from '../src/modules/collaboration/WorkbenchCharts.vue'
-import { localeState, t } from '../src/modules/localization/locale'
+import WorkbenchCharts from '../src/modules/collaboration/components/WorkbenchCharts.vue'
+import { localeState, t } from '../src/modules/configuration/composables/localeStore'
 
 const init = vi.hoisted(() => vi.fn(() => ({
   on: vi.fn(), setOption: vi.fn(), dispatchAction: vi.fn(), resize: vi.fn(), dispose: vi.fn(),

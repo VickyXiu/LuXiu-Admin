@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 import { computed, reactive, watch } from 'vue'
 import { DEFAULT_LOGIN_APPEARANCE } from '../appearance/preferences'
 import { changeAppearance } from '../appearance/useAppearance'
-import { useSessionStore } from '../modules/identity/stores/sessionStore'
+import { useSessionStore } from '../modules/tenancy/composables/sessionStore'
 
 export const options = {
   layoutMode: ['SIDE','TOP','MIX'],

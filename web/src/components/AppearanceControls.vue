@@ -4,11 +4,11 @@ import { Button as TButton } from 'tdesign-vue-next'
 import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
 import { CheckIcon as Check, CloseIcon as Close, MoonIcon as Moon, SunnyIcon as Sunny } from 'tdesign-icons-vue-next'
 import { LOGIN_THEMES, type LoginTheme } from '../appearance/preferences'
-import { Palette } from '../modules/menu/offlineIcons'
+import { Palette } from './icons/offlineIcons'
 import { palette } from '../appearance/palette'
 import { themeLabel } from '../appearance/labels'
 import { useAppearance } from '../appearance/useAppearance'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 
 const props = defineProps<{ inline?: boolean }>()
 const { appearance, choose, toggle, setMode } = useAppearance()

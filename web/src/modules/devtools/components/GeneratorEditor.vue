@@ -5,11 +5,11 @@ import { computed, ref, shallowRef, toRaw, watch } from 'vue'
 import DynamicFormDialog, { type FormField } from '../../../components/DynamicFormDialog.vue'
 import { collectPaginatedItems, request, displayError, type PageResponse } from '../../../utils/apiClient'
 import type { CodegenInput, GeneratorDetail, GeneratorTable } from '../../../types/v1.generated'
-import { t } from '../../localization/messages'
-import { useSessionStore } from '../../identity/stores/sessionStore'
+import { t } from '../../configuration/composables/messageStore'
+import { useSessionStore } from '../../tenancy/composables/sessionStore'
 import { useRecordAction } from '../../../hooks/useRecordAction'
 import GeneratorColumns from './GeneratorColumns.vue'
-import { useTemplateCategories, foreignKeys, reservedColumn, templateInput, validConfig, type Column } from '../preview'
+import { useTemplateCategories, foreignKeys, reservedColumn, templateInput, validConfig, type Column } from '../composables/useCodePreview'
 
 const props = defineProps<{ detail:GeneratorDetail }>()
 const emit = defineEmits<{ close:[]; saved:[] }>()

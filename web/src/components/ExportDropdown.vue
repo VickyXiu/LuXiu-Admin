@@ -2,7 +2,7 @@
 import { computed, h } from 'vue'
 import { ChevronDownIcon, FileCsvIcon, FileExcelIcon, DownloadIcon } from 'tdesign-icons-vue-next'
 import { Button as TButton, Dropdown as TDropdown } from 'tdesign-vue-next'
-import { t } from '../modules/localization/messages'
+import { t } from '../modules/configuration/composables/messageStore'
 
 const props = defineProps<{
   loading?: boolean

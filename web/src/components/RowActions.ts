@@ -4,7 +4,7 @@ import { Button, Dropdown, Tooltip, type DropdownOption } from 'tdesign-vue-next
 import { EllipsisIcon } from 'tdesign-icons-vue-next'
 import { isDanger, tableActionTooltip, tableIcons, useTableActionTooltip, type TableAction } from './tableActions'
 import { slotEntries } from './slotEntries'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 
 export default defineComponent({
   name: 'RowActions',

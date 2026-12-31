@@ -4,7 +4,7 @@ import { Button as TButton, Drawer as TDrawer, Menu as TMenu } from 'tdesign-vue
 import { computed, nextTick, ref, watch } from 'vue'
 import { CloseIcon as Close, MenuUnfoldIcon as Expand, MenuFoldIcon as Fold, AppIcon as GridIcon } from 'tdesign-icons-vue-next'
 import BrandLogo from '../components/BrandLogo.vue'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 import { activeTrail, currentItem, menuTrail, personalItem, visitMenu, type MenuNode } from './navigation'
 import MenuTree from './MenuTree.vue'
 

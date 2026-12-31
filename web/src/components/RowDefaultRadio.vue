@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Radio as TRadio } from 'tdesign-vue-next'
 import { computed } from 'vue'
-import { t } from '../modules/localization/messages'
+import { t } from '../modules/configuration/composables/messageStore'
 
 const props = defineProps<{ selected: boolean; name?: string; disabled: boolean }>()
 const emit = defineEmits<{ select: [] }>()

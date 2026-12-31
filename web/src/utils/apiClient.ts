@@ -6,7 +6,7 @@ import type { paths } from '../types/v1.generated'
 import { apiConfigFiles, resolveApiConfigFile } from '../config/apiConfigFiles'
 import { mergePagination, publicMeta } from '../config/runtimeLimits'
 import type { ApiErrorBody, PageResponse, Realm, Row } from '../types/apiTypes'
-import { isChineseLocale, t, localeState } from '../modules/localization/messages'
+import { isChineseLocale, t, localeState } from '../modules/configuration/composables/messageStore'
 
 export type { PageResponse, Realm, Row } from '../types/apiTypes'
 

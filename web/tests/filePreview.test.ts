@@ -5,7 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { compileStyle, parse } from 'vue/compiler-sfc'
 import previewSource from '../src/modules/file/components/FilePreviewDialog.vue?raw'
 import FilePreviewDialog from '../src/modules/file/components/FilePreviewDialog.vue'
-import { canPreviewFile, previewType } from '../src/modules/file/filePreview'
+import { canPreviewFile, previewType } from '../src/modules/file/api/filePreview'
 
 it('uses the teleported image viewer and revokes only live preview URLs on replace and close', async () => {
   const create = vi.fn().mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:second')

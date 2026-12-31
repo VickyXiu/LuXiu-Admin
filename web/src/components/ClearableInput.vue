@@ -3,7 +3,7 @@ import { nextTick, onMounted, ref, type Component } from 'vue'
 import { Button as TButton, Input as TInput } from 'tdesign-vue-next'
 import { useFormDisabled } from 'tdesign-vue-next/es/form/hooks'
 import { CloseCircleFilledIcon } from 'tdesign-icons-vue-next'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 import { vNativeField } from './nativeField'
 
 defineOptions({ inheritAttrs: false })

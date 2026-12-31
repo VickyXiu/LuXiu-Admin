@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { HomeIcon, ArrowRightIcon } from 'tdesign-icons-vue-next'
 import { Button as TButton } from 'tdesign-vue-next'
-import { t } from '../modules/localization/messages'
+import { t } from '../modules/configuration/composables/messageStore'
 import { hasAccessToken } from '../utils/apiClient'
 const signedIn = hasAccessToken()
 </script>

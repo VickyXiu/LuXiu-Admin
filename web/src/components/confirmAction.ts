@@ -1,7 +1,7 @@
 import { h } from 'vue'
 import { CheckIcon, CloseIcon } from 'tdesign-icons-vue-next'
 import { DialogPlugin } from 'tdesign-vue-next'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 
 export function confirmAction(body:string, header:string, confirmBtn:string, cancelBtn = t('common.cancel')) {
   return new Promise<void>((resolve,reject) => {

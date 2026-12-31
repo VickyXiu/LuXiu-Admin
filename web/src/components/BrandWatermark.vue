@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { Watermark as TWatermark } from 'tdesign-vue-next'
 import { appearance } from '../appearance/useAppearance'
-import type { Identity } from '../modules/identity/stores/sessionStore'
+import type { Identity } from '../modules/tenancy/composables/sessionStore'
 
 const props = defineProps<{ fullscreen?: boolean; text?: string | null; user: Pick<Identity, 'realName' | 'account' | 'watermarkConfig'> | null }>()
 const config = computed(() => props.user?.watermarkConfig)

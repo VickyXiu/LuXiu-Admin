@@ -2,8 +2,8 @@
 import { computed, ref } from 'vue'
 import EChart from '../../../components/EChart.vue'
 import type { ChartOption, ChartPalette } from '../../../components/chartEngine'
-import { t } from '../../localization/locale'
-import { bytes, numberLabel, ratioLabel } from '../monitorFormat'
+import { t } from '../../configuration/composables/localeStore'
+import { bytes, numberLabel, ratioLabel } from '../model/monitorFormat'
 
 interface CacheReadings {
   usedMemoryHuman?:string | null

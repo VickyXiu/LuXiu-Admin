@@ -7,10 +7,10 @@ import WorkspaceSidebar from '../src/layout/WorkspaceSidebar.vue'
 import PageFinder from '../src/layout/PageFinder.vue'
 import { currentItem, destinations, type MenuNode } from '../src/layout/navigation'
 import { contextMenu, fallbackMenu } from '../src/layout/contextMenu'
-import { useSessionStore, type Identity, type Menu } from '../src/modules/identity/stores/sessionStore'
+import { useSessionStore, type Identity, type Menu } from '../src/modules/tenancy/composables/sessionStore'
 import { useRecentPages } from '../src/layout/useRecentPages'
-import { menuIcon } from '../src/modules/menu/iconRegistry'
-import { externalTarget } from '../src/modules/menu/targets'
+import { menuIcon } from '../src/components/icons/iconRegistry'
+import { externalTarget } from '../src/modules/configuration/model/targets'
 
 function entry(id:string, title:string, menuType:Menu['menuType'], fields:Partial<Menu>):Menu {
   return { id, code:title, title, menuType, sortNo:5, visible:true, superAdminOnly:false, ...fields }

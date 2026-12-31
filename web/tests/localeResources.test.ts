@@ -1,14 +1,14 @@
 /** 测试 --> 第三种语言、RTL、回退链与默认文案避免资源不全导致页面不可用。 */
-import type { LocaleResource } from '../src/modules/localization/localization.api'
+import type { LocaleResource } from '../src/modules/configuration/api/localization.api'
 import { beforeEach, expect, expectTypeOf, it, vi } from 'vitest'
 import { dateTime, relativeDate, shortDate, statusLabel } from '../src/utils/displayFormatters'
 import { resolveApiErrorMessage } from '../src/utils/apiClient'
-import { englishFallbacks } from '../src/modules/localization/englishFallbacks'
-import { defaultTexts } from '../src/modules/localization/localeTexts'
-import { activateLocale, localeState, t } from '../src/modules/localization/locale'
+import { englishFallbacks } from '../src/modules/configuration/model/englishFallbacks'
+import { defaultTexts } from '../src/modules/configuration/model/localeTexts'
+import { activateLocale, localeState, t } from '../src/modules/configuration/composables/localeStore'
 
 const mocks = vi.hoisted(() => ({ resource: vi.fn() }))
-vi.mock('../src/modules/localization/localization.api', () => ({ getLocaleResource: mocks.resource }))
+vi.mock('../src/modules/configuration/api/localization.api', () => ({ getLocaleResource: mocks.resource }))
 
 /** 每次提供独立的语言目录模拟。 */
 beforeEach(() => mocks.resource.mockReset())
@@ -325,7 +325,7 @@ it('仅在无内置语种主请求失败时加载默认包，过期响应不会�
 })
 
 it('热替换扁平语言包后移除已撤回的键，邮箱与占位符保留原语义', async () => {
-  const { i18n } = await import('../src/modules/localization/messages')
+  const { i18n } = await import('../src/modules/configuration/composables/messageStore')
   mocks.resource.mockResolvedValueOnce({direction:'LTR', fallbackKeys:[],
     texts:{ 'site.test':'@ {owner} | {count} {missing}', 'common.save':'Publish' }})
   await activateLocale('en-US')

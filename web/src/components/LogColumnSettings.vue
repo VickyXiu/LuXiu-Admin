@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 import { Button as TButton, Checkbox as TCheckbox, Popup as TPopup } from 'tdesign-vue-next'
 /** 组件 --> 调整表格可选列的显隐和顺序。 */
 import { ChevronDownIcon as ArrowDown, ChevronUpIcon as ArrowUp, RefreshIcon as RefreshRight, SettingIcon as Setting } from 'tdesign-icons-vue-next'

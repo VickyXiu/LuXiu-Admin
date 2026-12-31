@@ -1,7 +1,7 @@
 import { defineComponent, h, onDeactivated, ref, shallowRef, withDirectives, type PropType, type Slots } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import { Select, Tag, Tooltip, type SelectValue, type TdOptionProps } from 'tdesign-vue-next'
-import { localeState } from '../modules/localization/locale'
+import { localeState } from '../modules/configuration/composables/localeStore'
 import { vNativeField } from './nativeField'
 import { slotEntries } from './slotEntries'
 

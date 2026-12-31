@@ -2,7 +2,7 @@ import { onTestFinished } from 'vitest'
 import { config } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { MessagePlugin } from 'tdesign-vue-next'
-import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
+import { useSessionStore, type Identity } from '../src/modules/tenancy/composables/sessionStore'
 
 /** 页面和公共分页使用同一个注入的工作区，避免仅设置全局 Pinia 时漏测组件注入。 */
 export function setupOaSession() {

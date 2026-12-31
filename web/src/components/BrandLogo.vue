@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { brandTitle } from '../modules/identity/brand'
-import OfflineIcon from '../modules/menu/OfflineIcon.vue'
+import { brandTitle } from '../modules/tenancy/model/brand'
+import OfflineIcon from './icons/OfflineIcon.vue'
 
 const props = defineProps<{ compact?: boolean; title?: string; logoUrl?: string }>()
 const name = computed(() => brandTitle(props.title))

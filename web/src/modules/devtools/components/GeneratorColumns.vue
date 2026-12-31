@@ -4,8 +4,8 @@ import { vNativeField } from '../../../components/nativeField'
 import { computed } from 'vue'
 import AdaptiveTable, { RecordColumn } from '../../../components/AdaptiveTable'
 import SysDict from '../../../components/SysDict.vue'
-import { t } from '../../localization/messages'
-import { reservedColumn, type Column } from '../preview'
+import { t } from '../../configuration/composables/messageStore'
+import { reservedColumn, type Column } from '../composables/useCodePreview'
 import type { ColumnMetadata } from '../../../types/v1.generated'
 
 const props = defineProps<{ metadata:ColumnMetadata[]; columns:Column[]; busy:boolean; manage:boolean; saved?:boolean }>()

@@ -7,7 +7,7 @@ import { hasOpenModal } from './PageOverlays'
 import ColumnSettings from './LogColumnSettings.vue'
 import { type TableTools } from '../hooks/useTableTools'
 import { request, saveBlob, type Row } from '../utils/apiClient'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 import { useRequestError } from '../hooks/useRequestError'
 
 const showRequestError = useRequestError()

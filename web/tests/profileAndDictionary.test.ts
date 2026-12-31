@@ -7,8 +7,8 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AccountAvatar from '../src/components/AccountAvatar.vue'
 import TenantDictionaryPage from '../src/modules/configuration/pages/TenantDictionaryPage.vue'
-import { useSessionStore } from '../src/modules/identity/stores/sessionStore'
-import { t } from '../src/modules/localization/locale'
+import { useSessionStore } from '../src/modules/tenancy/composables/sessionStore'
+import { t } from '../src/modules/configuration/composables/localeStore'
 import { request } from '../src/utils/apiClient'
 
 vi.mock('../src/utils/apiClient', async original => ({

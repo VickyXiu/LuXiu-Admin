@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
+import { useSessionStore, type Identity } from '../src/modules/tenancy/composables/sessionStore'
 import { request, setAccessToken } from '../src/utils/apiClient'
 
 vi.mock('../src/utils/apiClient', async original => ({

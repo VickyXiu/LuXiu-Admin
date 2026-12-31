@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import type { OaDefinitionInput, OaNodeInput, OaTask, OaInstanceDetail } from '../src/types/v1.generated'
-import { actionRequest, taskActions } from '../src/modules/oa/actions'
-import { flowProblem, readableFields, isFallback, makeNode } from '../src/modules/oa/flow'
-import { policyError, validBusinessKey, validHook, validRoute } from '../src/modules/oa/policies'
-import { portableDefinition, readDefinition } from '../src/modules/oa/transfer'
-import { prepareForm } from '../src/modules/oa/formModel'
-import { designerGraph } from '../src/modules/oa/graph'
-import type { BuilderField } from '../src/modules/devtools/formSchema'
+import { actionRequest, taskActions } from '../src/modules/oa/model/actions'
+import { flowProblem, readableFields, isFallback, makeNode } from '../src/modules/oa/model/flow'
+import { policyError, validBusinessKey, validHook, validRoute } from '../src/modules/oa/model/policies'
+import { portableDefinition, readDefinition } from '../src/modules/oa/model/transfer'
+import { prepareForm } from '../src/modules/oa/model/formModel'
+import { designerGraph } from '../src/modules/oa/model/graph'
+import type { BuilderField } from '../src/modules/devtools/model/formSchema'
 
 const fields:BuilderField[]=[
   {key:'lead',label:'Lead',kind:'user',multiple:true,required:true},

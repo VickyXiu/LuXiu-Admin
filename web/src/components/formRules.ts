@@ -1,6 +1,6 @@
 import type { Rule } from '@form-create/tdesign'
 import { h } from 'vue'
-import { t } from '../modules/localization/messages'
+import { t } from '../modules/configuration/composables/messageStore'
 import { fieldColumn } from './formGrid'
 
 export interface FormField {

@@ -2,9 +2,9 @@ import { ref } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { confirmAction } from '../components/confirmAction'
 import { useRequestError } from './useRequestError'
-import { t } from '../modules/localization/messages'
+import { t } from '../modules/configuration/composables/messageStore'
 import { usePageGuard } from './workspaceState'
-import { useSessionStore } from '../modules/identity/stores/sessionStore'
+import { useSessionStore } from '../modules/tenancy/composables/sessionStore'
 import { request, type Row } from '../utils/apiClient'
 
 // 整条 PUT 需要原始字段，不能回写列表翻译、掩码或其他租户的数据。

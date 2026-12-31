@@ -6,7 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ListQueryError from '../src/components/ListQueryError.vue'
 import { useRememberedListQuery, usePaginatedQuery } from '../src/hooks/usePaginatedQuery'
-import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
+import { useSessionStore, type Identity } from '../src/modules/tenancy/composables/sessionStore'
 import { ApiError, loadApiConfiguration, request } from '../src/utils/apiClient'
 
 vi.mock('../src/utils/apiClient', async (original) => ({

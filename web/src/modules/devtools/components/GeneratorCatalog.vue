@@ -8,10 +8,10 @@ import DynamicFormDialog from '../../../components/DynamicFormDialog.vue'
 import { request, saveBlob } from '../../../utils/apiClient'
 import type { GeneratorDetail, GeneratorTable, TableMetadata } from '../../../types/v1.generated'
 import { useRecordAction } from '../../../hooks/useRecordAction'
-import { t } from '../../localization/messages'
+import { t } from '../../configuration/composables/messageStore'
 import CodePreviewDialog from './CodePreviewDialog.vue'
 import GeneratorEditor from './GeneratorEditor.vue'
-import { useTemplateCategories, type PreviewFile } from '../preview'
+import { useTemplateCategories, type PreviewFile } from '../composables/useCodePreview'
 
 const { categories, standalone } = useTemplateCategories()
 const path = '/devtools/codegen/tables'

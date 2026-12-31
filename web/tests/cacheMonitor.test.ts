@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { ttl, ratioLabel } from '../src/modules/operations/monitorFormat'
-import { t } from '../src/modules/localization/locale'
+import { ttl, ratioLabel } from '../src/modules/operations/model/monitorFormat'
+import { t } from '../src/modules/configuration/composables/localeStore'
 
 it('缓存时长和命中率区分零值、永久、已过期与缺失值', () => {
   expect(ttl(-1)).toBe(t('common.permanent'))

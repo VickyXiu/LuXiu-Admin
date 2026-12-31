@@ -7,7 +7,7 @@ const src = fileURLToPath(new URL('../src', import.meta.url))
 const errors = []
 
 async function readCatalog(file) {
-  const catalog = await readFile(join(src, 'modules/localization', file), 'utf8')
+  const catalog = await readFile(join(src, 'modules/configuration/model', file), 'utf8')
   const entries = new Map()
   for (const match of catalog.matchAll(/'([\w.-]+)'[ \t]*:[ \t]*'([^'\r\n]*)'(?=\s*[,}])/g)) {
     const [, key, value] = match

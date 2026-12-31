@@ -1,7 +1,7 @@
 import { mockTransport } from './mockTransport'
 /** 测试 --> 验证前端按环境加载地址、选择请求目标及处理配置错误。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { exportReport } from '../src/modules/reports/reports.api'
+import { exportReport } from '../src/modules/reporting/api/reports.api'
 import { collectPaginatedItems, loadApiConfiguration, readPaginationConfiguration, request } from '../src/utils/apiClient'
 import { buildDefines } from '../src/config/apiConfigFiles'
 

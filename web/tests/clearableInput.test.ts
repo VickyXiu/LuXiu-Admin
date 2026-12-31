@@ -3,7 +3,7 @@ import { Form as TForm, FormItem as TFormItem } from 'tdesign-vue-next'
 import { defineComponent, ref } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import ClearableInput from '../src/components/ClearableInput.vue'
-import { localeState } from '../src/modules/localization/locale'
+import { localeState } from '../src/modules/configuration/composables/localeStore'
 
 afterEach(() => {
   localeState.code = 'zh-CN'

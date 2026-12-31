@@ -2,7 +2,7 @@ import { defineComponent, h, inject, normalizeClass, onActivated, onDeactivated,
 import { Button, Dialog } from 'tdesign-vue-next'
 import { CloseIcon } from 'tdesign-icons-vue-next'
 import { pageStateKey } from '../hooks/workspaceState'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 
 /** TDesign 保留已关闭的弹窗和遮罩，v-show 隐藏的是外层容器。 */
 export function hasOpenModal() {

@@ -1,6 +1,6 @@
 import { computed, ref, watch, type WatchSource } from 'vue'
 import { fitPageSize } from '../config/runtimeLimits'
-import { useSessionStore } from '../modules/identity/stores/sessionStore'
+import { useSessionStore } from '../modules/tenancy/composables/sessionStore'
 
 /** 全量接口先筛选再分页。刷新时保留有效页，删除末页最后一项时回到上一页。 */
 export function useLocalPagination<T>(source: () => T[] | null | undefined, filters: WatchSource[] = []) {

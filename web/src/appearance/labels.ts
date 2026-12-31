@@ -1,4 +1,4 @@
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 import type { LoginTheme } from './preferences'
 
 const themeKeys: Record<LoginTheme, string> = {

@@ -2,9 +2,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mount, enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import LogicFlow from '@logicflow/core'
 import { Dagre } from '@logicflow/layout/lib/dagre'
-import { designerGraph, type Diagram } from '../src/modules/oa/graph'
-import FlowCanvas from '../src/modules/oa/FlowCanvas.vue'
-import { t } from '../src/modules/localization/messages'
+import { designerGraph, type Diagram } from '../src/modules/oa/model/graph'
+import FlowCanvas from '../src/modules/oa/components/FlowCanvas.vue'
+import { t } from '../src/modules/configuration/composables/messageStore'
 
 enableAutoUnmount(afterEach)
 

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Radio as TRadio, RadioGroup as TRadioGroup } from 'tdesign-vue-next'
-import { useSessionStore } from '../modules/identity/stores/sessionStore'
-import { binaryOptions } from '../modules/localization/messages'
+import { useSessionStore } from '../modules/tenancy/composables/sessionStore'
+import { binaryOptions } from '../modules/configuration/composables/messageStore'
 
 const props = defineProps<{ code: 'yes_no' | 'common_status'; flag?: boolean; positiveOnly?: boolean }>()
 const model = defineModel<boolean | string | number | null>()

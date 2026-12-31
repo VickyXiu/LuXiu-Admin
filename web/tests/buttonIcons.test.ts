@@ -1,11 +1,11 @@
 import { expect, it } from 'vitest'
 import { parse } from 'vue/compiler-sfc'
 import buttonCss from 'tdesign-vue-next/es/button/style/index.css?raw'
-import loginCss from '../src/assets/styles/login.css?raw'
+import loginCss from '../src/modules/tenancy/styles/login.css?raw'
 import workspaceCss from '../src/layout/workspace.css?raw'
 import { CheckCircleIcon, CloseCircleIcon, ApiIcon, DeleteIcon, CheckDoubleIcon, DownloadIcon, EditIcon, KeyIcon, SendIcon, RefreshIcon, SearchIcon, TaskIcon, UserIcon, BrowseIcon } from 'tdesign-icons-vue-next'
 import { tableIcons } from '../src/components/tableActions'
-import { vueSnippet } from '../src/modules/devtools/formSchema'
+import { vueSnippet } from '../src/modules/devtools/model/formSchema'
 
 const views = import.meta.glob<string>('../src/**/*.vue', { query: '?raw', import: 'default', eager: true })
 
@@ -35,8 +35,8 @@ it('keeps workbench tab feedback on the underline and leaves room around text-bu
   const style = document.createElement('style')
   // 在 jsdom 中使悬停、键盘聚焦和按下态都能与 TDesign 的选择器一起参与级联。
   style.textContent = [
-    buttonCss, loginCss, workspaceCss, scoped('directory/HomePage'), scoped('collaboration/InboxLink'),
-    scoped('collaboration/PendingBar'), scoped('devtools/pages/FormBuilderPage'),
+    buttonCss, loginCss, workspaceCss, scoped('collaboration/pages/HomePage'), scoped('collaboration/components/InboxLink'),
+    scoped('collaboration/components/PendingBar'), scoped('devtools/pages/FormBuilderPage'),
   ].join('\n').replace(/:(hover|focus-visible|active)\b/g, '[data-state="$1"]')
   const sample = document.createElement('div')
   sample.style.cssText = '--accent:#b82030;--ink:#101010;--border:#cccccc;--td-bg-color-container-hover:#ededed'

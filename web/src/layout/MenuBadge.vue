@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Badge as TBadge } from 'tdesign-vue-next'
 import { computed } from 'vue'
-import { useActivity } from '../modules/collaboration/activity'
+import { useActivity } from '../modules/collaboration/composables/useActivity'
 import type { MenuNode } from './navigation'
 
 const props = defineProps<{ node: MenuNode }>()

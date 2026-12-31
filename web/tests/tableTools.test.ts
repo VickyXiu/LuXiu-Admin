@@ -9,10 +9,10 @@ import RowActions from '../src/components/RowActions'
 import { moreItem } from './rowActions'
 import { useTableTools } from '../src/hooks/useTableTools'
 import LogColumnSettings from '../src/components/LogColumnSettings.vue'
-import { t } from '../src/modules/localization/locale'
+import { t } from '../src/modules/configuration/composables/localeStore'
 import TableRightToolbar from '../src/components/TableRightToolbar.vue'
 import { request, saveBlob } from '../src/utils/apiClient'
-import { useSessionStore, type Identity } from '../src/modules/identity/stores/sessionStore'
+import { useSessionStore, type Identity } from '../src/modules/tenancy/composables/sessionStore'
 
 vi.mock('../src/utils/apiClient', async original => ({
   ...await original<typeof import('../src/utils/apiClient')>(),

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { FolderOpenIcon } from 'tdesign-icons-vue-next'
 import { Empty as TEmpty } from 'tdesign-vue-next'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 
 defineProps<{ text?: string; standalone?: boolean }>()
 </script>

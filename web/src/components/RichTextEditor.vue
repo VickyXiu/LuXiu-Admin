@@ -4,7 +4,7 @@ import { EditIcon } from 'tdesign-icons-vue-next'
 import { Textarea as TTextarea } from 'tdesign-vue-next'
 import SysDict from './SysDict.vue'
 import { vNativeField } from './nativeField'
-import { t } from '../modules/localization/locale'
+import { t } from '../modules/configuration/composables/localeStore'
 import { htmlToText, isRichText, textToHtml } from '../utils/sanitizeHtml'
 
 const props = defineProps<{ disabled?: boolean; fixedFormat?: boolean; required?: boolean }>()

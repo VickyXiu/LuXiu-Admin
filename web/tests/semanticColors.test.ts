@@ -2,7 +2,7 @@ import { compileStyle, parse } from 'vue/compiler-sfc'
 import { palette } from '../src/appearance/palette'
 import { LOGIN_THEMES } from '../src/appearance/preferences'
 import source from '../src/assets/styles/palettes.css?raw'
-import workbench from '../src/modules/directory/HomePage.vue?raw'
+import workbench from '../src/modules/collaboration/pages/HomePage.vue?raw'
 import { describe, expect, it } from 'vitest'
 
 const overrides = [...source.matchAll(/:root\[data-theme="(\w+)"\]\[data-mode="(\w+)"\]\s*\{([^}]+)\}/g)]
@@ -126,7 +126,7 @@ it('全局样式、组件与打印框架仅使用四像素间距和标准字重'
     })
   }
   expect(styles['../src/layout/workspace.css']).toContain('.workspace-header')
-  expect(styles['../src/modules/printing/printFrame.css']).toContain('#tools')
+  expect(styles['../src/modules/reporting/styles/printFrame.css']).toContain('#tools')
   expect(workbench).toMatch(/\.workbench b\s*\{\s*font-weight:\s*[4-7]00\b/)
   expect(failures).toEqual([])
 })

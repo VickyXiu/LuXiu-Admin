@@ -3,7 +3,7 @@ import { MenuItem as TMenuItem, Submenu as TSubmenu } from 'tdesign-vue-next'
 import { ChevronDownIcon, ChevronRightIcon } from 'tdesign-icons-vue-next'
 import { computed, ref } from 'vue'
 import { useListFocus } from '../hooks/useListFocus'
-import { localeState, t } from '../modules/localization/locale'
+import { localeState, t } from '../modules/configuration/composables/localeStore'
 import { currentItem, type MenuNode } from './navigation'
 import MenuBadge from './MenuBadge.vue'
 

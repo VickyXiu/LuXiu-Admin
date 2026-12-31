@@ -4,7 +4,7 @@ import { DownloadIcon as Download, BrowseIcon as View } from 'tdesign-icons-vue-
 import { ref } from 'vue'
 import { useRecordAction } from '../../../hooks/useRecordAction'
 import { request, saveBlob } from '../../../utils/apiClient'
-import { t } from '../../localization/messages'
+import { t } from '../../configuration/composables/messageStore'
 import FilePreviewDialog from './FilePreviewDialog.vue'
 
 const props = defineProps<{ path:string; name:string; canPreview?:boolean }>()
