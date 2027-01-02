@@ -7,10 +7,14 @@ import accountSource from '../src/modules/organization/components/RecordEditorGr
 import grantsSource from '../src/modules/tenancy/components/FeatureGrants.vue?raw'
 import { MessagePlugin, Table, Tooltip } from 'tdesign-vue-next'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
-import { h, ref } from 'vue'
+import { h, nextTick, ref } from 'vue'
+import AdaptiveTable, { RecordColumn } from '../src/components/AdaptiveTable'
 import { PageDialog } from '../src/components/PageOverlays'
 import TableActionIcon from '../src/components/TableActionIcon.vue'
 import recordsCss from '../src/assets/styles/records.css?raw'
+import tokensCss from '../src/assets/styles/tokens.css?raw'
+import workspaceCss from '../src/layout/workspace.css?raw'
+import { tableStripeKey } from '../src/hooks/workspaceState'
 import RowActions from '../src/components/RowActions'
 import { moreItem } from './rowActions'
 import { useTableTools } from '../src/hooks/useTableTools'
@@ -185,7 +189,7 @@ it.each([false,true])('keeps sticky headers above scrolling fixed actions, with 
   sheet.textContent = tableCss + '\n' + recordsCss
   document.head.append(sheet)
   const view = mount(Table,{attachTo:document.body, attrs:{class:'responsive-table'}, props:{
-    stripe,rowKey:'id',data:[{id:'1',title:'Menu'}],
+    resizable:true,stripe,rowKey:'id',data:[{id:'1',title:'Menu'}],
     columns:[{colKey:'id',title:'ID',fixed:'left'},{colKey:'title',title:'Menu'},{colKey:'actions',title:'Actions',fixed:'right',className:'operation-column',
       cell:()=>h('button','Edit')}],
   }})
@@ -217,6 +221,135 @@ it.each([false,true])('keeps sticky headers above scrolling fixed actions, with 
       expect(css(fixed).backgroundColor).toBe(surface)
     }
   } finally { view.unmount(); sheet.remove() }
+})
+
+// jsdom 不做排版。按两种工作区的可用宽度提供几何数据，拖拽事件和列更新仍由 TDesign 实际处理。
+const tableCases = [['COMPACT','13px'], ['DEFAULT','14px'], ['RELAXED','15px']].flatMap(([density,fontSize]) => [
+  { density, fontSize, mode:'FLUID', width:1634, stripe:false },
+  { density, fontSize, mode:'FIXED', width:1408, stripe:true },
+])
+it.each(tableCases)('uses the TDesign drag line without shifting fixed columns ($mode / $density)', async context => {
+  const { density, fontSize, mode, width, stripe } = context
+  const sheet = document.createElement('style')
+  sheet.textContent = [tableCss, recordsCss, tokensCss, workspaceCss].join('\n')
+  const frame = document.createElement('div')
+  frame.className = 'workspace'
+  frame.dataset.width = mode
+  frame.innerHTML = '<div class="workspace-main"><main class="content"></main></div>'
+  const content = frame.querySelector('main')!
+  document.head.append(sheet)
+  document.body.append(frame)
+  document.documentElement.setAttribute('theme-mode',stripe ? 'dark' : 'light')
+  document.documentElement.dataset.density = density
+  const resized = vi.fn()
+  const view = mount(AdaptiveTable, {
+    attachTo:content,
+    props:{ data:[{ id:'1', name:'Ana', team:'Sales' }] },
+    attrs:{ onColumnResizeChange:resized },
+    global:{ provide:{ [tableStripeKey]:ref(stripe) } },
+    slots:{ default:()=>[
+      h(RecordColumn,{ type:'multiple', width:'44' }),
+      h(RecordColumn,{ colKey:'name', title:'Name', fixed:'left', minWidth:120 }),
+      h(RecordColumn,{ colKey:'team', title:'Team', minWidth:160 }),
+      h(RecordColumn,{ colKey:'actions', title:'Actions', fixed:'right', width:100, className:'operation-column' }),
+    ] },
+  })
+  const mouse = (el:Element | Document, type:string, clientX:number) =>
+    el.dispatchEvent(new MouseEvent(type,{ bubbles:true, clientX }))
+  try {
+    await flushPromises()
+    const table = view.getComponent(Table)
+    expect(getComputedStyle(content).maxInlineSize.startsWith('min(100%')).toBe(mode === 'FIXED')
+    expect(getComputedStyle(content).marginInline).toBe('auto')
+    expect(table.props('resizable')).toBe(true)
+    expect(table.props('stripe')).toBe(stripe)
+    expect(table.props('columns')).toMatchObject([
+      { colKey:'row-select', resizable:false },
+      { colKey:'name', minWidth:120 },
+      { colKey:'team', minWidth:160 },
+      { colKey:'actions', minWidth:100, fixed:'right' },
+    ])
+    const root = view.element as HTMLElement
+    const box = view.get<HTMLElement>('.t-table__content').element
+    expect(getComputedStyle(root).overflowX).toBe('clip')
+    expect(getComputedStyle(box).overflow).toBe('auto')
+    const setWidth = async (size:number) => {
+      root.getBoundingClientRect = box.getBoundingClientRect = () => new DOMRect(16,40,size,400)
+      window.dispatchEvent(new Event('resize'))
+      await flushPromises()
+    }
+    await setWidth(width)
+    const headers = view.findAll<HTMLElement>('th').map(item=>item.element)
+    expect(getComputedStyle(headers[1]).fontSize).toBe(fontSize)
+    const dataWidth = (width - 44 - 100) / 2
+    const widths = [44,dataWidth,dataWidth,100]
+    headers.forEach((th,i)=>{
+      th.getBoundingClientRect = () => new DOMRect(16 + widths.slice(0,i).reduce((a,b)=>a+b,0),40,widths[i],40)
+    })
+    const line = view.get<HTMLElement>('.t-table__resize-line').element
+    const selectEdge = headers[0].getBoundingClientRect().right - 1
+    mouse(headers[0],'mousemove',selectEdge)
+    mouse(headers[0],'mousedown',selectEdge)
+    mouse(document,'mouseup',selectEdge)
+    expect(headers[0].style.cursor).not.toBe('col-resize')
+    expect(resized).not.toHaveBeenCalled()
+    const edge = headers[1].getBoundingClientRect().right - 1
+    mouse(headers[1],'mousemove',edge)
+    expect(headers[1].style.cursor).toBe('col-resize')
+    mouse(headers[1],'mousedown',edge)
+    mouse(document,'mousemove',edge + 40)
+    await nextTick()
+    expect(line.style.display).toBe('block')
+    expect(line.style.left).toBe(44 + dataWidth + 40 + 'px')
+    for (const color of ['rgb(21, 91, 197)','rgb(142, 190, 249)']) {
+      root.style.setProperty('--accent',color)
+      expect(getComputedStyle(line).borderLeftColor).toBe(color)
+    }
+    expect(getComputedStyle(line).pointerEvents).toBe('none')
+    const level = Number(getComputedStyle(line).zIndex)
+    expect(level).toBeGreaterThan(Number(getComputedStyle(headers[3]).zIndex))
+    expect(level).toBeLessThan(Number(getComputedStyle(root).getPropertyValue('--layer-dialog-sticky')))
+    mouse(document,'mouseup',edge + 40)
+    await flushPromises()
+    expect(line.style.display).toBe('none')
+    const name = dataWidth + 40, team = dataWidth - 40
+    expect(resized).toHaveBeenCalledWith({ columnsWidth:{ 'row-select':44, name, team, actions:100 } })
+    expect(table.props('columns')?.map(col=>col.width)).toEqual(['44',name,team,100])
+    const sizes = () => view.findAll<HTMLElement>('colgroup col').map(col=>col.element.style.width)
+    const expected = [44,name,team,100].map(size=>size+'px')
+    expect(sizes()).toEqual(expected)
+    widths[1] = name
+    widths[2] = team
+    // 从右缘往内拖，操作列的宽度不得缩至声明值以下。
+    const actionEdge = headers[3].getBoundingClientRect().right - 1
+    mouse(headers[3],'mousemove',actionEdge)
+    headers[3].setAttribute('draggable','false')
+    mouse(headers[3],'mousedown',actionEdge)
+    mouse(document,'mousemove',actionEdge - 60)
+    mouse(document,'mouseup',actionEdge - 60)
+    await vi.waitFor(()=>expect(headers[3].hasAttribute('draggable')).toBe(false))
+    expect(resized).toHaveBeenCalledTimes(2)
+    expect(resized).toHaveBeenLastCalledWith({ columnsWidth:{ 'row-select':44, name, team, actions:100 } })
+    await view.get('tbody .selection-column input').setValue(true)
+    expect(view.emitted('selection-change')?.length).toBe(1)
+    expect(sizes()).toEqual(expected)
+    await view.setProps({ data:[{ id:'2', name:'Bea', team:'Accounts' }] })
+    await flushPromises()
+    expect(sizes()).toEqual(expected)
+    await setWidth(390)
+    expect(table.props('resizable')).toBe(false)
+    expect(table.props('columns')?.every(col=>!col.resizable && col.width === undefined)).toBe(true)
+    await setWidth(width)
+    expect(table.props('resizable')).toBe(true)
+    expect(sizes()).toEqual(['44px','','','100px'])
+  } finally {
+    mouse(document,'mouseup',0)
+    delete document.documentElement.dataset.density
+    document.documentElement.removeAttribute('theme-mode')
+    view.unmount()
+    frame.remove()
+    sheet.remove()
+  }
 })
 
 it('pairs an icon-only action with a delayed tooltip and a disabled reason', async () => {

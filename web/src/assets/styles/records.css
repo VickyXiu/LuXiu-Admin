@@ -121,7 +121,13 @@
 :root {
   --layer-table-header:50;
   --layer-table-corner:51;
+  --layer-table-resize:52;
   --layer-dialog-sticky:80;
+}
+/* 参考线是滚动区的兄弟元素，越过表格边缘时不应扩大整页滚动范围。 */
+.t-table.responsive-table.t-table--column-resizable { overflow-x:clip; }
+.t-table.t-table--column-resizable .t-table__resize-line {
+  z-index:var(--layer-table-resize); pointer-events:none; border-left-color:var(--accent);
 }
 .t-table.responsive-table:not(.record-list) > .t-table__content > table > thead {
   position:sticky; top:0; z-index:var(--layer-table-header); background:var(--sub);

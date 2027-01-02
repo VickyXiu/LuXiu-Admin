@@ -198,6 +198,7 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 - [MenuTree](src/layout/MenuTree.vue) 与 [TopMenuItems](src/layout/TopMenuItems.vue) 使用 TDesign 菜单项和子菜单。[FacetNavigation](src/components/FacetNavigation.vue) 使用 Tree，窄屏改用选择弹窗。权限过滤和页签激活归壳层，树展开状态与页面筛选分开维护。
 - [BooleanTag](src/components/BooleanTag.vue) 统一显示表格中的“是／否”轻标签，空值显示“—”。字典项的归属与只读标记分列展示。常规标签统一使用 TDesign `variant="light-outline"`，继承三档密度，灰色只表示否定、禁用或弱化状态。目录、页面、按钮、报表和外链依次使用独立的暖橙、蓝、青绿、紫和天蓝[语义色](src/assets/styles/palettes.css)，授权树的操作胶囊和行级全选与按钮标签同色。
 - [RowActions](src/components/RowActions.ts) 组合 Button、Dropdown 和 Tooltip。上下文菜单由 [useContextMenu](src/hooks/useContextMenu.ts) 结合 Floating UI 定位。下拉框浮层与控件等宽对齐，要验证缩放、边界翻转和长选项。
+- [AdaptiveTable](src/components/AdaptiveTable.ts) 的表格模式支持拖动表头分界线调整列宽。勾选列不参与拖拽，固定操作列的最小宽度由页面声明。刷新数据保留已调列宽，容器宽度变化后重新自适应。菜单授权树在双列时也支持拖拽，手机卡片和上下堆叠的授权树自动关闭拖拽。
 - 列表用 [ListPagination](src/components/ListPagination.vue)，占满剩余高度，表格内部滚动，分页贴底。无数据时统一使用 [TableEmpty](src/components/TableEmpty.vue)。历史和明细弹窗使用限高的紧凑 TDesign 表格。固定数据列位于表头下方，弹窗粘性页签与分页位于表头上方。分组卡片入口可直接展示全部匹配结果。关闭弹窗后恢复工作区滚动。
 - 业务按钮采用 `<t-button>`，语义图标与文字相隔 4px。未满足条件的默认按钮常显禁用。标题右侧紧跟子页签，公共操作在页头右侧，专属操作在对应工具栏右侧。核对 390 × 844 与桌面视口，按钮不裁切、整页不横向滚动。
 

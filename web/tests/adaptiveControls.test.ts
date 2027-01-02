@@ -885,8 +885,8 @@ describe('卡片列表与矩阵', () => {
     const frame = animationFrames()
     const stub = defineComponent({
       name: 'TPrimaryTable',
-      props: { maxHeight: Number },
-      setup: props => () => h('div', { 'data-limit': props.maxHeight }),
+      props: { maxHeight: Number, resizable: Boolean },
+      setup: props => () => h('div', { 'data-limit': props.maxHeight, 'data-resizable': props.resizable }),
     })
     const wrapper = mount(AdaptiveTable, {
       props: { data: [] },
@@ -899,6 +899,7 @@ describe('卡片列表与矩阵', () => {
       window.dispatchEvent(new Event('resize'))
       await frame()
       await frame()
+      expect(root.dataset.resizable).toBe(String(!root.classList.contains('record-list')))
     }
     await resize(900)
     expect(root.dataset.limit).toBeUndefined()

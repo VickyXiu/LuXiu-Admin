@@ -6,7 +6,7 @@ import { Table, type PrimaryTableCol, type TdPrimaryTableProps, type TableRowDat
 import type { Row } from '../utils/apiClient'
 import TableEmpty from './TableEmpty.vue'
 import { slotEntries } from './slotEntries'
-import { useElementBounding } from '@vueuse/core'
+import { useTableWidths } from '../hooks/useTableWidths'
 import { tableStripeKey } from '../hooks/workspaceState'
 import { t } from '../modules/configuration/composables/localeStore'
 
@@ -28,10 +28,15 @@ function column(node: VNode, index: number, cards: boolean): PrimaryTableCol {
   const selection = props.type === 'multiple'
   const label = selection ? t('table.select') : props.title ?? ''
   const name = props.className ?? props['class-name']
+  const operation = name === 'operation-column'
+  const minWidth = props.minWidth ?? props['min-width']
+  const minimum = operation ? Math.max(Number(props.width) || 0, Number(minWidth) || 0) : minWidth
   const base: PrimaryTableCol = {
     colKey: selection ? 'row-select' : props.colKey ?? props['col-key'] ?? String(node.key ?? 'column-' + index),
     width: cards ? undefined : props.width,
-    minWidth: cards ? undefined : props.minWidth ?? props['min-width'],
+    // 勾选列不参与拖拽或相邻列联动；操作列保留页面为整组图标声明的宽度。
+    resizable: !cards && !selection,
+    minWidth: cards ? undefined : minimum,
     fixed: cards ? undefined : props.fixed,
     align: props.align,
     className: selection ? 'selection-column' : name,
@@ -43,7 +48,7 @@ function column(node: VNode, index: number, cards: boolean): PrimaryTableCol {
       disabled: ({ row, rowIndex }) => props.selectable ? !props.selectable(row, rowIndex) : false,
     }
   }
-  const ellipsis = !cards && name !== 'operation-column' && props.ellipsis !== false
+  const ellipsis = !cards && !operation && props.ellipsis !== false
   return {
     ...base, ellipsis, ellipsisTitle: !cards,
     title: slots?.header ? () => slots.header!() : label,
@@ -62,7 +67,7 @@ export default defineComponent({
     maxHeight: [String, Number],
     height: [String, Number],
   },
-  emits: ['selection-change'],
+  emits: ['selection-change', 'column-resize-change'],
   setup(props, { attrs, slots, expose, emit }) {
     const stripe = inject(tableStripeKey, null)
     const table = shallowRef<InstanceType<typeof Table>>()
@@ -75,8 +80,7 @@ export default defineComponent({
     watch(() => props.data, clearSelection)
     const root = () => table.value?.$el as HTMLElement | undefined
     const scrollBox = () => root()?.querySelector<HTMLElement>('.t-table__content')
-    // 宽度仅用于切换卡片和表格列，纵向空间由所在布局分配。
-    const { width, update } = useElementBounding(root, { windowScroll: false })
+    const { width, update, resizedWidths } = useTableWidths(root)
     onActivated(update)
     function labelControls() {
       const wrap = scrollBox()
@@ -98,9 +102,21 @@ export default defineComponent({
       const threshold = Number(attrs['data-card-below']) || 680
       const cards = width.value > 0 && width.value < threshold && !root()?.classList.contains('matrix-table')
       const columns = slotEntries(slots.default?.()).map((node, index) => column(node, index, cards))
+      for (const col of columns) {
+        if (!col.resizable || !col.colKey) continue
+        const minWidth = Number(col.minWidth) || 0
+        // 原生默认上限会让宽屏大列在起拖瞬间缩窄，取当前可用宽度作为上限。
+        if (width.value) col.resize = { minWidth, maxWidth: Math.max(width.value, minWidth) }
+        const size = resizedWidths.value?.[col.colKey]
+        if (size) col.width = Math.max(size, minWidth)
+      }
       const config: TdPrimaryTableProps = {
         columns, cellEmptyContent: '—', data: props.data, rowKey: props.rowKey, hover: true, stripe: stripe?.value ?? false,
-        loading: props.loading, height: props.height, maxHeight: props.maxHeight,
+        resizable: !cards, loading: props.loading, height: props.height, maxHeight: props.maxHeight,
+        onColumnResizeChange: context => {
+          resizedWidths.value = context.columnsWidth
+          emit('column-resize-change', context)
+        },
         selectedRowKeys: keys.value,
         onSelectChange: (selected, { selectedRowData }) => {
           keys.value = selected

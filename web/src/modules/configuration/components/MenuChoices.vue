@@ -2,6 +2,7 @@
 import TableEmpty from '../../../components/TableEmpty.vue'
 import { Button as TButton, Checkbox as TCheckbox, Switch as TSwitch, EnhancedTable as TEnhancedTable } from 'tdesign-vue-next'
 import { computed, h, inject, ref, watch } from 'vue'
+import { useTableWidths } from '../../../hooks/useTableWidths'
 import { ChevronRightIcon as ArrowRight, CheckCircleIcon as CircleCheck, MinusCircleIcon as Remove, SearchIcon as Search } from 'tdesign-icons-vue-next'
 import ClearableInput from '../../../components/ClearableInput.vue'
 import TreeExpansionActions from '../../../components/TreeExpansionActions.vue'
@@ -52,10 +53,19 @@ watch(() => props.menus, () => {
   if (!open.size && branches.value.length) open.add(branches.value[0])
   expanded.value = open
 }, { immediate:true })
-const columns = computed(() => [
-  { colKey:'navigation', title:t('permissions.navigation'), width:'33%', minWidth:260 },
-  { colKey:'buttons', title:() => h(MenuTypeBadge, { type:'BUTTON' }) },
-])
+// 与下方容器查询一致，窄屏已上下叠放，只有双列时才提供拖拽。
+const choices = ref<HTMLElement>()
+const { width, resizedWidths } = useTableWidths(choices)
+const resizable = computed(() => width.value > 640)
+const columns = computed(() => {
+  const minWidth = 260
+  const resize = { minWidth, maxWidth: Math.max(minWidth, Math.floor(width.value) - minWidth) }
+  return [
+    // 仅锁定树列，按钮列始终填充剩余空间，不把弹窗撑宽。
+    { colKey:'navigation', title:t('permissions.navigation'), width:resizedWidths.value?.navigation ?? '33%', minWidth, resize },
+    { colKey:'buttons', title:() => h(MenuTypeBadge, { type:'BUTTON' }), resize },
+  ]
+})
 const expandedKeys = computed(() => [...active.value])
 function allChecked(actions:Menu[]) {
   return actions.every(action => checked.value.has(action.id))
@@ -94,7 +104,7 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
 }
 </script>
 <template>
-  <section class="menu-choices grid grid-cols-1 gap-3" :aria-label="t('space.menuIds')">
+  <section ref="choices" class="menu-choices grid grid-cols-1 gap-3" :aria-label="t('space.menuIds')">
     <div class="choice-toolbar flex flex-wrap items-center gap-x-4 gap-y-2">
       <strong aria-live="polite">{{ t('platform.selected',{ count:selected.length }) }}</strong>
       <TreeExpansionActions v-model="active" :branches="branches" />
@@ -111,7 +121,8 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
       </div>
     </Transition>
     <div class="choices" :aria-label="t('space.menuIds')">
-      <t-enhanced-table row-key="id" :stripe="stripe ?? false" :data="tree" :columns="columns" :tree="{ indent:12 }"
+      <t-enhanced-table row-key="id" :resizable="resizable" :stripe="stripe ?? false" :data="tree" :columns="columns" :tree="{ indent:12 }"
+        @column-resize-change="resizedWidths = $event.columnsWidth"
         :expanded-tree-nodes="expandedKeys" @expanded-tree-nodes-change="active = new Set($event.map(String))"
         :rowspan-and-colspan="({ row, colIndex }) => !colIndex && row.item.menuType === 'GROUP' ? { colspan:2 } : {}"
         :row-class-name="({ row }) => row.item.menuType === 'GROUP' ? 'menu-group' : ''">

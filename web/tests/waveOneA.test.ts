@@ -493,6 +493,50 @@ it('does not let a filtered department root issue a delete, but permits an ordin
   expect(send).not.toHaveBeenCalledWith('/orgs/7',expect.anything())
 })
 
+it('allows native column dragging on the two-pane grant tree only, without changing selected actions', async () => {
+  const view = mount(MenuChoices, { props:{ menus:[group], modelValue:['1','2','3'] }, attachTo:document.body })
+  const root = view.get<HTMLElement>('.menu-choices').element
+  const content = view.get<HTMLElement>('.t-table__content').element
+  const setWidth = async (width:number) => {
+    root.getBoundingClientRect = content.getBoundingClientRect = () => new DOMRect(0,0,width,300)
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(view.get('.t-table').classes().includes('t-table--column-resizable')).toBe(width > 640)
+  }
+  await click(view,'facet.expand')
+  await setWidth(900)
+  const [navigation, buttons] = view.findAll<HTMLElement>('thead th')
+  navigation.element.getBoundingClientRect = () => new DOMRect(0,0,300,40)
+  buttons.element.getBoundingClientRect = () => new DOMRect(300,0,600,40)
+  await navigation.trigger('mousemove',{clientX:299})
+  expect(navigation.element.style.cursor).toBe('col-resize')
+  await navigation.trigger('mousedown',{clientX:299})
+  document.dispatchEvent(new MouseEvent('mousemove',{clientX:359}))
+  document.dispatchEvent(new MouseEvent('mouseup',{clientX:359}))
+  await flushPromises()
+  expect(view.get<HTMLElement>('colgroup col').element.style.width).toBe('360px')
+  // 从同一分界线的另一侧拖动，按钮区仍须占用剩余宽度，不能把外层授权弹窗撑宽。
+  navigation.element.getBoundingClientRect = () => new DOMRect(0,0,360,40)
+  buttons.element.getBoundingClientRect = () => new DOMRect(360,0,540,40)
+  await buttons.trigger('mousemove',{clientX:361})
+  buttons.element.setAttribute('draggable','false')
+  await buttons.trigger('mousedown',{clientX:361})
+  document.dispatchEvent(new MouseEvent('mousemove',{clientX:401}))
+  document.dispatchEvent(new MouseEvent('mouseup',{clientX:401}))
+  await flushPromises()
+  // 等待 TDesign 在按下后移除表头拖放属性，再切换容器模式。
+  await vi.waitFor(()=>expect(buttons.attributes('draggable')).toBeUndefined())
+  const [first,last] = view.findAll<HTMLElement>('colgroup col').map(col=>col.element.style.width)
+  expect(first).toBe('400px')
+  expect(last).toBe('')
+  await setWidth(640)
+  await setWidth(390)
+  await setWidth(880)
+  expect(view.get<HTMLElement>('colgroup col').element.style.width).toBe('33%')
+  expect(view.get('[data-menu-id="3"]').classes()).toContain('t-is-checked')
+  expect(view.emitted('update:modelValue')).toBeUndefined()
+})
+
 it('applies and removes the workspace stripe on the menu grant tree without losing selected actions', async () => {
   const stripe = ref(false)
   const view = mount(MenuChoices, {props:{ menus:[group], modelValue:['1','2','3'] },
