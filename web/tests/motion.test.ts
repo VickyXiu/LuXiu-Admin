@@ -168,10 +168,14 @@ it('keeps the native, scale, spring and disabled dialog modes on TDesign overlay
     // v-if 条件直挂弹窗无 enter-active 类时，仍按用户所选动效触发入场与遮罩淡入。
     overlay.className = 't-dialog__ctx'
     root.dataset.dialogTransition = 'native'
-    expect(panel().animationName).toBe('dialog-scale-in')
+    expect(panel().animationName).toBe('tDialogZoomIn')
     expect(getComputedStyle(overlay.querySelector('.t-dialog__mask')!).animationName).toBe('dialog-mask-in')
+    root.dataset.dialogTransition = 'scale'
+    expect(panel().animationName).toBe('dialog-scale-in')
+    expect(panel().transformOrigin).toBe('center')
     root.dataset.dialogTransition = 'spring'
     expect(panel().animationName).toBe('dialog-spring-in')
+    expect(panel().transformOrigin).toBe('center')
     root.dataset.dialogTransition = 'none'
     expect(panel().animation).toBe('none')
   } finally {

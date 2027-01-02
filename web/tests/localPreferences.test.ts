@@ -31,12 +31,12 @@ const key = 'luxiu:workspace:["7","8"]'
 const defaults = {
   layoutMode:'split', tabStyle:'CARD', contentWidth:'FLUID', tableDensity:'DEFAULT',
   darkSidebar:false, sidebarCollapsed:false, tableStripe:false,
-  motionEnabled:true, pageTransition:'fade-slide', dialogTransition:'native', themeTransition:'circle',
+  motionEnabled:true, pageTransition:'fade-slide', dialogTransition:'scale', themeTransition:'circle',
 }
 const saved = {
   layoutMode:'classic', tabStyle:'CHROME', contentWidth:'FIXED', tableDensity:'RELAXED',
   darkSidebar:true, sidebarCollapsed:true, tableStripe:true,
-  motionEnabled:true, pageTransition:'fade-slide', dialogTransition:'native', themeTransition:'circle',
+  motionEnabled:true, pageTransition:'fade-slide', dialogTransition:'scale', themeTransition:'circle',
 } as const
 const readLayout = () => JSON.parse(localStorage.getItem(key)!)
 
@@ -127,7 +127,7 @@ it('applies all motion presets from the palette, disables them together and rest
     await nextTick()
     expect(readLayout()).toEqual(defaults)
     expect(root.classList.contains('motion-off')).toBe(false)
-    expect(root.dataset.dialogTransition).toBe('native')
+    expect(root.dataset.dialogTransition).toBe('scale')
     expect(root.dataset.themeTransition).toBe('circle')
     expect(http.mock.calls.some(([url]) => url.includes('/account/preferences'))).toBe(false)
   } finally { view.unmount() }

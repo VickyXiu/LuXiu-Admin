@@ -63,15 +63,17 @@
   interactivity: inert;
 }
 
-/* 原生模式使用组件自己的入场与退场。缩放和弹簧只作用于面板，遮罩保持独立。 */
+/* 原生模式使用组件自己的入场与退场（从点击坐标飞出）。缩放和弹簧强制居中原点，遮罩保持独立。 */
 /* 保留组件入场前的 paused，进入 enter-to / leave-to 再由组件启动，避免首帧跳变。 */
 :root[data-dialog-transition=scale] .t-dialog-zoom__vue-enter-active .t-dialog {
+  transform-origin: center !important;
   animation-name: dialog-scale-in;
   animation-duration: var(--motion-base);
   animation-timing-function: var(--ease-standard);
   animation-fill-mode: both;
 }
 :root[data-dialog-transition=spring] .t-dialog-zoom__vue-enter-active .t-dialog {
+  transform-origin: center !important;
   animation-name: dialog-spring-in;
   animation-duration: var(--motion-slow);
   animation-timing-function: ease-out;
@@ -81,16 +83,19 @@
 :root:not([data-dialog-transition=none]):not(.motion-off) .t-dialog__ctx:not(.t-is-hidden):not(.t-dialog-zoom__vue-enter-active):not(.t-dialog-zoom__vue-leave-active) .t-dialog__mask {
   animation: dialog-mask-in var(--motion-base) var(--ease-standard) both;
 }
-:root:is([data-dialog-transition=native],:not([data-dialog-transition])) .t-dialog__ctx:not(.t-is-hidden):not(.t-dialog-zoom__vue-enter-active):not(.t-dialog-zoom__vue-leave-active) .t-dialog {
-  animation: dialog-scale-in var(--motion-base) var(--ease-standard) both;
+:root[data-dialog-transition=native] .t-dialog__ctx:not(.t-is-hidden):not(.t-dialog-zoom__vue-enter-active):not(.t-dialog-zoom__vue-leave-active) .t-dialog {
+  animation: tDialogZoomIn var(--motion-base) cubic-bezier(0, 0, 0.15, 1) both;
 }
-:root[data-dialog-transition=scale] .t-dialog__ctx:not(.t-is-hidden):not(.t-dialog-zoom__vue-enter-active):not(.t-dialog-zoom__vue-leave-active) .t-dialog {
+:root:is([data-dialog-transition=scale],:not([data-dialog-transition])) .t-dialog__ctx:not(.t-is-hidden):not(.t-dialog-zoom__vue-enter-active):not(.t-dialog-zoom__vue-leave-active) .t-dialog {
+  transform-origin: center !important;
   animation: dialog-scale-in var(--motion-base) var(--ease-standard) both;
 }
 :root[data-dialog-transition=spring] .t-dialog__ctx:not(.t-is-hidden):not(.t-dialog-zoom__vue-enter-active):not(.t-dialog-zoom__vue-leave-active) .t-dialog {
+  transform-origin: center !important;
   animation: dialog-spring-in var(--motion-slow) ease-out both;
 }
 :root:is([data-dialog-transition=scale],[data-dialog-transition=spring]) .t-dialog-zoom__vue-leave-active .t-dialog {
+  transform-origin: center !important;
   animation-name: dialog-scale-in;
   animation-duration: var(--motion-fast);
   animation-timing-function: ease-in;

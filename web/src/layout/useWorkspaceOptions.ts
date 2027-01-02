@@ -26,7 +26,7 @@ export type WorkspaceOptions = { [K in keyof typeof choices]: typeof choices[K][
 const defaults: WorkspaceOptions = {
   layoutMode:'split', tabStyle:'CARD', contentWidth:'FLUID', tableDensity:'DEFAULT',
   darkSidebar:false, sidebarCollapsed:false, tableStripe:false,
-  motionEnabled:true, pageTransition:'fade-slide', dialogTransition:'native', themeTransition:'circle',
+  motionEnabled:true, pageTransition:'fade-slide', dialogTransition:'scale', themeTransition:'circle',
 }
 
 // 主题和明暗由登录页与工作台共享，布局仅在本浏览器的同一账号、租户下恢复。
