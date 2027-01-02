@@ -13,15 +13,16 @@ const counts = computed(() => [
   { key: 'failed', name: t('status.FAILURE'), value: props.health?.failed },
 ])
 const rate = computed(() => props.health?.successRate == null ? '—' : ratioLabel(props.health.successRate / 100))
+const ringWidth = 10
 const healthOption = computed(() => {
   const percent = props.health?.successRate
   const name = t('workbench.successRate')
   return ({ good, bad, border }: ChartPalette): ChartOption => ({
     series: [{
       type: 'gauge', silent: true, radius: '94%', startAngle: 90, endAngle: -270,
-      axisLine: { roundCap: true, lineStyle: { width: 12, color: [[1, percent == null || percent === 100 ? border : bad]] } },
+      axisLine: { roundCap: true, lineStyle: { width: ringWidth, color: [[1, percent == null || percent === 100 ? border : bad]] } },
       // 0% 时隐藏端帽，避免失败记录上出现成功色圆点。
-      progress: { show: percent != null && percent > 0, roundCap: true, width: 12, itemStyle: { color: good } },
+      progress: { show: percent != null && percent > 0, roundCap: true, width: ringWidth, itemStyle: { color: good } },
       pointer: { show: false }, axisTick: { show: false }, axisLabel: { show: false },
       splitLine: { show: false }, title: { show: false }, detail: { show: false },
       data: percent == null ? [] : [{ name, value: percent }],

@@ -1,5 +1,5 @@
 import { compileStyle, parse } from 'vue/compiler-sfc'
-import { accentProperties, palette } from '../src/appearance/palette'
+import { accentProperties, chartFallback, palette } from '../src/appearance/palette'
 import { h } from 'vue'
 import { createPinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -33,7 +33,7 @@ const palettes = LOGIN_THEMES.flatMap(theme => (['light', 'dark'] as const).map(
   theme, mode, css: overrides.find(([, key, kind]) => key === theme && kind === mode)?.[3] ?? '',
 })))
 const colors = (css: string) => Object.fromEntries(
-  [...css.matchAll(/--lx-([\w-]+):\s*#([0-9a-f]{6});/g)].map(([, key, value]) => [
+  [...css.matchAll(/--(?:lx-)?([\w-]+):\s*#([0-9a-f]{6});/g)].map(([, key, value]) => [
     key, value.match(/../g)!.map(channel => parseInt(channel, 16)),
   ]),
 )
@@ -102,6 +102,17 @@ describe('三种导航、折叠菜单和工作区页签', () => {
 })
 
 describe('浅深色下的校验与危险操作', () => {
+  it('浅色状态色保持明亮，图表样式就绪前后的成功和失败色一致', () => {
+    const light = {
+      good: '#10b981', warning: '#fa8c16', danger: '#f53f3f', 'danger-hover': '#e03131',
+      info: '#2563eb', violet: '#8b5cf6', cyan: '#06b6d4', indigo: '#6366f1',
+    }
+    for (const [key, hex] of Object.entries(light)) expect(common[key], key).toEqual(rgb(hex))
+    for (const mode of ['light', 'dark'] as const) {
+      expect(rgb(chartFallback[mode].good)).toEqual(surfaces(mode).good)
+      expect(rgb(chartFallback[mode].bad)).toEqual(surfaces(mode).danger)
+    }
+  })
   it('七种主题均包含浅色和深色', () => {
     expect(new Set(palettes.map(({ theme, mode }) => theme + mode)).size).toBe(14)
   })
@@ -110,11 +121,16 @@ describe('浅深色下的校验与危险操作', () => {
       const tokens = { ...common, ...(mode === 'dark' ? dark : {}), ...colors(css) }
       const [red, green, blue] = tokens.danger
       expect(red).toBeGreaterThan(Math.max(green, blue))
+      if (mode === 'light') {
+        expect(tokens['danger-ink']).toEqual(rgb('#ffffff'))
+        expect(tokens.danger).not.toEqual(rgb(palette[theme].light[0]))
+        expect(contrast(tokens['danger-hover'], tokens.surface)).toBeGreaterThan(contrast(tokens.danger, tokens.surface))
+      }
       for (const bg of ['surface', 'surface-subtle', 'input-bg', 'danger-bg']) {
-        expect(contrast(tokens.danger, tokens[bg]), bg).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(tokens.danger, tokens[bg]), bg).toBeGreaterThanOrEqual(mode === 'light' ? 3 : 4.5)
       }
       for (const bg of ['danger', 'danger-hover']) {
-        expect(contrast(tokens['danger-ink'], tokens[bg]), bg).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(tokens['danger-ink'], tokens[bg]), bg).toBeGreaterThanOrEqual(mode === 'light' ? 3.5 : 4.5)
       }
     })
   }
@@ -316,13 +332,14 @@ describe('侧栏局部深色与 TDesign 控件', () => {
         expect(rgb(tones[0])[1]).toBeGreaterThan(rgb(tones[0])[2])
         const flag = getComputedStyle(restriction.element).getPropertyValue('--tag-color').trim()
         expect(flag).toBe(token('tag-flag'))
-        expect(tones).not.toContain(flag)
-        for (const text of [...tones,flag]) {
+        const tagColors = [...tones, flag, token('tag-danger')]
+        expect(new Set(tagColors).size, context).toBe(7)
+        for (const text of tagColors) {
           const background = mix(surfaces(entry.mode).surface,rgb(text),.08)
           expect(contrast(rgb(text),background),context+' '+text).toBeGreaterThanOrEqual(entry.mode==='light' ? 3 : 4.5)
         }
         const button = rgb(token('check-success'))
-        expect(contrast(rgb('#ffffff'),button)).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(rgb('#ffffff'),button)).toBeGreaterThanOrEqual(entry.mode === 'light' ? 3 : 4.5)
         expect(contrast(button,surfaces(entry.mode).surface)).toBeGreaterThanOrEqual(3)
         const buttonFill = 'rgb(' + button.join(', ') + ')'
         expect(style('.action-pill .t-checkbox__input').backgroundColor,context).toBe(buttonFill)

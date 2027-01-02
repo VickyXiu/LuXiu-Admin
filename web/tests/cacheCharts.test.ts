@@ -2,7 +2,7 @@ import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { h, KeepAlive, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { appearance, changeAppearance } from '../src/appearance/useAppearance'
-import { palette } from '../src/appearance/palette'
+import { chartFallback, palette } from '../src/appearance/palette'
 import { motionDisabledKey } from '../src/appearance/motion'
 import EChart from '../src/components/EChart.vue'
 import CacheCharts from '../src/modules/operations/components/CacheCharts.vue'
@@ -49,7 +49,8 @@ it('uses one round-capped gauge with the server success percentage and localized
     expect(view.get('.health-card header').text()).toContain(t('workbench.sevenDays'))
     expect(view.findAll('.health-body dd').map(n=>n.text())).toEqual(['3','2','1'])
     expect(ring.mock.calls.at(-1)?.[0]).toMatchObject({series:[{
-      type:'gauge', axisLine:{roundCap:true}, progress:{show:true,roundCap:true}, data:[{value:66.67}],
+      type:'gauge', axisLine:{roundCap:true,lineStyle:{width:10}},
+      progress:{show:true,roundCap:true,width:10}, data:[{value:66.67}],
     }]})
     expect(view.find('.ring').exists()).toBe(false)
     expect(view.get('.health-ring .center strong').text()).toBe('66.67%')
@@ -94,8 +95,8 @@ it('uses distinct success and failure tones in the same gauge across all light a
         expect(series[0].type).toBe('gauge')
         const success = series[0].progress.itemStyle.color
         const failure = series[0].axisLine.lineStyle.color[0][1]
-        expect(success).toBeTruthy()
-        expect(failure).toBeTruthy()
+        expect(success).toBe(chartFallback[mode].good)
+        expect(failure).toBe(chartFallback[mode].bad)
         expect(success).not.toBe(failure)
       }
     }

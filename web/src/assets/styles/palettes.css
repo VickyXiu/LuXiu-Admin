@@ -4,20 +4,20 @@
 :root {
   color-scheme: light;
   /* 状态、分类与内容标注独立于品牌色；浅色文字和深色文字分别调校。 */
-  --tag-warning: #d66b05;
-  --tag-flag: #b83e91;
-  --tag-info: #1974e6;
-  --tag-success: #008578;
-  --tag-violet: #8046dc;
-  --tag-sky: #0082b3;
-  --tag-danger: #d54053;
-  --check-success: #0f766e;
-  --good: #096e57;
-  --warning: #89530c;
-  --info: #1f5fb2;
-  --violet: #7233ac;
-  --cyan: #056c82;
-  --indigo: #4858b0;
+  --tag-warning: #e06c00;
+  --tag-flag: #d13fab;
+  --tag-info: #2783f5;
+  --tag-success: #009f83;
+  --tag-violet: #925cf2;
+  --tag-sky: #0995cf;
+  --tag-danger: #f24954;
+  --check-success: #10a873;
+  --good: #10b981;
+  --warning: #fa8c16;
+  --info: #2563eb;
+  --violet: #8b5cf6;
+  --cyan: #06b6d4;
+  --indigo: #6366f1;
   --syntax-keyword: #9a316a;
   --syntax-string: #106645;
   --syntax-name: #2558b0;
@@ -43,9 +43,9 @@
   --lx-accent-focus: var(--lx-accent-text);
   --lx-accent-tint: color-mix(in srgb, var(--lx-accent) 10%, transparent);
   --lx-accent-ring: color-mix(in srgb, var(--lx-accent) 20%, transparent);
-  --lx-danger: #ac1b34;
+  --lx-danger: #f53f3f;
   --lx-danger-bg: #fff0f2;
-  --lx-danger-hover: #81102e;
+  --lx-danger-hover: #e03131;
   --lx-danger-ink: #ffffff;
 }
 :root[data-mode="dark"] {
@@ -93,7 +93,8 @@
 
 /* 红色主题单独区分危险操作与主色。 */
 :root[data-theme="red"][data-mode="light"] {
-  --lx-danger: #951038;
+  --lx-danger: #ef3362;
+  --lx-danger-hover: #da2657;
 }
 
 :root[data-theme="red"][data-mode="dark"] {
