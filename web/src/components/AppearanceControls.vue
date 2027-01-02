@@ -141,8 +141,8 @@ onBeforeUnmount(() => {
 .theme-inline { width:100% }
 .theme-inline .theme-inner { padding:0 }
 .theme-inline .theme-options { grid-template-columns:repeat(2,minmax(0,1fr)) }
-.theme-inline .theme-choice { gap:8px; padding:8px; font-size:13px }
-.theme-inline h2,.theme-inline strong { margin:0; font-size:14px; font-weight:600 }
+.theme-inline .theme-choice { gap:8px; padding:8px; font-size:var(--td-font-size-body-small) }
+.theme-inline h2,.theme-inline strong { margin:0; font-size:var(--td-font-size-body-medium); font-weight:600 }
 .theme-inline .theme-footer { flex-wrap:wrap }
 .theme-line { gap: 8px; justify-content: space-between; }
 .theme-options { display: grid; margin-block: 12px 16px; gap: 4px; }
@@ -157,12 +157,12 @@ onBeforeUnmount(() => {
 }
 .theme-choice:hover, .mode-options button:hover { background: var(--hover); }
 .theme-choice[aria-pressed=true] { background: var(--tint); color: var(--accent); font-weight:600; }
-.theme-swatch { width: 20px; height: 20px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1px #0001; }
+.theme-swatch { width: 20px; height: 20px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--swatch-edge); }
 .theme-choice svg { margin-inline-start: auto; width: 20px; height: 20px; }
 .theme-footer { border-block-start: 1px solid var(--hair); padding-block-start: 16px; }
 .mode-options { padding: 4px; border-radius: 8px; gap: 4px; background: var(--sub); border: 1px solid var(--hair); }
-.mode-options .t-button { color:var(--text); border-radius: 8px; padding: 4px 12px; font-size: 13px; }
-.mode-options .t-button[aria-pressed=true] { background: var(--panel); box-shadow: 0 1px 4px #16151515; color: var(--accent); font-weight:600; }
+.mode-options .t-button { color:var(--text); border-radius: 8px; padding: 4px 12px; font-size: var(--td-font-size-body-small); }
+.mode-options .t-button[aria-pressed=true] { background: var(--panel); box-shadow: var(--control-shadow); color: var(--accent); font-weight:600; }
 @media (max-width: 440px) {
   .appearance-controls { gap: 0; }
   .appearance-controls .icon-button { inline-size: 32px; }

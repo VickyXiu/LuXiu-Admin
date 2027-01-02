@@ -8,6 +8,6 @@ const props = defineProps<{status?:string|null}>()
 const result = computed(() => taskOutcome(props.status))
 </script>
 <template>
-  <t-tag v-if="result" :theme="result.tone">{{ t(result.label) }}</t-tag>
+  <t-tag variant="light-outline" v-if="result" :class="{ 'wrap-tag': status === 'SKIPPED_LOCKED' }" :theme="result.tone" data-tone="info">{{ t(result.label) }}</t-tag>
   <template v-else>{{ status && /^[A-Z][A-Z\d_]+$/.test(status) ? '—' : readable(status) }}</template>
 </template>

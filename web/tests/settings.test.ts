@@ -386,8 +386,8 @@ it.each([
   const view = mount(SettingsPage, { global, props:{ resource:'parameters' } })
   await flushPromises()
   const table = view.get('tbody')
-  expect(table.findAll('.boolean-tag.t-tag--primary.t-tag--light.t-size-s').map(tag=>tag.text())).toEqual([t('common.yes'),t('common.yes')])
-  expect(table.get('.boolean-tag.t-tag--default.t-tag--light.t-size-s').text()).toBe(t('common.no'))
+  expect(table.findAll('.boolean-tag.t-tag--primary.t-tag--light-outline:not(.t-size-s)').map(tag=>tag.text())).toEqual([t('common.yes'),t('common.yes')])
+  expect(table.get('.boolean-tag.t-tag--default.t-tag--light-outline:not(.t-size-s)').text()).toBe(t('common.no'))
   expect(table.text()).toContain(optionLabels.NEXT_LOGIN)
   expect(table.text()).toContain(optionLabels.IMMEDIATE)
   expect(table.text()).not.toMatch(/NEXT_LOGIN|IMMEDIATE/)
@@ -1015,7 +1015,7 @@ it('retains a saved custom association without echoing its numeric identifier in
 it('recovers the dictionary parent and label without dirtying the saved target and filters by type',async()=>{
   const row={id,version:9,entityName:'SysDictData',entityId:targetId,fieldName:'label',langCode:'en-US',content:'Open'}
   const {view,select,submit}=await translations(row)
-  expect(view.get('.table-badge').text()).toBe(t('translation.itemLabel'))
+  expect(view.get('.t-tag.t-tag--success.t-tag--light-outline').text()).toBe(t('translation.itemLabel'))
   expect(select('facet.types').props('modelValue')).toBe(groupId)
   expect(selectOptions(select('translation.item'))[0]).toMatchObject({ label:'Open', value:targetId })
   await submit()

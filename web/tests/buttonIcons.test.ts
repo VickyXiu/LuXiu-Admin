@@ -30,6 +30,62 @@ it('keeps all business modules, components and boot code on the offline TDesign 
   }
 })
 
+it('uses semantic outlined tags without fixed sizes, inline theme colors or legacy badges', () => {
+  const missing: string[] = []
+  let labels = 0
+  for (const [file, source] of Object.entries(views)) {
+    expect(source,file).not.toMatch(/#[\da-f]{6}\b|\b(?:table-badge|enum-badge)\b/i)
+    const root = parse(source).descriptor.template?.ast
+    if (!root) continue
+    function visit(node: NonNullable<typeof root>['children'][number]) {
+      if (!('tag' in node)) return
+      if (node.tag === 't-tag' || node.tag === 'TTag') {
+        labels++
+        const attrs = node.props.map(prop => prop.loc.source)
+        if (!attrs.includes('variant="light-outline"') ||
+          attrs.some(a=>/^:?(?:size|shape)=/.test(a) || a==='theme="default"') ||
+          !attrs.some(a=>/^(?::?theme|v-bind)=/.test(a))) {
+          missing.push(file+'#'+node.loc.start.line)
+        }
+      }
+      node.children.forEach(visit)
+    }
+    root.children.forEach(visit)
+  }
+  expect(labels).toBeGreaterThanOrEqual(50)
+  expect(missing).toEqual([])
+})
+
+it('preserves dialog preparation, shared empty states and stable action slots across modules',()=>{
+  const template = (component:string) => {
+    const source = Object.entries(views).find(([file])=>file.endsWith('/'+component+'.vue'))![1]
+    return parse(source).descriptor.template!.content
+  }
+  for (const name of ['PageFinder','TenantSwitcher','AccountBindings','ProfileAvatar','AccountLoginPage']) {
+    expect(template(name),name).toContain('<PageDialog')
+    expect(template(name),name).not.toContain('<t-dialog')
+  }
+  for (const name of ['ApprovalDetail','NoticeDetail','RecordDetails','Designer','Statistics']) {
+    expect(template(name),name).toMatch(/<PageDialog\b[^>]*\s:preparing="/)
+  }
+  for (const name of ['StartPage','Statistics','TenantSwitcher','WorkbenchCharts','MenuChoices','CodePreviewDialog',
+    'GeneratorCatalog','ApprovalProgress','RoutePreview','FleetView','LogDetail']) {
+    expect(template(name).match(/<TableEmpty\b/g),name).toHaveLength(name==='Statistics' ? 2 : 1)
+  }
+  for (const name of ['MessagesPage','FileTrash','CacheKeys','EmployeeSessions','RoleMembers']) {
+    const query = template(name).match(/<t-button\b[\s\S]*?<\/t-button>/g)!.find(el=>el.includes("'common.search'"))
+    expect(query,name).toContain('theme="primary"')
+  }
+  for (const [name,click] of [['SiteSettingsPage','form[field] = null'],['ProfileAvatar','clearAvatar'],
+    ['InboxLink','read(row)'],['InboxLink','read(row,true)']]) {
+    const action = template(name).match(/<t-button\b[^>]*>/g)!.find(el=>el.includes('@click="'+click+'"'))
+    expect(action,name).toContain(':disabled=')
+    expect(action,name).not.toMatch(/v-if=|v-show=/)
+  }
+  expect(template('IconLibraryPage')).toContain('page-section-tabs section-switcher')
+  expect(template('SiteSettingsPage')).toContain('class="heading-actions"')
+})
+
 it('keeps workbench tab feedback on the underline and leaves room around text-button highlights', () => {
   const scoped = (file:string) => parse(views['../src/modules/' + file + '.vue']).descriptor.styles[0].content
   const style = document.createElement('style')

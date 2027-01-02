@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button as TButton, MessagePlugin } from 'tdesign-vue-next'
+import { Tag as TTag, Button as TButton, MessagePlugin } from 'tdesign-vue-next'
 import { confirmAction } from '../../../components/confirmAction'
 import TableEmpty from '../../../components/TableEmpty.vue'
 import RowStatusSwitch from '../../../components/RowStatusSwitch.vue'
@@ -176,8 +176,11 @@ async function remove(row: Row) {
           @click="selectType(row)">
           <t-button theme="default" variant="text" class="choose" :aria-pressed="row === selected" :data-id="row.id" :disabled="busy">
             <template #icon><Collection /></template>
-            <strong>{{ row.name?.trim() || '—' }}<span v-if="isEnumDictionary(row)" class="token enum-badge"
-              :title="t('dictionary.enumReadOnly')">{{ t('dictionary.enum') }}</span></strong>
+            <strong class="tag-line">
+              <span>{{ row.name?.trim() || '—' }}</span>
+              <t-tag v-if="isEnumDictionary(row)" variant="light-outline" data-tone="info" theme="primary"
+                :title="t('dictionary.enumReadOnly')">{{ t('dictionary.enum') }}</t-tag>
+            </strong>
             <small>{{ t('space.sysFlag') }} · {{ t(row.sysFlag === 'Y' ? 'common.yes' : 'common.no') }} / {{ t('space.isTenant') }} · {{ t(row.isTenant === 'Y' ? 'common.yes' : 'common.no') }}</small>
             <small>{{ row.code }}</small>
           </t-button>
@@ -226,7 +229,6 @@ async function remove(row: Row) {
 }
 .choose :deep(.t-button__text) { display:grid; gap:4px; justify-items:start; overflow-wrap:anywhere; }
 .choose small { color: var(--muted); }
-.enum-badge { vertical-align: middle; margin: 0; margin-inline-start: 8px; padding: 0 8px; border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .type-actions { cursor:default; flex-wrap: nowrap; gap: 8px; margin-inline-start: auto; }
 .directory > .pager { padding-inline: 12px; border: 0; border-block-start: 1px solid var(--hair); border-radius: 0 0 var(--radius) var(--radius); }
 .items { min-width: 0; overflow-wrap: anywhere; }

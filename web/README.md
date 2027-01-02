@@ -163,7 +163,7 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 
 三种布局统一使用风格 1。菜单行采用 16px 图标和柔和的中性色，当前页以浅主题色胶囊和加粗的主题色文字标识。折叠浮层、顶部下拉与手机抽屉沿用相同的状态样式。深色侧栏在浅色模式下单独应用深色表面与高对比文字，折叠菜单浮层同步切换。七套主题在明暗模式下都使用白色的实心主按钮文字、图标和选中页码。卡片、浏览器和简洁页签共享操作区尺寸。定宽内容在主栏内居中，保留列表的独立滚动与贴底分页。
 
-[工作区偏好](src/layout/useWorkspaceOptions.ts) 按账号和企业保存在本机。密度同步到表格、行操作和控件，条纹只作用于表体数据行，普通表头与固定列表头共用底色。[动效样式](src/assets/styles/motion.css) 对首次打开和缓存切回的可见页面使用相同的入场效果。页面设为无动效时，首次进入和缓存切回工作台都直接显示内容，页内工作流仍可独立切换。弹窗默认居中缩放，可选下移、轻弹簧或关闭。异步表单用 `PageDialog` 的 `preparing` 属性等待初始数据，加载完毕后挂载弹窗，避免短暂显示小型读取框。明暗切换支持从按钮扩散（480ms）和渐变（260ms）。关闭动效或启用系统减弱动态效果时，页面、弹窗、图表和明暗切换都即时更新。
+[工作区偏好](src/layout/useWorkspaceOptions.ts) 按账号和企业保存在本机。紧凑、默认、宽松三档密度通过[全局尺寸令牌](src/assets/styles/tokens.css)同步调整正文、导航、页签、卡片、表格、标签、表单与弹窗。条纹只作用于表体数据行，普通表头与固定列表头共用底色。[动效样式](src/assets/styles/motion.css) 对首次打开和缓存切回的可见页面使用相同的入场效果。页面设为无动效时，首次进入和缓存切回工作台都直接显示内容，页内工作流仍可独立切换。弹窗默认居中缩放，可选下移、轻弹簧或关闭。异步表单、详情和设计器用 [PageDialog](src/components/PageOverlays.ts) 的 `preparing` 属性等待首次加载完成，再挂载弹窗。刷新时保留现有面板。明暗切换支持从按钮扩散（480ms）和渐变（260ms）。关闭动效或启用系统减弱动态效果时，页面、弹窗、图表和明暗切换都即时更新。
 
 | 布局 | 本地值 | 桌面导航 |
 | --- | --- | --- |
@@ -196,9 +196,9 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 - 结构浏览沿用运维监控的可见导航路径，切换页签后保留所属业务域。接口文档在手机上只滚动表格内容，分组、搜索和分页常显。长请求路径由 [CodeSegments](src/components/CodeSegments.vue) 优先在斜杠后换行，复制时保留完整原文。
 
 - [MenuTree](src/layout/MenuTree.vue) 与 [TopMenuItems](src/layout/TopMenuItems.vue) 使用 TDesign 菜单项和子菜单。[FacetNavigation](src/components/FacetNavigation.vue) 使用 Tree，窄屏改用选择弹窗。权限过滤和页签激活归壳层，树展开状态与页面筛选分开维护。
-- [BooleanTag](src/components/BooleanTag.vue) 统一显示表格中的“是／否”轻标签，空值显示“—”。菜单授权树的页面标识跟随主题，按钮徽标、操作胶囊和行级全选使用独立配色，蓝青主题下切换为琥珀色。
+- [BooleanTag](src/components/BooleanTag.vue) 统一显示表格中的“是／否”轻标签，空值显示“—”。字典项的归属与只读标记分列展示。常规标签统一使用 TDesign `variant="light-outline"`，继承三档密度，灰色只表示否定、禁用或弱化状态。目录、页面、按钮、报表和外链依次使用独立的暖橙、蓝、青绿、紫和天蓝[语义色](src/assets/styles/palettes.css)，授权树的操作胶囊和行级全选与按钮标签同色。
 - [RowActions](src/components/RowActions.ts) 组合 Button、Dropdown 和 Tooltip。上下文菜单由 [useContextMenu](src/hooks/useContextMenu.ts) 结合 Floating UI 定位。下拉框浮层与控件等宽对齐，要验证缩放、边界翻转和长选项。
-- 列表用 [ListPagination](src/components/ListPagination.vue)，占满剩余高度，表格内部滚动，分页贴底。历史和明细弹窗使用限高的紧凑 TDesign 表格。分组卡片入口可直接展示全部匹配结果。关闭弹窗后恢复工作区滚动。
+- 列表用 [ListPagination](src/components/ListPagination.vue)，占满剩余高度，表格内部滚动，分页贴底。无数据时统一使用 [TableEmpty](src/components/TableEmpty.vue)。历史和明细弹窗使用限高的紧凑 TDesign 表格。固定数据列位于表头下方，弹窗粘性页签与分页位于表头上方。分组卡片入口可直接展示全部匹配结果。关闭弹窗后恢复工作区滚动。
 - 业务按钮采用 `<t-button>`，语义图标与文字相隔 4px。未满足条件的默认按钮常显禁用。标题右侧紧跟子页签，公共操作在页头右侧，专属操作在对应工具栏右侧。核对 390 × 844 与桌面视口，按钮不裁切、整页不横向滚动。
 
 ### 表单和流程

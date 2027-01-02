@@ -170,8 +170,8 @@ const { visible, pagination } = useLocalPagination(() => data.value)
     <AdaptiveTable :data="visible" row-key="id" data-card-below="780" :loading="loading">
       <RecordColumn col-key="name" :title="t('common.name')" min-width="145" />
       <RecordColumn col-key="code" :title="t('common.code')" min-width="130" />
-      <RecordColumn :title="t('authx.type')" min-width="145"><template #default="{row}"><t-tag>{{ types.find(item => item.value === row.providerType)?.label ?? '—' }}</t-tag></template></RecordColumn>
-      <RecordColumn :title="t('common.status')" width="110">
+      <RecordColumn :title="t('authx.type')" min-width="172"><template #default="{row}"><t-tag variant="light-outline" theme="primary">{{ types.find(item => item.value === row.providerType)?.label ?? '—' }}</t-tag></template></RecordColumn>
+      <RecordColumn :title="t('common.status')" width="128">
         <template #default="{row}">
           <RowStatusSwitch :value="row.enabled" :name="row.name" :writable="write" :disabled="busy || loading || !row.id"
             :text="t(row.enabled?'authx.on':'authx.off')" :toggle="next => toggle(row,next)" />

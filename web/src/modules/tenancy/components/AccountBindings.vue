@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { PageDialog } from '../../../components/PageOverlays'
 import { vNativeField } from '../../../components/nativeField'
-import { Button as TButton, Dialog as TDialog, Input as TInput, MessagePlugin } from 'tdesign-vue-next'
+import { Button as TButton, Input as TInput, MessagePlugin } from 'tdesign-vue-next'
 import { LinkIcon as Link, LinkUnlinkIcon as Remove, CloseIcon as Close, CheckIcon as Check } from 'tdesign-icons-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import AuthProviderIcon from './AuthProviderIcon.vue'
@@ -73,7 +74,8 @@ function unlink(id:string) {
       </div>
     </template>
   </section>
-  <t-dialog attach="body" placement="center" dialog-class-name="page-dialog" v-if="ldap" :visible="true" :header="t('authx.bindLdap') + ' · ' + ldap.name" width="min(420px,94vw)" @close="!busy && close()">
+  <PageDialog v-if="ldap" :model-value="true" :title="t('authx.bindLdap') + ' · ' + ldap.name" width="min(420px,94vw)"
+    :show-close="!busy" :close-on-click-modal="!busy" :close-on-press-escape="!busy" @close="!busy && close()">
     <form id="ldap-binding" class="form-grid" @submit.prevent="bind">
       <label>{{ t('audit.userEntity') }}<t-input v-native-field v-model="account" autocomplete="off" :disabled="busy" required /></label>
       <label>{{ t('identity.login.password') }}<t-input v-native-field v-model="password" type="password" autocomplete="off" :disabled="busy" required /></label>
@@ -82,7 +84,7 @@ function unlink(id:string) {
       <t-button :disabled="busy" @click="close" variant="outline" theme="default"><template #icon><component :is="Close" /></template>{{ t('common.cancel') }}</t-button>
       <t-button theme="primary" type="submit" form="ldap-binding" :loading="busy" :disabled="disabled || !account.trim() || !password"><template #icon><component :is="Check" /></template>{{ t('authx.bind') }}</t-button>
     </template>
-  </t-dialog>
+  </PageDialog>
 </template>
 <style scoped>
 .binding { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding-block:12px; border-bottom:1px solid var(--hair); overflow-wrap:anywhere }

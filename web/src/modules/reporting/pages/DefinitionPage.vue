@@ -241,7 +241,7 @@ const intro = computed(() => {
     <template #grantedTenantIds="{ row }">{{ isPublic(row) ? t('insights.public') : row.grantedTenantIds?.length || t('reports.notGranted') }}</template>
     <template #datasetId="{ row }">{{ datasetName(row.datasetId) }}</template>
     <template #lifecycle="{row}">
-      <t-tag :theme="retired(row) ? 'default' : row.lifecycle==='PUBLISHED' ? 'success' : 'warning'">{{ t(retired(row)?'wave.RETIRED':'status.'+row.lifecycle,{},'—') }}</t-tag>
+      <t-tag variant="light-outline" :theme="retired(row) || row.lifecycle==='DRAFT' ? 'default' : row.lifecycle==='PUBLISHED' ? 'success' : 'warning'">{{ t(retired(row)?'wave.RETIRED':'status.'+row.lifecycle,{},'—') }}</t-tag>
     </template>
     <template #paperSize="{row}"><SysDict code="print_paper_size" :model-value="row.paperSize" /></template>
     <template #orientation="{row}"><SysDict code="print_orientation" :model-value="row.orientation" /></template>

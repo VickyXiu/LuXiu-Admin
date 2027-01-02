@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, watchEffect } from 'vue'
-import { useResizeObserver } from '@vueuse/core'
+import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 import OfflineIcon from '../../../components/icons/OfflineIcon.vue'
 import { appearance } from '../../../appearance/useAppearance'
 import { useMotionDisabled } from '../../../appearance/motion'
@@ -51,11 +51,12 @@ function applyTheme() {
   body.classList.toggle('dark', appearance.mode === 'dark')
   body.classList.toggle('motion-off', motionDisabled.value)
   const style = getComputedStyle(frame.value)
-  for (const key of ['accent','panel','border','ink','sub','muted','motion-fast','motion-base','ease-standard']) {
+  for (const key of ['accent','panel','border','ink','sub','muted','bad','td-font-size-body-medium','td-font-size-body-small','td-comp-size-m','td-comp-paddingLR-s','motion-fast','motion-base','ease-standard']) {
     body.style.setProperty(key === 'border' ? '--line' : '--' + key, style.getPropertyValue('--' + key))
   }
 }
 watch([appearance, motionDisabled], applyTheme, { flush:'post' })
+useMutationObserver(document.documentElement, applyTheme, { attributes:true, attributeFilter:['data-density'] })
 watch([() => props.paperSize, () => props.orientation], ([paper, direction]) => {
   if (!template || !paper || !direction) return
   try {

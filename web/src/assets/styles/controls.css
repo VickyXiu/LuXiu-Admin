@@ -27,7 +27,7 @@ svg.action-glyph {
   display:flex; flex-direction:column; min-inline-size:0; max-inline-size:calc(100dvw - 32px);
   max-block-size:min(84dvh, calc(100dvh - 32px)); padding:0; background:var(--panel); border-radius:12px;
 }
-.page-dialog > .t-dialog__header { flex:none; padding:12px 16px; border-bottom:1px solid var(--hair) }
+.page-dialog > .t-dialog__header { flex:none; padding:var(--td-comp-paddingLR-m) var(--panel-inset); font-size:var(--td-font-size-title-medium); border-bottom:1px solid var(--hair) }
 .page-dialog .t-dialog__header-content { min-width:0; align-items:center; flex-wrap:wrap; gap:8px; overflow-wrap:anywhere }
 .page-dialog > .t-dialog__body {
   flex:1 1 auto; min-width:0; min-height:0; padding:var(--panel-inset); color:var(--text);
@@ -43,7 +43,7 @@ svg.action-glyph {
 }
 .page-dialog > .t-dialog__footer {
   display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; flex:none;
-  gap:8px; padding:12px 16px max(12px,env(safe-area-inset-bottom)); border-top:1px solid var(--hair);
+  gap:8px; padding:var(--td-comp-paddingLR-m) var(--panel-inset) max(var(--td-comp-paddingLR-m),env(safe-area-inset-bottom)); border-top:1px solid var(--hair);
 }
 .page-dialog > .t-dialog__footer > .t-button { margin:0; max-width:100%; height:auto; min-height:var(--td-comp-size-m); white-space:normal }
 .page-dialog .t-dialog__body > h3 { margin-block:16px 8px }
@@ -63,8 +63,8 @@ body:has(.workspace-overlay-open) { overflow: hidden; }
   flex:1 0 100%; min-width:0; overflow-wrap:anywhere;
 }
 
-/* 表单的 24px 纵距本身就是反馈区。留空时预留一行，报错后由正常文档流接管，长消息可继续增高。 */
-:root { --field-space: 24px; --field-message: 20px; }
+/* 表单纵距随密度伸缩，包含一行反馈和 4px 间隔。留空时预留一行，报错后由正常文档流接管，长消息可继续增高。 */
+:root { --field-space: var(--td-comp-size-xs, 24px); --field-message: var(--td-line-height-body-small, 20px); }
 .t-form__item,
 .t-form__item.t-form__item-with-help,
 .t-form__item.t-form__item-with-extra { margin-block-end: 0; }
@@ -77,7 +77,7 @@ body:has(.workspace-overlay-open) { overflow: hidden; }
   padding-block-start: 4px; line-height: var(--field-message); white-space: normal;
   overflow: visible; overflow-wrap: anywhere; text-overflow: clip;
 }
-.t-form-item-tips > .field-error { display: block; font-size: 12px; line-height: inherit; }
+.t-form-item-tips > .field-error { display: block; font-size: var(--td-font-size-body-small); line-height: inherit; }
 
 /* Dropdown 把列上限写进每一项的行内样式，菜单和选项共用同一视口上限。 */
 .t-dropdown__menu {
@@ -106,11 +106,11 @@ body:has(.workspace-overlay-open) { overflow: hidden; }
 .adaptive-options .t-select-option.t-size-l,
 .adaptive-options .t-select-option {
   height:auto; min-height:var(--td-comp-size-m); padding-block:4px; padding-inline:8px;
-  font:var(--td-font-body-medium); font-size:14px;
+  font:var(--td-font-body-medium); font-size:var(--td-font-size-body-medium);
 }
 .adaptive-options .option-code {
   display:inline-block; max-inline-size:100%; white-space:pre-wrap; overflow-wrap:anywhere;
-  color:var(--td-text-color-secondary); font-size:12px; line-height:1.5;
+  color:var(--td-text-color-secondary); font-size:var(--td-font-size-body-small); line-height:1.5;
 }
 .adaptive-options .t-select-option > span, .adaptive-options .t-select-option .t-checkbox__label {
   min-width:0; white-space:normal; overflow:visible; text-overflow:clip; line-height:1.5; overflow-wrap:anywhere;

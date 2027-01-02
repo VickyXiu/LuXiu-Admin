@@ -711,7 +711,7 @@ it('keeps pin, close, refresh and active text in the same box across CARD, CHROM
   }
   const container = document.createElement('div')
   const style = document.createElement('style')
-  style.textContent = ':root{--td-size-10:32px;--accent:#125cbb;--muted:#606671;--panel:#fff;--hover:#f5f9ff;--hair:#eee;--td-brand-color-3:#d0e0ff;}' +
+  style.textContent = ':root{--td-comp-size-m:32px;--accent:#125cbb;--muted:#606671;--panel:#fff;--hover:#f5f9ff;--hair:#eee;--td-brand-color-3:#d0e0ff;}' +
     workspaceCss.replaceAll('color-mix(in srgb, var(--accent) 10%, var(--panel))','#eaf4ff')
       .replaceAll('color-mix(in srgb, var(--accent) 24%, var(--panel))','#c6dcff')
       .replace(/:hover\b/g,'[data-hover]')

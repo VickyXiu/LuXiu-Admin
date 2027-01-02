@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Button as TButton, Dialog as TDialog, Input as TInput } from 'tdesign-vue-next'
-import { hasOpenModal } from '../components/PageOverlays'
+import { Button as TButton, Input as TInput } from 'tdesign-vue-next'
+import { hasOpenModal, PageDialog } from '../components/PageOverlays'
 import { h } from 'vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { DeleteIcon as Delete, ArrowRightIcon as Right, SearchIcon as Search } from 'tdesign-icons-vue-next'
@@ -59,8 +59,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
     aria-keyshortcuts="Control+k Meta+k" @click="visible = true"><template #icon><component :is="Search" /></template>
     <span>{{ t('workspace.search') }}</span><kbd dir="ltr">Ctrl K</kbd>
   </t-button>
-  <t-dialog attach="body" placement="center" dialog-class-name="page-dialog" v-model:visible="visible" class="jump-dialog" width="min(540px,94vw)" :header="t('workspace.shortcuts')"
-    @opened="search?.$el.querySelector('input')?.focus()" destroy-on-close :footer="false">
+  <PageDialog v-model="visible" modal-class="jump-dialog" width="min(540px,94vw)" :title="t('workspace.shortcuts')"
+    @opened="search?.$el.querySelector('input')?.focus()" destroy-on-close>
     <div @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)" @keydown.enter.prevent="choose(cursor)">
       <t-input clearable ref="search" v-model="query" :prefix-icon="() => h(Search)" :placeholder="t('workspace.search')"
       :aria-label="t('workspace.search')" :aria-activedescendant="matches.length ? 'goto-' + cursor : undefined" />
@@ -78,10 +78,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
       </button>
     </div>
     <p v-if="!matches.length" class="muted">{{ t(query.trim() ? 'workspace.noResults' : 'workspace.noRecent') }}</p>
-  </t-dialog>
+  </PageDialog>
 </template>
 
 <style scoped>
-.recent-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:16px; color:var(--muted); font-size:13px }
+.recent-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:16px; color:var(--muted); font-size:var(--td-font-size-body-small) }
 .recent-heading + .search-results { margin-block-start:8px }
 </style>

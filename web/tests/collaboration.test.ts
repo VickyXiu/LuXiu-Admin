@@ -428,6 +428,10 @@ it('renders all five states and keeps business pending when a notification is re
     { global: { plugins:[router], stubs:{ ListPagination:true } } })
   await flushPromises()
   for (const state of deliveries) expect(view.text()).toContain(t('delivery.' + state))
+  const tags = view.findAll('.feed tbody tr').map(row=>row.findAll('.t-tag--light-outline')[1])
+  expect(tags.map(tag=>tag.classes().find(c=>/^t-tag--(primary|warning|success|danger|default)$/.test(c))))
+    .toEqual(['t-tag--warning','t-tag--primary','t-tag--default','t-tag--success','t-tag--danger'])
+  expect(tags[1].attributes('data-tone')).toBe('info')
   expect(view.findAll('button').some(b => actionName(b) === t('messages.open'))).toBe(false)
   await view.findAll('.feed tbody tr button').find(button => actionName(button) === t('messages.markRead'))!.trigger('click')
   await flushPromises()
@@ -1077,7 +1081,10 @@ it('previews without navigating, shows only unread messages and syncs single, bu
   expect(view.find('.inbox-preview [aria-pressed]').exists()).toBe(false)
   expect(api).toHaveBeenCalledWith('/notifications',{signal:expect.any(AbortSignal),query:{page:1,pageSize:8,unreadOnly:true}})
   expect(view.findAll('article')).toHaveLength(2)
-  expect(view.findAll('article .t-button').filter(btn=>btn.text()===t('messages.go'))).toHaveLength(1)
+  const go = view.findAll<HTMLButtonElement>('article button').filter(btn=>btn.text()===t('messages.go'))
+  expect(go.map(btn=>btn.element.disabled)).toEqual([false,true])
+  await go[1].trigger('click')
+  expect(api.mock.calls.some(([path])=>path==='/notifications/2/read')).toBe(false)
   await view.get('article h3').trigger('click')
   expect(router.currentRoute.value.path).toBe('/home')
   expect(view.get('.inbox-link .inbox-count').text()).toBe('2')
@@ -1150,7 +1157,9 @@ for (const center of [false,true]) {
     const {view,router,activity} = await inboxPreview(target,'NOTICE_RECEIPT',center)
     const push = vi.spyOn(router,'push')
     const label = t(center?'messages.latest':'messages.go')
-    expect(view.findAll(center ? '.feed tbody tr' : 'article')[1].findAll('button').map(actionName)).not.toContain(t(center?'messages.open':'messages.go'))
+    const secondary = view.findAll(center ? '.feed tbody tr' : 'article')[1].findAll('button')
+    if (center) expect(secondary.map(actionName)).not.toContain(t('messages.open'))
+    else expect(secondary.find(btn=>actionName(btn)===t('messages.go'))?.element.disabled).toBe(true)
     await clickAction(view,label)
     await flushPromises()
     expect(api).toHaveBeenCalledWith('/notifications/1/read',{method:'POST'})
@@ -1230,7 +1239,7 @@ it.each(['zh-CN','en-US'])('keeps approval and distribution metadata out of the 
     expect(text).not.toContain(t('notice.revision',{number:record.contentVersion}))
     expect(text).not.toContain(t('wave.readStats',{read:123,unread:456}))
     expect(text).not.toMatch(/Approval team|Internal note|UNKNOWN_AUDIENCE|audience\./)
-    expect(view.find('.notice-body .status').exists()).toBe(false)
+    expect(view.find('.notice-body .t-tag[data-state]').exists()).toBe(false)
     expect(view.findAll('.actions .t-button')).toHaveLength(1)
   } finally { view.unmount() }
 })
@@ -1248,4 +1257,28 @@ it('uses dictionaries in the inbox preview and masks unknown categories and deli
       expect(view.get('article .meta span').text()).toBe(label)
     } finally { view.unmount() }
   }
+})
+
+it('waits for the notice and keeps its body mounted and actions disabled during a background refresh', async () => {
+  let finish!: (item:typeof record) => void
+  api.mockImplementation(() => new Promise(resolve => { finish=resolve }))
+  const view = mount(NoticeDetail,{props:{id,perspective:'manage'},global:{stubs:{teleport:true}}})
+  try {
+    await flushPromises()
+    expect(view.find('.page-dialog').exists()).toBe(false)
+    finish(record)
+    await flushPromises()
+    const panel = view.get('.notice-dialog').element
+    const article = view.get('.notice-body').element
+    expect(view.get('.notice-body .t-tag--light-outline[data-state]').text()).toBe(t('status.'+record.status))
+    await view.get('.notice-dialog .t-dialog__header-content button').trigger('click')
+    await flushPromises()
+    expect(api).toHaveBeenCalledTimes(2)
+    expect(view.get('.notice-body').element).toBe(article)
+    expect(view.get('.notice-body footer button').attributes('disabled')).toBeDefined()
+    finish(record)
+    await flushPromises()
+    expect(view.get('.notice-dialog').element).toBe(panel)
+    expect(view.get('.notice-body footer button').attributes('disabled')).toBeUndefined()
+  } finally { view.unmount() }
 })

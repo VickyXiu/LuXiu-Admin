@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TableEmpty from '../../../components/TableEmpty.vue'
 import { computed, toRaw, toRef } from 'vue'
 import { refDebounced } from '@vueuse/core'
 import { useQuery } from '@tanstack/vue-query'
@@ -30,10 +31,10 @@ const {data,error,isFetching,refetch}=useQuery({
       <RouteSteps :steps="data" />
       <p>{{ t('oa.routeNote') }}</p>
     </template>
-    <p v-else>{{ t('common.noRecords') }}</p>
+    <TableEmpty v-else />
   </section>
 </template>
 <style scoped>
 .route-preview { padding:var(--panel-inset,16px); background:var(--td-bg-color-secondarycontainer); border-radius:8px; overflow-wrap:anywhere }
-.route-preview p { margin:8px 0 0; color:var(--td-text-color-secondary); font-size:13px; line-height:1.55 }
+.route-preview p { margin:8px 0 0; color:var(--td-text-color-secondary); font-size:var(--td-font-size-body-small); line-height:1.55 }
 </style>

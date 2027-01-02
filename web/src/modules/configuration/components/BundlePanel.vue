@@ -213,7 +213,7 @@ watch(() => props.languages, () => {
 <template>
   <DefineTranslation v-slot="{ cell }">
     <span v-if="!cell.status" :data-code="cell.code">—</span>
-    <t-tag v-else-if="cell.status === 'missing'" size="small" theme="warning" variant="light" :data-code="cell.code" data-status="missing">
+    <t-tag variant="light-outline" v-else-if="cell.status === 'missing'" theme="warning" :data-code="cell.code" data-status="missing">
       {{ t('bundle.missing') }}
     </t-tag>
     <span v-else :data-code="cell.code" class="translation-value block min-w-0"
@@ -287,9 +287,9 @@ watch(() => props.languages, () => {
         </template>
         <RecordColumn col-key="statuses" :title="t('common.status')" :width="128" :ellipsis="false">
           <template #default="{ row }">
-            <div class="term-state flex flex-wrap items-center gap-1">
-              <t-tag v-for="kind in row.statuses" :key="kind" :data-status="kind" size="small" variant="light"
-                :theme="kind === 'missing' ? 'warning' : kind === 'custom' ? 'success' : 'default'">
+            <div class="term-state flex flex-wrap items-center gap-2">
+              <t-tag variant="light-outline" v-for="kind in row.statuses" :key="kind" :data-status="kind"
+                :theme="kind === 'missing' ? 'warning' : kind === 'custom' ? 'success' : 'primary'">
                 {{ t(kind === 'missing' ? 'bundle.hasMissing' : 'bundle.'+kind) }}
               </t-tag>
             </div>
@@ -355,8 +355,8 @@ watch(() => props.languages, () => {
 
 <style scoped>
 .bundle-top:not(.toolbar-actions) { margin-block-end:8px }
-.bundle-panel { container-type: inline-size; min-width: 0; color: var(--ink); font-size: 13px; }
-.pending-names { color: var(--muted); font-size: 13px; max-width: min(28vw, 350px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bundle-panel { container-type: inline-size; min-width: 0; color: var(--ink); font-size: var(--td-font-size-body-small); }
+.pending-names { color: var(--muted); font-size: var(--td-font-size-body-small); max-width: min(28vw, 350px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bundle-actions > .t-button { margin: 0; }
 .bundle-tools { justify-content: space-between; }
 .bundle-embedded > .toolbar { margin: 0; padding-inline: 0; border: 0; background: transparent; }
@@ -383,13 +383,13 @@ watch(() => props.languages, () => {
 }
 @container (max-width: 530px) {
   .term-filters { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .term-filters .t-button { padding: 8px; font-size: 12px; overflow-wrap: anywhere; }
+  .term-filters .t-button { padding: 8px; font-size: var(--td-font-size-body-small); overflow-wrap: anywhere; }
 }
 @media (max-width: 760px) {
   .bundle-top:not(.toolbar-actions) { justify-content: flex-start; }
   .bundle-top.toolbar-actions .bundle-actions { justify-content: flex-end; }
   .pending-names { order: 1; max-width: 100%; }
-  .bundle-actions .t-button { padding-inline: 8px; font-size: 12px; }
+  .bundle-actions .t-button { padding-inline: 8px; font-size: var(--td-font-size-body-small); }
 }
 /* 词条包页固定四列，语种只增加译文格的高度，语种管理弹窗保留原列布局。 */
 .translation-grid {

@@ -196,18 +196,18 @@ function navigate(event: KeyboardEvent, node: TreeNodeModel) {
 .facet-open, .facet-scope { height: auto; }
 .facet-open :deep(.t-button__text), .facet-scope :deep(.t-button__text) { flex: 1; min-width: 0; gap: 4px; white-space: normal; }
 .facet-dialog .facet-box header .tree-expansion { order: 0; }
-.facet-scope { display: flex; align-items: center; text-align: start; font-size: 13px; padding: 8px;
+.facet-scope { display: flex; align-items: center; text-align: start; font-size: var(--td-font-size-body-small); padding: 8px;
   border-radius: 8px; background: var(--tint); color: var(--accent); margin-block-end: 4px; overflow-wrap: anywhere; }
 .facet-scope:disabled { background: var(--sub); color: var(--muted); cursor: default; }
 .facet-scope svg { flex: none; width: 16px; height: 16px; }
-.facet-reset { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; margin-inline-start: auto; flex-shrink: 0; }
+.facet-reset { display: inline-flex; align-items: center; gap: 4px; font-size: var(--td-font-size-body-small); margin-inline-start: auto; flex-shrink: 0; }
 .facet-scope:hover:enabled .facet-reset { text-decoration: underline; }
 .facet-search { padding: 0 0 8px; }
 .facet-scroll { overflow: auto; min-height: 0; scroll-padding-block: 8px; }
 .facet-paged .facet-scroll { flex: 1 1 0; }
 .facet-paged :deep(.pager.compact) { padding-inline: 4px; }
 .facet-paged :deep(.pager.compact .t-pagination) { margin-inline: auto 0; }
-.facet-scroll p { padding: 12px 8px; font-size: 13px; }
+.facet-scroll p { padding: 12px 8px; font-size: var(--td-font-size-body-small); }
 .facet-scroll :deep(.t-tree) {
   --td-comp-margin-xxl:16px; --td-bg-color-container:transparent; --td-bg-color-container-select:transparent;
 }
@@ -222,7 +222,7 @@ function navigate(event: KeyboardEvent, node: TreeNodeModel) {
 .facet-line:is(:hover,.current) small { color: var(--muted); }
 .facet-line.current { background: var(--tint); color: var(--accent); font-weight: 600; }
 .facet-line.ancestor { color: var(--accent); }
-.facet-line button { min-height: 36px; line-height: 1.38; display: flex; align-items: center; gap: 4px; font-size: 14px; text-align: start; overflow-wrap: anywhere; border-radius: 8px; }
+.facet-line button { min-height: 36px; line-height: 1.38; display: flex; align-items: center; gap: 4px; font-size: var(--td-font-size-body-medium); text-align: start; overflow-wrap: anywhere; border-radius: 8px; }
 .facet-line button:focus-visible { outline-offset: -2px; }
 .facet-line [role=treeitem] { padding: 4px 8px 4px 4px; min-width: 0; flex: 1; }
 .facet-line button span, .facet-open b span { min-width: 0; white-space:normal; word-break:normal; overflow-wrap:break-word; }

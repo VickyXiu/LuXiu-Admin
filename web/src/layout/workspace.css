@@ -1,8 +1,8 @@
 .workspace {
   --domain-width: 68px;
   --side: 220px;
-  --header-height: 56px;
-  --tabs-height: 48px;
+  --header-height: calc(var(--td-comp-size-m) + 24px);
+  --tabs-height: calc(var(--td-comp-size-m) + 16px);
   position: relative;
   display: grid;
   grid-template-columns: var(--side) minmax(0,1fr);
@@ -113,7 +113,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 .domain-rail .domain-link.t-button {
   position: relative; flex: none; inline-size: 56px; height: auto; min-block-size: 56px;
   padding: 8px 4px; border: 0; border-radius: 12px; color: var(--muted); background: transparent;
-  font-size: 13px; font-weight: 500; line-height: 18px; white-space: normal; overflow-wrap: anywhere;
+  font-size: var(--td-font-size-body-small); font-weight: 500; line-height: 1.4; white-space: normal; overflow-wrap: anywhere;
   transition: color var(--motion-fast), background-color var(--motion-fast), box-shadow var(--motion-fast);
 }
 .domain-link.t-button > .domain-symbol { flex: none; inline-size: 24px; block-size: 24px; font-size: 24px; }
@@ -132,14 +132,14 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   height: auto; min-block-size: var(--header-height); padding: 8px 16px;
   color: var(--ink); line-height: 1.35;
 }
-.domain-title strong { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.domain-title strong { font-size: var(--td-font-size-title-medium); font-weight: 600; overflow-wrap: anywhere; }
 .split-sidebar .sidebar-scroll { padding: 12px 8px; }
 .split-sidebar .sidebar-scroll .nav-row { --nav-indent-limit: 24%; padding-inline-end: 8px; }
 .split-sidebar .nav-row > span { overflow-wrap: break-word; }
 .split-sidebar .sidebar-foot { display: grid; gap: 4px; padding-inline: 8px; }
 .split-sidebar .collapse-domain.t-button {
   justify-content: flex-start; width: 100%; min-block-size: var(--td-comp-size-l); height: auto; padding: 4px 12px;
-  color: var(--muted); font-size: 14px; border: 0; border-radius: 8px; white-space: normal; text-align: start;
+  color: var(--muted); font-size: var(--td-font-size-body-medium); border: 0; border-radius: 8px; white-space: normal; text-align: start;
 }
 .split-sidebar .collapse-domain.t-button:hover { background: var(--sub); color: var(--accent); }
 .split-sidebar .collapse-domain .t-icon { font-size: 16px; }
@@ -164,7 +164,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   min-block-size: var(--td-comp-size-l);
   padding: 4px 12px;
   gap: 8px;
-  font-size: 15px;
+  font-size: var(--font-menu);
   line-height: 1.4;
   font-weight: 400;
   color: color-mix(in srgb, var(--ink) 78%, var(--muted));
@@ -175,7 +175,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   align-items: center;
   inline-size: 100%;
   text-align: start;
-  font-size: 15px;
+  font-size: var(--font-menu);
   white-space: normal;
 }
 .nav-row > span { min-width: 0; overflow-wrap: anywhere; }
@@ -218,7 +218,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   border: 1px solid var(--border);
   background: var(--panel);
   box-shadow: var(--float);
-  font-size: 13px;
+  font-size: var(--td-font-size-body-small);
   border-radius: 8px;
   padding: 8px 12px;
   white-space: nowrap;
@@ -238,7 +238,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   overscroll-behavior:contain; scroll-padding:8px;
 }
 .group-fly .fly-heading {
-  display: block; padding: 8px 12px 12px; font-size: 12px; color: var(--quiet);
+  display: block; padding: 8px 12px 12px; font-size: var(--td-font-size-body-small); color: var(--quiet);
   white-space: normal; overflow-wrap: anywhere;
 }
 .group-fly .nav-row > span, .t-is-head-menu .t-menu__content > span { min-inline-size: 0; overflow-wrap: anywhere; }
@@ -256,11 +256,11 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 .workspace .workspace-header > .brand { flex: none; max-inline-size: min(24vw, 18rem); font-size: 18px; }
 .workspace-breadcrumb, .crumb { display: flex; align-items: center; min-width: 0; gap: 12px; }
 .workspace-breadcrumb { flex: 1; color: var(--muted); overflow: hidden; }
-.crumb { gap: 4px; font-size: 13px; }
+.crumb { gap: 4px; font-size: var(--td-font-size-body-small); }
 .crumb svg { width: 16px; height: 16px; flex: none; }
 .crumb + .crumb::before { content: '/'; margin-inline-end: 4px; font-weight:400; color: var(--quiet); }
 .crumb span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.crumb[aria-current] { color: var(--ink); font-weight:600; font-size: 14px; }
+.crumb[aria-current] { color: var(--ink); font-weight:600; font-size: var(--td-font-size-body-medium); }
 .workspace-tools { flex: none; max-inline-size: 100%; margin-inline-start: auto; gap: 4px; }
 .workspace-tools .tenant-chip { margin-inline-end: 8px; }
 @media (max-width: 720px) {
@@ -276,7 +276,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   padding: 4px 8px;
   border: 0;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--td-font-size-body-small);
   font-weight:600;
   color: var(--ink);
 }
@@ -289,7 +289,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   gap: 4px; padding: 8px 8px 12px; border-block-end: 1px solid var(--hair);
   white-space: normal; overflow-wrap: anywhere;
 }
-.profile-identity small { font-size: 12px; color: var(--muted); }
+.profile-identity small { font-size: var(--td-font-size-body-small); color: var(--muted); }
 .page-finder.icon-button.t-button {
   width: 180px;
   padding: 0 12px;
@@ -298,13 +298,13 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   background: var(--sub);
   border: 1px solid var(--border);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--td-font-size-body-small);
 }
 .page-finder > span { flex: 1; }
 .page-finder.icon-button svg { width: 16px; height: 16px; }
 .page-finder kbd { margin-inline-start: auto; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border); background: var(--panel); font: inherit; font-size: 11px; line-height: 1.4; }
 .search-results { max-height: min(49dvh,416px); margin-block: 16px 0; overflow: auto; }
-.search-results small { display: block; font-size: 12px; color: var(--muted); font-weight:400; }
+.search-results small { display: block; font-size: var(--td-font-size-body-small); color: var(--muted); font-weight:400; }
 .search-results .nav-row {
   padding: 12px; gap: 12px; line-height: 1.48; border-radius: 8px; color: var(--text);
 }
@@ -361,13 +361,13 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   background: var(--panel);
   box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--td-font-size-body-small);
 }
-.tabs-overview strong { padding: 8px 12px; color: var(--muted); font-size: 12px; }
+.tabs-overview strong { padding: 8px 12px; color: var(--muted); font-size: var(--td-font-size-body-small); }
 .tabs-list { overflow-y: auto; overscroll-behavior: contain; }
 .tab-entry { display: flex; align-items: center; border-radius: 8px; padding-inline-end: 4px; }
 .tab-entry.chosen { color: var(--accent); background: var(--tint); font-weight:600; }
-.tab-pick, .tab-batch .t-button { display: flex; align-items: center; gap: 4px; justify-content: flex-start; color: inherit; min-height: 36px; padding-inline: 12px; border-radius: 8px; }
+.tab-pick, .tab-batch .t-button { display: flex; align-items: center; gap: 4px; justify-content: flex-start; color: inherit; min-height: var(--td-comp-size-l); padding-inline: 12px; border-radius: 8px; }
 .tabs-overview button:focus-visible { outline-offset: -4px; }
 .tab-pick { flex: 1; min-width: 0; }
 .tab-pick span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -378,7 +378,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 /* 三种外形保留相同盒模型，切换时标题、固定图标和操作按钮不随边框位移。 */
 .sheet {
   flex: none; position: relative; max-inline-size: calc(100cqi - 24px);
-  min-block-size: var(--td-size-10); border: 1px solid transparent; gap: 4px;
+  min-block-size: var(--td-comp-size-m); border: 1px solid transparent; gap: 4px;
   padding-inline-end: 4px; color: var(--muted);
 }
 .sheet:is(:hover,:focus-within) { background: var(--hover); color: var(--accent); }
@@ -408,7 +408,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 [data-tab-style=CARD] .sheet :is(.sheet-name,.sheet-refresh,.sheet-x) { border-radius: 999px; }
 [data-tab-style=CARD] .sheet-name { padding-inline-start: 12px; }
 .sheet.chosen { font-weight: 600; color: var(--accent); }
-.sheet-name { align-self: stretch; padding-inline: 8px 4px; max-width: 220px; gap: 4px; font-size: 13px; white-space: nowrap; border-radius: 8px; user-select: none; -webkit-touch-callout: none; }
+.sheet-name { align-self: stretch; padding-inline: 8px 4px; max-width: 220px; gap: 4px; font-size: var(--td-font-size-body-small); white-space: nowrap; border-radius: 8px; user-select: none; -webkit-touch-callout: none; }
 .sheet-name span { overflow: hidden; text-overflow: ellipsis; }
 .sheet-name svg { width: 16px; height: 16px; flex: none; }
 .sheet-refresh, .sheet-x { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 8px; }
@@ -447,7 +447,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 .workspace-context-menu[data-side='right'] .context-tip { left:-4px; top:var(--tip); transform:rotate(-45deg); }
 .workspace-context-menu[data-side='left'] .context-tip { right:-4px; top:var(--tip); transform:rotate(135deg); }
 .context-items { position:relative; max-height:var(--menu-limit, calc(100dvh - 16px)); overflow-y:auto; overscroll-behavior:contain; padding:4px; }
-.context-items .t-button { display: flex; justify-content: flex-start; color: inherit; width: 100%; padding-inline: 12px; min-height: 32px; font-size: 12px; border-radius: 4px; }
+.context-items .t-button { display: flex; justify-content: flex-start; color: inherit; width: 100%; padding-inline: 12px; min-height: 32px; font-size: var(--td-font-size-body-small); border-radius: 4px; }
 .context-items button svg { width: 12px; height: 12px; flex: none; }
 .context-items button:is(:hover,:focus-visible):enabled { color: var(--accent); background-color: var(--tint); outline-offset: -4px; }
 .context-items button:disabled { opacity: .46; }
@@ -460,7 +460,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 @media (max-width: 900px) {
   /* 媒体查询先于 Vue 的移动端切换生效。首帧直接撤下桌面栏，避免两列过渡占宽。 */
   .workspace {
-    --header-height: 48px; --tabs-height: 44px;
+    --header-height: calc(var(--td-comp-size-m) + 16px); --tabs-height: calc(var(--td-comp-size-m) + 12px);
     grid-template-columns: minmax(0,1fr); grid-template-rows:48px 1fr; transition:none;
   }
   .workspace > aside.workspace-sidebar,
@@ -477,12 +477,12 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   .workspace-breadcrumb .crumb:not(:last-child), .crumb + .crumb::before { display: none; }
   .page-tabs { padding-inline: 8px; }
   .t-button.tab-control { width: 32px; height: 32px; }
-  .tab-pick, .tab-batch button { min-height: 40px; }
+  .tab-pick, .tab-batch button { min-height: var(--td-comp-size-xl); }
   .sheet { padding-inline-end: 4px; }
-  .sheet-name { max-width: min(184px,54vw); font-size: 13px; }
+  .sheet-name { max-width: min(184px,54vw); font-size: var(--td-font-size-body-small); }
   .sheet-refresh, .sheet-x { width: 28px; height: 28px; }
   .workspace-tools .icon-button { width: 36px; }
-  .context-items .t-button { min-height: 40px; font-size: 13px; }
+  .context-items .t-button { min-height: var(--td-comp-size-xl); font-size: var(--td-font-size-body-small); }
 }
 @media (max-width: 480px) {
   .workspace-breadcrumb svg { display: none; }
@@ -498,7 +498,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   .workspace-tools .account-toggle.t-button { flex:none; margin-inline-start:0 }
   .workspace-tools .account-toggle .avatar { width: 28px; }
   .workspace-tools .tenant-chip > .t-icon { display:none }
-  .crumb[aria-current] { font-size:13px; line-height:1.35 }
+  .crumb[aria-current] { font-size:var(--td-font-size-body-small); line-height:1.35 }
   .crumb[aria-current] > span { white-space:normal; overflow-wrap:anywhere; text-wrap:balance }
 }
 @media (max-width: 420px) {

@@ -24,12 +24,12 @@ export const resources = {
     fields: 'name code sysFlag isTenant orderNo status remark', columns: 'name code sysFlag isTenant status' },
   'dict-items': { title: 'configuration.dictionaryItems.title', manage: 'dict.manage',
     fields: 'label value code tagType styleSetting classSetting isDefault ownerScope orderNo status extData remark',
-    columns: 'label value code ownerScope orderNo isDefault status' },
+    columns: 'label value code ownerScope readOnly orderNo isDefault status' },
 } as const
 export type Resource = keyof typeof resources
 
 const shared: Record<string, string> = {
-  superAdminOnly: 'menus.superAdminOnly',
+  superAdminOnly: 'menus.superAdminOnly', readOnly: 'oa.access.READONLY',
   languageCode: 'localization.default',
   url:'menus.url', openMode:'menus.openMode', reportId:'menus.report',
   packageId:'platform.packages.title', leaderName:'wave.leader', leaderUserId:'wave.leader', posId:'editor.primaryPosition', posIds:'wave.positions', posNames:'wave.positions', isAdmin:'wave.admin', permissionScopes:'wave.scopes',

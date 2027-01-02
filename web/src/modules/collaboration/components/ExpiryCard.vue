@@ -38,8 +38,8 @@ const fields = {
 <style scoped>
 .expiry-card { display:flex; flex-direction:column; gap:12px; padding:var(--panel-inset) }
 header, footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 12px }
-h2 { font-size:15px }
-header a { color:var(--work-link); font-size:13px; font-weight:600 }
+h2 { font-size:var(--font-emphasis) }
+header a { color:var(--work-link); font-size:var(--td-font-size-body-small); font-weight:600 }
 [data-bucket="EXPIRED"] { --tone:var(--bad) }
 [data-bucket="EXPIRING_7D"] { --tone:var(--warning) }
 [data-bucket="EXPIRING_30D"] { --tone:var(--muted) }
@@ -50,7 +50,7 @@ header a { color:var(--work-link); font-size:13px; font-weight:600 }
 .expiry-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:1fr; gap:8px; flex:1 }
 .expiry-grid a {
   display:flex; flex-direction:column; justify-content:center; gap:4px; padding:16px;
-  border-radius:8px; color:var(--text); font-size:13px;
+  border-radius:8px; color:var(--text); font-size:var(--td-font-size-body-small);
   background:color-mix(in srgb,var(--tone) 8%,var(--panel));
   border:1px solid color-mix(in srgb,var(--tone) 24%,var(--border));
   transition:border-color var(--motion-fast);
@@ -58,7 +58,7 @@ header a { color:var(--work-link); font-size:13px; font-weight:600 }
 .expiry-grid a:is(:hover,:focus-visible) { border-color:var(--tone); text-decoration:none }
 .expiry-grid strong { font-size:26px; line-height:1.2; color:var(--tone) }
 .expiry-grid [data-bucket="EXPIRING_30D"] strong { color:var(--ink) }
-footer { font-size:12px; color:var(--muted) }
+footer { font-size:var(--td-font-size-body-small); color:var(--muted) }
 @media(max-width:640px) {
   .expiry-grid a { padding:12px 12px }
 }

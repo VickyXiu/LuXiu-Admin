@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { PageDialog } from '../../../components/PageOverlays'
 import AdaptiveSelect from '../../../components/AdaptiveSelect'
 import LoginVerification from '../components/LoginVerification.vue'
 import { vNativeField } from '../../../components/nativeField'
-import { Option as TOption, Button as TButton, Input as TInput, Dialog as TDialog } from 'tdesign-vue-next'
+import { Option as TOption, Button as TButton, Input as TInput } from 'tdesign-vue-next'
 import { defineAsyncComponent, h } from 'vue'
 import { authorize, oauthChoices } from '../api/oauth'
 import AuthProviderIcon from '../components/AuthProviderIcon.vue'
@@ -433,14 +434,14 @@ function cancelVerification() {
               <g filter="url(#login-art-shadow)">
                 <rect x="284" y="124" width="84" height="92" rx="12" fill="var(--lx-surface)" stroke="var(--art-line)" stroke-width="1.5" />
                 <path d="M326 140 L348 148 V166 C348 180 338 190 326 196 C314 190 304 180 304 166 V148 L326 140 Z" fill="url(#login-art-brand)" />
-                <path d="M317 167 L323 173 L336 159" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M317 167 L323 173 L336 159" stroke="var(--decorative-white)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
                 <rect x="304" y="203" width="44" height="5" rx="2.5" fill="var(--art-soft)" />
               </g>
 
               <g filter="url(#login-art-shadow)">
                 <rect x="48" y="156" width="112" height="72" rx="12" fill="var(--lx-surface)" stroke="var(--art-line)" stroke-width="1.5" />
                 <circle cx="74" cy="192" r="12" fill="url(#login-art-brand)" />
-                <circle cx="74" cy="192" r="5" fill="#ffffff" />
+                <circle cx="74" cy="192" r="5" fill="var(--decorative-white)" />
                 <line x1="86" y1="192" x2="108" y2="178" stroke="var(--art-mid)" stroke-width="2" />
                 <line x1="86" y1="192" x2="108" y2="206" stroke="var(--art-mid)" stroke-width="2" />
                 <rect x="108" y="170" width="38" height="16" rx="5" fill="var(--art-pale)" stroke="var(--td-brand-color)" stroke-opacity="0.35" />
@@ -577,7 +578,7 @@ function cancelVerification() {
           </template>
           <AltchaVerificationDialog v-if="verificationOpen && altcha && !directory"
             @close="verificationOpen = false" @limited="verificationLimited" @verified="login" />
-          <t-dialog v-if="forgot" attach="body" placement="center" dialog-class-name="page-dialog" v-model:visible="forgot" :header="t('wave.forgot')" width="min(432px,94vw)" :close-on-overlay-click="!sending" :close-on-esc-keydown="!sending" :close-btn="!sending">
+          <PageDialog v-if="forgot" v-model="forgot" :title="t('wave.forgot')" width="min(432px,94vw)" :close-on-click-modal="!sending" :close-on-press-escape="!sending" :show-close="!sending">
             <p v-if="sent" role="status">{{ t('wave.forgotDone') }}</p>
             <form v-else id="forgot" class="feedback-field" novalidate @submit.prevent="forgotPassword">
               <t-input v-native-field ref="recoveryInput" v-model="account" required :aria-label="t('identity.login.username')"
@@ -593,7 +594,7 @@ function cancelVerification() {
               <t-button :disabled="sending" @click="forgot=false" variant="outline" theme="default"><template #icon><component :is="Close" /></template>{{ t('common.close') }}</t-button>
               <t-button v-if="!sent" theme="primary" form="forgot" type="submit" :loading="sending"><template #icon><component :is="Promotion" /></template>{{ t('wave.sendLink') }}</t-button>
             </template>
-          </t-dialog>
+          </PageDialog>
         </div>
       </div>
     </main>
@@ -602,12 +603,12 @@ function cancelVerification() {
 </template>
 <style scoped>
 .external-buttons { container-type:inline-size; display:flex; flex-wrap:wrap; gap:8px; justify-content:center }
-.external-buttons button { flex:1 1 26%; margin:0; min-width:0; max-width:100%; padding:8px 4px; border-radius:8px; min-height:40px; font-size:12px; white-space:normal; height:auto; line-height:1.3; overflow-wrap:anywhere }
-.other-title { display:flex; align-items:center; gap:12px; font-size:12px; color:var(--lx-ink-secondary); margin-top:16px }
+.external-buttons button { flex:1 1 26%; margin:0; min-width:0; max-width:100%; padding:8px 4px; border-radius:8px; min-height:40px; font-size:var(--td-font-size-body-small); white-space:normal; height:auto; line-height:1.3; overflow-wrap:anywhere }
+.other-title { display:flex; align-items:center; gap:12px; font-size:var(--td-font-size-body-small); color:var(--lx-ink-secondary); margin-top:16px }
 .other-title::before,.other-title::after { content:''; border-block-start:1px solid var(--hair); flex:1 }
 .login-method { display:grid; grid-template-columns:1fr 1fr; padding:4px; border-radius:8px; background:var(--sub) }
-.login-method button { margin:0; min-width:0; padding:8px; border-radius:8px; font-size:13px }
-.login-method button[aria-pressed=true] { background:var(--panel); color:var(--lx-accent-text); box-shadow:0 1px 4px #0002 }
+.login-method button { margin:0; min-width:0; padding:8px; border-radius:8px; font-size:var(--td-font-size-body-small) }
+.login-method button[aria-pressed=true] { background:var(--panel); color:var(--lx-accent-text); box-shadow:var(--control-shadow) }
 @container (max-width: 384px) {
   .external-buttons:has(> button:nth-child(4):last-child) button { flex-basis:calc(50% - 4px) }
 }

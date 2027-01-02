@@ -81,12 +81,12 @@ async function save() {
 <style scoped>
 .shortcuts { padding:var(--panel-inset) }
 header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:var(--gap) }
-h2 { font-size:15px }
-header .t-button { padding:4px 8px; margin-inline-end:-8px; color:var(--work-link); font-size:13px }
+h2 { font-size:var(--font-emphasis) }
+header .t-button { padding:4px 8px; margin-inline-end:-8px; color:var(--work-link); font-size:var(--td-font-size-body-small) }
 nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
 nav a {
   display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; min-width:0;
-  padding:calc(8px + var(--density-step)) 4px; font-size:13px; font-weight:500; color:var(--ink);
+  padding:calc(8px + var(--density-step)) 4px; font-size:var(--td-font-size-body-small); font-weight:500; color:var(--ink);
   background:var(--sub); border:1px solid transparent; border-radius:8px;
   transition:border-color var(--motion-fast), background var(--motion-fast);
 }
@@ -100,6 +100,6 @@ nav a span { text-align:center; max-width:100%; line-height:1.35; overflow-wrap:
 .shortcut-order-move { transition:transform var(--motion-fold) var(--ease-standard) }
 nav + p, p + p { margin-top:8px }
 .order-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding-top:8px }
-.order-row .t-button { padding-inline:8px; font-size:13px }
+.order-row .t-button { padding-inline:8px; font-size:var(--td-font-size-body-small) }
 .order-row > span { flex:1 1 92px; min-width:0; overflow-wrap:anywhere }
 </style>

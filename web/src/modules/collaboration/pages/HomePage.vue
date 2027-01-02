@@ -328,8 +328,8 @@ function moveTab(event: KeyboardEvent) {
   border:1px solid color-mix(in srgb,var(--accent) 26%,var(--panel));
 }
 .profile h1 { font-size:19px; font-weight:700; color:var(--ink) }
-.profile p { justify-content:flex-start; gap:4px 12px; margin-top:4px; font-size:13px; color:var(--muted) }
-header a { color:var(--work-link); font-size:13px; font-weight:600 }
+.profile p { justify-content:flex-start; gap:4px 12px; margin-top:4px; font-size:var(--td-font-size-body-small); color:var(--muted) }
+header a { color:var(--work-link); font-size:var(--td-font-size-body-small); font-weight:600 }
 .metrics {
   display:grid; gap:12px;
   grid-template-columns:repeat(4,minmax(0,1fr));
@@ -345,14 +345,14 @@ header a { color:var(--work-link); font-size:13px; font-weight:600 }
 }
 .metric :deep(.t-button__text) { display:contents }
 .metric { --tone:var(--accent) }
-[data-metric="notices"], [data-group="NOTICE_APPROVAL"] { --tone:#3774cb }
-[data-metric="unread"], [data-group="NOTICE_PUBLISH"] { --tone:#8751be }
+[data-metric="notices"], [data-group="NOTICE_APPROVAL"] { --tone:var(--info) }
+[data-metric="unread"], [data-group="NOTICE_PUBLISH"] { --tone:var(--violet) }
 [data-status="warning"], [data-group="TENANT_EXPIRY"] { --tone:var(--warning) }
 [data-status="bad"] { --tone:var(--bad) }
 [data-status="good"], [data-metric="enabledUsers"], [data-group="NOTICE_RECEIPT"] { --tone:var(--good) }
-[data-metric="onlineSessions"] { --tone:#0787a3 }
-[data-metric="tenants"] { --tone:#5365c9 }
-.metric-title { display:flex; align-items:center; gap:4px; font-size:13px; font-weight:500; color:var(--text); line-height:1.4 }
+[data-metric="onlineSessions"] { --tone:var(--cyan) }
+[data-metric="tenants"] { --tone:var(--indigo) }
+.metric-title { display:flex; align-items:center; gap:4px; font-size:var(--td-font-size-body-small); font-weight:500; color:var(--text); line-height:1.4 }
 .metric-icon {
   display:grid; place-items:center; flex:none; padding:8px; border-radius:var(--radius); font-size:16px;
   color:color-mix(in srgb,var(--tone) 76%,var(--ink)); background:color-mix(in srgb,var(--tone) 12%,var(--panel));
@@ -365,10 +365,10 @@ header a { color:var(--work-link); font-size:13px; font-weight:600 }
 }
 .metric-value small { font-size:.7em; font-weight:500; color:var(--muted) }
 .metric[data-status] strong, .expiry-summary { color:var(--tone) }
-.expiry-summary { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:12px; font-weight:500 }
+.expiry-summary { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:var(--td-font-size-body-small); font-weight:500 }
 .expiry-summary span + span { border-inline-start:1px solid var(--border); padding-inline-start:8px }
 .share {
-  padding-inline:8px; line-height:1.75; font-size:12px; font-weight:600; color:var(--good);
+  padding-inline:8px; line-height:1.75; font-size:var(--td-font-size-body-small); font-weight:600; color:var(--good);
   background:color-mix(in srgb,var(--good) 10%,var(--panel)); border-radius:2em;
 }
 .metrics :is(a,button).metric:is(:hover,:focus-visible) {
@@ -390,19 +390,19 @@ header a { color:var(--work-link); font-size:13px; font-weight:600 }
   /* 桌面双列下左卡不参与撑高行高，严格锁定与右栏等高，内容超出时由 tabpanel 内部滚动。 */
   .activity-card { block-size:0; min-block-size:100%; overflow:hidden }
 }
-h2 { font-size:15px }
+h2 { font-size:var(--font-emphasis) }
 .quick-reports nav { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:8px; margin-top:var(--gap) }
 .quick-reports a {
   display:flex; align-items:center; gap:4px; padding:12px; color:var(--work-link); font-size:17px;
   background:var(--sub); border:1px solid transparent; border-radius:8px;
 }
-.quick-reports span { flex:1; min-width:0; font-size:13px; font-weight:600; color:var(--ink) }
+.quick-reports span { flex:1; min-width:0; font-size:var(--td-font-size-body-small); font-weight:600; color:var(--ink) }
 .quick-reports svg { flex:none }
 .quick-reports svg:last-child { font-size:14px; color:var(--muted) }
 .package-card { gap:8px }
 .plan-name { display:flex; align-items:center; gap:8px; font-size:16px; color:var(--work-link) }
 .plan-name svg { font-size:20px; flex:none }
-.package-card p { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:4px 8px; color:var(--muted); font-size:13px }
+.package-card p { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:4px 8px; color:var(--muted); font-size:var(--td-font-size-body-small) }
 .package-card p span { color:var(--ink) }
 .usage { border-top:1px solid var(--hair); padding-top:8px; margin-top:4px }
 .workbench .workflow-header { border-bottom:1px solid var(--hair); gap:8px 12px }
@@ -417,7 +417,7 @@ h2 { font-size:15px }
 .workbench .t-button[role="tab"][aria-selected="true"] { color:var(--work-link); border-bottom-color:var(--accent) }
 [role="tab"] b {
   display:inline-flex; justify-content:center; align-items:center; min-width:20px; padding:0 8px;
-  line-height:20px; border-radius:20px; background:var(--sub); font-size:12px;
+  line-height:20px; border-radius:20px; background:var(--sub); font-size:var(--td-font-size-body-small);
 }
 [aria-selected="true"] b, .activity-line > :is(a,button) {
   color:var(--work-link); background:color-mix(in srgb,var(--accent) 10%,var(--panel));
@@ -428,7 +428,7 @@ h2 { font-size:15px }
 .groups { display:flex; flex-wrap:wrap; gap:8px; margin-block:var(--gap) 4px }
 .groups a {
   --pill:var(--tone,var(--accent));
-  display:inline-flex; gap:4px; align-items:center; max-width:100%; font-size:13px;
+  display:inline-flex; gap:4px; align-items:center; max-width:100%; font-size:var(--td-font-size-body-small);
   color:color-mix(in srgb,var(--pill) 65%,var(--ink)); background:color-mix(in srgb,var(--pill) 9%,var(--panel));
   padding:4px 8px 4px 12px; border-radius:24px;
 }
@@ -439,8 +439,8 @@ h2 { font-size:15px }
 .activity-line + .activity-line { border-top:1px solid var(--hair) }
 .activity-line:last-child { padding-bottom:0 }
 .activity-line > div { flex:1 1 10rem; min-width:0 }
-.activity-line > :is(a,button) { padding:4px 12px; font-size:13px; border-radius:8px; font-weight:600; max-inline-size:100%; height:auto; white-space:normal }
-.activity-line small, .quiet-state small { display:block; margin-top:4px; font-size:12px; color:var(--muted) }
+.activity-line > :is(a,button) { padding:4px 12px; font-size:var(--td-font-size-body-small); border-radius:8px; font-weight:600; max-inline-size:100%; height:auto; white-space:normal }
+.activity-line small, .quiet-state small { display:block; margin-top:4px; font-size:var(--td-font-size-body-small); color:var(--muted) }
 .alerts .activity-line::before { content:''; width:8px; height:8px; border-radius:50%; background:var(--border) }
 .alerts .unread::before { background:var(--bad) }
 .alerts .activity-line:not(.unread) strong { color:var(--muted); font-weight:500 }
@@ -468,10 +468,10 @@ h2 { font-size:15px }
   .workflow-header [role=tablist] { gap:4px 12px }
   .heading-actions { margin-inline-start:auto }
   .profile h1 { font-size:17px }
-  .profile p, header a { font-size:12px }
+  .profile p, header a { font-size:var(--td-font-size-body-small) }
   .workbench .workflow-header { gap:4px 8px }
   .workflow-header > a { margin-inline-start:auto }
   .heading-actions .t-button { white-space:normal; height:auto; min-height:var(--td-comp-size-m); max-inline-size:100% }
-  [role="tab"] { font-size:13px }
+  [role="tab"] { font-size:var(--td-font-size-body-small) }
 }
 </style>

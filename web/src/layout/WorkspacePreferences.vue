@@ -64,7 +64,7 @@ const motionFields = computed(() => (Object.keys(motionOptions) as (keyof typeof
   </t-drawer>
 </template>
 <style scoped>
-.preference-section { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--gap); margin-top:var(--panel-inset); padding-top:var(--panel-inset); border-top:1px solid var(--hair); font-size:14px }
+.preference-section { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--gap); margin-top:var(--panel-inset); padding-top:var(--panel-inset); border-top:1px solid var(--hair); font-size:var(--td-font-size-body-medium) }
 .preference-section :deep(.t-radio-group.t-radio-group--filled) {
   display:flex; flex-wrap:nowrap; align-items:stretch; width:100%; min-width:0; padding:4px; border-radius:12px;
 }
@@ -74,7 +74,7 @@ const motionFields = computed(() => (Object.keys(motionOptions) as (keyof typeof
 }
 .preference-section :deep(.t-radio-group--filled .t-radio-button.t-is-checked) { color:var(--accent); font-weight:600; }
 .preference-section :deep(.t-radio-group__bg-block) { border-radius:8px; box-shadow:0 1px 4px var(--border) }
-.preference-toggle { display:flex; align-items:center; justify-content:space-between; margin-top:var(--gap); font-size:14px }
+.preference-toggle { display:flex; align-items:center; justify-content:space-between; margin-top:var(--gap); font-size:var(--td-font-size-body-medium) }
 .motion-preferences .preference-toggle { margin:0 }
 .motion-option { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); align-items:center; gap:var(--gap) }
 .motion-option span { overflow-wrap:anywhere }

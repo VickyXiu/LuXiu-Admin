@@ -11,6 +11,8 @@ export interface TableColumn {
   minWidth?: number
   tooltip?: boolean
   defaultHidden?: boolean
+  /** 首次加入已有布局时跟随指定列，用户后续自选顺序优先。 */
+  initialAfter?: string
 }
 
 /** 单列的本地布局状态。存储中只保存列标识及显隐。 */
@@ -60,7 +62,10 @@ export function useColumnPreferences(
       remaining.delete(item.id)
     }
     for (const column of remaining.values()) {
-      result.push({ ...column, visible: !column.defaultHidden })
+      const item = { ...column, visible: !column.defaultHidden }
+      const anchor = column.initialAfter ? result.findIndex(previous => previous.id === column.initialAfter) : -1
+      if (anchor < 0) result.push(item)
+      else result.splice(anchor + 1, 0, item)
     }
     return result
   })

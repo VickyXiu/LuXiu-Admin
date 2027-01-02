@@ -3,6 +3,34 @@
 /* 表面、边线和文本只由明暗模式决定。品牌色同时驱动控件和登录插画。 */
 :root {
   color-scheme: light;
+  /* 状态、分类与内容标注独立于品牌色；浅色文字和深色文字分别调校。 */
+  --tag-warning: #d66b05;
+  --tag-flag: #b83e91;
+  --tag-info: #1974e6;
+  --tag-success: #008578;
+  --tag-violet: #8046dc;
+  --tag-sky: #0082b3;
+  --tag-danger: #d54053;
+  --check-success: #0f766e;
+  --good: #096e57;
+  --warning: #89530c;
+  --info: #1f5fb2;
+  --violet: #7233ac;
+  --cyan: #056c82;
+  --indigo: #4858b0;
+  --syntax-keyword: #9a316a;
+  --syntax-string: #106645;
+  --syntax-name: #2558b0;
+  --syntax-number: #9c4c13;
+  --signature-ink: #18233a;
+  --paper-white: #ffffff;
+  --decorative-white: #ffffff;
+  --provider-wecom: #2b7ef3;
+  --provider-feishu: #3370ff;
+  --provider-dingtalk: #007fff;
+  --provider-oidc: #f7931e;
+  --swatch-edge: #0001;
+  --control-shadow: 0 1px 4px #16151515;
   --lx-surface: #ffffff;
   --lx-surface-subtle: #f7f8fa;
   --lx-input-bg: #ffffff;
@@ -22,6 +50,30 @@
 }
 :root[data-mode="dark"] {
   color-scheme: dark;
+  --tag-warning: #ffc163;
+  --tag-flag: #f5a2da;
+  --tag-info: #93adff;
+  --tag-success: #5eead4;
+  --tag-violet: #c4a1ff;
+  --tag-sky: #67d4ff;
+  --tag-danger: #ffa6a8;
+  --check-success: #0b8177;
+  --good: #72daba;
+  --warning: #ffc571;
+  --info: #87beff;
+  --violet: #cda4ff;
+  --cyan: #71d7ee;
+  --indigo: #b0b8ff;
+  --syntax-keyword: #ff9dc5;
+  --syntax-string: #8cdfbb;
+  --syntax-name: #95c4ff;
+  --syntax-number: #ffc28c;
+  --provider-wecom: #86baff;
+  --provider-feishu: #9faaff;
+  --provider-dingtalk: #79bfff;
+  --provider-oidc: #ffbb74;
+  --swatch-edge: #fff2;
+  --control-shadow: 0 1px 4px #0003;
   --lx-surface: #242424;
   --lx-surface-subtle: #2c2c2c;
   --lx-input-bg: #202020;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Button as TButton, Dialog as TDialog, MessagePlugin } from 'tdesign-vue-next'
+import { PageDialog } from '../../../components/PageOverlays'
+import { Button as TButton, MessagePlugin } from 'tdesign-vue-next'
 import { CloseIcon as Close, DeleteIcon as Delete, UploadIcon as Upload, ZoomInIcon, ZoomOutIcon } from 'tdesign-icons-vue-next'
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import Cropper from 'cropperjs'
@@ -88,10 +89,11 @@ function upload() {
     <AccountAvatar :name="name" :url="url" unified />
     <input ref="file" type="file" :disabled="disabled || busy" hidden accept="image/png,image/jpeg,image/webp" @change="choose" />
     <t-button :disabled="disabled || busy" @click="file?.click()" variant="outline" theme="default"><template #icon><component :is="Upload" /></template>{{ t(url ? 'profile.replace' : 'profile.upload') }}</t-button>
-    <t-button v-if="url" :disabled="disabled || busy" @click="clearAvatar" variant="outline" theme="default"><template #icon><component :is="Delete" /></template>{{ t('profile.clear') }}</t-button>
+    <t-button :disabled="!url || disabled || busy" @click="clearAvatar" variant="outline" theme="default"><template #icon><component :is="Delete" /></template>{{ t('profile.clear') }}</t-button>
     <small>{{ t('profile.avatarHint') }}</small>
   </div>
-  <t-dialog attach="body" placement="center" dialog-class-name="page-dialog" v-if="image" :visible="true" :header="t('profile.crop')" width="min(452px,94vw)" @close="!busy && close()">
+  <PageDialog v-if="image" :model-value="true" :title="t('profile.crop')" width="min(452px,94vw)"
+    :show-close="!busy" :close-on-click-modal="!busy" :close-on-press-escape="!busy" @close="!busy && close()">
     <div ref="container" class="avatar-crop" role="group" :aria-label="t('common.preview')" />
     <div class="mt-4 flex flex-wrap justify-center gap-2">
       <t-button theme="default" variant="outline" :disabled="!ready || busy" @click="zoom(-0.1)">
@@ -105,7 +107,7 @@ function upload() {
       <t-button :disabled="busy" @click="close" variant="outline" theme="default"><template #icon><component :is="Close" /></template>{{ t('common.cancel') }}</t-button>
       <t-button theme="primary" :loading="busy" :disabled="!ready || disabled" @click="upload"><template #icon><component :is="Upload" /></template>{{ t('profile.upload') }}</t-button>
     </template>
-  </t-dialog>
+  </PageDialog>
 </template>
 <style scoped>
 .photo { display:flex; align-items:center; gap:12px; flex-wrap:wrap }

@@ -37,6 +37,9 @@ const logLabels: Record<string, string> = {
   LOGIN: 'audit.login.title', OPERATION: 'audit.operations.title', RUNTIME: 'audit.runtime.title',
   AUDIT: 'task.auditCount', OPEN_API: 'task.openApiCount', TASK: 'task.taskCount',
 }
+export function logLevelTheme(level?: string | null) {
+  return level === 'ERROR' ? 'danger' : level === 'WARN' ? 'warning' : 'primary'
+}
 export function logLabel(value?: string | null) {
   if (value && Object.hasOwn(logLabels, value)) return t(logLabels[value])
   return value && /^[A-Z][A-Z0-9_]+$/.test(value) ? '—' : readable(value)
@@ -55,7 +58,7 @@ export function taskOutcome(status?:string|null) {
     case 'ERROR':
     case 'FAILED':
     case 'FAILURE': return {tone:'danger', label:'status.FAILURE'} as const
-    case 'RUNNING': return {tone:'default', label:'operations.running'} as const
+    case 'RUNNING': return {tone:'primary', label:'operations.running'} as const
     case 'SKIPPED_LOCKED': return {tone:'warning', label:'monitor.skipped'} as const
     default: return undefined
   }

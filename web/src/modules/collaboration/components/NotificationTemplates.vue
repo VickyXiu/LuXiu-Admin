@@ -136,10 +136,10 @@ const { visible, pagination } = useLocalPagination(() => data.value?.map(row => 
       <RecordColumn :title="t('templates.channel')" width="112"><template #default="{row}">{{ channel(row.channel) }}</template></RecordColumn>
       <RecordColumn :title="t('common.language')" col-key="language" width="124" />
       <RecordColumn :title="t('templates.subject')" col-key="titleTemplate" min-width="208" />
-      <RecordColumn :title="t('common.source')" width="134">
-        <template #default="{row}"><t-tag :theme="row.customized?'primary':'default'">{{ session.isSystem && row.customized ? t('bundle.custom') : settingSource(row) }}</t-tag></template>
+      <RecordColumn :title="t('common.source')" width="160">
+        <template #default="{row}"><t-tag variant="light-outline" :theme="row.customized?'primary':'default'">{{ session.isSystem && row.customized ? t('bundle.custom') : settingSource(row) }}</t-tag></template>
       </RecordColumn>
-      <RecordColumn :title="t('common.status')" width="110">
+      <RecordColumn :title="t('common.status')" width="128">
         <template #default="{row}">
           <RowStatusSwitch :value="row.enabled" :name="business(row.businessType)" :writable="manage"
             :disabled="busy || loading" :toggle="next => toggle(row, next)" />
@@ -190,9 +190,9 @@ const { visible, pagination } = useLocalPagination(() => data.value?.map(row => 
 </template>
 <style scoped>
 .template-fields { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; overflow-wrap:anywhere }
-.template-fields label { display:grid; gap:8px; font-size:13px; font-weight:500; color:var(--text) }
+.template-fields label { display:grid; gap:8px; font-size:var(--td-font-size-body-small); font-weight:500; color:var(--text) }
 .variables .t-button {
-  height:auto; min-height:28px; max-width:100%; padding:4px 8px; font-size:12px;
+  height:auto; min-height:28px; max-width:100%; padding:4px 8px; font-size:var(--td-font-size-body-small);
   text-align:start; white-space:normal; overflow-wrap:anywhere;
 }
 .variables :deep(.t-button__text) { flex-wrap:wrap; white-space:normal }

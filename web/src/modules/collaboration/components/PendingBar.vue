@@ -51,14 +51,14 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 
 <style scoped>
 .pending-bar,.pending-groups { display:flex; align-items:center; gap:12px }
-.pending-bar { flex-wrap:wrap; background:var(--hover); padding:4px var(--gutter); border-bottom:1px solid var(--border); font-size:13px; row-gap:4px }
+.pending-bar { flex-wrap:wrap; background:var(--hover); padding:4px var(--gutter); border-bottom:1px solid var(--border); font-size:var(--td-font-size-body-small); row-gap:4px }
 .pending-bar .t-button { padding:4px 8px; height:auto; min-height:32px; border-radius:8px; font-size:inherit }
 .pending-bar a { color:var(--accent); font-weight:500; white-space:nowrap }
 .pending-bar a:hover { text-decoration:underline }
 .pending-groups { flex:1; min-width:0; overflow:auto; padding:4px }
 .pending-groups b { color:var(--ink) }
 @media(max-width:720px) {
-  .pending-bar { justify-content:space-between; font-size:12px; gap:4px 8px }
+  .pending-bar { justify-content:space-between; font-size:var(--td-font-size-body-small); gap:4px 8px }
   .pending-groups { order:3; flex-basis:100% }
 }
 </style>

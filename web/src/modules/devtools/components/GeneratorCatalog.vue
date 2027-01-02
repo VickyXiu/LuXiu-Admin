@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TableEmpty from '../../../components/TableEmpty.vue'
 import { Button as TButton, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
 import { DownloadIcon as Download, UploadIcon as Upload } from 'tdesign-icons-vue-next'
 import TableActionIcon from '../../../components/TableActionIcon.vue'
@@ -60,7 +61,7 @@ function act(row:GeneratorTable, kind:'sync'|'delete'|'download'|'preview'|'edit
   <PagedRecords ref="list" :path="path" title="devtools.codegen.title" :labels="labels" :actions-width="120">
     <template #tabs><slot name="tabs" /></template>
     <template #toolbar-actions><t-button theme="primary" :loading="busy" @click="openImport"><template #icon><Upload /></template>{{ t('devtools.codegen.import') }}</t-button></template>
-    <template #config="{row}"><t-tag>{{ categories.find(item=>item.value === row.config.templateCategory)?.label || '—' }}</t-tag></template>
+    <template #config="{row}"><t-tag variant="light-outline" theme="primary">{{ categories.find(item=>item.value === row.config.templateCategory)?.label || '—' }}</t-tag></template>
     <template #entity="{row}">{{ row.config.entityName }}</template>
     <template #module="{row}">{{ row.config.moduleName }}</template>
     <template #actions="{row}">
@@ -75,7 +76,7 @@ function act(row:GeneratorTable, kind:'sync'|'delete'|'download'|'preview'|'edit
       {key:'templateCategory',label:t('devtools.codegen.templateCategory'),kind:'select',required:true,
        options:standalone}]"
     @close="available = undefined" @submit="add">
-    <template #before-fields><span v-if="!available.length">{{ t('common.noRecords') }}</span></template>
+    <template #before-fields><TableEmpty v-if="!available.length" /></template>
   </DynamicFormDialog>
   <GeneratorEditor v-if="detail" :detail="detail" @close="detail = undefined" @saved="detail = undefined; list?.load()" />
   <CodePreviewDialog v-if="preview" :title="t('devtools.codegen.preview')" :files="preview.files" @close="preview = undefined">

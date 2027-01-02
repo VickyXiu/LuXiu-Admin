@@ -70,7 +70,7 @@ async function send() {
       <article v-for="row in rows" :key="row.id">
         <strong>{{ readableOaName(row.createdBy,row.createdByName) || '—' }}</strong> <time>{{ dateTime(row.createdAt) }}</time>
         <p>{{ row.content }}</p>
-        <t-tag v-for="person in row.mentions" :key="person.id" size="small">@{{ readableOaName(person.id,person.name) || '—' }}</t-tag>
+        <t-tag variant="light-outline" theme="primary" v-for="person in row.mentions" :key="person.id">@{{ readableOaName(person.id,person.name) || '—' }}</t-tag>
       </article>
     </TransitionGroup>
     <ListPagination compact :page="page" :size="size" :total="total" @change="load" @size="changeSize" />
@@ -81,7 +81,7 @@ async function send() {
 .controls { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
 .controls .t-button { margin:0 }
 article { border-top:1px solid var(--td-component-stroke); padding-block:12px 4px }
-article p { font-size:14px; line-height:1.6; white-space:pre-wrap; margin:8px 0 }
-time { color:var(--td-text-color-secondary); font-size:12px }
-.t-tag { max-width:100%; margin:4px; white-space:normal; height:auto; line-height:1.6 }
+article p { font-size:var(--td-font-size-body-medium); line-height:1.6; white-space:pre-wrap; margin:8px 0 }
+time { color:var(--td-text-color-secondary); font-size:var(--td-font-size-body-small) }
+.t-tag { margin:4px; }
 </style>

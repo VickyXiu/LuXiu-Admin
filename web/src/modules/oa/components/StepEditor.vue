@@ -75,8 +75,8 @@ async function remove() {
           [t('oa.node.'+node.type, {}, '—'),readableOaName(node.key,node.name)].filter((text,i,all)=>text && all.indexOf(text)===i).join(' · ')" />
     </AdaptiveSelect>
     <template v-if="step">
-      <div class="step-header my-3 flex flex-wrap items-center gap-1">
-        <t-tag>{{ t('oa.node.'+step.type, {}, '—') }}</t-tag>
+      <div class="step-header my-3 flex flex-wrap items-center gap-2">
+        <t-tag variant="light-outline" theme="primary">{{ t('oa.node.'+step.type, {}, '—') }}</t-tag>
         <div v-if="movable && !readonly" class="step-changes ms-auto flex flex-wrap items-center gap-1">
           <t-button theme="default" variant="text" :disabled="!mayMove(-1)" @click="move(-1)"><template #icon><ArrowUp /></template>{{ t('common.moveUp') }}</t-button>
           <t-button theme="default" variant="text" :disabled="!mayMove(1)" @click="move(1)"><template #icon><ArrowDown /></template>{{ t('common.moveDown') }}</t-button>
@@ -104,7 +104,7 @@ async function remove() {
 <style scoped>
 .step-header .t-button { margin:0; padding-inline:4px }
 .insert { background:var(--td-bg-color-secondarycontainer) }
-.insert strong { grid-column:1/-1; font-size:13px; font-weight:500; line-height:1.5; overflow-wrap:anywhere }
+.insert strong { grid-column:1/-1; font-size:var(--td-font-size-body-small); font-weight:500; line-height:1.5; overflow-wrap:anywhere }
 .insert .t-button { white-space:normal; height:auto; min-height:var(--td-comp-size-m); padding:8px 4px; line-height:1.3; margin:0 }
 .insert :deep(.t-button span) { overflow-wrap:anywhere }
 </style>

@@ -6,12 +6,11 @@ function color(state:string) {
   if (['APPROVED','PASSED','DELIVERED','CLAIMED'].includes(state)) return 'success'
   if (['REJECTED','TERMINATED','FAILED'].includes(state)) return 'danger'
   if (['RETURNED','BLOCKED','AFTER','SKIPPED','RETRY','OPEN'].includes(state)) return 'warning'
-  if (['RUNNING','PENDING','CURRENT'].includes(state)) return 'primary'
-  return 'default'
+  if (['CANCELLED','WITHDRAWN','REMOVED','WAITING_STEP'].includes(state)) return 'default'
+  return 'primary'
 }
 </script>
 <template>
-  <t-tag v-if="state" :theme="color(state)" class="oa-state">{{ t('oa.' + (group || 'state') + '.' + state, {}, '—') }}</t-tag>
+  <t-tag variant="light-outline" v-if="state" :theme="color(state)" class="oa-state" :class="{ 'wrap-tag': ['AFTER','BLOCKED','WAITING','RESERVED'].includes(state) }" data-tone="info">{{ t('oa.' + (group || 'state') + '.' + state, {}, '—') }}</t-tag>
   <span v-else>—</span>
 </template>
-<style scoped>.oa-state { height:auto; min-height:22px; white-space:normal; line-height:1.45; padding-block:4px; overflow-wrap:anywhere }</style>

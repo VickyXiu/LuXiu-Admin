@@ -17,6 +17,9 @@ import { t } from '../../configuration/composables/messageStore'
 
 import type { InterfaceGroup, InterfaceItem } from '../../../types/v1.generated'
 
+const methodThemes: Record<string, 'success' | 'danger' | 'warning' | 'primary'> = {
+  GET: 'success', POST: 'primary', PUT: 'warning', PATCH: 'primary', DELETE: 'danger',
+}
 type Group = InterfaceGroup & { group:string; items:InterfaceItem[] }
 const { data, error, loading, load } = useSnapshot<Group[]>('/ops/interface-docs')
 onPageVisit(() => load())
@@ -53,14 +56,14 @@ watch([group, keyword], () => table.value?.setScrollTop(0))
     <div class="facet-content">
       <section class="panel">
         <div class="toolbar">
-          <t-tag max-width="100%">{{ group || t('monitor.allApis') }} · {{ rows.length }}</t-tag>
+          <t-tag variant="light-outline" theme="primary" max-width="100%">{{ group || t('monitor.allApis') }} · {{ rows.length }}</t-tag>
           <ClearableInput v-model="keyword" :placeholder="t('apiDocumentation.search')" :aria-label="t('apiDocumentation.search')" />
         </div>
         <AdaptiveTable ref="table" :data="visible" row-key="key" :empty-text="t(loading ? 'common.loading' : 'common.noRecords')">
-          <RecordColumn :title="t('monitor.method')" width="100">
-            <template #default="{row}"><t-tag :theme="row.method === 'GET' ? 'success' : row.method === 'DELETE' ? 'danger' : 'primary'">{{ row.method }}</t-tag></template>
+          <RecordColumn :title="t('monitor.method')" width="120">
+            <template #default="{row}"><t-tag variant="light-outline" :theme="methodThemes[row.method] ?? 'primary'" :data-tone="row.method === 'PATCH' ? 'violet' : 'info'">{{ row.method }}</t-tag></template>
           </RecordColumn>
-          <RecordColumn col-key="path" :title="t('monitor.path')" min-width="290" ellipsis>
+          <RecordColumn col-key="path" :title="t('monitor.path')" min-width="268" ellipsis>
             <template #default="{ row }"><CodeSegments :value="row.path" path-segments /></template>
           </RecordColumn>
           <RecordColumn col-key="summary" :title="t('apiDocumentation.detail')" min-width="320" :ellipsis="false">

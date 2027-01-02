@@ -13,19 +13,9 @@ const flag = computed(() => {
 </script>
 
 <template>
-  <t-tag v-if="flag !== undefined" class="boolean-tag" variant="light" size="small"
+  <t-tag variant="light-outline" v-if="flag !== undefined" class="boolean-tag"
     :theme="!flag ? 'default' : warning ? 'warning' : 'primary'">
     <slot>{{ t(flag ? 'common.yes' : 'common.no') }}</slot>
   </t-tag>
   <span v-else>—</span>
 </template>
-
-<style scoped>
-.boolean-tag {
-  --td-warning-color: var(--warning);
-  --td-warning-color-light: color-mix(in srgb, var(--warning) 10%, var(--panel));
-  --td-bg-color-secondarycontainer: var(--sub);
-  --td-text-color-primary: var(--muted);
-  vertical-align: middle;
-}
-</style>

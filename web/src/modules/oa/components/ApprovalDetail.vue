@@ -179,10 +179,9 @@ async function execute(choice: ActionChoice) {
 }
 </script>
 <template>
-  <PageDialog :model-value="true" :title="t('oa.detail')" width="min(1130px, 96vw)" class="oa-detail"
+  <PageDialog :model-value="true" :preparing="!detail && isFetching" :title="t('oa.detail')" width="min(1130px, 96vw)" class="oa-detail"
     :before-close="close">
     <ListQueryError :error="error ? displayError(error) : ''" retryable @retry="refresh" />
-    <p v-if="!detail && isFetching">{{ t('common.loading') }}</p>
     <template v-if="detail && row">
       <header class="doc-hero">
         <div class="doc-title">
@@ -213,13 +212,13 @@ async function execute(choice: ActionChoice) {
               <header class="sheet-head">
                 <h3>{{ t(row.bindingMode==='CUSTOM_ROUTE' ? 'oa.detail' : 'oa.form') }}</h3>
                 <span v-if="count">{{ t('oa.fieldCount', { count }) }}</span>
-                <t-tag v-if="!editable" theme="default" size="small" shape="round">{{ t('oa.access.READONLY') }}</t-tag>
+                <t-tag variant="light-outline" v-if="!editable" theme="primary" data-tone="info">{{ t('oa.access.READONLY') }}</t-tag>
               </header>
               <p v-if="row.bindingMode==='CUSTOM_ROUTE'">
                 {{ t('oa.businessKey') }} · {{ readableOaName(row.id, row.businessKey) || '—' }}
                 <t-button theme="primary" variant="text" v-if="businessLink" @click="$router.push(businessLink)"><template #icon><Link /></template>{{ t('oa.viewBusiness') }}</t-button>
               </p>
-              <p v-if="task">{{ readableOaName(task.nodeKey,task.nodeName) || '—' }} · {{ t('oa.kind.'+task.kind, {}, '—') }} <StateTag :state="task.status" />
+              <p v-if="task" class="tag-line"><span>{{ readableOaName(task.nodeKey,task.nodeName) || '—' }} · {{ t('oa.kind.'+task.kind, {}, '—') }}</span><StateTag :state="task.status" />
                 <StateTag v-if="task.claimState && task.claimState !== task.status" group="claim" :state="task.claimState" />
               </p>
               <p v-if="task?.dueAt">{{ t('oa.dueAt') }} · {{ dateTime(task.dueAt) }}</p>
@@ -275,8 +274,7 @@ async function execute(choice: ActionChoice) {
 }
 .doc-title, .doc-meta, .doc-meta span, .sheet-head { display:flex; align-items:center; gap:8px; min-width:0; flex-wrap:wrap }
 .doc-title h2 { font-size:18px; font-weight:600; margin:0; line-height:1.45; color:var(--ink) }
-.doc-title .oa-state { border-radius:999px; padding-inline:12px }
-.doc-meta { gap:8px 16px; color:var(--muted); font-size:13px; line-height:1.5 }
+.doc-meta { gap:8px 16px; color:var(--muted); font-size:var(--td-font-size-body-small); line-height:1.5 }
 .doc-meta span { gap:4px; flex-wrap:nowrap }
 .doc-meta code {
   font:12px/1.5 ui-monospace,Consolas,monospace;
@@ -286,12 +284,12 @@ async function execute(choice: ActionChoice) {
   border-radius:4px;
 }
 .doc-meta time { font-variant-numeric:tabular-nums }
-.initiator .t-avatar { color:var(--accent); background:var(--td-brand-color-light); font-size:12px }
+.initiator .t-avatar { color:var(--accent); background:var(--td-brand-color-light); font-size:var(--td-font-size-body-small) }
 .doc-hero .t-button { grid-column:2; grid-row:1/3; margin:0 }
 .request-grid { grid-template-columns:minmax(0,1.25fr) minmax(0,.85fr); gap:var(--gap) }
 .form-area { min-width:0; border:1px solid var(--border); border-radius:8px; overflow:clip; overflow-wrap:anywhere }
-.sheet-head { background:var(--sub); min-height:44px; padding:8px 16px; color:var(--quiet); font-size:12px; border-bottom:1px solid var(--border) }
-.sheet-head h3 { display:flex; gap:8px; align-items:center; color:var(--ink); font-size:15px; margin:0 }
+.sheet-head { background:var(--sub); min-height:44px; padding:8px 16px; color:var(--quiet); font-size:var(--td-font-size-body-small); border-bottom:1px solid var(--border) }
+.sheet-head h3 { display:flex; gap:8px; align-items:center; color:var(--ink); font-size:var(--font-emphasis); margin:0 }
 .sheet-head h3::before { content:""; width:4px; height:16px; border-radius:4px; background:var(--td-brand-color) }
 .sheet-head .t-tag { margin-inline-start:auto }
 .form-area :deep(p) { margin:0; padding:12px 16px; line-height:1.5 }
@@ -301,7 +299,7 @@ async function execute(choice: ActionChoice) {
   .doc-hero { padding:12px; gap:8px }
   .doc-hero .t-button { grid-row:1; align-self:start }
   .doc-title h2 { font-size:16px; text-wrap:balance }
-  .doc-meta { grid-column:1/-1; gap:8px 12px; font-size:12px }
+  .doc-meta { grid-column:1/-1; gap:8px 12px; font-size:var(--td-font-size-body-small) }
   .request-grid { grid-template-columns:minmax(0,1fr) }
   .request-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
   .request-actions > :last-child:nth-child(odd) { grid-column:1/-1 }

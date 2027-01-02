@@ -17,6 +17,7 @@ import MenuChoices from '../src/modules/configuration/components/MenuChoices.vue
 import MenuTypeBadge from '../src/modules/configuration/components/MenuTypeBadge.vue'
 import type { Menu } from '../src/modules/tenancy/composables/sessionStore'
 import BooleanTag from '../src/components/BooleanTag.vue'
+import StateTag from '../src/modules/oa/components/StateTag.vue'
 import booleanTag from '../src/components/BooleanTag.vue?raw'
 import tagCss from 'tdesign-vue-next/es/tag/style/index.css?raw'
 import checkboxCss from 'tdesign-vue-next/es/checkbox/style/index.css?raw'
@@ -242,26 +243,37 @@ describe('侧栏局部深色与 TDesign 控件', () => {
     expect(tokensCss).toContain('--td-scroll-track-color: var(--panel)')
     expect(tokensCss).toContain('--td-scrollbar-color: var(--thumb)')
     expect(progress).toContain('background: var(--td-brand-color)')
-    expect(menuChoices).toContain('--td-brand-color: var(--menu-button-sky)')
-    expect(menuChoices).toMatch(/\.action-pill\.t-is-checked \{[^}]*background:[^;]*--menu-button-sky[^}]*border-color:[^;]*--sky-text/)
-    expect(menuChoices).toMatch(/\.action-pill:not\(\.t-is-disabled\):hover[^}]*border-color: var\(--sky-text\)/)
-    expect(menuBadge).toContain('[data-type="BUTTON"] { --type-color: var(--menu-button-sky); }')
+    expect(menuChoices).toContain('--td-brand-color: var(--check-success)')
+    expect(menuChoices).toMatch(/\.action-pill\.t-is-checked \{[^}]*background:[^;]*--tag-success[^}]*border-color:[^;]*--tag-success/)
+    expect(menuChoices).toMatch(/\.action-pill:not\(\.t-is-disabled\):hover[^}]*border-color: var\(--tag-success\)/)
+    expect(menuBadge).not.toMatch(/OfflineIcon|#[\da-f]{6}/i)
   })
-  it('sizes adjacent badges with the TDesign small tag tokens, and never coerces missing values to No', () => {
-    const small = tagCss.match(/\.t-tag\.t-size-s \{[^}]+\}/)![0]
-    const badge = recordsCss.match(/\.t-table\.responsive-table \.table-badge \{[^}]+\}/)![0]
-    for (const prop of ['--td-comp-size-xxs','--td-comp-paddingLR-xs','--td-font-body-small','--td-radius-default']) {
-      expect(prop === '--td-radius-default' ? tagCss : small).toContain(`var(${prop})`)
-      expect(badge).toContain(`var(${prop})`)
+  it('shares medium outlined tags between flags and categories and never coerces missing values to No', () => {
+    expect(booleanTag).toContain('variant="light-outline"')
+    expect(booleanTag).not.toContain('size="small"')
+    expect(recordsCss).not.toContain('.table-badge')
+    const rule = tokensCss.match(/\.t-tag\.t-tag--light-outline \{[^}]+\}/)![0]
+    for (const prop of ['--td-comp-size-xs','--td-comp-paddingLR-m','--td-font-size-body-small','--td-line-height-body-small']) {
+      expect(rule).toContain(`var(${prop})`)
     }
-    expect(badge).toContain('box-sizing:border-box')
-    expect(badge).toMatch(/\sblock-size:var\(--td-comp-size-xxs\)/)
-    expect(booleanTag).toContain('--td-warning-color: var(--warning)')
-    expect(booleanTag).toContain('--td-text-color-primary: var(--muted)')
+    expect(rule).toContain('height: auto')
+    expect(rule).toContain('border-radius: 4px')
+    expect(rule).toContain('border-color: color-mix(in srgb, currentColor 18%, transparent)')
+    expect(rule).toContain('background-color: color-mix(in srgb, var(--tag-color) 8%, var(--panel))')
+    expect(tokensCss).toContain('var(--tag-color) 4%, var(--panel)')
+    expect(tokensCss).toContain('var(--border) 60%, transparent)')
     const view = mount(BooleanTag,{props:{value:null}})
     expect(view.text()).toBe('—')
     expect(view.find('.t-tag').exists()).toBe(false)
     view.unmount()
+  })
+  it.each([['RUNNING','primary'],['PENDING','primary'],['APPROVED','success'],['RETURNED','warning'],
+    ['REJECTED','danger'],['CANCELLED','default']])('uses a distinct OA state tone for %s', (state,theme)=>{
+    const tag = mount(StateTag,{props:{state}})
+    try {
+      expect(tag.classes()).toContain('t-tag--'+theme)
+      if (theme==='primary') expect(tag.attributes('data-tone')).toBe('info')
+    } finally { tag.unmount() }
   })
   it('keeps five distinct menu types and separates action controls from route selection in all 14 palettes', async () => {
     const root = document.documentElement
@@ -272,7 +284,7 @@ describe('侧栏局部深色与 TDesign 控件', () => {
       filename: 'menus.vue', source: parse(raw).descriptor.styles[0].content,
       id: Reflect.get(component, '__scopeId'), scoped: true,
     }).code
-    styles.textContent = [buttonCss, checkboxCss, recordsCss, scoped(MenuChoices,menuChoices), scoped(MenuTypeBadge,menuBadge)].join('\n')
+    styles.textContent = [buttonCss, checkboxCss, tagCss, source, tokensCss, recordsCss, scoped(MenuChoices,menuChoices)].join('\n')
     document.head.append(styles,vars)
     const node = (menuType: Menu['menuType'], children: Menu[] = []): Menu => ({
       id:menuType, code:menuType, title:menuType, menuType, children, sortNo:0, visible:true, superAdminOnly:false,
@@ -280,6 +292,7 @@ describe('侧栏局部深色与 TDesign 控件', () => {
     const menus = [node('GROUP',[node('ROUTE',[node('BUTTON')]),node('REPORT'),node('EXTERNAL')])]
     const view = mount(MenuChoices,{ attachTo:document.body, props:{ menus, modelValue:['GROUP','ROUTE','BUTTON'] },
       global:{ plugins:[createPinia()], stubs:{OfflineIcon:true} } })
+    const restriction = mount(BooleanTag,{ attachTo:document.body, props:{value:true, warning:true} })
     const style = (selector:string) => getComputedStyle(view.get(selector).element)
     try {
       await flushPromises()
@@ -288,27 +301,38 @@ describe('侧栏局部深色与 TDesign 控件', () => {
         root.dataset.theme = entry.theme
         root.dataset.mode = entry.mode
         vars.textContent = `:root { --accent: ${values[4]}; --action: ${values[0]}; --td-brand-color: ${values[0]}; --lx-accent-ink: ${values[3]} }`
-        const tones = ['GROUP','ROUTE','REPORT','EXTERNAL','BUTTON'].map(key =>
-          style(`.menu-type-badge[data-type="${key}"]`).getPropertyValue('--type-color').trim())
         const context = entry.theme + ' ' + entry.mode
+        const types = ['GROUP','ROUTE','BUTTON','REPORT','EXTERNAL']
+        const tones = types.map(key => {
+          const tag = view.get(`.menu-type-badge[data-type="${key}"]`)
+          expect(tag.classes()).toContain('t-tag--light-outline')
+          expect(tag.find('svg').exists()).toBe(false)
+          return getComputedStyle(tag.element).getPropertyValue('--tag-color').trim()
+        })
+        const rootCss = getComputedStyle(root)
+        const token = (name:string) => rootCss.getPropertyValue('--'+name).trim()
+        expect(tones,context).toEqual(['warning','info','success','violet','sky'].map(tone => token('tag-'+tone)))
         expect(new Set(tones).size,context).toBe(5)
-        expect(tones[1]).toBe(values[4])
-        expect(tones[4]).not.toBe(values[0])
-        const button = rgb(tones[4])
-        expect(button[0] > button[2],context).toBe(['sky','celadon'].includes(entry.theme))
-        const buttonFill = 'rgb(' + button.join(', ') + ')'
-        const selected = style('.action-pill .menu-type-badge.solid')
-        expect(selected.backgroundColor,context).toBe(buttonFill)
-        expect(selected.color,context).toBe('rgb(255, 255, 255)')
+        expect(rgb(tones[0])[1]).toBeGreaterThan(rgb(tones[0])[2])
+        const flag = getComputedStyle(restriction.element).getPropertyValue('--tag-color').trim()
+        expect(flag).toBe(token('tag-flag'))
+        expect(tones).not.toContain(flag)
+        for (const text of [...tones,flag]) {
+          const background = mix(surfaces(entry.mode).surface,rgb(text),.08)
+          expect(contrast(rgb(text),background),context+' '+text).toBeGreaterThanOrEqual(entry.mode==='light' ? 3 : 4.5)
+        }
+        const button = rgb(token('check-success'))
         expect(contrast(rgb('#ffffff'),button)).toBeGreaterThanOrEqual(4.5)
         expect(contrast(button,surfaces(entry.mode).surface)).toBeGreaterThanOrEqual(3)
+        const buttonFill = 'rgb(' + button.join(', ') + ')'
         expect(style('.action-pill .t-checkbox__input').backgroundColor,context).toBe(buttonFill)
         expect(style('.node .t-checkbox__input').backgroundColor,context).toBe('rgb(' + rgb(values[0]).join(', ') + ')')
         expect(style('.row-batch').color,context).toBe(style('.action-pill .choice-text').color)
-        if (entry.mode === 'light') expect(style('.row-batch').color,context).toBe(buttonFill)
+        expect(style('.row-batch').color,context).toBe('rgb(' + rgb(token('tag-success')).join(', ') + ')')
       }
     } finally {
       view.unmount()
+      restriction.unmount()
       styles.remove()
       vars.remove()
       if (theme == null) delete root.dataset.theme

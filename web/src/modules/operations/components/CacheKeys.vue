@@ -55,7 +55,7 @@ function inspect(item:CacheKeyItem, remove = false) {
   <PageDialog :model-value="true" align-center width="min(920px,96vw)" :title="t('operations.cache.key') + ' · ' + cacheGroupLabel(group)" @close="emit('close')">
     <form class="toolbar" @submit.prevent="applied = keyword.trim(); load(1)">
       <ClearableInput v-model="keyword" :placeholder="t('operations.cache.search')" :aria-label="t('operations.cache.search')" />
-      <t-button theme="default" variant="outline" type="submit" :loading="loading"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
+      <t-button theme="primary" type="submit" :loading="loading"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
     </form>
     <p v-if="group === 'session'">{{ t('wave.sessionProtection') }}</p>
     <ListQueryError :error="error" :retryable="retryable" @retry="retry" />

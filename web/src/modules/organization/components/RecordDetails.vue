@@ -75,7 +75,7 @@ async function load() {
 onMounted(load)
 </script>
 <template>
-  <PageDialog :model-value="true" :title="title"
+  <PageDialog :model-value="true" :preparing="!record && !error" :title="title"
     align-center :width="resource === 'roles' || resource === 'tenant-packages' ? 'min(1040px,94vw)' : 'min(780px,94vw)'"
     :before-close="() => emit('close')">
     <div class="grid grid-cols-1 gap-4">
@@ -102,7 +102,6 @@ onMounted(load)
         </div>
         <ChangeRecord :row="record" />
       </template>
-      <p v-else>{{ t('common.loading') }}</p>
     </div>
     <template #footer><t-button theme="default" variant="outline" @click="$emit('close')"><template #icon><Close /></template>{{ t('common.close') }}</t-button></template>
   </PageDialog>

@@ -31,9 +31,11 @@ function fixedWidth(key: string) {
   if (!dense && timeField(key)) return 158
   if (key === 'statusCode') return 74
   if (key === 'durationMs') return 84
-  if (key === 'status') return props.widths?.status ?? 96
-  if (['level','source','hasSecret','paperSize','orientation'].includes(key)) return dense ? 65 : 82
-  if (['reused','attempt','batchCount','logType','httpMethod','lastStatus'].includes(key)) return 72
+  if (key === 'status') return props.widths?.status ?? 128
+  if (key === 'reused') return 88
+  if (['level','lastStatus','lifecycle','hasSecret'].includes(key)) return props.widths?.[key] ?? 136
+  if (['source','paperSize','orientation'].includes(key)) return dense ? 65 : 82
+  if (['attempt','batchCount','logType','httpMethod'].includes(key)) return 72
 }
 function minimum(key: string, first: boolean) {
   if (props.widths?.[key]) return props.widths[key]

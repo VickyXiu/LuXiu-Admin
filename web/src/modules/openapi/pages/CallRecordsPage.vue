@@ -108,7 +108,7 @@ function inspect(id:string) {
 </template>
 <style scoped>
 dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,208px),1fr)); gap:12px; overflow-wrap:anywhere }
-dt { color:var(--muted); font-size:12px }
+dt { color:var(--muted); font-size:var(--td-font-size-body-small) }
 dd { margin:4px 0 0 }
 pre { margin:8px 0 12px; border-radius:8px; padding:12px; background:var(--hover); white-space:pre-wrap; overflow-wrap:anywhere }
 dd .t-button {

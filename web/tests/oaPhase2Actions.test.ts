@@ -102,6 +102,7 @@ it('debounces the route preview, uses the same custom binding when starting and 
     expect(view.text()).toContain(value)
   }
   await button(view,'oa.submit').trigger('click')
+  await flushPromises()
   expect(api).toHaveBeenLastCalledWith('/oa/instances',{method:'POST',body:expect.objectContaining({...payload,title:'Office',definitionId:'8'})})
 })
 

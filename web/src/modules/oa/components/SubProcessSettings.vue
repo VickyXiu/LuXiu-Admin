@@ -63,5 +63,5 @@ function map(key:string, source?:string) {
   </template>
 </template>
 <style scoped>
-.hint { font-size:13px; line-height:1.6; overflow-wrap:anywhere; color:var(--td-text-color-secondary) }
+.hint { font-size:var(--td-font-size-body-small); line-height:1.6; overflow-wrap:anywhere; color:var(--td-text-color-secondary) }
 </style>

@@ -91,7 +91,7 @@ async function copy(name: string, code = false) {
 <template>
   <header class="page-heading library-heading">
     <h1>{{ t('devtools.icons.title') }}</h1>
-    <div class="page-section-tabs" role="tablist" :aria-label="t('devtools.icons.title')">
+    <div class="page-section-tabs section-switcher" role="tablist" :aria-label="t('devtools.icons.title')">
       <t-button theme="default" variant="text" v-for="(group,key) in groups" :key="key" role="tab"
         :aria-selected="active===key" @click="active=key"><template #icon><component :is="group.icon" /></template>
         {{ t('devtools.icons.'+key) }}
@@ -142,33 +142,22 @@ async function copy(name: string, code = false) {
 
 <style scoped>
 .library-heading { container-type:inline-size }
-.page-section-tabs { max-width:100% }
-.page-section-tabs .t-button { margin:0; height:auto; min-height:32px; padding-inline:8px; white-space:normal }
 .count { font-variant-numeric:tabular-nums }
 @container (max-width: 1380px) {
   .count { display:none }
 }
-@container (max-width: 1030px) {
-  .page-section-tabs { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); flex:1 1 620px }
-  .page-section-tabs .t-button { padding-inline:4px; line-height:1.3 }
-}
-@container (max-width: 620px) {
-  .page-section-tabs { grid-template-columns:repeat(2, minmax(0,1fr)) }
-  .page-section-tabs .t-button { font-size:12px; padding:4px 4px; min-height:36px }
-  .page-section-tabs :deep(.t-button > span) { min-width:0; overflow-wrap:anywhere }
-}
 .library .toolbar > .t-input__wrap { flex:1 1 180px; max-width:360px }
-.copy-hint { color:var(--muted); font-size:13px; line-height:1.5; overflow-wrap:anywhere }
+.copy-hint { color:var(--muted); font-size:var(--td-font-size-body-small); line-height:1.5; overflow-wrap:anywhere }
 @media (max-width: 720px) {
   .copy-hint { flex-basis:100% }
 }
 @media (pointer:coarse) {
-  .icon-copy-menu .t-button { min-height:44px; font-size:14px }
+  .icon-copy-menu .t-button { min-block-size:calc(var(--td-comp-size-xl) + 4px); font-size:var(--td-font-size-body-medium) }
 }
 .library code { overflow-wrap:anywhere; user-select:all }
 .icon-scroll { overflow:auto; padding:0 var(--panel-inset); overscroll-behavior:contain }
 .icon-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(138px,100%),1fr)); gap:12px; padding-block:4px var(--panel-inset) }
 .icon-grid button { -webkit-touch-callout:none; user-select:none; width:100%; height:auto; min-width:0; min-height:88px; padding:12px 8px; margin:0; white-space:normal }
-.icon-grid :deep(.t-button__text) { text-align:center; white-space:normal; font-size:13px; line-height:1.35; min-width:0; max-width:100%; overflow-wrap:anywhere }
+.icon-grid :deep(.t-button__text) { text-align:center; white-space:normal; font-size:var(--td-font-size-body-small); line-height:1.35; min-width:0; max-width:100%; overflow-wrap:anywhere }
 .library :deep(.table-empty) { height:100%; overflow-wrap:anywhere; padding:24px }
 </style>

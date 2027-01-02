@@ -90,7 +90,7 @@ async function read(row?: Notification, open = false, group?:string) {
   </header>
   <div class="toolbar">
     <t-input v-native-field v-model="keyword" clearable :placeholder="t('messages.search')" @keyup.enter="load(1)" @clear="load(1)" />
-    <t-button theme="default" variant="outline" @click="load(1)"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
+    <t-button theme="primary" @click="load(1)"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
     <SysDict mode="select" code="notify_category" v-model="category" clearable :placeholder="t('messages.category.label')" :aria-label="t('messages.category.label')" @change="load(1)" />
     <SysDict v-model="deliveryState" code="notify_delivery_state" mode="select" clearable
       :placeholder="t('messages.delivery')" :aria-label="t('messages.delivery')" @change="load(1)" />
@@ -106,20 +106,20 @@ async function read(row?: Notification, open = false, group?:string) {
           <small v-if="row.summary && row.summary !== row.title" class="block truncate text-muted">{{ row.summary }}</small>
         </template>
       </RecordColumn>
-      <RecordColumn :title="t('messages.category.label')" min-width="116">
-        <template #default="{ row }">{{ messageLabel('notify_category','messages.category.',row.category) }}</template>
+      <RecordColumn :title="t('messages.category.label')" min-width="148">
+        <template #default="{ row }"><t-tag variant="light-outline" theme="primary" data-tone="violet">{{ messageLabel('notify_category','messages.category.',row.category) }}</t-tag></template>
       </RecordColumn>
-      <RecordColumn :title="t('messages.delivery')" min-width="128">
+      <RecordColumn :title="t('messages.delivery')" min-width="152">
         <template #default="{ row }">
-          <t-tag :theme="colors[row.deliveryState]">{{ messageLabel('notify_delivery_state','delivery.',row.deliveryState) }}</t-tag>
+          <t-tag variant="light-outline" :theme="colors[row.deliveryState] ?? 'primary'" data-tone="info">{{ messageLabel('notify_delivery_state','delivery.',row.deliveryState) }}</t-tag>
         </template>
       </RecordColumn>
       <RecordColumn :title="t('wave.business')" min-width="164">
         <template #default="{ row }">{{ messageLabel('notify_business_type','business.',row.businessType) }}</template>
       </RecordColumn>
-      <RecordColumn :title="t('common.status')" min-width="120">
+      <RecordColumn :title="t('common.status')" min-width="148">
         <template #default="{ row }">
-          <span :class="{ 'text-[var(--good)]': row.businessClosed }">{{ t(row.businessClosed ? 'messages.closed' : 'messages.openBusiness') }}</span>
+          <t-tag variant="light-outline" :theme="row.businessClosed ? 'default' : 'primary'" data-tone="info">{{ t(row.businessClosed ? 'messages.closed' : 'messages.openBusiness') }}</t-tag>
         </template>
       </RecordColumn>
       <RecordColumn :title="t('common.time')" min-width="176">

@@ -41,7 +41,30 @@
   --td-error-color-light: var(--lx-danger-bg);
   --td-radius-default: 6px;
   --td-radius-medium: 8px;
+  /* 所有尺寸以正文阶梯与表单控件为基准，浮层也从文档根继承。 */
+  --td-font-size-body-small: 13px;
+  --td-font-size-body-medium: 14px;
+  --font-emphasis: 15px;
+  --font-menu: var(--font-emphasis);
+  --td-font-size-body-large: 16px;
+  --td-font-size-title-small: var(--td-font-size-body-medium);
+  --td-font-size-title-medium: var(--td-font-size-body-large);
+  --td-font-size-title-large: calc(var(--td-font-size-title-medium) + 2px);
+  --td-line-height-body-small: 20px;
+  --td-line-height-body-medium: 22px;
+  --td-line-height-body-large: 24px;
+  --td-line-height-title-small: var(--td-line-height-body-medium);
+  --td-line-height-title-medium: var(--td-line-height-body-large);
+  --td-line-height-title-large: calc(var(--td-line-height-title-medium) + 4px);
+  --td-comp-size-xxs: 20px;
+  --td-comp-size-xs: 24px;
+  --td-comp-size-s: 28px;
   --td-comp-size-m: 32px;
+  --td-comp-size-l: 36px;
+  --td-comp-size-xl: 40px;
+  --td-comp-paddingLR-s: 8px;
+  --td-comp-paddingLR-m: 12px;
+  --td-comp-paddingLR-l: 16px;
   --td-font-family: "PingFang SC","Microsoft YaHei",system-ui,sans-serif;
   --density-step: 0px;
   --gutter: 16px;
@@ -54,8 +77,22 @@
 }
 :root[theme-mode=light] { --page:#f4f7fb; --hair:#e7e9ed }
 :root[theme-mode=dark] { --page:#181818; --hair:#393939 }
-:root[data-density=COMPACT] { --density-step:-4px; --td-comp-size-m:28px; --gap:12px; --panel-inset:12px }
-:root[data-density=RELAXED] { --density-step:4px; --td-comp-size-m:36px; --gap:20px; --panel-inset:20px }
+:root[data-density=COMPACT] {
+  --density-step:-4px; --gap:12px; --panel-inset:12px;
+  --td-font-size-body-small:12px; --td-font-size-body-medium:13px; --font-emphasis:14px; --td-font-size-body-large:15px;
+  --td-line-height-body-small:16px; --td-line-height-body-medium:20px; --td-line-height-body-large:22px;
+  --td-comp-size-xxs:16px; --td-comp-size-xs:20px; --td-comp-size-s:24px;
+  --td-comp-size-m:28px; --td-comp-size-l:32px; --td-comp-size-xl:36px;
+  --td-comp-paddingLR-s:4px; --td-comp-paddingLR-m:8px; --td-comp-paddingLR-l:12px;
+}
+:root[data-density=RELAXED] {
+  --density-step:4px; --gap:20px; --panel-inset:20px;
+  --td-font-size-body-small:14px; --td-font-size-body-medium:15px; --font-emphasis:16px; --td-font-size-body-large:17px;
+  --td-line-height-body-small:24px; --td-line-height-body-medium:24px; --td-line-height-body-large:26px;
+  --td-comp-size-xxs:24px; --td-comp-size-xs:28px; --td-comp-size-s:32px;
+  --td-comp-size-m:36px; --td-comp-size-l:40px; --td-comp-size-xl:44px;
+  --td-comp-paddingLR-s:12px; --td-comp-paddingLR-m:16px; --td-comp-paddingLR-l:20px;
+}
 
 @media (max-width:600px) { :root[theme-mode] { --gutter:12px } }
 h1,h2,h3 { letter-spacing:normal; font-weight:600 }
@@ -90,8 +127,39 @@ h1,h2,h3 { letter-spacing:normal; font-weight:600 }
 }
 :root[theme-mode] :is(.t-link--theme-primary, .t-select-option.t-is-selected, .t-select-option.t-is-selected:not(.t-is-disabled) .t-checkbox__label,
   .t-dropdown__item--theme-default.t-dropdown__item--active,
-  .t-tabs__nav-item.t-is-active, .t-radio-group__outline .t-radio-button.t-is-checked,
-  .t-tag--primary:not(.t-tag--dark)):not(.t-is-disabled) { color: var(--accent); }
+  .t-tabs__nav-item.t-is-active, .t-radio-group__outline .t-radio-button.t-is-checked):not(.t-is-disabled) { color: var(--accent); }
+/* 统一原生 light-outline；标签按密度保留一行的最小尺寸，长文本可自然增高。 */
+:root .t-tag.t-tag--light-outline {
+  vertical-align: middle;
+  min-block-size: var(--td-comp-size-xs);
+  height: auto;
+  max-inline-size: 100%;
+  padding-inline: var(--td-comp-paddingLR-m);
+  border-radius: 4px;
+  font-size: var(--td-font-size-body-small);
+  line-height: var(--td-line-height-body-small);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--tag-color);
+  border-color: color-mix(in srgb, currentColor 18%, transparent);
+  background-color: color-mix(in srgb, var(--tag-color) 8%, var(--panel));
+}
+/* 短分类、状态在表格中保持完整，长业务文本和自定义字典值可按词折行。 */
+:root .t-table .t-tag.t-tag--light-outline:not(.dict-tag,.wrap-tag) { white-space:nowrap; overflow-wrap:normal; }
+:root .t-tag.t-tag--light-outline.t-tag--default {
+  --tag-color: var(--quiet);
+  background-color: color-mix(in srgb, var(--tag-color) 4%, var(--panel));
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+}
+/* 布尔限制可与同一行的目录、页面等分类并列。 */
+.boolean-tag.t-tag--light-outline.t-tag--warning { --tag-color: var(--tag-flag); }
+.t-tag--light-outline.t-tag--primary { --tag-color: var(--accent); }
+.t-tag--light-outline.t-tag--primary[data-tone="info"] { --tag-color: var(--tag-info); }
+.t-tag--light-outline.t-tag--primary[data-tone="violet"] { --tag-color: var(--tag-violet); }
+.t-tag--light-outline.t-tag--primary[data-tone="sky"] { --tag-color: var(--tag-sky); }
+.t-tag--light-outline.t-tag--warning { --tag-color: var(--tag-warning); }
+.t-tag--light-outline.t-tag--success { --tag-color: var(--tag-success); }
+.t-tag--light-outline.t-tag--danger { --tag-color: var(--tag-danger); }
 :root[theme-mode] .t-link--theme-primary:not(.t-is-disabled):hover { color: var(--lx-accent-text-hover); }
 /* 明暗模式的实心主按钮在普通、悬停、按下状态均保留白色前景。 */
 :root[theme-mode] .t-button--theme-primary:where(:not(.t-is-disabled,.t-is-loading,.t-button--ghost)) {

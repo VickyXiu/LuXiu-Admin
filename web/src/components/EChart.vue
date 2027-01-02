@@ -4,7 +4,7 @@ import { useResizeObserver } from '@vueuse/core'
 import type { ECharts, ECElementEvent } from 'echarts/core'
 import type { ChartOption, ChartPalette } from './chartEngine'
 import { appearance } from '../appearance/useAppearance'
-import { palette as themeColors } from '../appearance/palette'
+import { chartFallback, palette as themeColors } from '../appearance/palette'
 import { useMotionDisabled } from '../appearance/motion'
 
 const motionDisabled = useMotionDisabled()
@@ -51,14 +51,15 @@ function sync(resize = false) {
   const style = getComputedStyle(document.documentElement)
   const color = (key: keyof ChartPalette | 'action') => style.getPropertyValue('--' + key).trim()
   const darkMode = appearance.mode === 'dark'
+  const fallback = chartFallback[appearance.mode]
   const palette: ChartPalette = {
     accent: color('action') || themeColors[appearance.theme][appearance.mode][0],
-    good: color('good') || (darkMode ? '#72daba' : '#096e57'),
-    bad: color('bad') || (darkMode ? '#ffa6a8' : '#ac1b34'),
-    ink: color('ink') || (darkMode ? '#f3f4f6' : '#1d2129'),
-    muted: color('muted') || (darkMode ? '#b3b3b3' : '#606671'),
-    panel: color('panel') || (darkMode ? '#242424' : '#ffffff'),
-    border: color('border') || (darkMode ? '#393939' : '#e4e7ee'),
+    good: color('good') || fallback.good,
+    bad: color('bad') || fallback.bad,
+    ink: color('ink') || fallback.ink,
+    muted: color('muted') || fallback.muted,
+    panel: color('panel') || fallback.panel,
+    border: color('border') || fallback.border,
   }
   chart.setOption({
     darkMode,

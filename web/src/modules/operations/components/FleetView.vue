@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TableEmpty from '../../../components/TableEmpty.vue'
 import { Button as TButton, Tag as TTag } from 'tdesign-vue-next'
 import { TimeIcon as Clock } from 'tdesign-icons-vue-next'
 import { PageDialog } from '../../../components/PageOverlays'
@@ -53,10 +54,10 @@ const { visible: queries, pagination: queryPagination } = useLocalPagination(() 
 </script>
 <template>
   <div class="toolbar">
-    <t-tag :theme="alive ? 'success' : 'warning'">
+    <t-tag variant="light-outline" :theme="alive ? 'success' : 'warning'">
       {{ t('wave.live') }} · {{ live.error.value || (live.data.value ? t(alive ? 'monitor.healthy' : 'monitor.unhealthy') : '—') }}
     </t-tag>
-    <t-tag :theme="available ? 'success' : 'warning'">
+    <t-tag variant="light-outline" :theme="available ? 'success' : 'warning'">
       {{ t('wave.ready') }} · {{ ready.error.value || (ready.data.value ? t(available ? 'monitor.healthy' : 'monitor.unhealthy') : '—') }}
     </t-tag>
     <span v-if="ready.data.value && !ready.error.value">{{ t('monitor.database') }} · {{ t(ready.data.value.database ? 'monitor.healthy' : 'monitor.unhealthy') }}
@@ -71,8 +72,8 @@ const { visible: queries, pagination: queryPagination } = useLocalPagination(() 
       <RecordColumn col-key="nodeId" :title="t('audit.instanceId')" min-width="172">
         <template #default="{row}">{{ readable(row.nodeId) }}</template>
       </RecordColumn>
-      <RecordColumn :title="t('common.status')"><template #default="{row}">
-        <t-tag :theme="row.online ? 'success' : 'warning'">{{ t(row.online ? 'monitor.healthy' : 'monitor.unhealthy') }}</t-tag>
+      <RecordColumn :title="t('common.status')" min-width="128"><template #default="{row}">
+        <t-tag variant="light-outline" :theme="row.online ? 'success' : 'warning'">{{ t(row.online ? 'monitor.healthy' : 'monitor.unhealthy') }}</t-tag>
       </template></RecordColumn>
       <RecordColumn :title="t('operations.onlineUsers.lastSeenAt')" min-width="165"><template #default="{row}">{{ dateTime(row.lastSeenAt) }}</template></RecordColumn>
       <RecordColumn :title="t('monitor.tasks')"><template #default="{row}">{{ row.tasks?.length || row.taskIds?.length }}</template></RecordColumn>
@@ -84,7 +85,7 @@ const { visible: queries, pagination: queryPagination } = useLocalPagination(() 
   </section>
   <section v-if="!performance.error.value" class="panel">
     <h3>{{ t('wave.slow') }}</h3>
-    <p v-if="!queries.length" class="muted px-3 pb-3">{{ t('common.noRecords') }}</p>
+    <TableEmpty v-if="!queries.length" />
     <AdaptiveTable v-else data-auto-height :data="queries" :empty-text="t('common.noRecords')">
       <RecordColumn :title="t('monitor.createdAt')" min-width="165"><template #default="{row}">{{ dateTime(row.occurredAt) }}</template></RecordColumn>
       <RecordColumn col-key="operation" :title="t('common.action')" min-width="200" />
@@ -121,8 +122,7 @@ const { visible: queries, pagination: queryPagination } = useLocalPagination(() 
 </template>
 <style scoped>
 .panel, .toolbar { margin-top:var(--gap) }
-.panel > h3 { margin:12px; font-size:14px }
+.panel > h3 { margin:12px; font-size:var(--td-font-size-body-medium) }
 .t-tag,.t-button { white-space:normal; overflow-wrap:anywhere; height:auto }
-.t-tag { min-height:24px }
 .t-button { min-height:var(--td-comp-size-m) }
 </style>

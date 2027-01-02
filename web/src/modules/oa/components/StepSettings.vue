@@ -125,7 +125,7 @@ function permit(fields:BuilderField[], access:string) {
 </template>
 <style scoped>
 .field-access { border-top:1px solid var(--td-component-stroke) }
-h4 { font-size:14px; margin:16px 0 8px }
+h4 { font-size:var(--td-font-size-body-medium); margin:16px 0 8px }
 .bulk .t-button { margin:0; padding-inline:8px }
 .access-row small, .bulk small { color:var(--td-text-color-secondary) }
 .access-row :deep(.t-radio-group--filled) {

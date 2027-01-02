@@ -94,8 +94,8 @@ const { visible, pagination } = useLocalPagination(() => data.value)
       <RecordColumn :title="t('common.name')" min-width="174">
         <template #default="{row}">{{ relationName(row.id,row.keyLabel) || '—' }}</template>
       </RecordColumn>
-      <RecordColumn :title="t('common.status')" min-width="128"><template #default="{row}">
-        <t-tag :theme="row.revokedAt || expired(row) ? 'default' : row.isPrimary ? 'success' : 'primary'">
+      <RecordColumn :title="t('common.status')" min-width="148"><template #default="{row}">
+        <t-tag variant="light-outline" data-tone="info" :theme="row.revokedAt || expired(row) ? 'default' : row.isPrimary ? 'success' : 'primary'">
           {{ t(row.revokedAt ? 'wave.keyRevoked' : expired(row) ? 'wave.keyExpired' : row.isPrimary ? 'wave.primaryKey' : 'wave.secondary') }}
         </t-tag>
       </template></RecordColumn>

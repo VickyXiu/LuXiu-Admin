@@ -9,7 +9,8 @@ import { t } from '../../configuration/composables/messageStore'
 const props = defineProps<{ disabled:boolean }>()
 const emit = defineEmits<{ change:[signed:boolean] }>()
 const canvas = ref<HTMLCanvasElement>()
-const color = ref('#18233A')
+const penInk = getComputedStyle(document.documentElement).getPropertyValue('--signature-ink').trim()
+const color = ref(penInk)
 const width = ref(3)
 const signed = ref(false)
 const failed = ref(false)
@@ -37,7 +38,7 @@ function resize() {
 useResizeObserver(canvas, resize)
 function updateInk() {
   if (!pad) return
-  pad.penColor = color.value || '#18233A'
+  pad.penColor = color.value || penInk
   pad.minWidth = width.value / 3
   pad.maxWidth = width.value
 }
@@ -102,6 +103,6 @@ defineExpose({file})
 .ink { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-block-end:8px }
 .ink .t-slider { flex:1 1 68px; margin-inline:12px }
 .ink .t-button { margin:0; padding-inline:8px }
-canvas { display:block; width:100%; height:auto; aspect-ratio:2.4; box-sizing:border-box; border-radius:8px; outline:1px solid var(--td-component-border); background:#fff; touch-action:none; cursor:crosshair }
-p { color:var(--td-text-color-secondary); font-size:12px; line-height:1.55; margin:8px 0 0 }
+canvas { display:block; width:100%; height:auto; aspect-ratio:2.4; box-sizing:border-box; border-radius:8px; outline:1px solid var(--td-component-border); background:var(--paper-white); touch-action:none; cursor:crosshair }
+p { color:var(--td-text-color-secondary); font-size:var(--td-font-size-body-small); line-height:1.55; margin:8px 0 0 }
 </style>

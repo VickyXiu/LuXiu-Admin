@@ -41,7 +41,7 @@ it('Ctrl+K 按最近访问顺序展示最多六项，支持上下循环、回车
     },
   })
   const view = mount(Host,{ global:{ plugins:[pinia], stubs:{
-    TDialog: { props:['visible'], template:'<div v-if="visible"><slot/></div>' },
+    PageDialog: { props:['modelValue'], template:'<div v-if="modelValue"><slot/></div>' },
   } } })
   const open = async () => {
     window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}))
@@ -142,7 +142,7 @@ it('四种类型按服务端顺序和名称渲染，搜索与树菜单复用同�
   view.unmount()
 
   const finder = mount(PageFinder, { props: { menu: nodes }, global: { stubs: {
-    TDialog: { props:['visible'], template:'<div v-if="visible"><slot/></div>' },
+    PageDialog: { props:['modelValue'], template:'<div v-if="modelValue"><slot/></div>' },
   } } })
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))
   await nextTick()

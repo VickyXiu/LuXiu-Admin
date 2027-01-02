@@ -145,7 +145,7 @@ const { visible, pagination } = useLocalPagination(() => rows.value, [keyword, r
   <div class="toolbar">
     <ClearableInput v-model="keyword" :placeholder="t('openapi.searchEndpoint')" :aria-label="t('openapi.searchEndpoint')" />
     <SysDict mode="select" code="access_realm" v-if="platform && view" v-model="realm" clearable :placeholder="t('openapi.allRealms')" :aria-label="t('openapi.realm')" />
-    <t-tag>{{ t('openapi.itemCount',{count:rows.length}) }}</t-tag>
+    <t-tag variant="light-outline" theme="primary">{{ t('openapi.itemCount',{count:rows.length}) }}</t-tag>
   </div>
   <section class="panel">
     <AdaptiveTable :data="visible" row-key="code" :data-card-below="view ? 1040 : 780" :empty-text="t(loading ? 'common.loading' : 'common.noRecords')">
@@ -167,7 +167,7 @@ const { visible, pagination } = useLocalPagination(() => rows.value, [keyword, r
           <RowStatusSwitch v-if="manage && row.policy" :value="row.policy.enabled" :name="row.code" :writable="manage"
             :disabled="busy || loading || !!policies.error.value || !row.policy.code || typeof row.policy.maintenance !== 'boolean'"
             :toggle="next => toggle(row.policy, next)" />
-          <t-tag v-if="!manage || !row.policy || row.policy.maintenance" :theme="row.policy?.maintenance ? 'warning' : row.policy?.enabled ? 'success' : 'default'">
+          <t-tag variant="light-outline" v-if="!manage || !row.policy || row.policy.maintenance" :theme="row.policy?.maintenance ? 'warning' : row.policy?.enabled ? 'success' : 'default'">
             {{ manage && row.policy?.maintenance ? t('wave.maintenance') : policyLabel(row.policy) }}
           </t-tag>
         </template>

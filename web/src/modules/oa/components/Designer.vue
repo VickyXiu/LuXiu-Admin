@@ -35,7 +35,7 @@ const activeCategory = (item: DictOption) => Number(item.status) !== 2
 const categories = computed(() => session.dicts.oa_process_category?.filter(activeCategory) ?? [])
 const path = '/oa/definitions'
 const base = path+'/'+props.id
-const { data: source, load, loading, error } = useSnapshot<OaDefinitionDetail | OaVersionDetail>(
+const { data: source, load, error } = useSnapshot<OaDefinitionDetail | OaVersionDetail>(
   props.version == null ? base : base+'/versions/'+props.version)
 const historicalTemplate = computed(() => {
   const detail = source.value
@@ -196,13 +196,13 @@ async function save() {
   } catch (e) { issue.value=displayError(e as Error) }
   finally { pending.value=false }
 }
-void open()
+const preparing = ref(!!props.id)
+void open().finally(() => { preparing.value = false })
 </script>
 <template>
-  <PageDialog :model-value="true" align-center class="oa-designer" :before-close="close"
+  <PageDialog :model-value="true" :preparing="preparing" align-center class="oa-designer" :before-close="close"
     width="min(1360px,97vw)" :title="version ? t('oa.versionDetail')+' · '+version : t('oa.designer')">
     <ListQueryError v-if="error" :error="error" retryable @retry="open" />
-    <p v-if="loading">{{ t('common.loading') }}</p>
     <Transition name="form-feedback"><t-alert v-if="issue" :title="issue" theme="error" :close-btn="true" @close="issue=''" /></Transition>
     <div v-if="original" class="designer-workspace">
       <FlowCanvas ref="canvas" :graph="graph" :current="current" interactive @select="choose($event.key,false)" />
@@ -280,7 +280,7 @@ void open()
 .properties { min-width:0; min-height:0; overflow-wrap:anywhere }
 .properties :deep(.t-tabs__header) { position:relative; background:var(--td-bg-color-container) }
 .properties small, .hint { color:var(--td-text-color-secondary); line-height:1.6 }
-.hint { font-size:13px; margin:0 0 16px }
+.hint { font-size:var(--td-font-size-body-small); margin:0 0 16px }
 @media (width > 840px) {
   .properties { overflow:clip; padding-inline-start:4px }
   /* 页签头和间隔都在滚动区外，表单文字无法从下划线后面透出。 */

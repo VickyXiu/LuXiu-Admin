@@ -94,8 +94,8 @@ function input(value:string) {
 
 <style scoped>
 .language-trigger.filled { color: var(--accent); background: var(--tint); }
-.translation-fields label { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); gap: 12px; align-items: center; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
-.translation-fields small { color: var(--muted); font-size: 12px; }
+.translation-fields label { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); gap: 12px; align-items: center; font-size: var(--td-font-size-body-small); color: var(--ink); overflow-wrap: anywhere; }
+.translation-fields small { color: var(--muted); font-size: var(--td-font-size-body-small); }
 .translation-fields span small { display: block; }
 @media (max-width: 540px) {
   .translation-fields label { grid-template-columns: minmax(0, 1fr); gap: 8px; }

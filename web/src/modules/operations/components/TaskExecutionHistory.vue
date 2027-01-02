@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button as TButton, MessagePlugin } from 'tdesign-vue-next'
+import { Tag as TTag, Button as TButton, MessagePlugin } from 'tdesign-vue-next'
 import LogTimeFilter from './LogTimeFilter.vue'
 import SysDict from '../../../components/SysDict.vue'
 import TaskMessage from './TaskMessage.vue'
@@ -11,7 +11,7 @@ import TableActionIcon from '../../../components/TableActionIcon.vue'
 import { onMounted, ref } from 'vue'
 import { useRecordAction } from '../../../hooks/useRecordAction'
 import { request, type Row } from '../../../utils/apiClient'
-import { logLabel, readable, sourceLabel, taskLabel } from '../model/logPresentation'
+import { logLabel, logLevelTheme, readable, sourceLabel, taskLabel } from '../model/logPresentation'
 import { retryCandidate } from '../model/taskSchedule'
 import ClearableInput from '../../../components/ClearableInput.vue'
 import type { AuditLog, ScheduledTaskLog } from '../../../types/v1.generated'
@@ -90,7 +90,7 @@ onMounted(() => load())
     </form>
     <ListQueryError :error="error" :retryable="retryable" @retry="retry" />
     <AdaptiveTable class="task-runs" data-card-below="1184" :data="rows" :loading="loading" :empty-text="emptyText" size="small">
-      <RecordColumn :title="t('common.result')" width="88">
+      <RecordColumn :title="t('common.result')" width="136">
         <template #default="{ row }">
           <TaskResult :status="row.status" />
         </template>
@@ -148,8 +148,8 @@ onMounted(() => load())
         <RecordColumn :title="t('common.time')" min-width="176">
           <template #default="{ row }">{{ dateTime(row.createdAt) }}</template>
         </RecordColumn>
-        <RecordColumn :title="t('monitor.level')" min-width="100">
-          <template #default="{ row }">{{ logLabel(row.level) }}</template>
+        <RecordColumn :title="t('monitor.level')" min-width="128">
+          <template #default="{ row }"><t-tag variant="light-outline" v-if="row.level" :theme="logLevelTheme(row.level)" data-tone="info">{{ logLabel(row.level) }}</t-tag><template v-else>—</template></template>
         </RecordColumn>
         <RecordColumn :title="t('audit.instanceId')" width="216" :ellipsis="false">
           <template #default="{ row }"><span class="whitespace-normal wrap-anywhere">{{ readable(row.instanceId) }}</span></template>

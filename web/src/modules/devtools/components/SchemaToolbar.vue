@@ -90,8 +90,8 @@ function change(publish: boolean) {
       filterable :disabled="busy" :placeholder="t('schemas.select')" :aria-label="t('schemas.select')" @change="select">
       <t-option v-for="item in schemas" :key="item.id" :label="schemaLabel(item)" :value="item.id" />
     </AdaptiveSelect>
-    <t-tag v-if="current">{{ current.publishedVersion ? t('printing.publishedVersion',{ version:current.publishedVersion }) : t('printing.unpublished') }}</t-tag>
-    <t-tag v-if="dirty" theme="warning">{{ t('workspace.unsaved') }}</t-tag>
+    <t-tag variant="light-outline" v-if="current" :theme="current.publishedVersion ? 'success' : 'default'">{{ current.publishedVersion ? t('printing.publishedVersion',{ version:current.publishedVersion }) : t('printing.unpublished') }}</t-tag>
+    <t-tag variant="light-outline" v-if="dirty" theme="warning">{{ t('workspace.unsaved') }}</t-tag>
     <t-button theme="default" variant="outline" :disabled="busy" @click="perform(reload)"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>
     <template v-if="manage">
       <t-button theme="default" variant="outline" :disabled="busy" @click="select()"><template #icon><Plus /></template>{{ t('common.add') }}</t-button>

@@ -46,15 +46,15 @@ const { visible, pagination } = useLocalPagination(() => rows.value)
     width="min(760px,94vw)" :before-close="done => !busy && done()" @close="emit('close')">
     <form class="toolbar" @submit.prevent="load(1)">
       <ClearableInput v-if="!employee" v-model="keyword" :placeholder="t('space.search')" :aria-label="t('space.search')" />
-      <t-button theme="default" variant="outline" type="submit" :loading="loading" :disabled="busy"><template #icon><component :is="employee ? Refresh : Search" /></template>{{ t(employee ? 'common.refresh' : 'common.search') }}</t-button>
+      <t-button theme="primary" type="submit" :loading="loading" :disabled="busy"><template #icon><component :is="employee ? Refresh : Search" /></template>{{ t(employee ? 'common.refresh' : 'common.search') }}</t-button>
     </form>
     <ListQueryError :error="error" retryable @retry="retry" />
     <AdaptiveTable :data="employee ? visible : rows" row-key="sid" data-card-below="700">
-      <RecordColumn col-key="account" :title="t('audit.userEntity')" min-width="166">
+      <RecordColumn col-key="account" :title="t('audit.userEntity')" min-width="188" :ellipsis="false">
         <template #default="{row}">
           <div class="session-account">
             <span>{{ row.account }}</span>
-            <t-tag v-if="row.isCurrent === true" size="small">{{ t('operations.onlineUsers.current') }}</t-tag>
+            <t-tag variant="light-outline" theme="primary" v-if="row.isCurrent === true">{{ t('operations.onlineUsers.current') }}</t-tag>
           </div>
         </template>
       </RecordColumn>

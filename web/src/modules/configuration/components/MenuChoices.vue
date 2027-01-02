@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TableEmpty from '../../../components/TableEmpty.vue'
 import { Button as TButton, Checkbox as TCheckbox, Switch as TSwitch, EnhancedTable as TEnhancedTable } from 'tdesign-vue-next'
 import { computed, h, inject, ref, watch } from 'vue'
 import { ChevronRightIcon as ArrowRight, CheckCircleIcon as CircleCheck, MinusCircleIcon as Remove, SearchIcon as Search } from 'tdesign-icons-vue-next'
@@ -114,7 +115,7 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
         :expanded-tree-nodes="expandedKeys" @expanded-tree-nodes-change="active = new Set($event.map(String))"
         :rowspan-and-colspan="({ row, colIndex }) => !colIndex && row.item.menuType === 'GROUP' ? { colspan:2 } : {}"
         :row-class-name="({ row }) => row.item.menuType === 'GROUP' ? 'menu-group' : ''">
-        <template #empty><div class="empty">{{ t('permissions.none') }}</div></template>
+        <template #empty><TableEmpty :text="t('permissions.none')" /></template>
         <template #treeExpandAndFoldIcon="{ row, type }">
           <button type="button" class="branch" :aria-expanded="type === 'fold'"
             :aria-label="t('facet.toggle',{name:menuTitle(row.item)})"><ArrowRight /></button>
@@ -140,7 +141,7 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
                 <t-checkbox v-for="action in actions" :key="action.id" :data-menu-id="action.id"
                   class="action-pill" :disabled="disabled" :model-value="checked.has(action.id)"
                   @change="toggle(action, !!$event)">
-                  <MenuTypeBadge type="BUTTON" :selected="checked.has(action.id)" />
+                  <MenuTypeBadge type="BUTTON" />
                   <span class="choice-text">
                     <span>{{ menuTitle(action) }} <small v-if="action.superAdminOnly">{{ t('menus.superAdminOnly') }}</small></span>
                     <code v-if="showCodes" dir="ltr">{{ action.permissionCode || action.code }}</code>
@@ -163,13 +164,11 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
 
 <style scoped>
 .menu-choices {
-  --sky-text: var(--menu-button-sky);
   container-type: inline-size;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--td-font-size-body-small);
   font-weight: 400;
 }
-:root[data-mode="dark"] .menu-choices { --sky-text: color-mix(in srgb, var(--menu-button-sky) 44%, white); }
 .choice-toolbar strong { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .code-toggle { margin-inline-start: auto; color: var(--text); }
 .choice-search.t-input__wrap { flex: 0 1 290px; min-width: 0; }
@@ -184,7 +183,7 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
 }
 .page-dialog .choices { max-height: none; overflow: visible; }
 .choices :deep(.t-table__content) { overflow:visible; }
-.choices :deep(thead) { position:sticky; top:0; z-index:2; background:var(--sub); }
+.choices :deep(thead) { position:sticky; top:0; z-index:var(--layer-table-header); background:var(--sub); }
 .choices :deep(th) { padding:calc(8px + var(--density-step)) 12px; font-weight:600; color:var(--text); }
 .choices :deep(td) { padding:calc(12px + var(--density-step)) 12px; border-color:var(--hair); }
 .choices :deep(td + td), .choices :deep(th + th) { border-inline-start:1px solid var(--hair); }
@@ -199,8 +198,8 @@ button.branch:hover { background: var(--hover); color: var(--accent); }
 .branch svg { width: 16px; height: 16px; transition: transform var(--motion-fold) var(--ease-standard); }
 [dir=rtl] .branch svg { transform: rotate(180deg); }
 .branch[aria-expanded=true] svg { transform: rotate(90deg); }
-.count { margin-inline-start: auto; padding-inline-start: 4px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.choices .t-checkbox { max-width: 100%; min-width: 0; height: auto; min-height: 32px; margin: 0; white-space: normal; }
+.count { margin-inline-start: auto; padding-inline-start: 4px; color: var(--muted); font-size: var(--td-font-size-body-small); font-variant-numeric: tabular-nums; }
+.choices .t-checkbox { max-width: 100%; min-width: 0; height: auto; min-height: var(--td-comp-size-m); margin: 0; white-space: normal; }
 .choices :deep(.t-checkbox__label) {
   display: flex;
   align-items: center;
@@ -218,37 +217,36 @@ button.branch:hover { background: var(--hover); color: var(--accent); }
   max-width: 100%;
   overflow-wrap: anywhere;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--td-font-size-body-small);
   line-height: 1.4;
   font-weight: 500;
 }
 .choices :deep(.menu-group) .choice-text { font-weight: 600; }
-.choice-text small { color: var(--warning); font-size: 12px; font-weight: 500; }
-.choice-text code { text-align: start; color: var(--muted); font: 12px/1.35 ui-monospace, Consolas, monospace; }
+.choice-text small { color: var(--warning); font-size: var(--td-font-size-body-small); font-weight: 500; }
+.choice-text code { text-align: start; color: var(--muted); font: var(--td-font-size-body-small)/1.35 ui-monospace, Consolas, monospace; }
 .action-cell { gap: 8px; }
 .choices .action-pill {
-  --td-brand-color: var(--menu-button-sky);
+  --td-brand-color: var(--check-success);
   padding: 4px 12px;
   border: 1px solid var(--border);
   border-radius: 24px;
   background: var(--panel);
 }
 .action-pill.t-is-checked {
-  background: color-mix(in srgb, var(--menu-button-sky) 10%, var(--panel));
-  border-color: color-mix(in srgb, var(--sky-text) 64%, var(--panel));
+  background: color-mix(in srgb, var(--tag-success) 10%, var(--panel));
+  border-color: color-mix(in srgb, var(--tag-success) 64%, var(--panel));
 }
 .action-pill:not(.t-is-disabled):hover, .action-pill:focus-within {
-  border-color: var(--sky-text);
-  background: color-mix(in srgb, var(--menu-button-sky) 14%, var(--panel));
+  border-color: var(--tag-success);
+  background: color-mix(in srgb, var(--tag-success) 14%, var(--panel));
 }
-.action-pill.t-is-checked .choice-text { color: var(--sky-text); font-weight: 600; }
-.action-cell .row-batch { margin: 0; padding-inline: 4px; min-height: 32px; }
-.row-batch:not(:disabled) { color: var(--sky-text); }
+.action-pill.t-is-checked .choice-text { color: var(--tag-success); font-weight: 600; }
+.action-cell .row-batch { margin: 0; padding-inline: 4px; min-height: var(--td-comp-size-m); }
+.row-batch:not(:disabled) { color: var(--tag-success); }
 .row-batch:not(:disabled):is(:hover,:focus-visible) {
-  background: color-mix(in srgb, var(--menu-button-sky) 10%, var(--panel));
+  background: color-mix(in srgb, var(--tag-success) 10%, var(--panel));
 }
-.access-only, .empty { color: var(--muted); }
-.empty { padding: 32px 12px; text-align: center; }
+.access-only { color: var(--muted); }
 @container (max-width: 850px) {
   .choice-search.t-input__wrap { flex-basis: 100%; }
 }

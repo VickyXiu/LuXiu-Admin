@@ -65,7 +65,7 @@ const { visible, pagination } = useLocalPagination(() => filtered.value, [keywor
     <AdaptiveTable :data="visible" row-key="groupCode" :empty-text="t(loading ? 'common.loading' : 'common.noRecords')">
       <RecordColumn :title="t('operations.cache.categories')"><template #default="{row}">{{ groupName(row as Group) }}</template></RecordColumn>
       <RecordColumn col-key="keyCount" :title="t('monitor.keys')" />
-      <RecordColumn :title="t('common.status')"><template #default="{ row }"><t-tag :theme="row.status === 'HEALTHY' ? 'success' : 'warning'">{{ t(row.status === 'HEALTHY' ? 'monitor.healthy' : 'monitor.unhealthy') }}</t-tag></template></RecordColumn>
+      <RecordColumn :title="t('common.status')" min-width="128"><template #default="{ row }"><t-tag variant="light-outline" :theme="row.status === 'HEALTHY' ? 'success' : 'warning'">{{ t(row.status === 'HEALTHY' ? 'monitor.healthy' : 'monitor.unhealthy') }}</t-tag></template></RecordColumn>
       <RecordColumn width="90" fixed="right" class-name="operation-column" :ellipsis="false" :title="t('common.actions')">
         <template #default="{ row }">
           <TableActionIcon action="detail" :label="t('wave.inspectKeys')" @click="selected = row.groupCode" />

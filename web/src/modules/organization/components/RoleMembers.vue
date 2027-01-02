@@ -67,7 +67,7 @@ onMounted(() => load())
       <AdaptiveSelect v-if="adding && orgs.length" v-model="orgId" filterable clearable :aria-label="t('imports.departments')" :placeholder="t('imports.departments')">
         <t-option v-for="org in orgs" :key="org.id" :label="org.name" :value="org.id" />
       </AdaptiveSelect>
-      <t-button theme="default" variant="outline" type="submit" :disabled="busy"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
+      <t-button theme="primary" type="submit" :disabled="busy"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
       <t-button theme="primary" v-if="manage" :disabled="busy" @click="switchList(!adding)"><template #icon><component :is="adding ? User : Plus" /></template>{{ t(adding ? 'roles.users.assigned' : 'roles.users.add') }}</t-button>
     </form>
     <ListQueryError :error="error" :retryable="retryable" @retry="retry" />

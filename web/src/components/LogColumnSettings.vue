@@ -71,5 +71,5 @@ const emit = defineEmits<{
 
 .column-settings :deep(.t-checkbox__label) { overflow-wrap: anywhere; }
 
-.column-settings :deep(.t-button) { padding-inline: 4px; font-size: 12px; }
+.column-settings :deep(.t-button) { padding-inline: 4px; font-size: var(--td-font-size-body-small); }
 </style>

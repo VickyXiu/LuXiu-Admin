@@ -21,8 +21,6 @@ import { ref } from 'vue'
 import { tableStripeKey } from '../src/hooks/workspaceState'
 import MenuChoices from '../src/modules/configuration/components/MenuChoices.vue'
 import MenuTypeBadge from '../src/modules/configuration/components/MenuTypeBadge.vue'
-import OfflineIcon from '../src/components/icons/OfflineIcon.vue'
-import { packs } from '../src/components/icons/offlineIcons'
 import RecordDetails from '../src/modules/organization/components/RecordDetails.vue'
 import RecordEditor from '../src/modules/organization/components/RecordEditor.vue'
 import DynamicFormDialog from '../src/components/DynamicFormDialog.vue'
@@ -308,7 +306,7 @@ it('uses matching small light tags for super-admin restrictions and both diction
   send.mockResolvedValueOnce(page(item('1','GROUP'),{...item('2','GROUP'), superAdminOnly:true}))
   const menus = mount(DirectoryPage,{global,props:{resource:'menus'}})
   await flushPromises()
-  const flags = (view:VueWrapper) => view.findAll('tbody .boolean-tag.t-tag--light.t-size-s').map(tag=>[
+  const flags = (view:VueWrapper) => view.findAll('tbody .boolean-tag.t-tag--light-outline:not(.t-size-s)').map(tag=>[
     tag.classes().find(c=>['t-tag--primary','t-tag--warning','t-tag--default'].includes(c)),tag.text(),
   ])
   const no = ['t-tag--default',t('common.no')]
@@ -531,7 +529,7 @@ it('marks mixed groups, selects ancestors, and clears hidden actions when their 
   expect(view.props('modelValue')).toEqual([])
 })
 
-it.each(['zh-CN','en-US'])('shows the same offline menu badges in the directory and permission matrix in %s',async language=>{
+it.each(['zh-CN','en-US'])('shows matching text-only menu tags in the directory and permission matrix in %s',async language=>{
   const previous = localeState.code
   localeState.code = language
   try {
@@ -539,22 +537,23 @@ it.each(['zh-CN','en-US'])('shows the same offline menu badges in the directory 
     const fetch = vi.fn()
     vi.stubGlobal('fetch',fetch)
     const nodes = [item('1','GROUP'),item('2','ROUTE'),item('3','BUTTON'),item('4','REPORT'),item('5','EXTERNAL')]
-    const icons = ['ri:folder-3-line','ri:window-line','ri:equalizer-line','ri:bar-chart-box-line','ri:external-link-line']
     send.mockResolvedValueOnce(page(...nodes.map((row,i)=>({...row,parentId:['0','1','2','1','1'][i]}))))
     const list = mount(DirectoryPage,{global,props:{resource:'menus'}})
     await flushPromises()
     await click(list,'facet.expand')
+    for (const [key,min] of Object.entries({status:96,menuType:96,superAdminOnly:96})) {
+      expect(Number(tableColumn(list,key).width)).toBeGreaterThanOrEqual(min)
+    }
     const matrix = mount(MenuChoices,{props:{menus:[{...nodes[0],children:[
       {...nodes[1],children:[nodes[2]]},nodes[3],nodes[4],
     ]}],modelValue:[]}})
-    await packs.ri.ensure()
     await flushPromises()
-    for(const [i,node] of nodes.entries()){
-      expect(packs.ri.names.value).toContain(icons[i])
+    for(const node of nodes){
       for(const view of [list,matrix]){
         const badge = view.findAllComponents(MenuTypeBadge).find(b=>b.props('type')===node.menuType)!
-        expect(badge.getComponent(OfflineIcon).props('name')).toBe(icons[i])
-        expect(badge.get('svg path').attributes('d')).toBeTruthy()
+        expect(badge.classes()).toContain('t-tag--light-outline')
+        expect(badge.classes()).not.toContain('t-size-s')
+        expect(badge.find('svg').exists()).toBe(false)
         expect(badge.text()).toBe(t('space.'+node.menuType))
       }
     }
@@ -578,7 +577,7 @@ it('selects and clears just the buttons on a page, without revoking access or ch
   await flushPromises()
   expect(view.emitted('update:modelValue')).toHaveLength(1)
   expect(new Set(view.props('modelValue'))).toEqual(new Set(['1','2','3','4','5','6','999']))
-  expect(view.findAll('.action-pill.t-is-checked .menu-type-badge.solid')).toHaveLength(3)
+  expect(view.findAll('.action-pill.t-is-checked .menu-type-badge.t-tag--success.t-tag--light-outline')).toHaveLength(3)
   expect(batch().text()).toBe(t('permissions.clearButtons'))
   await batch().trigger('click')
   await flushPromises()
@@ -998,12 +997,28 @@ it('omits translation actions for both read-only enums and editable items on the
   const view=mount(DirectoryPage,{global,props:{resource:'dict-items',dictionary:{id:'12',code:'status'}}})
   await flushPromises()
   const rows=view.findAll('tbody tr')
+  const headers=view.findAll('thead th').map(th=>th.text())
+  expect(Number(tableColumn(view,'ownerScope').width)).toBeGreaterThanOrEqual(120)
+  expect(Number(tableColumn(view,'readOnly').width)).toBeGreaterThanOrEqual(80)
+  const source=headers.indexOf(t('space.ownerScope'))
+  expect(source).toBeGreaterThan(0)
+  expect(headers[source+1]).toBe(t('oa.access.READONLY'))
+  expect(rows.map(row=>row.findAll('td')[source].get('.t-tag').text())).toEqual([t('dictionary.enum'),t('space.sysFlag')])
+  expect(rows.map(row=>row.findAll('td')[source+1].get('.boolean-tag').text())).toEqual([t('common.yes'),t('common.no')])
   for (const row of rows) {
     expect(row.findAll('button').map(actionName)).not.toContain(t('localization.content'))
     expect(row.find('.language-trigger').exists()).toBe(false)
   }
   expect(rows[0].findAll('button').some(b => actionName(b) === t('common.edit'))).toBe(false)
   expect(rows[1].findAll('button').some(b => actionName(b) === t('common.edit'))).toBe(true)
+  const previous = localeState.code
+  try {
+    localeState.code = 'en-US'
+    await flushPromises()
+    expect(Number(tableColumn(view,'ownerScope').width)).toBeGreaterThanOrEqual(156)
+    expect(Number(tableColumn(view,'readOnly').width)).toBeGreaterThanOrEqual(100)
+    expect(view.findAll('thead th')[source+1].text()).toBe(t('oa.access.READONLY'))
+  } finally { localeState.code = previous }
 })
 
 it('isolates language dialog edits until confirmed and reflects the current translation in the main field',async()=>{
@@ -1129,4 +1144,23 @@ it('lets the full company name wrap inside the fixed-width tenant list', async (
     expect(label.text()).toContain(name)
     expect(label.find('.whitespace-normal.wrap-anywhere').exists()).toBe(true)
   } finally { view.unmount() }
+})
+
+it('waits for grantable menus before presenting a role and releases the overlay on a failed detail', async () => {
+  identity(['role.view'])
+  let finish!: (menus:typeof group[]) => void
+  send.mockResolvedValueOnce(role).mockImplementationOnce(() => new Promise(resolve => { finish=resolve }))
+  const options = {props:{id:'88',resource:'roles' as const},global:{stubs:{teleport:true,MenuChoices:true}}}
+  const view = mount(RecordDetails,options)
+  await flushPromises()
+  expect(send).toHaveBeenLastCalledWith('/roles/grantable-menus')
+  expect(view.find('.page-dialog').exists()).toBe(false)
+  finish([group])
+  await flushPromises()
+  expect(view.get('.page-dialog .detail-grid').text()).toContain(role.name)
+  view.unmount()
+  send.mockRejectedValueOnce(new Error('Access unavailable'))
+  const failed = mount(RecordDetails,options)
+  await flushPromises()
+  expect(failed.get('.page-dialog').text()).toContain(t('common.retry'))
 })

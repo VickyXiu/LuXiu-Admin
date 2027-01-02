@@ -53,7 +53,7 @@ function change(action:'restore'|'purge',row?:FileObject) {
     <p class="muted">{{ t('wave.trashHint') }} {{ days ? t('wave.trashDays',{days}) : '' }}</p>
     <form class="toolbar" @submit.prevent="load(1)">
       <t-input v-native-field v-model="keyword" clearable :placeholder="t('files.searchName')" />
-      <t-button theme="default" variant="outline" type="submit" :loading="loading"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
+      <t-button theme="primary" type="submit" :loading="loading"><template #icon><Search /></template>{{ t('common.search') }}</t-button>
       <t-button theme="default" variant="outline" v-if="restore" :disabled="busy || !selected.length" @click="change('restore')"><template #icon><RefreshLeft /></template>{{ t('files.restoreFile') }} ({{selected.length}})</t-button>
       <t-button theme="danger" v-if="purge" variant="outline" :disabled="busy || !selected.length" @click="change('purge')"><template #icon><Delete /></template>{{ t('files.erase') }} ({{selected.length}})</t-button>
     </form>

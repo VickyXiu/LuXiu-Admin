@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import BooleanTag from '../../../components/BooleanTag.vue'
 import CodeSegments from '../../../components/CodeSegments.vue'
-import { Alert as TAlert, Button as TButton, Option as TOption } from 'tdesign-vue-next'
+import { Tag as TTag, Alert as TAlert, Button as TButton, Option as TOption } from 'tdesign-vue-next'
 import { confirmAction } from '../../../components/confirmAction'
 import TableEmpty from '../../../components/TableEmpty.vue'
 import RowStatusSwitch from '../../../components/RowStatusSwitch.vue'
@@ -164,12 +164,12 @@ onPageVisit(refresh)
 
 const fixedWidths: Record<string, number> = {
   ...(resource === 'parameters' && { name:224, code:256 }),
-  valueType: 70, isTenantOverridable: 98, isSecret: 74, builtIn: 56, source: 85, isOverridden: 84,
+  valueType: isChineseLocale() ? 112 : 148, isTenantOverridable: 112, isSecret: 88, builtIn: 88, source: 100, isOverridden: 96,
   hasCredentials: 90, isDefault: languages ? (isChineseLocale() ? 96 : 152) : 82,
-  status: 94, active: 118, direction: 86, publishedVersion: 88, createdAt: 158,
+  status: 128, active: 128, direction: 86, publishedVersion: 88, createdAt: 158,
 }
 const flexibleWidths: Record<string, number> = {
-  entityName: 128, fieldName: 126, langCode: 136,
+  entityName: isChineseLocale() ? 144 : 188, fieldName: 126, langCode: 136,
   name: fixedWidths.name ?? 130, code: fixedWidths.code ?? 188,
   groupCode: 108, description: 152, defaultValue: 132, effectiveValue: 252, builtInValue: 136,
   endpoint: 161, bucket: 120, content: 188, originalName: 210, orgId: 166, ownerUserId: 166, contentType: 140,
@@ -399,14 +399,15 @@ async function action(row: Row, kind: 'probe' | 'delete') {
           <RowDefaultRadio v-else-if="key === 'isDefault'" :name="row.name" :selected="row.isDefault === true"
             :disabled="!canSetDefault(row)" @select="setDefault(row)" />
           <template v-else-if="key === 'entityName'">
-            <span class="table-badge" :data-tone="row.entityName">{{ translationLabel(row.entityName) }}</span>
+            <t-tag variant="light-outline" :theme="row.entityName === 'SysErrorCode' ? 'warning' : row.entityName === 'SysDictData' ? 'success' : 'primary'"
+              :data-tone="row.entityName === 'SysMenu' ? 'info' : 'violet'">{{ translationLabel(row.entityName) }}</t-tag>
             <small class="block muted" :title="targetName(row)">{{ targetName(row) }}</small>
           </template>
           <template v-else-if="!session.isSystem && ((languages && key === 'name') || (texts && key === 'content'))">
             {{ display(key, row) }}<small class="block muted">{{ settingSource(row) }}</small>
           </template>
           <BooleanTag v-else-if="typeof row[key] === 'boolean'" :value="row[key]">{{ display(key, row) }}</BooleanTag>
-          <span v-else-if="key === 'valueType'" class="table-badge">{{ display(key, row) }}</span>
+          <t-tag variant="light-outline" v-else-if="key === 'valueType'" theme="primary" data-tone="info">{{ display(key, row) }}</t-tag>
           <CodeSegments v-else-if="resource === 'parameters' && key === 'code'" class="setting-value" :value="row.code" />
           <span v-else class="setting-value" :class="{ 'whitespace-normal wrap-anywhere [word-break:normal]': resource === 'parameters' && (key === 'name' || key === 'defaultValue') }">{{ display(key, row) }}</span>
         </template>
@@ -474,7 +475,4 @@ async function action(row: Row, kind: 'probe' | 'delete') {
 </template>
 
 <style scoped>
-.table-badge[data-tone="SysMenu"] { background: var(--tint); color: var(--accent); }
-.table-badge[data-tone="SysErrorCode"] { background: color-mix(in srgb, var(--warning) 10%, var(--panel)); color: var(--ink); }
-.table-badge[data-tone="SysDictData"] { background: color-mix(in srgb, var(--good) 10%, var(--panel)); color: var(--ink); }
 </style>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import TableEmpty from '../components/TableEmpty.vue'
+import { PageDialog } from '../components/PageOverlays'
 import AdaptiveSelect from '../components/AdaptiveSelect'
-import { Button as TButton, Dialog as TDialog, Option as TOption } from 'tdesign-vue-next'
+import { Button as TButton, Option as TOption } from 'tdesign-vue-next'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { CloseIcon as Close, RollbackIcon, SwapIcon as Switch } from 'tdesign-icons-vue-next'
@@ -63,9 +65,9 @@ async function change(target: string) {
   <t-button variant="text" v-else-if="session.current?.canSwitchTenant" class="tenant-chip" :disabled="pending" :title="switchHint"
     :aria-label="switchHint" @click="show"><template #icon><component :is="Switch" /></template>{{ name }}</t-button>
   <span v-else class="tenant-chip" :title="name"><span>{{ name }}</span></span>
-  <t-dialog v-if="!managing" attach="body" placement="center" dialog-class-name="page-dialog" v-model:visible="open" :header="t('space.switch')" width="min(440px,94vw)"
-    :close-on-overlay-click="!pending" :close-on-esc-keydown="!pending" :close-btn="!pending">
-    <p v-if="!choices.length" class="muted">{{ t('common.noRecords') }}</p>
+  <PageDialog v-if="!managing" v-model="open" :title="t('space.switch')" width="min(440px,94vw)"
+    :close-on-click-modal="!pending" :close-on-press-escape="!pending" :show-close="!pending">
+    <TableEmpty v-if="!choices.length" />
     <AdaptiveSelect v-else v-model="selected" :aria-label="t('space.tenant')" filterable :disabled="pending">
       <t-option v-for="item in choices" :key="item.id" :value="item.id" :label="item.name + ' · ' + item.code"
         :disabled="item.status != null && Number(item.status) !== 1" />
@@ -74,21 +76,21 @@ async function change(target: string) {
       <t-button :disabled="pending" @click="open = false" variant="outline" theme="default"><template #icon><component :is="Close" /></template>{{ t('common.cancel') }}</t-button>
       <t-button theme="primary" :loading="pending" :disabled="!selected || selected === session.tenant?.id" @click="change(selected)"><template #icon><component :is="Switch" /></template>{{ t('space.switch') }}</t-button>
     </template>
-  </t-dialog>
+  </PageDialog>
 </template>
 
 <style scoped>
 .tenant-management-banner {
   display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0;
   padding:8px var(--gutter); border-block-end:1px solid var(--border);
-  background:var(--hover); color:var(--ink); font-size:13px; font-weight:500;
+  background:var(--hover); color:var(--ink); font-size:var(--td-font-size-body-small); font-weight:500;
 }
 .tenant-management-banner .t-button { flex:none; max-width:100%; height:auto; min-height:28px; white-space:normal }
 @media (max-width:640px) {
   .tenant-management-banner { flex-direction:column; align-items:stretch; padding-inline:12px }
   .tenant-management-banner .t-button { align-self:flex-start; min-height:32px }
 }
-.tenant-chip { display:flex; align-items:center; gap:4px; max-width:clamp(86px,14vw,220px); font-size:13px; color:var(--text); background:var(--hover); border:0; padding:8px 8px; border-radius:8px }
+.tenant-chip { display:flex; align-items:center; gap:4px; max-width:clamp(86px,14vw,220px); font-size:var(--td-font-size-body-small); color:var(--text); background:var(--hover); border:0; padding:8px 8px; border-radius:8px }
 .tenant-chip.t-button { flex: 0 1 auto; min-block-size: 0; color: var(--text); }
 .tenant-chip :deep(> span) { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 .tenant-chip :deep(.t-icon) { color:var(--accent) }

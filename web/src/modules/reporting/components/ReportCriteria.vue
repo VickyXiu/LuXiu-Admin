@@ -42,5 +42,5 @@ function update(key:string,value?:string) {
 </template>
 <style scoped>
 .criteria { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(244px,100%),1fr)); gap:8px; width:100%; min-width:0 }
-.criteria label { display:grid; min-width:0; gap:4px; font-size:12px }
+.criteria label { display:grid; min-width:0; gap:4px; font-size:var(--td-font-size-body-small) }
 </style>

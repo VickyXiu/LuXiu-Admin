@@ -23,8 +23,8 @@ const name = computed(() => props.type && Object.hasOwn(providerIcons, props.typ
 
 <style scoped>
 .provider-icon { width:1.25em; height:1.25em; flex:none; vertical-align:middle }
-.provider-icon[data-provider="WECOM"] { color:#2b7ef3 }
-.provider-icon[data-provider="FEISHU"] { color:#3370ff }
-.provider-icon[data-provider="DINGTALK"] { color:#007fff }
-.provider-icon[data-provider="OIDC"] { color:#f7931e }
+.provider-icon[data-provider="WECOM"] { color:var(--provider-wecom) }
+.provider-icon[data-provider="FEISHU"] { color:var(--provider-feishu) }
+.provider-icon[data-provider="DINGTALK"] { color:var(--provider-dingtalk) }
+.provider-icon[data-provider="OIDC"] { color:var(--provider-oidc) }
 </style>

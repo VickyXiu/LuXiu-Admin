@@ -6,11 +6,14 @@ import { useColumnPreferences } from './useColumnPreferences'
 
 /** 仅传入可隐藏的业务列。行标识、勾选和操作列始终保留，由业务页面决定权限。 */
 export function useTableTools(
-  path: string, fields: Record<string, string>, exportPermission?: string, defaultHidden: readonly string[] = [],
+  path: string, fields: Record<string, string | { labelKey: string; initialAfter: string }>,
+  exportPermission?: string, defaultHidden: readonly string[] = [],
 ) {
   const session = useSessionStore()
   const allowed = computed(() => Object.entries(fields).map(([id, key]) => ({
-    id, label: t(key), ...(defaultHidden.includes(id) && { defaultHidden: true }),
+    id, label: t(typeof key === 'string' ? key : key.labelKey),
+    ...(typeof key === 'object' && { initialAfter: key.initialAfter }),
+    ...(defaultHidden.includes(id) && { defaultHidden: true }),
   })))
   // 同一路由可有多张表，不同路由也可能复用同一查询接口。忽略检索参数和临时跳转意图。
   const route = hasInjectionContext() ? inject(routeLocationKey, null) : null

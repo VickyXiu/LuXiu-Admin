@@ -1,17 +1,30 @@
 * { box-sizing:border-box }
-body { margin:0; font:13px/1.5 system-ui,sans-serif; background:var(--sub); color:var(--ink) }
+body { margin:0; font:var(--td-font-size-body-small)/1.5 system-ui,sans-serif; background:var(--sub); color:var(--ink) }
 #studio { height:100vh; display:grid; grid-template-columns:158px minmax(0,1fr) 244px; overflow:hidden }
 #tools,#settings { background:var(--panel); overflow:auto; padding:8px; scrollbar-width:thin }
-#tools h4 { margin:4px 4px 8px; font-size:12px; font-weight:600; color:var(--muted) }
-#tools [tid] { display:flex; align-items:center; gap:4px; cursor:grab; padding:8px; min-height:32px; margin-bottom:4px;
+#tools h4 { margin:4px 4px 8px; font-size:var(--td-font-size-body-small); font-weight:600; color:var(--muted) }
+#tools [tid] { display:flex; align-items:center; gap:4px; cursor:grab; padding:8px; min-block-size:var(--td-comp-size-m); margin-bottom:4px;
   border:1px solid var(--line); border-radius:6px; user-select:none; overflow-wrap:anywhere; touch-action:manipulation }
 #tools [tid]:is(:hover,:focus-visible) { border-color:var(--accent); color:var(--accent) }
 #tools [tid] svg { width:16px; height:16px; flex:none }
-#settings { padding:8px; background:white; color:#243142; color-scheme:light }
-body.dark #settings { filter:invert(.9) hue-rotate(180deg) }
-#settings:empty::before { content:attr(data-placeholder); display:block; color:#657182; font-weight:600; margin:8px }
-.dark #paper .hiprint-printPaper.design { box-shadow:0 0 0 16px #e6ebf2 }
-#settings input,#settings select { max-width:100% }
+body.dark { color-scheme:dark }
+#settings { color:var(--ink); padding:var(--td-comp-paddingLR-s); overflow-wrap:anywhere }
+#settings:empty::before { content:attr(data-placeholder); display:block; color:var(--muted); font-weight:600; margin:8px }
+#settings .hiprint-option-item { min-inline-size:0 }
+#settings :is(input,select,textarea,option,button) {
+  max-inline-size:100%; font:inherit; color:var(--ink); background-color:var(--sub); border-color:var(--line);
+}
+#settings .hiprint-option-item-field :is(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea) {
+  height:auto; min-block-size:var(--td-comp-size-m);
+}
+#settings :is(input,select,textarea,button):focus-visible { outline-color:var(--accent) }
+#settings .hiprint-option-item-settingBtn {
+  height:auto; padding-inline:var(--td-comp-paddingLR-s); min-block-size:var(--td-comp-size-m);
+  background-color:var(--sub); color:var(--accent); border-color:var(--line);
+}
+#settings .hiprint-option-item-deleteBtn { color:var(--bad) }
+#settings .minicolors-panel { background-color:var(--panel); border-color:var(--line) }
+.dark #paper .hiprint-printPaper.design { box-shadow:0 0 0 1px var(--line) }
 /* 只过渡设计器两侧工具栏，不改变打印纸张、标尺或拖拽元素的几何位置。 */
 @media screen and (prefers-reduced-motion: no-preference) {
   body:not(.motion-off) #tools [tid], body:not(.motion-off) #settings :is(input,select,button) {
@@ -40,9 +53,9 @@ body.motion-off #studio *, body.motion-off #studio *::before, body.motion-off #s
   body > #paper .hiprint-printPaper { margin:0 auto 8px!important }
 }
 @media(max-width:760px) {
-  #studio { grid-template-columns:120px minmax(0,1fr); grid-template-rows:minmax(0,1fr) 174px }
+  #studio { grid-template-columns:120px minmax(0,1fr); grid-template-rows:minmax(0,2fr) minmax(0,1fr) }
   #settings { grid-column:1/-1; border-top:1px solid var(--line) }
-  #tools { padding:4px; font-size:12px }
+  #tools { padding:4px; font-size:var(--td-font-size-body-small) }
   #viewport { padding:20px }
 }
 @media print {

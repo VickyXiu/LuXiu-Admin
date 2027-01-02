@@ -880,3 +880,22 @@ it('does not leak actor identifiers, stale options or unrecognized action codes 
   expect(view.get('.record-head strong').text()).toBe('—')
   expect(view.text()).not.toMatch(/\d{15}|UNMAPPED_OA_ACTION/)
 })
+
+it('waits for the initial approval before opening the detail, then keeps the same panel on refresh', async () => {
+  let resolve!: (value: typeof detail) => void
+  api.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+  const view = mount(ApprovalDetail, { props:{reference:{context:'mine',id:instance.id}},
+    global:{stubs:{teleport:true,ApprovalFields:true,ApprovalProgress:true,Comments:true}} })
+  await flushPromises()
+  expect(view.find('.page-dialog').exists()).toBe(false)
+  resolve(detail)
+  await flushPromises()
+  const panel = view.get('.page-dialog.oa-detail').element
+  expect(view.get('.doc-hero .oa-state.t-tag--primary[data-tone=info]').text()).toBe(t('oa.state.RUNNING'))
+  api.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+  await button(view, 'common.refresh').trigger('click')
+  expect(view.get('.page-dialog.oa-detail').element).toBe(panel)
+  resolve(detail)
+  await flushPromises()
+  expect(view.get('.page-dialog.oa-detail').element).toBe(panel)
+})

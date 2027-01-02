@@ -48,7 +48,7 @@ function addRule() {
         <t-form-item required-mark :label="t('oa.priority')">
           <t-input-number v-native-field :model-value="branch.priority ?? undefined" @update:model-value="branch!.priority=$event" :aria-label="t('oa.priority')" :min="0" :max="2147483647" :decimal-places="0" :disabled="readonly" />
         </t-form-item>
-        <t-tag v-if="isFallback(step,branch)">{{ t('oa.fallback') }}</t-tag>
+        <t-tag variant="light-outline" theme="primary" v-if="isFallback(step,branch)">{{ t('oa.fallback') }}</t-tag>
         <small v-else-if="branch.conditions?.length">{{ t('oa.and') }}</small>
         <TransitionGroup name="field-row">
           <section v-for="(rule,i) in branch.conditions" :key="editorRowKey(rule)" class="rule">
@@ -70,7 +70,7 @@ function addRule() {
   </section>
 </template>
 <style scoped>
-.rule-hint { color:var(--td-text-color-secondary); font-size:13px; line-height:1.6 }
+.rule-hint { color:var(--td-text-color-secondary); font-size:var(--td-font-size-body-small); line-height:1.6 }
 .branch-links,.rule-title { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px }
 .branch-links .t-button { margin:0; padding-inline:8px }
 .rule { border:1px solid var(--td-component-stroke); border-radius:8px; padding:12px; margin:12px 0 }

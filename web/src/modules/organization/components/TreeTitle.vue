@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Tag as TTag } from 'tdesign-vue-next'
 
 import { computed } from 'vue'
 import { AppIcon, ChevronRightIcon as ArrowRight, LockOnIcon as Lock, TreeRoundDotIcon as Connection, FolderIcon as Folder, KeyIcon as Key, BuildingIcon as OfficeBuilding, LinkIcon as Link, ChartAnalyticsIcon as DataAnalysis } from 'tdesign-icons-vue-next'
@@ -27,10 +28,10 @@ const icon = computed(() => {
     <span v-else class="branch" aria-hidden="true" />
     <component :is="icon" class="node-icon" aria-hidden="true" />
     <span class="tree-name" :title="title">{{ title }}</span>
-    <small v-if="root" class="table-badge" :title="t('departments.rootProtected')">
+    <t-tag variant="light-outline" v-if="root" theme="primary" data-tone="info" class="root-badge" :title="t('departments.rootProtected')">
       <Lock aria-hidden="true" />{{ t('table.rootOrg') }}
       <span class="visually-hidden">{{ t('departments.rootProtected') }}</span>
-    </small>
+    </t-tag>
     <slot />
   </div>
 </template>
@@ -44,11 +45,11 @@ const icon = computed(() => {
 .branch[aria-expanded=true] svg { transform:rotate(90deg) }
 button.branch:is(:hover,:focus-visible) { background:var(--hover); color:var(--accent) }
 .node-icon { flex:none; width:16px; height:16px; margin-inline:4px 8px; color:var(--muted) }
-[data-kind="GROUP"] .node-icon, [data-kind="ORG"] .node-icon { color:var(--accent) }
+[data-kind="ORG"] .node-icon { color:var(--accent) }
 .tree-name { min-width:0; white-space:normal; text-wrap:pretty; overflow-wrap:anywhere; font-weight:500; color:var(--ink) }
-.tree-title[data-kind="ORG"]:has(.table-badge) { flex-wrap:wrap; row-gap:4px }
+.tree-title[data-kind="ORG"]:has(.root-badge) { flex-wrap:wrap; row-gap:4px }
 .tree-title[data-kind="ORG"] .tree-name { max-width:calc(100% - 52px) }
-.tree-title :deep(.table-badge) { flex:none; margin-inline-start:8px; gap:4px; padding-inline:4px }
-.table-badge svg { width:12px; height:12px }
+.tree-title :deep(.root-badge) { flex:none; margin-inline-start:8px; gap:4px }
+.root-badge svg { width:12px; height:12px }
 .record-list .tree-title { flex-wrap:wrap }
 </style>

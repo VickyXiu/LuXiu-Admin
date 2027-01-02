@@ -6,6 +6,9 @@
   align-items: center;
   gap: calc(8px + var(--density-step));
 }
+.tag-line { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; max-inline-size:100%; }
+.tag-line > :not(.t-tag) { min-width:0; overflow-wrap:anywhere; white-space:normal; }
+.tag-line > .t-tag { flex-shrink:0; }
 .page-heading { justify-content: space-between; gap: 8px 12px; margin-block-end: var(--gap); min-height: 36px; }
 .page-heading p { margin-block-start: 4px; color: var(--muted); max-width: 70ch; }
 .page-heading > div { min-width: 0; }
@@ -111,22 +114,34 @@
   --td-bg-color-container-select: var(--tint);
   --td-component-border: var(--hair);
   min-inline-size:0; inline-size:100%; max-inline-size:100%; contain:inline-size;
-  color:var(--text); font-size:14px;
+  color:var(--text); font-size:var(--td-font-size-body-medium);
 }
-.responsive-table .t-table__content { min-width:0; max-width:100%; overflow:auto; overscroll-behavior-inline:contain }
-.responsive-table .t-table__header { max-inline-size:100%; contain:paint; overflow:hidden }
+.responsive-table .t-table__content { min-width:0; max-width:100%; overflow:auto; overscroll-behavior-inline:contain; isolation:isolate }
+/* TDesign 左右固定数据列为 30/31，表格的滚动层与外部弹窗控件分别排序。 */
+:root {
+  --layer-table-header:50;
+  --layer-table-corner:51;
+  --layer-dialog-sticky:80;
+}
+.t-table.responsive-table:not(.record-list) > .t-table__content > table > thead {
+  position:sticky; top:0; z-index:var(--layer-table-header); background:var(--sub);
+}
+.t-table.responsive-table:not(.record-list) thead th:is(.t-table__cell--fixed-left,.t-table__cell--fixed-right,.operation-column) {
+  position:sticky; z-index:var(--layer-table-corner); background:var(--sub);
+}
 .panel:has(> .responsive-table:first-child) { overflow:hidden }
 .panel > .responsive-table:first-child { border-start-start-radius:inherit; border-start-end-radius:inherit }
 .panel > .responsive-table:last-child { border-end-start-radius:inherit; border-end-end-radius:inherit }
 .t-table.responsive-table :is(th,td) { padding:calc(8px + var(--density-step)) 8px; border-color:var(--hair) }
-.t-table.responsive-table th { color:var(--muted); background:var(--sub); font-size:13px; font-weight:500 }
+.t-table :is(th,td) { font-size:var(--td-font-size-body-medium); line-height:var(--td-line-height-body-medium) }
+.t-table.responsive-table th { color:var(--muted); background:var(--sub); font-weight:500 }
 .responsive-table .record-cell { min-width:0; max-width:100% }
-.responsive-table .record-cell:has(> .row-status-switch + *) { display:flex; align-items:center; flex-wrap:wrap; gap:4px }
+.responsive-table .record-cell:has(> .row-status-switch + *) { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px }
 .responsive-table .selection-column { text-align:center }
 .responsive-table .selection-column .t-checkbox { margin:0 }
 .responsive-table strong { font-weight:600; color:var(--ink) }
-.responsive-table small { font-size:12px }
-.responsive-table .mono { color:var(--muted); font:13px/1.5 ui-monospace,Consolas,monospace }
+.responsive-table small { font-size:var(--td-font-size-body-small) }
+.responsive-table .mono { color:var(--muted); font:var(--td-font-size-body-small)/1.5 ui-monospace,Consolas,monospace }
 .responsive-table :is(.inline-actions,.operation-column .record-cell) {
   display:flex; align-items:center; justify-content:flex-start; gap:4px; flex-wrap:wrap;
 }
@@ -134,7 +149,6 @@
 .t-table.responsive-table:not(.record-list) .operation-column {
   background-color:inherit; border-inline-start:1px solid var(--hair); padding-inline:8px;
 }
-.t-table.responsive-table:not(.record-list) th.operation-column { background:var(--sub) }
 /* 条纹变量只在数据行生效，不能改写 TDesign 粘性表头使用的同名变量。 */
 .t-table.t-table--striped > .t-table__content > table > tbody { --td-bg-color-secondarycontainer: color-mix(in srgb,var(--ink) 5%,var(--panel)); }
 .t-table.responsive-table tbody tr:has(.selection-column .t-is-checked) > td { background:color-mix(in srgb,var(--action) 10%,var(--panel)) }
@@ -143,48 +157,19 @@
 .t-table.responsive-table:not(.record-list) .t-text-ellipsis :is(.record-cell,.dict-tag,.secondary) {
   max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
-.t-table.responsive-table.dense-records:not(.record-list) :is(th,td) { padding-inline:4px; font-size:12px }
+.t-table.responsive-table.dense-records:not(.record-list) :is(th,td) { padding-inline:4px }
 .t-table.responsive-table .t-table__empty,.table-empty {
-  display:flex; align-items:center; justify-content:center; width:100%; min-height:160px; text-align:center;
+  display:flex; align-items:center; justify-content:center; width:100%; min-inline-size:0; text-align:center;
 }
+.t-table.responsive-table .t-table__empty { min-block-size: min(32dvh, calc(5 * var(--td-comp-size-m))) }
 .panel > .t-table.responsive-table:not([data-auto-height]) .t-table__content:has(.t-table__empty) table { height:100%; min-width:0 }
-.table-empty { flex-direction:column; padding:24px 16px; color:var(--muted); overflow-wrap:anywhere }
-.table-empty .t-empty__title { color:var(--muted); font-size:14px; font-weight:400 }
+.table-empty { flex-direction:column; padding:var(--td-comp-size-xs) var(--panel-inset); color:var(--muted); overflow-wrap:anywhere }
+.table-empty .t-empty__title { color:var(--muted); font-size:var(--td-font-size-body-medium); font-weight:400 }
 .table-empty-icon {
   display:grid; place-items:center; width:48px; height:48px; margin-inline:auto; border-radius:50%;
   background:color-mix(in srgb,var(--accent) 7%,var(--sub)); color:color-mix(in srgb,var(--accent) 32%,var(--muted));
 }
 .table-empty-icon svg { width:24px; height:24px }
-/* 菜单列表与授权树共用按钮标识色，蓝青主题下改用琥珀色避开页面标识。 */
-.menu-choices, .menu-type-badge { --menu-button-sky: #0369a1; }
-:root[data-mode="dark"] :is(.menu-choices,.menu-type-badge) { --menu-button-sky: #0579b3; }
-:root:is([data-theme="sky"],[data-theme="celadon"]) :is(.menu-choices,.menu-type-badge) {
-  --menu-button-sky: #a64b09;
-}
-:root[data-mode="dark"]:is([data-theme="sky"],[data-theme="celadon"]) :is(.menu-choices,.menu-type-badge) {
-  --menu-button-sky: #b9560e;
-}
-.t-table.responsive-table .table-badge {
-  display:inline-flex;
-  align-items:center;
-  vertical-align:middle;
-  box-sizing:border-box;
-  block-size:var(--td-comp-size-xxs);
-  padding-inline:var(--td-comp-paddingLR-xs);
-  border:1px solid transparent;
-  border-radius:var(--td-radius-default);
-  font:var(--td-font-body-small);
-  background:var(--sub);
-  color:var(--muted);
-}
-.t-table.responsive-table .table-badge[data-tone=PLATFORM] {
-  background:var(--tint);
-  color:var(--accent);
-}
-.t-table.responsive-table .table-badge[data-tone=TENANT] {
-  background:color-mix(in srgb,var(--good) 9%,var(--panel));
-  color:color-mix(in srgb,var(--good) 74%,var(--ink));
-}
 .t-popup.table-action-hint { pointer-events:none; overflow-wrap:anywhere }
 .t-popup.table-action-hint:is([hidden],.t-popup--animation-leave-active),
 .t-popup.record-menu:is([hidden],.t-popup--animation-leave-active) {
@@ -202,7 +187,7 @@
   justify-content:center;
   /* 固定列按标准按钮宽度分配，宽松态仅增加纵向点击区域。 */
   --action-size: calc(var(--td-comp-size-m) - 4px);
-  inline-size: min(var(--td-comp-size-s), var(--action-size));
+  inline-size: min(var(--td-size-9), var(--action-size));
   block-size: var(--action-size);
   padding:0;
   border:0;
@@ -234,7 +219,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--td-font-size-body-small);
 }
 :is(.panel,.paged-records) + .pager { border-block-start: 1px solid var(--hair); }
 /* 弹窗、抽屉与卡片内嵌列表只需要底栏分隔线，外框由容器负责。 */
@@ -262,7 +247,7 @@
   padding-block:4px; padding-inline:8px;
 }
 .page-dialog .t-dialog__body .pager {
-  flex:none; position:sticky; inset-block-end:0; z-index:4; margin-block:0;
+  flex:none; position:sticky; inset-block-end:0; z-index:var(--layer-dialog-sticky); margin-block:0;
   padding-block:8px; gap:8px; background:var(--panel);
 }
 /* 打印框是独立文档，直接按对话框剩余高度排版，筛选内容较多时只在筛选区滚动。 */
@@ -330,7 +315,6 @@
 
 /* 依据容器实际可用宽度折为卡片；矩阵类表格仍在内部横滚。 */
 .t-table.record-list .t-table__content { overflow-x:hidden; overflow-y:auto }
-.t-table.responsive-table:not(.record-list) > .t-table__content thead { position:sticky; top:0; z-index:3 }
 @media (max-width:900px) {
   .workspace-page:not(:has(.table-maximized)) .panel > .record-list > .t-table__content,
   .paged-records > .panel > .record-list > .t-table__content { overflow:clip visible }
@@ -364,7 +348,7 @@
   height:auto; min-height:48px; padding:8px var(--panel-inset); width:100%; text-align:start;
 }
 .t-table.record-list th.selection-column::after {
-  content:attr(data-select-all); min-width:0; color:var(--muted); font-size:13px; white-space:normal;
+  content:attr(data-select-all); min-width:0; color:var(--muted); font-size:var(--td-font-size-body-small); white-space:normal;
 }
 .t-table.record-list .selection-column :is(.t-table__th-cell-inner,.t-checkbox) {
   width:auto; min-width:32px; height:auto; min-height:32px; display:inline-flex; align-items:center;
@@ -381,7 +365,7 @@
   white-space:normal; overflow-wrap:anywhere; text-align:start;
 }
 .t-table.record-list tbody td[data-label]::before {
-  content:attr(data-label); color:var(--quiet); font-size:12px; line-height:1.6; overflow-wrap:anywhere; align-self:start;
+  content:attr(data-label); color:var(--quiet); font-size:var(--td-font-size-body-small); line-height:1.6; overflow-wrap:anywhere; align-self:start;
 }
 .t-table.record-list tbody td:not([data-label]),.t-table.record-list tbody td:is(.operation-column,.selection-column) { display:block }
 .t-table.record-list tbody td:is(.operation-column,.selection-column)::before { display:none }
@@ -391,7 +375,7 @@
 .t-table.record-list tbody tr td.selection-column {
   display:flex; align-items:center; height:auto; min-height:36px; padding:0 0 4px;
 }
-.t-table.record-list tbody td .record-cell :is(.token,.t-button,a,code) {
+.t-table.record-list tbody td .record-cell :is(.t-button,a,code) {
   max-inline-size:100%; white-space:normal; overflow-wrap:anywhere;
 }
 .t-table.record-list tbody tr:is(:hover,:has(.t-is-checked)) { --quiet:var(--muted) }
@@ -418,7 +402,7 @@
 .pager.compact:not(:has(.t-pagination__select)) > span { grid-column:1 / -1; justify-self:center }
 @media (max-width: 380px) {
   .heading-actions { gap: 4px; }
-  .heading-actions .t-button { gap: 4px; padding-inline: 8px; font-size: 13px; }
+  .heading-actions .t-button { gap: 4px; padding-inline: 8px; font-size: var(--td-font-size-body-small); }
   .facet-layout { gap: 8px; }
   .facet-content .toolbar { padding: 12px; gap: 8px; }
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import BooleanTag from '../../../components/BooleanTag.vue'
-import { Button as TButton, DatePicker as TDatePicker, Option as TOption, MessagePlugin } from 'tdesign-vue-next'
+import { Tag as TTag, Button as TButton, DatePicker as TDatePicker, Option as TOption, MessagePlugin } from 'tdesign-vue-next'
 import { confirmAction } from '../../../components/confirmAction'
 import { vNativeField } from '../../../components/nativeField'
 import FilterToolbar from '../../../components/FilterToolbar.vue'
@@ -82,21 +82,26 @@ function columnLabel(key: string) {
   if (key === 'posNames') return t('table.positions')
   return secondary[key] ? t(labelKey(key)) + ' / ' + t(labelKey(secondary[key])) : t(labelKey(key))
 }
-const tools = useTableTools(path, Object.fromEntries(cols.slice(1).map(key => [key, labelKey(key)])))
-const compactLabels = localeState.code.startsWith('zh')
-const fixedWidths: Record<string, number> = {
+const tools = useTableTools(path, Object.fromEntries(cols.slice(1).map(key => [
+  key, key === 'readOnly' ? { labelKey: labelKey(key), initialAfter: 'ownerScope' } : labelKey(key),
+] as const)))
+const labelWidth = (zh: number, other: number) => localeState.code.startsWith('zh') ? zh : other
+const enumItem = (row: Row) => isEnumDictionary(props.dictionary) || isEnumDictionary(row)
+const fixedWidths = computed<Record<string, number>>(() => ({
   ...(resource === 'orgs' && { name: 360 }),
   ...(resource === 'users' && { orgName: 212 }),
   updatedAt: resource === 'users' ? 154 : 158, expireTime: 158,
-  status: compactLabels ? 74 : 104, gender: compactLabels ? 70 : 104,
-  employeeStatus: compactLabels ? 88 : 128, superAdminOnly: compactLabels ? 74 : 108,
-  menuType: compactLabels ? 96 : 144, ownerScope: compactLabels ? 86 : 108,
-  sortNo: 60, orderNo: 60, isDefault: compactLabels ? 68 : 86, menuIds: 114,
-}
-const flexibleWidths: Record<string, number> = {
+  // 按宽松密度预留标签内边距和表格留白，普通短标签不拆行。
+  status: labelWidth(96, 128), gender: labelWidth(84, 112),
+  employeeStatus: labelWidth(116, 160), superAdminOnly: labelWidth(96, 204),
+  menuType: labelWidth(96, 144), ownerScope: labelWidth(120, 156),
+  readOnly: labelWidth(80, 100), sysFlag: 100, isTenant: labelWidth(96, 140),
+  sortNo: 60, orderNo: 60, isDefault: labelWidth(68, 86), menuIds: 114,
+}))
+const flexibleWidths = computed<Record<string, number>>(() => ({
   name: resource === 'tenants' ? 192 : 136, title: 208, code: resource === 'menus' ? 150 : 110, email: 112, phone: 100, orgType: 74, leaderName: 112,
-  realName: 142, jobNum: compactLabels ? 100 : 120, posNames: 100, permissionCode: 210, routePath: 150,
-}
+  realName: 142, jobNum: labelWidth(100, 120), posNames: 100, permissionCode: 210, routePath: 150,
+}))
 const columns = computed(() => [cols[0], ...tools.visibleIds])
 const statusCode = resource === 'tenants' ? 'tenant_status' : 'common_status'
 const searches = inject(pageStateKey, null)?.searches
@@ -299,7 +304,7 @@ onMounted(async () => {
 
 <template>
   <header class="page-heading" :class="{'accounts-heading':resource==='users'}">
-    <h1>{{ title }}<span v-if="isEnumDictionary(dictionary)" class="token enum-badge">{{ t('dictionary.enumReadOnly') }}</span></h1>
+    <h1 class="tag-line"><span>{{ title }}</span><t-tag variant="light-outline" v-if="isEnumDictionary(dictionary)" data-tone="info" theme="primary">{{ t('dictionary.enumReadOnly') }}</t-tag></h1>
     <div class="heading-actions">
       <t-button theme="primary" v-if="canWrite()" :disabled="editorBusy" @click="editor = {}"><template #icon><Plus /></template>
         {{ t(dictionary ? 'dictionary.addItem' : 'common.add') }}
@@ -369,7 +374,7 @@ onMounted(async () => {
               <div v-else-if="key === 'realName' && resource === 'users'" class="employee-name flex items-center gap-2">
                 <AccountAvatar class="employee-avatar" :name="row.realName || row.account" :url="employeeAvatar(row,session.allowed('user.view'))" unified />
                 <div>{{ row.realName || '—' }}<small class="secondary">{{ row.account || '—' }}</small>
-                  <small v-if="locked(row)" class="status" data-state="DISABLED">{{ t('entry.lockedUntil', { time:dateTime(row.lockedUntil) }) }}</small>
+                  <t-tag variant="light-outline" class="wrap-tag" v-if="locked(row)" theme="warning">{{ t('entry.lockedUntil', { time:dateTime(row.lockedUntil) }) }}</t-tag>
                 </div>
               </div>
               <span v-else-if="resource === 'tenants' && key === 'name'" class="whitespace-normal wrap-anywhere">{{ row.name || '—' }}</span>
@@ -382,8 +387,12 @@ onMounted(async () => {
               </template>
               <template v-else-if="['updatedAt','expireTime'].includes(key)">{{ dateTime(row[key]) }}</template>
               <MenuTypeBadge v-else-if="key === 'menuType' && row.menuType" :type="row.menuType" />
-              <span v-else-if="key === 'ownerScope' && resource === 'dict-items'" class="table-badge">{{ settingSource(row) }}</span>
-              <template v-else-if="key === 'ownerScope'"><span v-if="row[key]" class="table-badge" :data-tone="row[key]">{{ t('space.' + row[key], {}, '—') }}</span><template v-else>—</template></template>
+              <t-tag v-else-if="key === 'ownerScope' && resource === 'dict-items'" variant="light-outline"
+                :theme="enumItem(row) ? 'warning' : row.isOverridden || row.source === 'TENANT' ? 'success' : 'primary'" data-tone="info">
+                {{ enumItem(row) ? t('dictionary.enum') : settingSource(row) }}
+              </t-tag>
+              <BooleanTag v-else-if="key === 'readOnly'" :value="enumItem(row)" />
+              <template v-else-if="key === 'ownerScope'"><t-tag variant="light-outline" v-if="row[key]" :theme="row[key] === 'TENANT' ? 'success' : 'primary'" data-tone="info">{{ t('space.' + row[key], {}, '—') }}</t-tag><template v-else>—</template></template>
               <template v-else-if="key === 'posNames'">{{ row.posNames?.join(' / ') || row.posName || '—' }}</template>
               <template v-else>{{ row[key] === '' ? '—' : row[key] ?? '—' }}</template>
             </template>
@@ -455,16 +464,15 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.enum-badge { vertical-align: middle; margin: 0; margin-inline-start: 8px; font-weight: 600; letter-spacing: normal; white-space: nowrap; }
 .secondary { display:block; color:var(--muted); overflow-wrap:anywhere }
-.page-heading h1 { overflow-wrap:anywhere; min-width:0; font-size:20px }
+.page-heading h1 { overflow-wrap:anywhere; min-width:0; font-size:calc(var(--td-font-size-title-medium) + 4px) }
 @media(min-width: 721px) {
   .accounts-heading .heading-actions { gap:8px }
   .accounts-heading .heading-actions :deep(.t-button) { padding-inline:8px }
 }
 @media(max-width:720px) {
   .accounts-heading .heading-actions { gap:4px }
-  .accounts-heading .heading-actions :deep(.t-button) { padding-inline:8px; font-size:12px; min-height:36px }
+  .accounts-heading .heading-actions :deep(.t-button) { padding-inline:8px; font-size:var(--td-font-size-body-small); min-height:36px }
   .toolbar > .filter-actions { justify-content:flex-end }
   .toolbar > .filter-actions .t-button { flex: 1 0 auto; margin:0 }
 }

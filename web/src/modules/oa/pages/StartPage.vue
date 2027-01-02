@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import TableEmpty from '../../../components/TableEmpty.vue'
 import { readableOaName } from '../composables/useOaOptions'
-import { Alert as TAlert, Button as TButton, Empty as TEmpty, LoadingDirective as vLoading } from 'tdesign-vue-next'
+import { Alert as TAlert, Button as TButton, LoadingDirective as vLoading } from 'tdesign-vue-next'
 import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { FileCopyIcon as Files, FolderIcon as Folder, RefreshIcon as Refresh, RollbackIcon as RefreshRight, SearchIcon as Search } from 'tdesign-icons-vue-next'
@@ -103,7 +104,7 @@ watch(groups, () => { if (list.value) list.value.scrollTop = 0 })
           </t-button>
         </div>
       </section>
-      <t-empty v-if="!loading && !error && !groups.length" :description="t('oa.noAvailable')" />
+      <TableEmpty v-if="!loading && !error && !groups.length" :text="t('oa.noAvailable')" />
     </div>
   </section>
   <StartDialog v-if="selected" :definition-id="selected" @close="selected=undefined" @saved="selected=undefined" />
@@ -116,7 +117,7 @@ watch(groups, () => { if (list.value) list.value.scrollTop = 0 })
   padding:4px 12px;
   max-width:100%; height:auto; min-height:var(--td-comp-size-m); white-space:normal; overflow-wrap:anywhere;
   border-radius:999px;
-  font-size:12px;
+  font-size:var(--td-font-size-body-small);
   color:var(--muted);
 }
 .category-pills .t-button[aria-pressed=false]:hover {
@@ -130,11 +131,11 @@ watch(groups, () => { if (list.value) list.value.scrollTop = 0 })
 .workflow-list { min-height:0; overscroll-behavior:contain; padding:var(--panel-inset); color:var(--muted) }
 .workflow-group + .workflow-group, .t-alert + .workflow-group { margin-top:calc(8px + var(--panel-inset)) }
 .workflow-group h2 {
-  display:flex; gap:8px; align-items:center; font-size:14px; font-weight:600; color:var(--ink);
+  display:flex; gap:8px; align-items:center; font-size:var(--td-font-size-body-medium); font-weight:600; color:var(--ink);
   margin:0 0 var(--gap); overflow-wrap:anywhere;
 }
 .workflow-group h2::before { content:""; width:4px; height:16px; border-radius:4px; flex:none; background:var(--action) }
-.workflow-group .count { font-size:12px; line-height:1.5; padding:4px 8px; border-radius:6px; background:var(--sub); color:var(--muted) }
+.workflow-group .count { font-size:var(--td-font-size-body-small); line-height:1.5; padding:4px 8px; border-radius:6px; background:var(--sub); color:var(--muted) }
 .workflow-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr)); gap:var(--gap) }
 .workflow-grid .workflow {
   --tone:var(--accent);
@@ -158,8 +159,7 @@ watch(groups, () => { if (list.value) list.value.scrollTop = 0 })
 }
 .workflow-grid .workflow:disabled { opacity:.68 }
 .workflow-grid .workflow :deep(.t-button__text) { display:flex; flex-direction:column; align-items:stretch; width:100%; min-width:0; height:100%; gap:var(--gap) }
-.workflow:nth-child(4n+2) { --tone:#2765c8 }
-[data-mode=dark] .workflow:nth-child(4n+2) { --tone:#82baff }
+.workflow:nth-child(4n+2) { --tone:var(--info) }
 .workflow:nth-child(4n+3) { --tone:var(--warning) }
 .workflow:nth-child(4n) { --tone:var(--good) }
 .workflow-icon {
@@ -169,8 +169,8 @@ watch(groups, () => { if (list.value) list.value.scrollTop = 0 })
   border:1px solid color-mix(in srgb,currentColor 20%,var(--panel));
 }
 .workflow-label { min-width:0; flex:1; color:var(--ink); overflow-wrap:anywhere }
-.workflow-label strong { font-size:15px; font-weight:600; line-height:1.45 }
-.workflow-foot { border-top:1px dashed var(--border); padding-top:12px; font-weight:400; font-size:12px; color:var(--muted) }
+.workflow-label strong { font-size:var(--font-emphasis); font-weight:600; line-height:1.45 }
+.workflow-foot { border-top:1px dashed var(--border); padding-top:12px; font-weight:400; font-size:var(--td-font-size-body-small); color:var(--muted) }
 .launch-link { font-weight:600; color:var(--accent) }
 @media(max-width:860px) {
   .start-filters { width:100%; display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px }

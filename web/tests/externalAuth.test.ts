@@ -150,7 +150,7 @@ it('uses only explicit active dictionary defaults for the provider and LDAP choi
 })
 it('binds an enabled LDAP identity using the signed-in account',async()=>{
   api.mockImplementation(async url=>url==='/auth/providers'?{providers:[row]}:[])
-  const view=mount(Bindings,{global,props:{tenantCode:'demo',disabled:false}})
+  const view=mount(Bindings,{global:{plugins:global.plugins},props:{tenantCode:'demo',disabled:false}})
   await flushPromises()
   await view.get('.binding button').trigger('click')
   const form = new DOMWrapper(document.body.querySelector<HTMLFormElement>('.t-dialog.page-dialog #ldap-binding')!)

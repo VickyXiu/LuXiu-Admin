@@ -27,6 +27,10 @@ import { defineComponent, h, KeepAlive, nextTick, ref } from 'vue'
 import { Button as TButton, Option as TOption, Pagination as TPagination, Select as TSelect, Tooltip as TTooltip } from 'tdesign-vue-next'
 import { RefreshIcon } from 'tdesign-icons-vue-next'
 import tokensCss from '../src/assets/styles/tokens.css?raw'
+import inputCss from 'tdesign-vue-next/es/input/style/index.css?raw'
+import switchCss from 'tdesign-vue-next/es/switch/style/index.css?raw'
+import tagCss from 'tdesign-vue-next/es/tag/style/index.css?raw'
+import workspaceStyle from '../src/layout/workspace.css?raw'
 import selectCss from 'tdesign-vue-next/es/select/style/index.css?raw'
 import buttonCss from 'tdesign-vue-next/es/button/style/index.css?raw'
 import tableCss from 'tdesign-vue-next/es/table/style/index.css?raw'
@@ -46,15 +50,20 @@ import { useMediaQuery } from '@vueuse/core'
 
 it('scales card, form, table, pager and dialog spacing together without widening icon gaps', () => {
   const style = document.createElement('style')
-  style.textContent = baseCss + '\n' + tokensCss
+  style.textContent = [buttonCss,inputCss,switchCss,tagCss,paginationCss,tableCss,baseCss,recordsCss,workspaceStyle,tokensCss].join('\n')
   document.documentElement.setAttribute('theme-mode', 'light')
   const content = document.createElement('div')
   content.innerHTML = `
-    <section class="form-card"><div class="form-grid"><button class="t-button"><span class="t-button__text">Save</span></button></div></section>
-    <table class="t-table responsive-table"><tbody><tr><td>
+    <section class="form-card"><div class="form-grid"><button class="t-button t-button--variant-base"><span class="t-button__text">Save</span></button>
+      <div class="t-input"></div><div class="t-switch"></div></div></section>
+    <div class="nav-row">Menu</div><div class="crumb">Tools</div><div class="sheet"><span class="sheet-name">Dictionary</span></div>
+    <table class="t-table responsive-table"><thead><tr><th>Source</th></tr></thead><tbody><tr><td>
       <span class="table-action-wrap"><button class="t-button table-action"></button></span>
+      <div class="tag-line"><span>Gender</span><div class="t-tag t-tag--light-outline menu-type-badge">Enum</div></div>
+      <div class="t-tag t-tag--light-outline boolean-tag">No</div>
     </td></tr></tbody></table>
-    <div class="pager"></div><div class="t-dialog page-dialog"><div class="t-dialog__body"></div></div>`
+    <div class="pager"><span class="t-pagination__number"></span></div>
+    <div class="t-dialog page-dialog"><div class="t-dialog__header"></div><div class="t-dialog__body"></div></div>`
   document.head.append(style)
   document.body.append(content)
   const css = (selector: string) => getComputedStyle(content.querySelector(selector)!)
@@ -64,6 +73,28 @@ it('scales card, form, table, pager and dialog spacing together without widening
       expect(css('.form-card').paddingBlock).toBe(16 + step + 'px')
       expect(css('.form-grid').rowGap).toBe(16 + step + 'px')
       expect(getComputedStyle(document.documentElement).getPropertyValue('--td-comp-size-m').trim()).toBe(32 + step + 'px')
+      const root = getComputedStyle(document.documentElement)
+      for (const [size, base] of Object.entries({xxs:20,xs:24,s:28,m:32,l:36,xl:40})) {
+        expect(root.getPropertyValue('--td-comp-size-'+size).trim()).toBe(base + step + 'px')
+      }
+      for (const selector of ['th','td']) expect(css(selector).fontSize).toBe(14 + step/4 + 'px')
+      expect(css('.nav-row').fontSize).toBe(15 + step/4 + 'px')
+      expect(css('.t-dialog__header').fontSize).toBe(16 + step/4 + 'px')
+      for (const selector of ['.crumb','.sheet-name','.menu-type-badge','.boolean-tag']) {
+        expect(css(selector).fontSize,selector).toBe(13 + step/4 + 'px')
+      }
+      for (const selector of ['.menu-type-badge','.boolean-tag']) {
+        expect(css(selector).minBlockSize).toBe(24 + step + 'px')
+        expect(css(selector).paddingInline).toBe(12 + step + 'px')
+        expect(css(selector).whiteSpace).toBe('nowrap')
+      }
+      expect(css('.tag-line').gap).toBe('8px')
+      expect(css('.tag-line').flexWrap).toBe('wrap')
+      for (const selector of ['.t-input','.t-button--variant-base','.t-pagination__number']) {
+        expect(css(selector).height,selector).toBe(32 + step + 'px')
+      }
+      expect(css('.t-switch').height).toBe(20 + step + 'px')
+      expect(css('.sheet').minBlockSize).toBe(32 + step + 'px')
       expect(css('.t-button__text').gap).toBe('4px')
       expect(css('td').paddingTop).toBe(8 + step + 'px')
       expect(css('.table-action').blockSize).toBe(28 + step + 'px')
@@ -508,7 +539,7 @@ describe('共用选择与容量', () => {
 describe('卡片列表与矩阵', () => {
   it.each(['t-table responsive-table','t-table responsive-table record-list'])('%s 空态始终在可读高度内水平与垂直居中', className => {
     const style = document.createElement('style')
-    style.textContent = tableCss + '\n' + recordsCss
+    style.textContent = ':root { --td-comp-size-m:32px; }' + tableCss + '\n' + recordsCss
     const table = document.createElement('div')
     table.className = className
     table.innerHTML = '<div class="t-table__empty"><div class="table-empty"></div></div>'
@@ -518,7 +549,7 @@ describe('卡片列表与矩阵', () => {
       expect(block.display).toBe('flex')
       expect(block.alignItems).toBe('center')
       expect(block.justifyContent).toBe('center')
-      expect(block.minHeight).toBe('160px')
+      expect(block.minBlockSize).toContain('160px')
       expect(getComputedStyle(table.querySelector('.table-empty')!).textAlign).toBe('center')
     } finally {
       table.remove()
@@ -1035,10 +1066,11 @@ describe('公共控件的实际交互', () => {
     } finally { view.unmount(); vi.unstubAllGlobals(); vi.restoreAllMocks() }
   })
 
-  it.each([['medium', false], ['large', false], ['large', true]] as const)('触发器 %s 多选=%s 长名称以 14px 完整换行，字典操作区独立保宽', async (size, multiple) => {
+  it.each([['medium', false], ['large', false], ['large', true]] as const)('触发器 %s 多选=%s 长名称随密度完整换行，字典操作区独立保宽', async (size, multiple) => {
     const style = document.createElement('style')
     const name = '杭州澄海文化展览运营中心 · chenghai_expo'
-    style.textContent = selectCss + '\n' + controlsCss
+    style.textContent = selectCss + '\n' + controlsCss + '\n' + tokensCss
+    document.documentElement.setAttribute('theme-mode','light')
     document.head.append(style)
     const view = mount(AdaptiveSelect, {
       attachTo: document.body, attrs: { size, id: 'long-option' },
@@ -1059,7 +1091,11 @@ describe('公共控件的实际交互', () => {
       expect(item.textContent).toBe(name)
       expect(getComputedStyle(item).height).toBe('auto')
       expect(getComputedStyle(item).paddingBlock).toBe('4px')
-      expect(getComputedStyle(item).fontSize).toBe('14px')
+      for (const [density,font] of [['COMPACT','13px'],['DEFAULT','14px'],['RELAXED','15px']]) {
+        document.documentElement.dataset.density=density
+        expect(getComputedStyle(item).fontSize).toBe(font)
+      }
+      document.documentElement.dataset.density='DEFAULT'
       const label = item.querySelector(multiple ? '.t-checkbox__label' : ':scope > span')!
       expect(label.textContent).toBe(name)
       const css = getComputedStyle(label)
@@ -1068,7 +1104,12 @@ describe('公共控件的实际交互', () => {
       expect(css.textOverflow).toBe('clip')
       expect(css.lineHeight).toBe('21px')
       expect(css.overflowWrap).toBe('anywhere')
-    } finally { view.unmount(); style.remove() }
+    } finally {
+      document.documentElement.removeAttribute('theme-mode')
+      delete document.documentElement.dataset.density
+      view.unmount()
+      style.remove()
+    }
   })
 
   it('即使选项尚未加载、名称为空或被撤回，也不拿内部关联号作可见标签', async () => {

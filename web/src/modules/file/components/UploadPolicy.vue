@@ -23,4 +23,4 @@ const { limits, loading, error, progress, load } = props.policy
     </template>
   </div>
 </template>
-<style scoped>.muted { overflow-wrap:anywhere; font-size:13px }</style>
+<style scoped>.muted { overflow-wrap:anywhere; font-size:var(--td-font-size-body-small) }</style>

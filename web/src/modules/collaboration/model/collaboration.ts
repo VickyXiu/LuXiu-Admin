@@ -4,6 +4,18 @@ export const buckets = ['EXPIRING_7D', 'EXPIRING_30D', 'EXPIRED', 'UPDATED_TODAY
 export type Bucket = typeof buckets[number]
 export const isBucket = (s: unknown): s is Bucket => buckets.some(bucket => bucket === s)
 
+export function noticeTheme(status?: string | null) {
+  switch (status) {
+    case 'PUBLISHED':
+    case 'APPROVED': return 'success'
+    case 'SCHEDULED':
+    case 'RECONFIRM': return 'warning'
+    case 'DRAFT':
+    case 'WITHDRAWN': return 'default'
+    default: return 'primary'
+  }
+}
+
 export const noticeInbox = '/messages?category=NOTICE'
 export type Business = keyof typeof handlers
 // OpenAPI 将响应属性标为可选，只收紧契约保证返回的字段。

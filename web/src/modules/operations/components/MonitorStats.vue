@@ -22,7 +22,7 @@ defineProps<{
 <style scoped>
 .monitor-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(152px, 100%), 1fr)); gap: 12px; margin: 0; }
 .reading { padding: 12px 16px; line-height: 1.4; margin: 0; overflow-wrap: anywhere; }
-dt, small { color: var(--muted); font-size: 13px; }
+dt, small { color: var(--muted); font-size: var(--td-font-size-body-small); }
 dd { display: grid; gap: 4px; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
 bdi { font-weight: 600; font-size: clamp(18px, 1.4vw, 22px); line-height: 1.2; }
 .track { height: 6px; border-radius: 8px; background: var(--tint); }

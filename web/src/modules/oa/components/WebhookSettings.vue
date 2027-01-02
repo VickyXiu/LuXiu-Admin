@@ -50,7 +50,7 @@ function change(fields:Partial<OaWebhookInput>) {
   </section>
 </template>
 <style scoped>
-.hook { border-top:1px solid var(--td-component-stroke); font-size:14px }
+.hook { border-top:1px solid var(--td-component-stroke); font-size:var(--td-font-size-body-medium) }
 small { color:var(--td-text-color-secondary); line-height:1.55; margin:4px 0 }
 .t-checkbox-group { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr)); width:100%; gap:4px }
 .t-checkbox { margin:0; height:auto; min-height:30px; white-space:normal }

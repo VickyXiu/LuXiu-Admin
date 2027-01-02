@@ -121,18 +121,18 @@ const active = computed(() => commands.value.find(item => item.name === (hover.v
 .cache-charts { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) minmax(0,2fr); gap: 12px; margin-bottom: var(--gap); }
 .chart { display: flex; align-items: center; gap: 12px; padding: 12px 12px; margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .chart > div:last-child { min-width: 0; flex: 1; }
-h3 { font-size: 14px; }
-small { font-size: 12px; font-weight: 400; color: var(--text); margin-inline-start: 4px; }
-p { margin: 4px 0 0; font-size: 12px; color: var(--text); }
+h3 { font-size: var(--td-font-size-body-medium); }
+small { font-size: var(--td-font-size-body-small); font-weight: 400; color: var(--text); margin-inline-start: 4px; }
+p { margin: 4px 0 0; font-size: var(--td-font-size-body-small); color: var(--text); }
 .cache-ring { width: 88px; height: 88px; display: grid; place-items: center; flex: none; }
 .cache-ring > * { grid-area: 1/1; }
-strong { font-size: 13px; color: var(--ink); }
+strong { font-size: var(--td-font-size-body-small); color: var(--ink); }
 .commands { padding-block: 16px; }
 .commands > div:last-child { display: grid; gap: 12px; grid-template-columns: minmax(0,1fr); }
 .commands p { margin: 0; }
 .commands .distribution { width: 100px; height: 100px; flex: none; }
 .legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(116px,100%),1fr)); gap: 4px; max-height: 64px; overflow-y: auto; }
-.legend button { display: flex; align-items: center; text-align: start; gap: 4px; color: var(--text); border-radius: 4px; padding: 4px; min-height: 28px; line-height: 20px; font-size: 12px; }
+.legend button { display: flex; align-items: center; text-align: start; gap: 4px; color: var(--text); border-radius: 4px; padding: 4px; min-height: 28px; line-height: 20px; font-size: var(--td-font-size-body-small); }
 .legend button:focus-visible { outline-offset: -4px; }
 .legend .current { color: var(--ink); background: var(--tint); }
 .legend i { width: 8px; height: 8px; flex: none; border-radius: 4px; }

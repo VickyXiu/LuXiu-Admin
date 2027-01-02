@@ -6,6 +6,12 @@ type AccentColors = readonly [
   normal: string, hover: string, active: string, ink: string, text: string, textHover: string,
   hoverInk?: string, activeInk?: string,
 ]
+// Canvas 初始化早于文档样式时沿用全局明暗色板，样式就绪后由 CSS 变量接管。
+export const chartFallback = {
+  light: { good:'#096e57', bad:'#ac1b34', ink:'#1d2129', muted:'#606671', panel:'#ffffff', border:'#e4e7ee' },
+  dark: { good:'#72daba', bad:'#ffa6a8', ink:'#f3f4f6', muted:'#b3b3b3', panel:'#242424', border:'#393939' },
+} as const
+
 export const palette: Record<LoginTheme, Record<LoginMode, AccentColors>> = {
   red: {
     light: ['#e53945', '#cf2331', '#b31926', '#ffffff', '#bb2230', '#a11625', '#ffffff', '#ffffff'],

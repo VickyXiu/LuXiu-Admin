@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TableEmpty from '../../../components/TableEmpty.vue'
 import { Button as TButton } from 'tdesign-vue-next'
 import ClientDetails from './ClientDetails.vue'
 import { BrowseIcon as View } from 'tdesign-icons-vue-next'
@@ -49,7 +50,7 @@ function reveal() {
       </p>
     </div>
     <h3>{{ t('audit.changeDetails') }}</h3>
-    <p v-if="!fields.length" class="muted">{{ t('common.noRecords') }}</p>
+    <TableEmpty v-if="!fields.length" />
     <AdaptiveTable v-else class="audit-changes" :data="visible" row-key="index" size="small">
       <RecordColumn :title="t('wave.entity')" min-width="172">
         <template #default="{ row }">{{ [changeLabel(row.entity, true), row.entityLabel].filter(Boolean).join(' ') }}</template>

@@ -37,7 +37,7 @@ void load()
     <ListQueryError :error="error" :retryable="retryable" @retry="retry" />
     <AdaptiveTable :data="rows" row-key="id" :empty-text="emptyText" data-card-below="780" max-height="45vh">
       <RecordColumn :title="t('oa.hookEvents')" min-width="126"><template #default="{row}">{{ session.dicts.oa_hook_event?.find(item=>item.value === row.eventType)?.label || '—' }}</template></RecordColumn>
-      <RecordColumn :title="t('common.status')" min-width="110"><template #default="{row}"><StateTag :state="row.status" group="delivery" /></template></RecordColumn>
+      <RecordColumn :title="t('common.status')" min-width="148"><template #default="{row}"><StateTag :state="row.status" group="delivery" /></template></RecordColumn>
       <RecordColumn :title="t('oa.attempts')" col-key="attempts" width="90" />
       <RecordColumn :title="t('oa.nextAttempt')" min-width="158"><template #default="{row}">{{ dateTime(row.nextAttemptAt) }}</template></RecordColumn>
       <RecordColumn :title="t('oa.deliveryHistory')" min-width="232">

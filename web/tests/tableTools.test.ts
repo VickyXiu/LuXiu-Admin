@@ -1,6 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { MessagePlugin, Tooltip } from 'tdesign-vue-next'
+import tableCss from 'tdesign-vue-next/es/table/style/index.css?raw'
+import { compileStyle, parse } from 'vue/compiler-sfc'
+import choicesSource from '../src/modules/configuration/components/MenuChoices.vue?raw'
+import accountSource from '../src/modules/organization/components/RecordEditorGroups.vue?raw'
+import grantsSource from '../src/modules/tenancy/components/FeatureGrants.vue?raw'
+import { MessagePlugin, Table, Tooltip } from 'tdesign-vue-next'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { h, ref } from 'vue'
 import { PageDialog } from '../src/components/PageOverlays'
@@ -144,8 +149,74 @@ it('平台导出仅遵守现有管理权限，错误响应不保存为工作簿�
   view.unmount()
 })
 
-it('contains the previous table header width before the card layout updates',()=>{
-  expect(recordsCss).toMatch(/\.responsive-table \.t-table__header\s*\{[^}]*contain:\s*paint/)
+it('keeps dictionary and feature tabs and the dialog pager above grant tables and frozen columns',()=>{
+  const sheet = document.createElement('style')
+  const scoped = (source:string) => compileStyle({
+    id:'data-v-sticky',filename:'editor.vue',scoped:true,source:parse(source).descriptor.styles[0].content,
+  }).code
+  sheet.textContent=[tableCss,recordsCss,...[choicesSource,accountSource,grantsSource].map(scoped)].join('\n')
+  const dialog=document.createElement('div')
+  dialog.className='page-dialog'
+  dialog.innerHTML=`<div class="t-dialog__body">
+    <div data-v-sticky class="account-tabs t-tabs"><div class="t-tabs__header"></div></div>
+    <div data-v-sticky class="grant-tabs t-tabs"><div class="t-tabs__header"></div></div>
+    <div data-v-sticky class="choices t-table"><table><thead class="t-table__header"><tr><th>Menu</th></tr></thead></table></div>
+    <div class="pager"></div>
+  </div>`
+  document.head.append(sheet)
+  document.body.append(dialog)
+  try {
+    const css=(selector:string)=>getComputedStyle(dialog.querySelector(selector)!)
+    const layers=getComputedStyle(document.documentElement)
+    const header=css('.choices thead')
+    expect(header.position).toBe('sticky')
+    expect(header.zIndex).toBe(layers.getPropertyValue('--layer-table-header').trim())
+    for(const selector of ['.account-tabs .t-tabs__header','.grant-tabs .t-tabs__header','.pager']) {
+      const current=css(selector)
+      expect(current.position,selector).toBe('sticky')
+      expect(Number(current.zIndex),selector).toBeGreaterThan(Number(header.zIndex))
+      expect(Number(current.zIndex),selector).toBeGreaterThan(Number(layers.getPropertyValue('--layer-table-corner')))
+    }
+  } finally { dialog.remove(); sheet.remove() }
+})
+
+it.each([false,true])('keeps sticky headers above scrolling fixed actions, with one header surface (stripe=%s)',async stripe=>{
+  const sheet = document.createElement('style')
+  sheet.textContent = tableCss + '\n' + recordsCss
+  document.head.append(sheet)
+  const view = mount(Table,{attachTo:document.body, attrs:{class:'responsive-table'}, props:{
+    stripe,rowKey:'id',data:[{id:'1',title:'Menu'}],
+    columns:[{colKey:'id',title:'ID',fixed:'left'},{colKey:'title',title:'Menu'},{colKey:'actions',title:'Actions',fixed:'right',className:'operation-column',
+      cell:()=>h('button','Edit')}],
+  }})
+  try {
+    await vi.waitFor(()=>expect(view.find('td.operation-column.t-table__cell--fixed-right').exists()).toBe(true))
+    const css = (selector:string) => getComputedStyle(view.get(selector).element)
+    const header = css('thead.t-table__header')
+    const fixed = 'th.operation-column.t-table__cell--fixed-right'
+    const body = css('td.operation-column.t-table__cell--fixed-right')
+    expect(body.position).toBe('sticky')
+    expect(header.position).toBe('sticky')
+    expect(header.getPropertyValue('contain')).not.toContain('paint')
+    expect(header.overflow).not.toBe('hidden')
+    expect(Number(header.zIndex)).toBeGreaterThan(Number(body.zIndex))
+    expect(css(fixed).position).toBe('sticky')
+    const corner = Number(css(fixed).zIndex)
+    expect(corner).toBeGreaterThan(Number(header.zIndex))
+    expect(css('th.t-table__cell--fixed-left').zIndex).toBe(String(corner))
+    expect(Number(header.zIndex)).toBeGreaterThan(Number(css('td.t-table__cell--fixed-left').zIndex))
+    expect(Number(getComputedStyle(document.documentElement).getPropertyValue('--layer-dialog-sticky'))).toBeGreaterThan(corner)
+    const container = view.get('.t-table__content')
+    expect(getComputedStyle(container.element).overflow).toBe('auto')
+    expect(getComputedStyle(container.element).maxWidth).toBe('100%')
+    const table = view.element as HTMLElement
+    for (const surface of ['rgb(247, 248, 250)','rgb(44, 44, 44)']) {
+      table.style.setProperty('--sub',surface)
+      expect(css('th:nth-child(2)').backgroundColor).toBe(surface)
+      expect(css('th.t-table__cell--fixed-left').backgroundColor).toBe(surface)
+      expect(css(fixed).backgroundColor).toBe(surface)
+    }
+  } finally { view.unmount(); sheet.remove() }
 })
 
 it('pairs an icon-only action with a delayed tooltip and a disabled reason', async () => {
@@ -227,6 +298,23 @@ it('keeps the first two actions visible and labels dropdown icons with destructi
   await history.trigger('click')
   expect(pick).toHaveBeenCalledOnce()
   view.unmount()
+})
+
+it('inserts the read-only column beside ownership once and respects a later user reorder',()=>{
+  const before = {code:'editor.code',ownerScope:'space.ownerScope',status:'common.status'}
+  const saved = useTableTools('/dict-items',before)
+  saved.move('ownerScope',-1)
+  saved.toggle('status',false)
+  const current = () => useTableTools('/dict-items',{
+    code:before.code, ownerScope:before.ownerScope,
+    readOnly:{labelKey:'oa.access.READONLY',initialAfter:'ownerScope'},status:before.status,
+  })
+  const updated = current()
+  expect(updated.visibleIds).toEqual(['ownerScope','readOnly','code'])
+  updated.move('readOnly',1)
+  expect(current().visibleIds).toEqual(['ownerScope','code','readOnly'])
+  updated.reset()
+  expect(updated.visibleIds).toEqual(['code','ownerScope','readOnly','status'])
 })
 
 it('honors explicit per-user columns and restores the initial hidden set on reset', () => {

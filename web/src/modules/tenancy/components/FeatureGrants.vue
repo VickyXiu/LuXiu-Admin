@@ -189,7 +189,7 @@ onMounted(() => { void init(); void load() })
 </template>
 <style scoped>
 .grant-tabs.t-tabs { overflow:visible }
-.grant-tabs :deep(.t-tabs__header) { position:sticky; top:calc(-1 * var(--panel-inset)); z-index:5; background:var(--panel) }
+.grant-tabs :deep(.t-tabs__header) { position:sticky; top:calc(-1 * var(--panel-inset)); z-index:var(--layer-dialog-sticky); background:var(--panel) }
 .grant-tabs :deep(.t-tabs__content) { overflow:visible }
 .grants { padding:var(--panel-inset); display:grid; grid-template-columns:minmax(0,1fr); gap:12px }
 .grants .t-select__wrap { width:min(280px,100%) }

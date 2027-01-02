@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { appearance, changeAppearance } from '../src/appearance/useAppearance'
+import frameStyle from '../src/modules/reporting/styles/printFrame.css?raw'
+import palettes from '../src/assets/styles/palettes.css?raw'
+import tokens from '../src/assets/styles/tokens.css?raw'
 import { t } from '../src/modules/configuration/composables/messageStore'
 import { createEngine } from '../src/modules/reporting/model/hiprint'
 import HiprintFrame from '../src/modules/reporting/components/HiprintFrame.vue'
@@ -66,6 +70,49 @@ it('loads the isolated designer, follows paper and zoom changes and serializes t
   expect(JSON.parse(view.vm.serialize())).toEqual(layout)
   view.vm.clear()
   expect(fake.template.clear).toHaveBeenCalledOnce()
+})
+
+it('follows mode and density in the isolated properties panel while keeping print paper white',async()=>{
+  const root=document.documentElement
+  const previous={...appearance}
+  const density=root.dataset.density
+  const sheet=document.createElement('style')
+  sheet.textContent=palettes+'\n'+tokens
+  document.head.append(sheet)
+  try {
+    changeAppearance({...previous,mode:'light'})
+    const view=mount(HiprintFrame,{attachTo:document.body,props:{layoutJson:JSON.stringify(emptyLayout('A4','PORTRAIT'))}})
+    const frame=view.get<HTMLIFrameElement>('iframe')
+    const doc=frame.element.contentDocument!
+    doc.body.innerHTML=`<div id="studio"><aside id="tools"></aside>
+      <section id="paper"><div class="hiprint-printPaper"></div></section>
+      <aside id="settings"><div class="hiprint-option-item-field"><input></div></aside></div>`
+    const style=doc.createElement('style')
+    style.textContent=frameStyle
+    doc.head.append(style)
+    await frame.trigger('load')
+    await vi.dynamicImportSettled()
+    const css=(selector:string)=>doc.defaultView!.getComputedStyle(doc.querySelector(selector)!)
+    const light=css('#settings').backgroundColor
+    expect(light).toBe('rgb(255, 255, 255)')
+    changeAppearance({...previous,mode:'dark'})
+    await flushPromises()
+    expect(doc.body.classList.contains('dark')).toBe(true)
+    expect(css('#settings').backgroundColor).toBe('rgb(36, 36, 36)')
+    expect(css('#settings input').backgroundColor).not.toBe(light)
+    expect(css('#paper .hiprint-printPaper').backgroundColor).toBe(light)
+    expect(css('#paper').colorScheme).toBe('light')
+    for(const [key,size] of [['COMPACT','28px'],['DEFAULT','32px'],['RELAXED','36px']]) {
+      root.dataset.density=key
+      await flushPromises()
+      expect(css('#settings input').minBlockSize).toBe(size)
+    }
+  } finally {
+    if(density==null) delete root.dataset.density
+    else root.dataset.density=density
+    changeAppearance(previous)
+    sheet.remove()
+  }
 })
 
 it('uses the server printData without flattening record fields, variables or report rows',async()=>{

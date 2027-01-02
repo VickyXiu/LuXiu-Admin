@@ -172,7 +172,7 @@ async function change() {
   <section class="totp-settings grid min-w-0 gap-3 rounded-xl border border-[var(--lx-border)] p-4" aria-labelledby="totp-title">
     <div class="flex flex-wrap items-center gap-2">
       <h2 id="totp-title" class="me-auto mb-0">{{ t('identity.account.totpTitle') }}</h2>
-      <t-tag v-if="enabled !== undefined" :theme="enabled ? 'success' : 'default'" variant="light">
+      <t-tag variant="light-outline" v-if="enabled !== undefined" :theme="enabled ? 'success' : 'default'">
         {{ t(enabled ? 'status.ENABLED' : 'status.DISABLED') }}
       </t-tag>
     </div>

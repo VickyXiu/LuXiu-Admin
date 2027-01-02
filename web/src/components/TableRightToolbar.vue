@@ -60,7 +60,7 @@ async function download() {
 .tools-controls { max-width:100%; min-width:0 }
 .tools-controls :deep(.t-button) { padding-inline: 8px; margin: 0; }
 @media (max-width: 720px) {
-  .tools-controls :deep(.t-button) { padding-inline:4px; font-size:12px; }
+  .tools-controls :deep(.t-button) { padding-inline:4px; font-size:var(--td-font-size-body-small); }
   .tools-controls :deep(.filter-chevron) { display:none }
 }
 @media (max-width: 520px) {

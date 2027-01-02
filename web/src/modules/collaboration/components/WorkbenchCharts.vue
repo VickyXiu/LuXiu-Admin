@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TableEmpty from '../../../components/TableEmpty.vue'
 import { computed } from 'vue'
 import EChart from '../../../components/EChart.vue'
 import type { ChartOption, ChartPalette } from '../../../components/chartEngine'
@@ -47,7 +48,7 @@ const healthOption = computed(() => {
         </div>
       </dl>
     </div>
-    <p v-else class="no-activity">{{ t('common.noRecords') }}</p>
+    <TableEmpty v-else />
   </section>
 </template>
 
@@ -58,9 +59,8 @@ const healthOption = computed(() => {
   min-inline-size:0; padding:var(--panel-inset);
 }
 header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px }
-h2 { font-size:15px }
-header span { font-size:12px; color:var(--muted) }
-.no-activity { text-align:center; color:var(--muted); padding-block:var(--gap); margin:0 }
+h2 { font-size:var(--font-emphasis) }
+header span { font-size:var(--td-font-size-body-small); color:var(--muted) }
 .health-body {
   display:grid; grid-template-columns:clamp(9rem,42cqi,12rem) minmax(0,1fr);
   align-items:center; gap:clamp(.75rem,5cqi,2rem);
@@ -69,10 +69,10 @@ header span { font-size:12px; color:var(--muted) }
 .health-ring .e-chart { position:absolute; inset:0 }
 .center {
   position:absolute; inset:0; display:grid; place-content:center; gap:4px;
-  text-align:center; color:var(--muted); font-size:12px; pointer-events:none;
+  text-align:center; color:var(--muted); font-size:var(--td-font-size-body-small); pointer-events:none;
 }
 .center strong { font-size:clamp(1.2rem,5cqi,1.625rem); line-height:1.2; color:var(--ink); letter-spacing:normal }
-dl { min-inline-size:0; margin:0; color:var(--muted); font-size:13px }
+dl { min-inline-size:0; margin:0; color:var(--muted); font-size:var(--td-font-size-body-small) }
 dl > div { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; padding-block:8px }
 dl > div:first-child { border-block-end:1px solid var(--hair); margin-block-end:4px }
 dt { display:flex; align-items:center; gap:8px; min-inline-size:0 }

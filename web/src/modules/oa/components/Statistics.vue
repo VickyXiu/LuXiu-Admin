@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import TableEmpty from '../../../components/TableEmpty.vue'
 import { readableOaName } from '../composables/useOaOptions'
-import { Alert as TAlert, Button as TButton, DatePicker as TDatePicker, Empty as TEmpty, Form as TForm, FormItem as TFormItem, MessagePlugin } from 'tdesign-vue-next'
+import { Alert as TAlert, Button as TButton, DatePicker as TDatePicker, Form as TForm, FormItem as TFormItem, MessagePlugin } from 'tdesign-vue-next'
 import { vNativeField } from '../../../components/nativeField'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -35,6 +36,9 @@ const {data,isFetching,error,refetch}=useQuery({
   queryFn:({signal,queryKey})=>request<OaStatistics>('/oa/instances/statistics',{signal,query:queryKey[3]}),
   enabled:permitted, gcTime:0,
 },queryClient)
+// 仅等首次查询结束。切换筛选条件时保留弹窗及当前焦点。
+const preparing = ref(isFetching.value && !data.value)
+watch(isFetching, fetching => { if (!fetching) preparing.value = false }, { once: true })
 const metrics=computed(()=>[
   ['oa.started',data.value?.started ?? '—'],['oa.state.APPROVED',data.value?.approved ?? '—'],
   ['oa.state.REJECTED',data.value?.rejected ?? '—'],
@@ -81,7 +85,7 @@ async function download(format:'xlsx'|'csv') {
 }
 </script>
 <template>
-  <PageDialog :model-value="true" :title="t('oa.statistics')" width="min(1000px,96vw)" @close="$emit('close')">
+  <PageDialog :model-value="true" :preparing="preparing" :title="t('oa.statistics')" width="min(1000px,96vw)" @close="$emit('close')">
     <t-form class="stats-filters" label-align="top" :disabled="exporting">
       <t-form-item :label="t('oa.workflow')">
         <OaPicker kind="PROCESS" :label="t('oa.workflow')" :model-value="definitionId"
@@ -111,7 +115,7 @@ async function download(format:'xlsx'|'csv') {
         <article>
           <h3>{{ t('oa.outcomes') }}</h3>
           <EChart v-if="outcomes" :option="outcomes" :aria-label="t('oa.outcomes')" style="height:220px" />
-          <t-empty v-else :description="t('common.noRecords')" />
+          <TableEmpty v-else />
         </article>
         <article>
           <h3>{{ t('oa.timeouts') }}</h3>
@@ -119,7 +123,7 @@ async function download(format:'xlsx'|'csv') {
             <EChart :option="timeouts" :aria-label="t('oa.timeouts')" :style="{height:Math.max(210,ranks.length*42+44)+'px'}" />
             <ListPagination :page="page" :size="size" :total="data.timeouts!.length" @change="page=$event" @size="size=$event" />
           </template>
-          <t-empty v-else :description="t('common.noRecords')" />
+          <TableEmpty v-else />
         </article>
       </div>
       <p v-else-if="isFetching">{{ t('common.loading') }}</p>
@@ -135,9 +139,9 @@ async function download(format:'xlsx'|'csv') {
 dl { margin:0; grid-column:1/-1; grid-template-columns:repeat(5,minmax(0,1fr)) }
 dl div,article { border:1px solid var(--td-component-stroke); border-radius:12px; padding:var(--panel-inset,16px); min-width:0 }
 dl div { background:var(--td-bg-color-secondarycontainer) }
-dt { font-size:13px; color:var(--td-text-color-secondary) }
+dt { font-size:var(--td-font-size-body-small); color:var(--td-text-color-secondary) }
 dd { margin:8px 0 0; font-size:20px; color:var(--td-text-color-primary); font-weight:600; font-variant-numeric:tabular-nums }
-h3 { margin:0 0 8px; font-size:15px }
+h3 { margin:0 0 8px; font-size:var(--font-emphasis) }
 @media(max-width:800px) {
   .stats-filters,.overview { grid-template-columns:minmax(0,1fr) }
   dl { grid-template-columns:repeat(2,minmax(0,1fr)) }

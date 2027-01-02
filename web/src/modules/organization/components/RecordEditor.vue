@@ -609,7 +609,7 @@ async function commit(body:Row) {
 <style scoped>
 .compare-row { display:grid; grid-template-columns:1fr 2fr 2fr; gap:8px; padding:8px 0; overflow-wrap:anywhere; border-bottom:1px solid var(--hair) }
 .t-dialog .directory-fields { grid-template-columns:repeat(2,minmax(0,1fr)) }
-.editor-heading { margin: 8px 0 0; padding-block-start: 16px; border-block-start: 1px solid var(--hair); color: var(--ink); font-size: 15px; }
+.editor-heading { margin: 8px 0 0; padding-block-start: 16px; border-block-start: 1px solid var(--hair); color: var(--ink); font-size: var(--font-emphasis); }
 .editor-heading:first-child { margin: 0; border: 0; padding: 0; }
 .directory-fields b, .field-error { color:var(--bad) }
 .directory-fields .t-switch { justify-self:start }

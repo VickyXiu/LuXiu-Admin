@@ -35,7 +35,7 @@ const { visible, pagination } = useLocalPagination(() => active.value?.columns, 
       <section class="panel">
         <header class="panel-body">
           <b>{{ active.tableName }} · {{ t('wave.entity') }} · {{ active.entity || '—' }}</b>
-          <t-tag v-if="!active.exists" theme="danger">{{ t('wave.missingTable') }}</t-tag>
+          <t-tag variant="light-outline" v-if="!active.exists" theme="danger">{{ t('wave.missingTable') }}</t-tag>
           <p>{{ t('wave.missing') }} · {{ active.missingColumns?.join(', ') || '—' }}</p>
           <p>{{ t('wave.extra') }} · {{ active.extraColumns?.join(', ') || '—' }}</p>
           <b>{{ t('wave.relation') }}</b>
@@ -48,8 +48,8 @@ const { visible, pagination } = useLocalPagination(() => active.value?.columns, 
         <AdaptiveTable :data="visible" row-key="columnName">
           <RecordColumn col-key="columnName" :title="t('devtools.codegen.column')" min-width="160" />
           <RecordColumn col-key="dataType" :title="t('operations.cache.dataType')" />
-          <RecordColumn :title="t('schemas.pk')"><template #default="{row}"><BooleanTag :value="row.isPrimaryKey" warning /></template></RecordColumn>
-          <RecordColumn :title="t('schemas.nullable')"><template #default="{row}"><BooleanTag :value="row.isNullable" /></template></RecordColumn>
+          <RecordColumn :title="t('schemas.pk')" min-width="88"><template #default="{row}"><BooleanTag :value="row.isPrimaryKey" warning /></template></RecordColumn>
+          <RecordColumn :title="t('schemas.nullable')" min-width="88"><template #default="{row}"><BooleanTag :value="row.isNullable" /></template></RecordColumn>
           <RecordColumn col-key="columnComment" :title="t('devtools.codegen.columnComment')" min-width="150" :ellipsis="false" />
         </AdaptiveTable>
         <ListPagination jumper v-bind="pagination" />

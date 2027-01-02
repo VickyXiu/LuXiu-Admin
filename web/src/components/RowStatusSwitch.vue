@@ -44,7 +44,7 @@ async function beforeChange() {
     :aria-label="label" :title="hint || status" :disabled="disabled" :loading="pending"
     :before-change="beforeChange" role="switch" :aria-checked="enabled" :aria-disabled="!!disabled || pending"
     :tabindex="disabled ? -1 : 0" @keydown.enter.space.prevent.stop="beforeChange" @click.stop />
-  <t-tag v-else-if="known" :theme="enabled ? 'success' : 'default'" variant="light">
+  <t-tag variant="light-outline" v-else-if="known" :theme="enabled ? 'success' : 'default'">
     {{ status }}
   </t-tag>
   <span v-else>{{ text || '—' }}</span>

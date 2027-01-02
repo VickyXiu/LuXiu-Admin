@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TableEmpty from '../../../components/TableEmpty.vue'
 import { Button as TButton, TabPanel as TTabPanel, Tabs as TTabs, Tag as TTag, MessagePlugin } from 'tdesign-vue-next'
 import { computed, ref, shallowRef } from 'vue'
 import { useClipboard, useResizeObserver } from '@vueuse/core'
@@ -53,12 +54,12 @@ async function copy() {
     <section v-if="file" class="code-preview">
       <header class="code-header">
         <span class="file-path" dir="ltr" :title="file.path">{{ file.path }}</span>
-        <t-tag v-if="highlighted" size="small" variant="light">{{ highlighted.label }}</t-tag>
+        <t-tag variant="light-outline" theme="primary" v-if="highlighted">{{ highlighted.label }}</t-tag>
         <t-button theme="primary" variant="text" @click="copy"><template #icon><CopyDocument /></template>{{ t('common.copy') }}</t-button>
       </header>
       <pre :key="file.path" dir="ltr" tabindex="0" :aria-label="file.path"><code v-if="highlighted" class="hljs" v-html="highlighted.html"></code><code v-else>{{ file.content }}</code></pre>
     </section>
-    <p v-else>{{ t('common.noRecords') }}</p>
+    <TableEmpty v-else />
     <template #footer>
       <t-button theme="default" variant="outline" @click="$emit('close')"><template #icon><Close /></template>{{ t('common.close') }}</t-button>
       <slot name="actions" />
@@ -80,11 +81,9 @@ code { font: inherit; }
   .file-path { flex-basis: 100%; }
   pre { padding: 12px; }
 }
-.hljs { --keyword: #9a316a; --string: #106645; --name: #2558b0; --number: #9c4c13; }
-:root[data-mode='dark'] .hljs { --keyword: #ff9dc5; --string: #8cdfbb; --name: #95c4ff; --number: #ffc28c; }
-.hljs :deep(:is(.hljs-keyword,.hljs-literal,.hljs-meta,.hljs-name)) { color: var(--keyword); }
-.hljs :deep(:is(.hljs-title,.hljs-attr,.hljs-attribute,.hljs-type,.hljs-built_in)) { color: var(--name); }
-.hljs :deep(:is(.hljs-string,.hljs-regexp)) { color: var(--string); }
-.hljs :deep(:is(.hljs-number,.hljs-symbol)) { color: var(--number); }
+.hljs :deep(:is(.hljs-keyword,.hljs-literal,.hljs-meta,.hljs-name)) { color: var(--syntax-keyword); }
+.hljs :deep(:is(.hljs-title,.hljs-attr,.hljs-attribute,.hljs-type,.hljs-built_in)) { color: var(--syntax-name); }
+.hljs :deep(:is(.hljs-string,.hljs-regexp)) { color: var(--syntax-string); }
+.hljs :deep(:is(.hljs-number,.hljs-symbol)) { color: var(--syntax-number); }
 .hljs :deep(.hljs-comment) { color: var(--muted); font-style: italic; }
 </style>

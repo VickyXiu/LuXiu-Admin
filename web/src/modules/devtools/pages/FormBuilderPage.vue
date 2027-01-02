@@ -253,13 +253,13 @@ function checked() {
 .field .pick:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .field-info { pointer-events:none; display:grid; grid-template-columns:minmax(0,1fr); gap:8px; padding:12px min(6cqi,12px); }
 .field-top { display:flex; gap:4px; justify-content:space-between; align-items:center; }
-.field-top strong, .field-info code { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
+.field-top strong, .field-info code { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:var(--td-font-size-body-small); }
 .span-badge { flex:none; font:11px/1.5 ui-monospace,monospace; padding:0 4px; border-radius:4px; color:var(--accent); background:var(--tint); border:1px solid var(--td-brand-color-3); }
 .field-info strong span { color: var(--bad); }
 .field-info :deep(:is(.t-input,.t-input-number,.t-date-picker,.t-select__wrap)) { inline-size: 100%; min-width: 0; }
-.field-info code { font-size: 12px; }
+.field-info code { font-size: var(--td-font-size-body-small); }
 .field-actions { display:flex; flex-wrap:wrap; gap:4px 8px; justify-content:space-between; border-bottom:1px solid var(--hair); margin-bottom:12px; padding-bottom:8px; }
-.field-actions .t-button { margin:0; height:auto; min-height:32px; font-size:12px; padding:4px 8px; border-radius:8px; }
+.field-actions .t-button { margin:0; height:auto; min-height:32px; font-size:var(--td-font-size-body-small); padding:4px 8px; border-radius:8px; }
 @container schema-cell (max-width: 116px) {
   .field-top { flex-direction:column-reverse; align-items:flex-start; }
   .field-top strong { max-inline-size:100%; }
@@ -290,6 +290,6 @@ function checked() {
   .builder { grid-template-columns: minmax(0,1fr); }
   .tools { grid-template-columns: repeat(3, minmax(0,1fr)); }
   .empty { min-height: 132px; }
-  .field-actions .t-button { min-height:40px; font-size:13px; }
+  .field-actions .t-button { min-height:40px; font-size:var(--td-font-size-body-small); }
 }
 </style>

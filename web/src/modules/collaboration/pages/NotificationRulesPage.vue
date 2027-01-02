@@ -133,9 +133,9 @@ const { visible, pagination } = useLocalPagination(() => data.value)
       </RecordColumn>
       <RecordColumn :title="t('notificationRules.channels')" min-width="205">
         <template #default="{ row }">
-          <div class="channels flex flex-wrap gap-1">
+          <div class="channels flex flex-wrap gap-2">
             <template v-for="(label, key) in channels" :key="key">
-              <t-tag v-if="row[key]" size="small">{{ t('notificationRules.' + label) }}</t-tag>
+              <t-tag variant="light-outline" theme="primary" v-if="row[key]">{{ t('notificationRules.' + label) }}</t-tag>
             </template>
             <span v-if="!row.inboxEnabled && !row.emailEnabled && !row.webhookEnabled">—</span>
           </div>
@@ -191,7 +191,7 @@ const { visible, pagination } = useLocalPagination(() => data.value)
       </RecordColumn>
       <RecordColumn :title="t('messages.delivery')" min-width="156">
         <template #default="{ row }">
-          <t-tag :theme="row.status === 'SENT' ? 'success' : 'warning'">{{ row.status === 'DISABLED' ? t('status.DISABLED') : t('delivery.' + row.status, {}, '—') }}</t-tag>
+          <t-tag variant="light-outline" :theme="row.status === 'DISABLED' ? 'default' : row.status === 'SENT' ? 'success' : 'warning'">{{ row.status === 'DISABLED' ? t('status.DISABLED') : t('delivery.' + row.status, {}, '—') }}</t-tag>
         </template>
       </RecordColumn>
       <RecordColumn :title="t('common.message')" min-width="208">

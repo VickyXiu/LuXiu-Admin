@@ -404,3 +404,16 @@ it('FormCreate 从授权候选中显示姓名，保留明确的否，隐藏字�
   expect(view.text()).not.toContain(absent)
   expect(view.findAll('.read-value').map(item=>item.text())).toEqual(['—',t('common.no')])
 })
+
+it('mounts the designer with a loaded definition instead of mounting a loading panel first', async () => {
+  const payload = {definition:source,nodes}
+  let finish!: (value:typeof payload) => void
+  api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve })).mockResolvedValue([])
+  const view = mount(Designer,{props:{id:'40'},global:{stubs:{teleport:true,FlowCanvas:true,SysDict:true,OaPicker:true,OfflineIcon:true}}})
+  await flushPromises()
+  expect(view.find('.page-dialog').exists()).toBe(false)
+  finish(payload)
+  await flushPromises()
+  expect(view.findAll('.page-dialog.oa-designer')).toHaveLength(1)
+  expect(view.find('.page-dialog .designer-workspace').exists()).toBe(true)
+})

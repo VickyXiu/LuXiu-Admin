@@ -1,6 +1,7 @@
 import controlsCss from '../src/assets/styles/controls.css?raw'
 import pagesCss from '../src/assets/styles/pages.css?raw'
 import loginCss from '../src/modules/tenancy/styles/login.css?raw'
+import tokensCss from '../src/assets/styles/tokens.css?raw'
 import { Select as TSelect } from 'tdesign-vue-next'
 import { KeyIcon } from 'tdesign-icons-vue-next'
 import AdaptiveSelect from '../src/components/AdaptiveSelect'
@@ -135,6 +136,40 @@ describe('AccountLoginPage 登录页重写回归', () => {
       await vi.waitFor(() => expect(wrapper.find('#login-username-error').exists()).toBe(false))
       expect(getComputedStyle(field).paddingBlockEnd).toBe(reserved)
     } finally { wrapper.unmount(); style.remove() }
+  })
+
+  it('三档密度保持登录主按钮与验证码等高，报错原位替换提示槽',async()=>{
+    branding = {...branding,captchaEnabled:true,captchaMode:'ARITHMETIC'}
+    const {wrapper} = await setupLogin('/login',()=>jsonResponse({data:{
+      mode:'ARITHMETIC',captchaId:'1',imageBase64:'data:image/gif;base64,YQ==',expiresIn:90,
+    }}),undefined,false)
+    const style=document.createElement('style')
+    const root=document.documentElement
+    const original=root.dataset.density
+    style.textContent=[inputCss,controlsCss,pagesCss,tokensCss,loginCss].join('\n')
+    document.head.append(style)
+    try {
+      const selector = (name:string) => getComputedStyle(wrapper.get(name).element)
+      for(const [density,control,reserved] of [['COMPACT',38,18],['DEFAULT',42,22],['RELAXED',46,26]] as const) {
+        root.dataset.density=density
+        for (const element of wrapper.findAll('.login-fields .t-input, .login-submit')) {
+          expect(getComputedStyle(element.element).height,density).toBe(control+'px')
+        }
+        expect(selector('.login-forgot').minBlockSize).toBe(reserved+'px')
+        expect(selector('.captcha-row .t-input__suffix').flexBasis).toBe((control-2)*14/5+'px')
+      }
+      await wrapper.get('.login-form').trigger('submit')
+      for(const density of ['COMPACT','DEFAULT','RELAXED']) {
+        root.dataset.density=density
+        const hint=selector('#captcha-error')
+        expect(parseFloat(hint.paddingBlockStart)+parseFloat(hint.lineHeight)).toBe(parseFloat(selector('.login-forgot').minBlockSize))
+      }
+    } finally {
+      if(original == null) delete root.dataset.density
+      else root.dataset.density=original
+      wrapper.unmount()
+      style.remove()
+    }
   })
 
   it.each(['ANIMATED','ARITHMETIC'])('空表提交时 %s 验证码与账号密码同时标红，单行报错原位替换预留空间', async mode => {
@@ -537,7 +572,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     expect(loginCss).toMatch(/\.login-stage\s*\{[^}]*max-width: 820px;[^}]*grid-template-columns:\s*minmax\(0, 46fr\) minmax\(0, 54fr\)/)
     expect(loginCss).toMatch(/@media \(max-width: 800px\)[\s\S]*?\.login-intro-copy p, \.login-artwork\s*\{[^}]*display:\s*none/)
     expect(loginCss).not.toMatch(/\.login-intro\s*\{[^}]*display:\s*none/)
-    expect(loginCss).toMatch(/\.login-form \.login-submit\s*\{[^}]*height: 42px; width: 100%; border-radius: 999px/)
+    expect(loginCss).toMatch(/\.login-form \.login-submit\s*\{[^}]*height: var\(--login-control-size\); width: 100%; border-radius: 999px/)
     expect(loginCss).toContain('--login-message-inset: calc(var(--field-space) - var(--field-message))')
     expect(loginCss).toMatch(/\.login-heading h2 \{[^}]*border-block-end: 2px solid var\(--td-brand-color\)/)
     expect(wrapper.find('.login-welcome, .login-subtitle').exists()).toBe(false)
@@ -554,8 +589,8 @@ describe('AccountLoginPage 登录页重写回归', () => {
     expect(art.findAll('g[filter]')).toHaveLength(3)
     expect(art.get('linearGradient stop').attributes('stop-color')).toBe('var(--td-brand-color)')
     expect(art.get('g rect').attributes('fill')).toBe('var(--lx-surface)')
-    expect(art.get('path[stroke-width="3"]').attributes('stroke')).toBe('#ffffff')
-    expect(art.get('circle[r="5"]').attributes('fill')).toBe('#ffffff')
+    expect(art.get('path[stroke-width="3"]').attributes('stroke')).toBe('var(--decorative-white)')
+    expect(art.get('circle[r="5"]').attributes('fill')).toBe('var(--decorative-white)')
     expect(loginCss).toContain('.login-screen[data-mode=dark] .login-illustration')
     expect(loginCss).toContain('prefers-reduced-motion:no-preference')
     expect(loginCss).toContain(':root:not(.motion-off) .login-stage')
@@ -620,7 +655,7 @@ describe('AccountLoginPage 登录页重写回归', () => {
     expect(suffix.get('.captcha-image-btn .t-button__text img').attributes('src')).toBe(images[0])
     expect(suffix.get('.captcha-image-btn').attributes('title')).toContain(suffix.get('#captcha-time').text())
     expect(loginCss).toMatch(/\.captcha-row \.t-input \{ padding-inline-end: 0; overflow: hidden;/)
-    expect(loginCss).toMatch(/\.captcha-row \.t-input__suffix \{[^}]*flex: 0 0 112px; height: 100%;/)
+    expect(loginCss).toMatch(/\.captcha-row \.t-input__suffix \{[^}]*flex: 0 0 calc\(var\(--login-input-content\) \* 14 \/ 5\); height: 100%;/)
     expect(loginCss).toMatch(/\.captcha-row \.captcha-image-btn\.t-button \{[^}]*height: 100%; width: 100%;[^}]*border: 0; border-radius: 0;/)
     expect(loginCss).toMatch(/\.captcha-image-btn\.t-button:has\(img\) \{ background: #fff;/)
     expect(loginCss).toMatch(/\.captcha-image-btn \.t-button__text:has\(img\) \{ width: 100%; height: 100%;/)

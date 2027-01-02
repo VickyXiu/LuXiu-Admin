@@ -20,7 +20,7 @@ import { request } from '../../../utils/apiClient'
 import type { AuditLog } from '../../../types/v1.generated'
 import { useRecordAction } from '../../../hooks/useRecordAction'
 import LogDetail from '../components/LogDetail.vue'
-import { actionLabel, clientLabels, clientWidths, logLabel, logPath, readable, resourceLabel, sourceLabel } from '../model/logPresentation'
+import { actionLabel, clientLabels, clientWidths, logLabel, logLevelTheme, logPath, readable, resourceLabel, sourceLabel } from '../model/logPresentation'
 
 const props = defineProps<{ runtime?: boolean }>()
 const session = useSessionStore()
@@ -101,7 +101,7 @@ const audit = ref<InstanceType<typeof AuditTrace>>()
     <template #action="{ row }"><span class="log-action">{{ actionLabel(row.action, row.resource) }}</span></template>
     <template #detail="{ row }">{{ logLabel(row.detail) }}</template>
     <template #level="{ row }">
-      <t-tag :theme="row.level === 'ERROR' ? 'danger' : row.level === 'WARN' ? 'warning' : 'default'">{{ logLabel(row.level) }}</t-tag>
+      <t-tag variant="light-outline" v-if="row.level" :theme="logLevelTheme(row.level)" data-tone="info">{{ logLabel(row.level) }}</t-tag><template v-else>—</template>
     </template>
     <template #logType="{ row }">{{ t(types[row.logType] || 'audit.operations.title') }}</template>
   </PagedRecords>

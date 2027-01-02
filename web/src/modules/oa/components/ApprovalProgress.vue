@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TableEmpty from '../../../components/TableEmpty.vue'
 import { readableOaName } from '../composables/useOaOptions'
 import { TabPanel as TTabPanel, Tabs as TTabs, Timeline as TTimeline, TimelineItem as TTimelineItem } from 'tdesign-vue-next'
 import { computed, defineAsyncComponent, ref } from 'vue'
@@ -96,7 +97,7 @@ const history = computed(() => {
               :record="record" :instance-id="detail.instance.id" :monitor="monitor" />
           </t-timeline-item>
         </t-timeline>
-        <p v-else>{{ t('common.noRecords') }}</p>
+        <TableEmpty v-else />
         <div v-if="ongoing.length" class="ongoing">
           <strong>{{ t('oa.current') }}</strong>
           <div v-for="task in ongoing" :key="task.id">
@@ -132,7 +133,7 @@ const history = computed(() => {
   margin:0;
   border-bottom:1px solid var(--border);
 }
-.oa-progress :deep(.t-tabs__nav-item) { font-size:13px }
+.oa-progress :deep(.t-tabs__nav-item) { font-size:var(--td-font-size-body-small) }
 .oa-progress :deep(.t-tabs__content) { padding:12px 16px 16px }
 .oa-progress .diagram { height:clamp(355px,50dvh,570px) }
 .oa-progress :deep(.t-timeline-item) { min-height:0 }
@@ -157,12 +158,12 @@ const history = computed(() => {
 .stopped { --tone:var(--bad) }
 .record-head { line-height:24px }
 .record-head strong { font-weight:600; color:var(--tone) }
-.record-head time { margin-inline-start:auto; color:var(--quiet); font-size:12px; font-variant-numeric:tabular-nums }
-.record-node, .participant, .oa-progress p { font-size:13px; line-height:1.55; margin:4px 0 0 }
+.record-head time { margin-inline-start:auto; color:var(--quiet); font-size:var(--td-font-size-body-small); font-variant-numeric:tabular-nums }
+.record-node, .participant, .oa-progress p { font-size:var(--td-font-size-body-small); line-height:1.55; margin:4px 0 0 }
 .record-node { color:var(--text) }
 .participant { color:var(--muted) }
 .oa-progress p { white-space:pre-wrap; color:var(--ink) }
-.ongoing { margin-top:16px; padding-top:12px; border-top:1px dashed var(--border); line-height:1.7; font-size:13px }
+.ongoing { margin-top:16px; padding-top:12px; border-top:1px dashed var(--border); line-height:1.7; font-size:var(--td-font-size-body-small) }
 .ongoing strong { color:var(--accent) }
 .ongoing > div { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:4px }
 @media(max-width:540px) {

@@ -128,10 +128,10 @@ defineExpose({ validate:() => renderer.value?.validate() })
   color:var(--muted);
   font-weight:500;
   line-height:1.5;
-  font-size:12px;
+  font-size:var(--td-font-size-body-small);
   border-bottom:1px solid var(--hair);
 }
-:deep(.document-fields .t-form__controls-content) { padding:8px min(12px, 5cqi); line-height:1.55; font-size:14px }
+:deep(.document-fields .t-form__controls-content) { padding:8px min(12px, 5cqi); line-height:1.55; font-size:var(--td-font-size-body-medium) }
 :deep(.document-fields ~ .approver-pick) { margin:var(--gap) }
 :deep(.document-fields ~ .approver-pick + .approver-pick) { margin-top:0 }
 :deep(.oa-field .t-form__label) { white-space:pre-wrap; overflow-wrap:anywhere; max-width:100%; height:auto }

@@ -13,13 +13,11 @@
   --action: var(--lx-accent);
   --bad: var(--lx-danger);
   --danger: var(--lx-danger-bg);
-  --good: #096e57;
-  --warning: #89530c;
   --thumb: color-mix(in srgb, var(--accent) 40%, transparent);
   --float: 0 16px 48px rgb(11 13 18 / 10%), 0 3px 10px rgb(11 13 18 / 5%);
   --bar: 0px;
   --radius: 8px;
-  font: 14px/1.58 var(--td-font-family);
+  font: var(--td-font-size-body-medium)/1.58 var(--td-font-family);
   color: var(--ink);
   background: var(--page);
   font-variant-numeric: tabular-nums;
@@ -28,8 +26,6 @@
 }
 :root[data-mode='dark'] {
   --hover: color-mix(in srgb, var(--action) 10%, var(--panel));
-  --good: #72daba;
-  --warning: #ffc571;
   --float: 0 18px 52px #0005, 0 2px 10px #0003;
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -52,9 +48,9 @@ a { color: var(--accent); text-decoration: none; }
 a:hover { color: var(--lx-accent-text-hover); text-decoration: underline; text-underline-offset: 3px; }
 :focus-visible { outline: 2px solid var(--lx-accent-focus); outline-offset: 2px; }
 h1, h2, h3 { line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
-h1 { font-size: clamp(20px,1.5vw,22px); font-weight: 600; }
-h2 { font-size: 16px; font-weight: 600; }
-h3 { font-size: 15px; }
+h1 { font-size: clamp(calc(var(--td-font-size-title-medium) + 4px),1.5vw,calc(var(--td-font-size-title-medium) + 6px)); font-weight: 600; }
+h2 { font-size: var(--td-font-size-title-medium); font-weight: 600; }
+h3 { font-size: var(--font-emphasis); }
 p, small, dd, dt { overflow-wrap: anywhere; }
 main, section, aside, form, article, header, footer, label { min-inline-size: 0; }
 .muted { color: var(--muted); }

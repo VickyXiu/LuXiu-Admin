@@ -511,7 +511,7 @@ it.each([true,false])('fits the entire IP region before the fixed audit actions 
   expect(region).toBeGreaterThan(0)
   expect(columns.at(-1)?.fixed).toBe('right')
   expect(columns[region+1].colKey).toBe('isIntranet')
-  expect(view.get('tbody .boolean-tag.t-tag--default.t-tag--light.t-size-s').text()).toBe(t('common.no'))
+  expect(view.get('tbody .boolean-tag.t-tag--default.t-tag--light-outline:not(.t-size-s)').text()).toBe(t('common.no'))
   // TDesign uses a 100px fallback when the overflowing table has a column with no explicit width.
   const width = (col:typeof columns[number])=>Math.max(Number(col.width ?? 100),Number(col.minWidth ?? 0))
   const leading = columns.slice(0,region+1).reduce((sum,col)=>sum+width(col),0)
@@ -1509,7 +1509,7 @@ it('shows entity differences and distinguishes inferred table associations',asyn
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/operations/schema/tables',expect.objectContaining({signal:expect.any(AbortSignal)}))
   const flags = () => view.findAll('.facet-content tbody tr').map(row=>
-    row.findAll('.boolean-tag.t-tag--light.t-size-s').map(tag=>[tag.text(),tag.classes().find(c=>/^t-tag--(warning|primary|default)$/.test(c))]))
+    row.findAll('.boolean-tag.t-tag--light-outline:not(.t-size-s)').map(tag=>[tag.text(),tag.classes().find(c=>/^t-tag--(warning|primary|default)$/.test(c))]))
   const no = [t('common.no'),'t-tag--default']
   const expected = [[[t('common.yes'),'t-tag--warning'],no],[no,[t('common.yes'),'t-tag--primary']],[]]
   expect(flags()).toEqual(expected)
@@ -1628,6 +1628,24 @@ it('loads SUB choices from compatible imported tables only and ignores late chil
     templateCategory:'SUB',version:12,subTableName:'second',subTableFkName:'second_ref',treeCodeColumn:null,
   })})
 })
+it('separates all five HTTP method tags even when the workspace uses a green or red palette', async () => {
+  const methods = ['GET','POST','PUT','PATCH','DELETE']
+  api.mockResolvedValueOnce([{group:'Audit',items:methods.map(method=>({method,path:'/api/v1/history'}))}])
+  const view = mount(InterfaceDocs, {global,attachTo:document.body})
+  await flushPromises()
+  for (const width of [922,358]) {
+    await setRecordWidth(view,width)
+    const tags = view.findAll('tbody .t-tag')
+    expect(tags.map(tag=>tag.text())).toEqual(methods)
+    const themes = tags.map(tag=> {
+      expect(tag.classes()).toContain('t-tag--light-outline')
+      if (tag.classes().includes('t-tag--primary')) return tag.attributes('data-tone')
+      return tag.classes().find(s=>['t-tag--success','t-tag--warning','t-tag--danger'].includes(s))
+    })
+    expect(themes).toEqual(['t-tag--success','info','t-tag--warning','violet','t-tag--danger'])
+  }
+})
+
 it('fits the fixed-width API panel and wraps descriptions and permission names without losing text', async () => {
   const summary = '在当前用户授权范围内查询企业操作审计记录并返回关联的执行信息与完整上下文'
   const permissions = ['notification-templates.manage','system.packages.manage']
@@ -1768,7 +1786,7 @@ it('localizes the intranet region in the account and online session tables witho
     expect(view.get('tbody').text()).toContain('Hangzhou')
     expect(view.get('tbody').text()).not.toContain('内网')
   }
-  expect(online.get('tbody .boolean-tag.t-tag--primary.t-tag--light.t-size-s').text()).toBe(t('common.yes'))
+  expect(online.get('tbody .boolean-tag.t-tag--primary.t-tag--light-outline:not(.t-size-s)').text()).toBe(t('common.yes'))
   await click(online,'common.detail')
   const details = online.get('.client-details')
   expect(details.findAll('dt').map(item => item.text()).slice(2, 4)).toEqual([t('operations.onlineUsers.ip'), t('monitor.ipRegion')])
@@ -1982,7 +2000,7 @@ it('queries session detail separately and applies tenant and user limits to the 
   await click(view,'common.detail')
   expect(api).toHaveBeenLastCalledWith('/ops/online-users/session-test')
   for (const scope of ['.modal .client-details','.t-table']) {
-    expect(view.get(`${scope} .boolean-tag.t-tag--default.t-tag--light.t-size-s`).text()).toBe(t('common.no'))
+    expect(view.get(`${scope} .boolean-tag.t-tag--default.t-tag--light-outline:not(.t-size-s)`).text()).toBe(t('common.no'))
   }
   for (const value of ['Northwind','Firefox','Windows','QA Region',t('common.no')]) {
     expect(view.get('.modal').text()).toContain(value)
@@ -2145,13 +2163,13 @@ it.each([
   expect(view.get('.log-level').text()).toBe(info)
   const details = view.get('.client-details')
   expect(details.findAll('dd').map(node => node.text())).toEqual(['Edge','Linux',t('monitor.intranet'),t('common.yes')])
-  expect(details.get('.boolean-tag.t-tag--primary.t-tag--light.t-size-s').text()).toBe(t('common.yes'))
+  expect(details.get('.boolean-tag.t-tag--primary.t-tag--light-outline:not(.t-size-s)').text()).toBe(t('common.yes'))
   await view.setProps({log:{...log,isIntranet:null}})
   expect(details.find('.t-tag').exists()).toBe(false)
   expect(details.findAll('dd').at(-1)?.text()).toBe('—')
   expect(view.get('.detail + h3').element.previousElementSibling?.textContent).toContain(t('audit.revealIp'))
   expect(view.get('.detail + h3').text()).toBe(t('audit.changeDetails'))
-  expect(view.get('.detail + h3 + p').text()).toBe(t('common.noRecords'))
+  expect(view.get('.detail + h3 + .table-empty[role=status]').text()).toBe(t('common.noRecords'))
   expect(view.findComponent(AdaptiveTable).exists()).toBe(false)
   expect(view.findComponent(ListPagination).exists()).toBe(false)
   await view.setProps({log:{ ...log,detail:'FAILED' }})

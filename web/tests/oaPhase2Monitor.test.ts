@@ -171,3 +171,23 @@ it('does not invent approval percentages or average durations for an empty sampl
   expect(view.get('dl').findAll('dd').map(item=>item.text())).toEqual(['0','0','0','—','—'])
   expect(view.findComponent(EChart).exists()).toBe(false)
 })
+
+it('opens statistics only after the first sample and preserves the panel when filters change', async () => {
+  const sample = {started:0,approved:0,rejected:0,timeouts:[]}
+  let finish!: (value:typeof sample) => void
+  api.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+  const view = mount(Statistics,{global:{stubs:{teleport:true,OaPicker:true,EChart:true}}})
+  await flushPromises()
+  expect(view.find('.page-dialog').exists()).toBe(false)
+  finish(sample)
+  await flushPromises()
+  const panel = view.get('.page-dialog').element
+  expect(view.findAll('.overview .table-empty[role=status]')).toHaveLength(2)
+  view.getComponent(OaPicker).vm.$emit('update:modelValue','6')
+  await flushPromises()
+  expect(api).toHaveBeenCalledTimes(2)
+  expect(view.get('.page-dialog').element).toBe(panel)
+  finish(sample)
+  await flushPromises()
+  expect(view.get('.page-dialog').element).toBe(panel)
+})

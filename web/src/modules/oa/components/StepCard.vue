@@ -39,7 +39,7 @@ const caption = computed(() => props.card.status === 'PENDING' ? t('oa.state.WAI
 .step.START, .step.CC { --tone:var(--td-success-color) }
 .step.CONDITION, .step.LANE, .step.INCLUSIVE { --tone:var(--td-warning-color) }
 .step.SUB_PROCESS { --tone:var(--td-brand-color) }
-.step.PARALLEL { --tone:light-dark(#7651be,#c4afff) }
+.step.PARALLEL { --tone:var(--violet) }
 .step.END, .step.PENDING { --tone:var(--td-text-color-secondary) }
 .step.PASSED { --tone:var(--td-success-color) }
 .step.CURRENT { --tone:var(--td-brand-color) }
@@ -51,11 +51,11 @@ const caption = computed(() => props.card.status === 'PENDING' ? t('oa.state.WAI
 .step:is(.active,.CURRENT,.REJECTED,:focus-visible) { outline:none; border-color:var(--tone); box-shadow:inset 0 0 0 1px var(--tone) }
 .step-kind { display:flex; align-items:center; gap:4px; padding:8px 12px; color:color-mix(in srgb,var(--tone) 83%,var(--td-text-color-primary)); background:color-mix(in srgb,var(--tone) 11%,transparent) }
 .step-kind :deep(svg) { width:16px; height:16px; flex:none }
-.step-kind span { margin-inline-start:auto; font-size:12px; flex:none; white-space:nowrap }
-.step-kind:has(span) { padding-inline:8px; font-size:12px }
+.step-kind span { margin-inline-start:auto; font-size:var(--td-font-size-body-small); flex:none; white-space:nowrap }
+.step-kind:has(span) { padding-inline:8px; font-size:var(--td-font-size-body-small) }
 .step-kind:has(span) strong { white-space:normal; line-height:1.1 }
 .step-text { padding:4px 12px; flex:1; display:flex; flex-direction:column; justify-content:center }
 .step b, .step small, .step strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.step b { font-size:14px; font-weight:600 }
-.step small { color:var(--td-text-color-secondary); font-size:12px }
+.step b { font-size:var(--td-font-size-body-medium); font-weight:600 }
+.step small { color:var(--td-text-color-secondary); font-size:var(--td-font-size-body-small) }
 </style>

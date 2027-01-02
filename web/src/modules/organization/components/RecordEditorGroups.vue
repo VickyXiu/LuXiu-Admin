@@ -28,12 +28,12 @@ const tab = defineModel<string>({ required: true })
 
 <style scoped>
 .account-tabs.t-tabs { overflow:visible }
-.account-tabs :deep(.t-tabs__header) { position:sticky; top:calc(-1 * var(--panel-inset)); z-index:3; background:var(--panel) }
+.account-tabs :deep(.t-tabs__header) { position:sticky; top:calc(-1 * var(--panel-inset)); z-index:var(--layer-dialog-sticky); background:var(--panel) }
 .account-tabs :deep(.t-tabs__content) { overflow:visible; padding-inline:4px; padding-block-end:4px }
 .account-tabs :deep(.t-tabs__nav-item) { padding-inline: 4px }
 .account-tabs .directory-fields { grid-template-columns:repeat(2,minmax(0,1fr)) }
 @media(max-width:620px) {
   .account-tabs .directory-fields { grid-template-columns:minmax(0,1fr) }
-  .account-tabs :deep(.t-tabs__nav-item) { font-size:13px; padding-inline:8px }
+  .account-tabs :deep(.t-tabs__nav-item) { font-size:var(--td-font-size-body-small); padding-inline:8px }
 }
 </style>

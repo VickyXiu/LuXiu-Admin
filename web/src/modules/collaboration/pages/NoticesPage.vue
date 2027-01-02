@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button as TButton } from 'tdesign-vue-next'
+import { Tag as TTag, Button as TButton } from 'tdesign-vue-next'
 import TableActionIcon from '../../../components/TableActionIcon.vue'
 import { inject, reactive, ref, watch } from 'vue'
 import { routeLocationKey, routerKey } from 'vue-router'
@@ -14,7 +14,7 @@ import { usePaginatedQuery } from '../../../hooks/usePaginatedQuery'
 import { dateTime } from '../../../utils/displayFormatters'
 import { t } from '../../configuration/composables/messageStore'
 import { useSessionStore } from '../../tenancy/composables/sessionStore'
-import { noticeId, type Notice } from '../model/collaboration'
+import { noticeId, noticeTheme, type Notice } from '../model/collaboration'
 import { onPageVisit } from '../composables/useActivity'
 import NoticeDetail from '../components/NoticeDetail.vue'
 import NoticeDraft from '../components/NoticeDraft.vue'
@@ -73,8 +73,8 @@ onPageVisit(refresh)
       </RecordColumn>
       <RecordColumn :title="t('notice.type')" min-width="118"><template #default="{row}"><SysDict code="notice_type" :model-value="row.noticeType" /></template></RecordColumn>
       <RecordColumn :title="t('notice.priority')" min-width="98"><template #default="{row}"><SysDict code="notice_priority" :model-value="row.priority" /></template></RecordColumn>
-      <RecordColumn :title="t('notice.state')" min-width="100">
-        <template #default="{row}"><span class="status" :data-state="row.status">{{ t('status.' + row.status, {}, '—') }}</span></template>
+      <RecordColumn :title="t('notice.state')" min-width="140">
+        <template #default="{row}"><t-tag variant="light-outline" :theme="noticeTheme(row.status)" :data-state="row.status" data-tone="info">{{ t('status.' + row.status, {}, '—') }}</t-tag></template>
       </RecordColumn>
       <RecordColumn :title="t('notice.receiptMode')" min-width="174">
         <template #default="{row}">

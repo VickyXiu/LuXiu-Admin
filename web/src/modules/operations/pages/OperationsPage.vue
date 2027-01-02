@@ -76,8 +76,8 @@ async function act(row: Row, kind:'kick'|'trigger'|'status', status?:number) {
 <template>
   <PagedRecords ref="list" :title="online ? 'operations.onlineUsers.title' : 'monitor.tasks'" :path="path" :labels="labels"
     :default-hidden="online ? undefined : ['code']"
-    :wrap-columns="online ? ['ip'] : ['name','lastDurationMs','instanceLocal']"
-    :widths="online ? sessionClientWidths : { name:196, code:166, status:148, lastDurationMs:116, lastMessage:210, instanceLocal:148 }"
+    :wrap-columns="online ? ['ip','account'] : ['name','lastDurationMs','instanceLocal']"
+    :widths="online ? { ...sessionClientWidths, account:188 } : { name:196, code:166, status:148, lastDurationMs:116, lastMessage:210, instanceLocal:148 }"
     :row-key="online ? 'sid' : 'id'" :actions-width="manage ? (online ? 90 : 120) : 78">
     <template v-if="!online && manage" #header>
       <ArchiveControls @archived="list?.load()" />
@@ -90,7 +90,7 @@ async function act(row: Row, kind:'kick'|'trigger'|'status', status?:number) {
     <template #status="{row,loading}">
       <RowStatusSwitch v-if="manage && [1,2,3].includes(row.status)" :value="row.status === 1"
         :name="row.name" :writable="manage" :disabled="busy || loading" :toggle="next => act(row,'status',next ? 1 : 3)" />
-      <t-tag v-if="!manage || row.status === 2 || !statusKeys[row.status]" :theme="row.status === 1 ? 'success' : row.status === 2 ? 'warning' : 'default'">
+      <t-tag variant="light-outline" v-if="!manage || row.status === 2 || !statusKeys[row.status]" :theme="row.status === 1 ? 'success' : row.status === 2 ? 'warning' : 'default'">
         {{ statusKeys[row.status] ? t(statusKeys[row.status]) : '—' }}
       </t-tag>
     </template>
@@ -98,7 +98,11 @@ async function act(row: Row, kind:'kick'|'trigger'|'status', status?:number) {
     <template #lastMessage="{row}"><TaskMessage :message="row.lastMessage" /></template>
     <template #lastStatus="{row}"><TaskResult :status="row.lastStatus" /></template>
     <template #instanceLocal="{row}">{{ t(row.instanceLocal ? 'wave.local' : 'wave.cluster') }}</template>
-    <template #account="{ row }">{{ readable(row.account) }} <t-tag v-if="row.isCurrent" size="small">{{ t('operations.onlineUsers.current') }}</t-tag></template>
+    <template #account="{ row }">
+      <div class="tag-line"><span>{{ readable(row.account) }}</span>
+        <t-tag variant="light-outline" theme="primary" v-if="row.isCurrent">{{ t('operations.onlineUsers.current') }}</t-tag>
+      </div>
+    </template>
     <template #tenantName="{ row }">{{ readable(row.tenantName) }}</template>
     <template #ip="{ row }"><span dir="ltr" class="wrap-anywhere">{{ maskedSessionIp(row.ip) || '—' }}</span></template>
     <template v-for="(_, field) in clientLabels" :key="field" #[field]="{ row }"><ClientValue :client="row" :field="field" /></template>

@@ -309,16 +309,17 @@ it('字典枚举徽标随当前类型切换，兼容两种枚举标记并区分�
   send.mockResolvedValueOnce({ items, total:items.length, pageSize:10 })
   await host.get('.facet-search').trigger('submit')
   await flushPromises()
-  expect(host.findAll('.choose .enum-badge').map(badge => badge.text())).toEqual(['枚举','枚举'])
+  expect(host.findAll('.choose .t-tag--light-outline[data-tone="info"]').map(badge => badge.text())).toEqual(['枚举','枚举'])
   for (const id of [1,2]) {
     await choose(id)
-    expect(host.get('.choose[aria-pressed="true"] .enum-badge').attributes('title')).toBe('枚举（只读）')
-    expect(host.get('.items h1 .enum-badge').text()).toBe('枚举（只读）')
+    expect(host.get('.choose[aria-pressed="true"] .t-tag--light-outline[data-tone="info"] > span').attributes('title')).toBe('枚举（只读）')
+    expect(host.get('.choose[aria-pressed="true"] strong.tag-line > .t-tag').text()).toBe('枚举')
+    expect(host.get('.items h1.tag-line > .t-tag--light-outline[data-tone="info"]').text()).toBe('枚举（只读）')
     expect(host.get('.items .page-heading').text()).not.toContain(t('dictionary.addItem'))
   }
   await choose(3)
-  expect(host.find('.choose[aria-pressed="true"] .enum-badge').exists()).toBe(false)
-  expect(host.find('.items h1 .enum-badge').exists()).toBe(false)
+  expect(host.find('.choose[aria-pressed="true"] .t-tag--light-outline[data-tone="info"]').exists()).toBe(false)
+  expect(host.find('.items h1 .t-tag--light-outline[data-tone="info"]').exists()).toBe(false)
   expect(host.get('.items .page-heading').text()).toContain(t('dictionary.addItem'))
 })
 

@@ -103,7 +103,7 @@ function escalate(value:string) {
   </section>
 </template>
 <style scoped>
-.rules { margin-top:16px; border-top:1px solid var(--td-component-stroke); font-size:14px }
+.rules { margin-top:16px; border-top:1px solid var(--td-component-stroke); font-size:var(--td-font-size-body-medium) }
 h4 { margin:16px 0 12px }
 .toggle { line-height:1.5 }
 .toggle .t-switch { flex:none }

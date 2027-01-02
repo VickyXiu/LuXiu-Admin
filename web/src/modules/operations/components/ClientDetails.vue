@@ -34,8 +34,8 @@ defineProps<{ client: Pick<OnlineUser, keyof typeof sessionClientLabels | 'sid'>
   border-radius: 8px;
   line-height: 1.5;
 }
-dt { color: var(--muted); font-size: 12px; }
-dd { margin: 4px 0 0; color: var(--ink); font-size: 14px; font-weight: 500; }
+dt { color: var(--muted); font-size: var(--td-font-size-body-small); }
+dd { margin: 4px 0 0; color: var(--ink); font-size: var(--td-font-size-body-medium); font-weight: 500; }
 @media (max-width: 540px) {
   .client-details { grid-template-columns: 1fr; gap: 12px; padding: 12px; }
   .client-details > div { display: grid; grid-template-columns: 36% minmax(0, 1fr); gap: 8px; align-items: baseline; }

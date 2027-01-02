@@ -107,7 +107,7 @@ async function copy() {
 }
 </script>
 <template>
-  <PagedRecords ref="list" title="openapi.apps.title" :path="apps" :labels="labels" :actions-width="manage ? 120 : 90" :widths="{ appKey:152, allowedScopes:166 }">
+  <PagedRecords ref="list" title="openapi.apps.title" :path="apps" :labels="labels" :actions-width="manage ? 120 : 90" :widths="{ appKey:152, allowedScopes:166, hasSecret:168 }" :wrap-columns="['expireTime','hasSecret']">
     <template #header>
       <t-button theme="default" variant="outline" v-if="session.allowed('settings.manage')" @click="$router.push('/open-api/settings')"><template #icon><Setting /></template>{{ t('openapi.settings.title') }}</t-button>
       <t-button theme="default" variant="outline" :disabled="busy" @click="catalog = true"><template #icon><Tickets /></template>{{ t('integrations.catalog') }}</t-button>
@@ -124,9 +124,11 @@ async function copy() {
     </template>
     <template #allowedScopes="{ row }">{{ t('openapi.itemCount', {count: row.allowedScopes?.length ?? 0}) }}</template>
     <template #expireTime="{row}">
-      {{ dateTime(row.expireTime) }} <t-tag v-if="expired(row)" theme="danger">{{ t('status.EXPIRED') }}</t-tag>
+      <div class="tag-line"><span>{{ dateTime(row.expireTime) }}</span>
+        <t-tag variant="light-outline" v-if="expired(row)" theme="danger">{{ t('status.EXPIRED') }}</t-tag>
+      </div>
     </template>
-    <template #hasSecret="{ row }"><t-tag :theme="row.requiresRotation ? 'warning' : 'primary'">{{ t(row.requiresRotation ? 'wave.rotationNeeded' : row.hasSecret ? 'parameters.configured' : 'parameters.unconfigured') }}</t-tag></template>
+    <template #hasSecret="{ row }"><t-tag class="wrap-tag" variant="light-outline" :theme="row.requiresRotation ? 'warning' : row.hasSecret ? 'success' : 'default'">{{ t(row.requiresRotation ? 'wave.rotationNeeded' : row.hasSecret ? 'parameters.configured' : 'parameters.unconfigured') }}</t-tag></template>
     <template #actions="{ row }">
       <TableActionIcon action="detail" :label="t('common.detail')" :disabled="busy" @click="open(row.id,true)" />
       <TableActionIcon action="keys" :label="t('wave.keys')" :disabled="busy" @click="keyPanel = {app:row,rotate:false}" />
@@ -143,8 +145,8 @@ async function copy() {
     <template #before-fields>
       <div v-if="form.id" class="full-line identity grid gap-2">
         <p><strong>{{ form.appKey }}</strong> · {{ t('common.version') }} {{ form.version }}</p>
-        <p>{{ t('wave.primaryKey') }} · {{ form.appSecretMasked || '—' }}
-          <t-tag v-if="form.requiresRotation" theme="warning">{{ t('wave.rotationNeeded') }}</t-tag>
+        <p class="tag-line"><span>{{ t('wave.primaryKey') }} · {{ form.appSecretMasked || '—' }}</span>
+          <t-tag variant="light-outline" v-if="form.requiresRotation" theme="warning">{{ t('wave.rotationNeeded') }}</t-tag>
         </p>
         <p>{{ t('common.createdAt') }} · {{ dateTime(form.createdAt) }} {{ form.createdByName }} · {{ t('audit.updatedAt') }} · {{ dateTime(form.updatedAt) }} {{ form.updatedByName }}</p>
       </div>

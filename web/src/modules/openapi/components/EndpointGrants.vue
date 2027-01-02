@@ -49,9 +49,9 @@ function grantNames(grant:OpenGrant) {
             <small class="block text-muted">{{ row.endpoint?.method }} {{ row.endpoint?.path }}</small>
           </template>
         </RecordColumn>
-        <RecordColumn :title="t('common.status')" min-width="104">
+        <RecordColumn :title="t('common.status')" min-width="128">
           <template #default="{ row }">
-            <t-tag size="small" :theme="row.endpoint?.policy?.enabled && !row.endpoint.policy.maintenance ? 'success' : 'default'">{{ policyLabel(row.endpoint?.policy) }}</t-tag>
+            <t-tag variant="light-outline" :theme="row.endpoint?.policy?.maintenance ? 'warning' : row.endpoint?.policy?.enabled ? 'success' : 'default'">{{ policyLabel(row.endpoint?.policy) }}</t-tag>
           </template>
         </RecordColumn>
         <RecordColumn :title="t('integrations.scopes')" min-width="252" :ellipsis="false">

@@ -14,7 +14,7 @@ import { pageStateKey } from '../../../hooks/workspaceState'
 import { dateTime } from '../../../utils/displayFormatters'
 import { request, type Row } from '../../../utils/apiClient'
 import type { OaInstanceDetail, OaTaskItem } from '../../../types/v1.generated'
-import { booleanOptions, t } from '../../configuration/composables/messageStore'
+import { booleanOptions, isChineseLocale, t } from '../../configuration/composables/messageStore'
 import { useSessionStore } from '../../tenancy/composables/sessionStore'
 import { useActivity } from '../../collaboration/composables/useActivity'
 import OfflineIcon from '../../../components/icons/OfflineIcon.vue'
@@ -75,8 +75,8 @@ const labels = computed<Record<string,string>>(() => {
 })
 // 已办页多一个办结时间。实宽合计含操作列仍低于 1600px，列名和时间不被固定列压住。
 const taskWidths = {
-  title:192, serialNo:224, processName:104, nodeName:96, kind:68, taskState:96,
-  dueAt:136, timeoutAt:136, initiatorName:84, status:92, createdAt:140, finishedAt:140,
+  title:192, serialNo:224, processName:104, nodeName:96, kind:68, taskState:isChineseLocale() ? 100 : 156,
+  dueAt:136, timeoutAt:136, initiatorName:84, status:isChineseLocale() ? 100 : 148, createdAt:140, finishedAt:140,
 }
 const list = ref<InstanceType<typeof PagedRecords>>()
 const batch = computed(()=>active.value==='pending' && session.allowed('oa.task.approve'))
@@ -134,7 +134,7 @@ function read(id:string) {
   <PagedRecords v-else-if="active" :key="active" ref="list" :path="path" :title="'menu.oa.' + section" :column-key="path + ':' + active"
     :row-key="tasks ? 'task.id' : copies ? 'cc.id' : 'id'" :fixed-filters="fixed" :hide-keyword="copies" :labels="labels"
     :actions-width="copies ? 105 : 80" :wrap-columns="tasks ? Object.keys(taskWidths) : ['title','serialNo']"
-    :widths="tasks ? taskWidths : {title:196,serialNo:224,processName:128,status:110}">
+    :widths="tasks ? taskWidths : {title:196,serialNo:224,processName:128,status:140,readAt:116}">
     <template #tabs><Sections /></template>
     <template v-if="active==='monitor' || batch" #toolbar-actions="{loading}">
       <t-button theme="default" variant="outline" v-if="active==='monitor'" @click="stats=true"><template #icon><DataAnalysis /></template>{{ t('oa.statistics') }}</t-button>
@@ -165,14 +165,16 @@ function read(id:string) {
     <template #initiatorName="{row}">{{ readableOaName(instance(row).initiatorId,instance(row).initiatorName) || '—' }}</template>
     <template #status="{row}"><StateTag :state="instance(row).status" /></template>
     <template #taskState="{row}">
-      <StateTag :state="row.task.status" />
-      <StateTag v-if="row.task.claimState && row.task.claimState!==row.task.status" group="claim" :state="row.task.claimState" />
+      <div class="tag-line">
+        <StateTag :state="row.task.status" />
+        <StateTag v-if="row.task.claimState && row.task.claimState!==row.task.status" group="claim" :state="row.task.claimState" />
+      </div>
     </template>
     <template #dueAt="{row}">{{ dateTime(row.task.dueAt) }}</template>
     <template #timeoutAt="{row}">{{ dateTime(row.task.timeoutAt) }}</template>
     <template #nodeName="{row}">{{ readableOaName(row.task.nodeKey,row.task.nodeName) || '—' }}</template>
     <template #kind="{row}">{{ t('oa.kind.' + row.task.kind, {}, '—') }}</template>
-    <template #readAt="{row}"><t-tag :theme="row.cc.readAt ? 'default' : 'primary'">{{ t(row.cc.readAt ? 'oa.read' : 'oa.unread') }}</t-tag></template>
+    <template #readAt="{row}"><t-tag variant="light-outline" :theme="row.cc.readAt ? 'default' : 'primary'">{{ t(row.cc.readAt ? 'oa.read' : 'oa.unread') }}</t-tag></template>
     <template #createdAt="{row}">{{ dateTime(row.task?.activatedAt ?? row.cc?.createdAt ?? row.createdAt) }}</template>
     <template #finishedAt="{row}">{{ dateTime(row.task.finishedAt) }}</template>
     <template #actions="{ row }">

@@ -118,8 +118,8 @@ async function read(row?:Notification, navigate=false) {
             <h3>{{ row.title }}</h3>
             <p v-if="row.summary && row.summary !== row.title">{{ row.summary }}</p>
             <div class="actions">
-              <t-button variant="text" v-if="unread(row)" :disabled="busy" @click="read(row)"><template #icon><component :is="DocumentChecked" /></template>{{ t('messages.markRead') }}</t-button>
-              <t-button variant="text" v-if="resolveNotificationAction(row)" :disabled="busy" @click="read(row,true)"><template #icon><component :is="View" /></template>{{ t('messages.go') }}</t-button>
+              <t-button variant="text" :disabled="busy || !unread(row)" @click="read(row)"><template #icon><component :is="DocumentChecked" /></template>{{ t('messages.markRead') }}</t-button>
+              <t-button variant="text" :disabled="busy || !resolveNotificationAction(row)" @click="read(row,true)"><template #icon><component :is="View" /></template>{{ t('messages.go') }}</t-button>
             </div>
           </article>
         </div>
@@ -138,24 +138,24 @@ async function read(row?:Notification, navigate=false) {
   width:min(380px,calc(100dvw - 24px)); max-height:calc(100dvh - 84px);
   display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--border); border-radius:12px;
   background:var(--panel); color:var(--ink); box-shadow:0 12px 36px color-mix(in srgb,var(--ink) 14%,transparent);
-  font-size:13px; outline:none; overflow-wrap:anywhere;
+  font-size:var(--td-font-size-body-small); outline:none; overflow-wrap:anywhere;
 }
 header,.meta,.actions { display:flex; align-items:center; gap:8px }
 header { padding:12px 12px 12px 16px; border-bottom:1px solid var(--hair); flex-wrap:wrap; gap:8px }
 header strong { font-size:16px }
 header > span,time,article p,.actions { color:var(--muted) }
 .inbox-preview .t-button--variant-text:not(.icon-button) {
-  padding:4px 8px; height:auto; min-height:32px; border-radius:8px; font-size:13px;
+  padding:4px 8px; height:auto; min-height:32px; border-radius:8px; font-size:var(--td-font-size-body-small);
 }
 .mark-all { margin-inline-start:auto }
 .feed { overflow:auto; max-height:380px; overscroll-behavior:contain; border-block-end:1px solid var(--border) }
 .feed > p,.feed :deep(.table-empty) { width:100%; padding:28px 0; text-align:center }
 article { padding:8px 16px; border-bottom:1px solid var(--hair) }
-.meta { font-size:12px }
+.meta { font-size:var(--td-font-size-body-small) }
 .meta span { background:var(--sub); color:var(--muted); padding:4px 8px; border-radius:4px }
 .unread .meta::before { content:''; width:8px; height:8px; border-radius:50%; background:var(--action) }
 time { margin-inline-start:auto }
-h3 { font-size:14px; line-height:1.5; margin:8px 0 0; font-weight:500 }
+h3 { font-size:var(--td-font-size-body-medium); line-height:1.5; margin:8px 0 0; font-weight:500 }
 .unread h3 { font-weight:700 }
 article p { margin:4px 0 0; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.55 }
 .actions { justify-content:flex-end; flex-wrap:wrap; gap:8px }

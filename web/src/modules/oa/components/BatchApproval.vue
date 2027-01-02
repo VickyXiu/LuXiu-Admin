@@ -58,7 +58,7 @@ async function submit() {
     <AdaptiveTable :data="visible" row-key="id" data-card-below="680" max-height="42vh">
       <RecordColumn col-key="title" :title="t('oa.title')" min-width="150" />
       <RecordColumn col-key="node" :title="t('oa.step')" min-width="104" />
-      <RecordColumn v-if="results" :title="t('common.result')" min-width="108">
+      <RecordColumn v-if="results" :title="t('common.result')" min-width="148">
         <template #default="{row}"><StateTag group="batch" :state="row.result?.status" /></template>
       </RecordColumn>
       <RecordColumn v-if="results" :title="t('common.reason')" min-width="200">

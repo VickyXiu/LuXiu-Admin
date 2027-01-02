@@ -53,7 +53,7 @@ function remove(row:Row) {
 </script>
 <template>
   <PagedRecords ref="list" title="menu.oa.definitions" :path="path" :labels="labels"
-    :actions-width="128" :widths="{name:175,code:128,category:100,publishedVersion:116}">
+    :actions-width="128" :widths="{name:175,code:128,category:100,publishedVersion:152}">
     <template #header>
       <t-button theme="primary" v-if="manage" :disabled="busy" @click="editor={}"><template #icon><Plus /></template>{{ t('oa.new') }}</t-button>
       <t-button theme="default" variant="outline" v-if="manage" :disabled="busy" @click="transfer={}"><template #icon><Upload /></template>{{ t('oa.import') }}</t-button>
@@ -66,7 +66,7 @@ function remove(row:Row) {
     </template>
     <template #category="{row}"><SysDict code="oa_process_category" :model-value="row.category" /></template>
     <template #publishedVersion="{row}">
-      <t-tag :theme="row.publishedVersion ? 'success' : 'default'">{{ row.publishedVersion || t('oa.unpublished') }}</t-tag>
+      <t-tag variant="light-outline" :theme="row.publishedVersion ? 'success' : 'default'">{{ row.publishedVersion || t('oa.unpublished') }}</t-tag>
     </template>
     <template #status="{row}">
       <RowStatusSwitch :value="row.status" :name="row.name" :writable="manage" :disabled="busy"

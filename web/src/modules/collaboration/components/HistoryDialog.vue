@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BooleanTag from '../../../components/BooleanTag.vue'
 import { Button as TButton, Input as TInput, Option as TOption } from 'tdesign-vue-next'
 import { vNativeField } from '../../../components/nativeField'
 import AdaptiveSelect from '../../../components/AdaptiveSelect'
@@ -53,7 +54,10 @@ function display(key:string,row:Row) {
     <ListQueryError :error="error" :retryable="retryable" @retry="retry" />
     <AdaptiveTable :loading="loading" :data="rows" row-key="id" :empty-text="emptyText" data-card-below="780">
       <RecordColumn v-for="(label,key) in columns" :key="key" :title="t(label!)" min-width="125">
-        <template #default="{row}">{{ display(key,row) }}</template>
+        <template #default="{row}">
+          <BooleanTag v-if="key === 'locked'" :value="row.locked" warning>{{ display(key,row) }}</BooleanTag>
+          <template v-else>{{ display(key,row) }}</template>
+        </template>
       </RecordColumn>
     </AdaptiveTable>
     <ListPagination :total="total" :page="page" :size="size" @change="load" @size="changeSize" />
