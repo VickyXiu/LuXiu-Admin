@@ -77,6 +77,19 @@
   animation-timing-function: ease-out;
   animation-fill-mode: both;
 }
+/* v-if 条件挂载的弹窗首次即为 visible=true，TDesign 不会附加 enter-active 类，补齐对应入场与遮罩淡入。 */
+:root:not([data-dialog-transition=none]):not(.motion-off) .t-dialog__ctx:not(.t-is-hidden):not(.t-dialog-zoom__vue-enter-active):not(.t-dialog-zoom__vue-leave-active) .t-dialog__mask {
+  animation: dialog-mask-in var(--motion-base) var(--ease-standard) both;
+}
+:root:is([data-dialog-transition=native],:not([data-dialog-transition])) .t-dialog__ctx:not(.t-is-hidden):not(.t-dialog-zoom__vue-enter-active):not(.t-dialog-zoom__vue-leave-active) .t-dialog {
+  animation: dialog-scale-in var(--motion-base) var(--ease-standard) both;
+}
+:root[data-dialog-transition=scale] .t-dialog__ctx:not(.t-is-hidden):not(.t-dialog-zoom__vue-enter-active):not(.t-dialog-zoom__vue-leave-active) .t-dialog {
+  animation: dialog-scale-in var(--motion-base) var(--ease-standard) both;
+}
+:root[data-dialog-transition=spring] .t-dialog__ctx:not(.t-is-hidden):not(.t-dialog-zoom__vue-enter-active):not(.t-dialog-zoom__vue-leave-active) .t-dialog {
+  animation: dialog-spring-in var(--motion-slow) ease-out both;
+}
 :root:is([data-dialog-transition=scale],[data-dialog-transition=spring]) .t-dialog-zoom__vue-leave-active .t-dialog {
   animation-name: dialog-scale-in;
   animation-duration: var(--motion-fast);
@@ -88,13 +101,17 @@
   animation: none !important;
   transition: none !important;
 }
+@keyframes dialog-mask-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 @keyframes dialog-scale-in {
-  from { transform: scale(.96); opacity: 0; }
+  from { transform: scale(.94); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
 }
 @keyframes dialog-spring-in {
-  0% { transform: translateY(-8px) scale(.95); opacity: 0; }
-  68% { transform: translateY(1px) scale(1.012); opacity: 1; }
+  0% { transform: translateY(12px) scale(.92); opacity: 0; }
+  68% { transform: translateY(-2px) scale(1.015); opacity: 1; }
   100% { transform: translateY(0) scale(1); }
 }
 .screen-lock[open] form { animation: content-in var(--motion-base) var(--ease-standard); }
