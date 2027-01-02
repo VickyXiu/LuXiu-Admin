@@ -375,12 +375,15 @@ header a { color:var(--work-link); font-size:13px; font-weight:600 }
   background:var(--hover); border-color:var(--accent); text-decoration:none;
 }
 .overview-grid, .secondary-column {
-  display:grid; grid-template-columns:minmax(0,1fr); gap:var(--gap); align-items:start; min-inline-size:0;
+  display:grid; grid-template-columns:minmax(0,1fr); gap:var(--gap); min-inline-size:0;
 }
+.overview-grid { align-items:stretch }
+.secondary-column { align-items:start; align-content:start }
 @container workbench (min-width: 62rem) {
   .overview-grid { grid-template-columns:minmax(0,2fr) minmax(0,1fr) }
 }
 .activity-card, .quick-reports, .package-card { display:flex; flex-direction:column; padding:var(--panel-inset) }
+.activity-card { min-block-size:clamp(16rem,32vb,24rem) }
 h2 { font-size:15px }
 .quick-reports nav { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:8px; margin-top:var(--gap) }
 .quick-reports a {
