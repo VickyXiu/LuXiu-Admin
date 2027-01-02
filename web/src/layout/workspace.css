@@ -106,7 +106,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 .domain-rail .domain-link.t-button {
   position: relative; flex: none; inline-size: 56px; height: auto; min-block-size: 56px;
   padding: 8px 4px; border: 0; border-radius: 12px; color: inherit; background: transparent;
-  font-size: 12px; font-weight: 500; line-height: 16px; white-space: normal; overflow-wrap: anywhere;
+  font-size: 13px; font-weight: 500; line-height: 18px; white-space: normal; overflow-wrap: anywhere;
   transition: color var(--motion-fast), background-color var(--motion-fast), box-shadow var(--motion-fast);
 }
 .domain-link.t-button > .domain-symbol { flex: none; inline-size: 24px; block-size: 24px; font-size: 24px; }
@@ -132,7 +132,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 .split-sidebar .sidebar-foot { display: grid; gap: 4px; padding-inline: 8px; }
 .split-sidebar .collapse-domain.t-button {
   justify-content: flex-start; width: 100%; min-block-size: var(--td-comp-size-l); height: auto; padding: 4px 12px;
-  color: var(--muted); font-size: 13px; border: 0; border-radius: 8px; white-space: normal; text-align: start;
+  color: var(--muted); font-size: 14px; border: 0; border-radius: 8px; white-space: normal; text-align: start;
 }
 .split-sidebar .collapse-domain.t-button:hover { background: var(--sub); color: var(--accent); }
 .split-sidebar .collapse-domain .t-icon { font-size: 16px; }
@@ -157,7 +157,8 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   min-block-size: var(--td-comp-size-l);
   padding: 4px 12px;
   gap: 8px;
-  line-height: 1.35;
+  font-size: 15px;
+  line-height: 1.4;
   font-weight: 400;
   color: color-mix(in srgb, var(--ink) 78%, var(--muted));
   border-radius: calc(var(--td-comp-size-l) / 2);
@@ -167,7 +168,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   align-items: center;
   inline-size: 100%;
   text-align: start;
-  font-size: 14px;
+  font-size: 15px;
   white-space: normal;
 }
 .nav-row > span { min-width: 0; overflow-wrap: anywhere; }
