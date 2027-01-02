@@ -379,11 +379,13 @@ header a { color:var(--work-link); font-size:13px; font-weight:600 }
 }
 .overview-grid { align-items:stretch }
 .secondary-column { align-items:start; align-content:start }
-@container workbench (min-width: 62rem) {
-  .overview-grid { grid-template-columns:minmax(0,2fr) minmax(0,1fr) }
-}
 .activity-card, .quick-reports, .package-card { display:flex; flex-direction:column; padding:var(--panel-inset) }
 .activity-card { min-block-size:clamp(16rem,32vb,24rem) }
+@container workbench (min-width: 62rem) {
+  .overview-grid { grid-template-columns:minmax(0,2fr) minmax(0,1fr) }
+  /* 桌面双列下左卡不参与撑高行高，严格锁定与右栏等高，内容超出时由 tabpanel 内部滚动。 */
+  .activity-card { block-size:0; min-block-size:100%; overflow:hidden }
+}
 h2 { font-size:15px }
 .quick-reports nav { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:8px; margin-top:var(--gap) }
 .quick-reports a {
@@ -416,8 +418,9 @@ h2 { font-size:15px }
 [aria-selected="true"] b, .activity-line > :is(a,button) {
   color:var(--work-link); background:color-mix(in srgb,var(--accent) 10%,var(--panel));
 }
+.workflow-header { flex:none }
 .workflow-header > a { padding-bottom:12px }
-[role="tabpanel"] { display:flex; flex-direction:column; flex:1 }
+[role="tabpanel"] { display:flex; flex-direction:column; flex:1; min-block-size:0; overflow-y:auto; overscroll-behavior:contain; padding-inline-end:4px }
 .groups { display:flex; flex-wrap:wrap; gap:8px; margin-block:var(--gap) 4px }
 .groups a {
   --pill:var(--tone,var(--accent));
