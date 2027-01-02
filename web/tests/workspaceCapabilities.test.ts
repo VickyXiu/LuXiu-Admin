@@ -84,6 +84,32 @@ it('directives react to account and permission changes and preserve the elementâ
   } finally { view.unmount(); disposePinia(pinia) }
 })
 
+it('keeps route progress visible but stationary when motion is disabled', () => {
+  const style = document.createElement('style')
+  style.textContent = '#nprogress .bar { transition: transform .2s; transform: translateX(-70%) }' + progressCss
+  const indicator = document.createElement('div')
+  indicator.id = 'nprogress'
+  const bar = document.createElement('div')
+  bar.className = 'bar'
+  indicator.append(bar)
+  document.head.append(style)
+  document.body.append(indicator)
+  const root = document.documentElement
+  try {
+    root.classList.add('motion-off')
+    expect(getComputedStyle(bar).transition).toBe('none')
+    expect(getComputedStyle(bar).transform).toBe('none')
+    expect(getComputedStyle(bar).display).not.toBe('none')
+    root.classList.remove('motion-off')
+    expect(getComputedStyle(bar).transform).toContain('translateX')
+    expect(progressCss.split('@media (prefers-reduced-motion: reduce)')[1]).toContain('transform: none !important')
+  } finally {
+    root.classList.remove('motion-off')
+    indicator.remove()
+    style.remove()
+  }
+})
+
 it('themed route progress stops on completion, rejection, redirects and errors, ignoring superseded guards', async () => {
   let active = false
   const start = vi.spyOn(NProgress, 'start').mockImplementation(() => { active = true; return NProgress })

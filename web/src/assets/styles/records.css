@@ -107,7 +107,6 @@
 /* 容器尺寸独立于列宽，缩屏时旧表头和固定列仅在表内滚动。 */
 .t-table.responsive-table {
   --td-bg-color-container: var(--panel);
-  --td-bg-color-secondarycontainer: var(--sub);
   --td-bg-color-container-hover: var(--hover);
   --td-bg-color-container-select: var(--tint);
   --td-component-border: var(--hair);
@@ -133,10 +132,11 @@
 }
 .responsive-table:not(.record-list) .operation-column .record-cell { flex-wrap:nowrap }
 .t-table.responsive-table:not(.record-list) .operation-column {
-  background:var(--panel); border-inline-start:1px solid var(--hair); padding-inline:8px;
+  background-color:inherit; border-inline-start:1px solid var(--hair); padding-inline:8px;
 }
 .t-table.responsive-table:not(.record-list) th.operation-column { background:var(--sub) }
-.t-table.responsive-table.t-table--striped tbody tr:nth-child(even) > td { background:color-mix(in srgb,var(--sub) 72%,var(--panel)) }
+/* 固定表头和普通表格的起始条纹不同，交给 TDesign 对 tr 着色，固定列也继承同一行。 */
+.t-table.t-table--striped { --td-bg-color-secondarycontainer: color-mix(in srgb,var(--ink) 5%,var(--panel)); }
 .t-table.responsive-table tbody tr:has(.selection-column .t-is-checked) > td { background:color-mix(in srgb,var(--action) 10%,var(--panel)) }
 .t-table.responsive-table tbody tr:hover > td,
 .t-table.responsive-table tbody tr:has(.selection-column .t-is-checked):hover > td { background:var(--hover) }
@@ -166,7 +166,6 @@
   background:var(--sub);
   color:var(--muted);
 }
-:root { --menu-button-sky: #0284c7; --menu-button-ink: #00131e; }
 .t-table.responsive-table .table-badge[data-tone=PLATFORM] {
   background:var(--tint);
   color:var(--accent);
@@ -189,8 +188,10 @@
   display:inline-flex;
   align-items:center;
   justify-content:center;
-  width:28px;
-  height:28px;
+  /* 固定列按标准按钮宽度分配，宽松态仅增加纵向点击区域。 */
+  --action-size: calc(var(--td-comp-size-m) - 4px);
+  inline-size: min(var(--td-comp-size-s), var(--action-size));
+  block-size: var(--action-size);
   padding:0;
   border:0;
   border-radius:6px;
@@ -359,7 +360,7 @@
 }
 .t-table.responsive-table tbody tr.t-table__row--disabled > td:not(.selection-column) { color:var(--text) }
 .t-table.record-list tbody tr {
-  display:grid; grid-template-columns:minmax(0,1fr); padding:12px; border-block-end:1px solid var(--hair)
+  display:grid; grid-template-columns:minmax(0,1fr); padding:calc(12px + var(--density-step)) 12px; border-block-end:1px solid var(--hair)
 }
 .t-table.record-list tbody tr:last-child { border:0 }
 .t-table.record-list tbody tr td {

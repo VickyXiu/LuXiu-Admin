@@ -7,12 +7,12 @@
   --lx-surface-subtle: #f7f8fa;
   --lx-input-bg: #ffffff;
   --lx-input-disabled-bg: #f3f4f6;
-  --lx-input-disabled-ink: #8b95a5;
+  --lx-input-disabled-ink: #68707b;
   --lx-border: #e4e7ee;
   --lx-ink: #1d2129;
   --lx-ink-secondary: #606671;
   --lx-ink-muted: #616973;
-  --lx-accent-focus: var(--lx-accent);
+  --lx-accent-focus: var(--lx-accent-text);
   --lx-accent-tint: color-mix(in srgb, var(--lx-accent) 10%, transparent);
   --lx-accent-ring: color-mix(in srgb, var(--lx-accent) 20%, transparent);
   --lx-danger: #ac1b34;
@@ -26,7 +26,7 @@
   --lx-surface-subtle: #2c2c2c;
   --lx-input-bg: #202020;
   --lx-input-disabled-bg: #303030;
-  --lx-input-disabled-ink: #6e7787;
+  --lx-input-disabled-ink: #929cac;
   --lx-border: #393939;
   --lx-ink: #f3f4f6;
   --lx-ink-secondary: #b3b3b3;

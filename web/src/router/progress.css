@@ -1,6 +1,7 @@
 #nprogress .bar { background: var(--td-brand-color); z-index: 6000; }
 #nprogress .peg { box-shadow: 0 0 8px var(--td-brand-color); }
-:root.motion-off #nprogress .bar { transition: none !important; }
+/* 关闭动效时保留加载提示，屏蔽 NProgress 定时更新的行内位移。 */
+:root.motion-off #nprogress .bar { transition: none !important; transform: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  #nprogress .bar { transition: none !important; }
+  #nprogress .bar { transition: none !important; transform: none !important; }
 }

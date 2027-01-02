@@ -1,4 +1,6 @@
 import { compileStyle } from 'vue/compiler-sfc'
+import dialogCss from 'tdesign-vue-next/es/dialog/style/index.css?raw'
+import motionCss from '../src/assets/styles/motion.css?raw'
 import workspaceCss from '../src/layout/workspace.css?raw'
 import dropdownCss from 'tdesign-vue-next/es/dropdown/style/index.css?raw'
 import controlsCss from '../src/assets/styles/controls.css?raw'
@@ -92,6 +94,56 @@ it.each([{ dialogTransition:'none' as const }, { motionEnabled:false }])('closes
   } finally { view.unmount() }
 })
 
+it.each(motionOptions.dialogTransition)('uses %s for both newly mounted and toggled PageDialogs in the app', async mode => {
+  const style = document.createElement('style')
+  style.textContent = dialogCss + '\n' + motionCss
+  document.head.append(style)
+  const shown = ref(false)
+  useWorkspaceOptions().update({dialogTransition:mode})
+  const page = defineComponent(() => () => h('div', [
+    shown.value && h(PageDialog, { modelValue:true, class:'direct', title:'Details' }),
+    h(PageDialog, { modelValue:shown.value, class:'managed', title:'Preview' }),
+  ]))
+  const view = mount(App, { attachTo:document.body, global:{ plugins:[getActivePinia()!], stubs:{ RouterView:page, transition:false } } })
+  try {
+    await flushPromises()
+    shown.value = true
+    await flushPromises()
+    for (const kind of ['direct','managed']) {
+      const panel = document.querySelector<HTMLElement>('.t-dialog.'+kind)!
+      const overlay = panel.closest('.t-dialog__ctx')!
+      const mask = overlay.querySelector('.t-dialog__mask')!
+      if (mode === 'none') {
+        expect(getComputedStyle(panel).animation).toBe('none')
+        expect(getComputedStyle(mask).animation).toBe('none')
+      } else {
+        expect(getComputedStyle(panel).animationName).toBe('dialog-' + (mode==='native' ? 'drop' : mode) + '-in')
+        expect(getComputedStyle(mask).animationName).toBe('dialog-mask-in')
+      }
+    }
+    useWorkspaceOptions().update({motionEnabled:false})
+    await nextTick()
+    expect(getComputedStyle(document.querySelector('.t-dialog.direct')!).animation).toBe('none')
+  } finally { view.unmount(); style.remove() }
+})
+
+it('restores page and dialog effects together without losing the selected presets', async () => {
+  const {view} = await mountWorkspace()
+  const settings = useWorkspaceOptions()
+  try {
+    settings.update({ pageTransition:'slide-left', dialogTransition:'spring', themeTransition:'fade' })
+    for (const enabled of [true,false,true]) {
+      settings.update({ motionEnabled:enabled })
+      await nextTick()
+      expect(view.get('#workspace-content').attributes('data-page-transition')).toBe(enabled ? 'slide-left' : undefined)
+      expect(document.documentElement.classList.contains('motion-off')).toBe(!enabled)
+      expect(readLayout()).toMatchObject({pageTransition:'slide-left',dialogTransition:'spring',themeTransition:'fade'})
+      expect(view.getComponent(TConfigProvider).props('globalConfig')?.animation?.exclude)
+        .toEqual(enabled ? [] : ['fade','expand','ripple'])
+    }
+  } finally { view.unmount() }
+})
+
 it('applies all motion presets from the palette, disables them together and restores local defaults', async () => {
   const { view } = await mountWorkspace()
   const root = document.documentElement
@@ -110,7 +162,9 @@ it('applies all motion presets from the palette, disables them together and rest
         await nextTick()
         expect(workspace.preferences[field]).toBe(value)
         expect(readLayout()[field]).toBe(value)
-        if (field !== 'pageTransition') expect(root.dataset[field]).toBe(value)
+        if (field === 'pageTransition') {
+          expect(view.get('#workspace-content').attributes('data-page-transition')).toBe(value === 'none' ? undefined : value)
+        } else expect(root.dataset[field]).toBe(value)
         if (field === 'dialogTransition') {
           expect(view.getComponent(TConfigProvider).props('globalConfig')?.animation?.exclude).toEqual(value === 'none' ? ['fade'] : [])
         }
@@ -163,6 +217,7 @@ it('respects system reduced motion without overwriting the saved choices', async
   try {
     await nextTick()
     expect(document.documentElement.classList.contains('motion-off')).toBe(true)
+    expect(view.get('#workspace-content').attributes('data-page-transition')).toBeUndefined()
     expect(readLayout().motionEnabled).toBe(true)
     expect(readLayout().dialogTransition).toBe('spring')
   } finally { view.unmount() }

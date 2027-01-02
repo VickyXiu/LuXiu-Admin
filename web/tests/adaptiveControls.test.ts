@@ -33,6 +33,7 @@ import tableCss from 'tdesign-vue-next/es/table/style/index.css?raw'
 import baseCss from '../src/assets/styles/base.css?inline'
 import recordsCss from '../src/assets/styles/records.css?raw'
 import controlsCss from '../src/assets/styles/controls.css?raw'
+import { tableStripeKey } from '../src/hooks/workspaceState'
 import { revealPageStart } from '../src/hooks/revealPageStart'
 import AdaptiveTable, { RecordColumn } from '../src/components/AdaptiveTable'
 import AdaptiveSelect from '../src/components/AdaptiveSelect'
@@ -50,7 +51,9 @@ it('scales card, form, table, pager and dialog spacing together without widening
   const content = document.createElement('div')
   content.innerHTML = `
     <section class="form-card"><div class="form-grid"><button class="t-button"><span class="t-button__text">Save</span></button></div></section>
-    <table class="t-table responsive-table"><tbody><tr><td></td></tr></tbody></table>
+    <table class="t-table responsive-table"><tbody><tr><td>
+      <span class="table-action-wrap"><button class="t-button table-action"></button></span>
+    </td></tr></tbody></table>
     <div class="pager"></div><div class="t-dialog page-dialog"><div class="t-dialog__body"></div></div>`
   document.head.append(style)
   document.body.append(content)
@@ -63,6 +66,7 @@ it('scales card, form, table, pager and dialog spacing together without widening
       expect(getComputedStyle(document.documentElement).getPropertyValue('--td-comp-size-m').trim()).toBe(32 + step + 'px')
       expect(css('.t-button__text').gap).toBe('4px')
       expect(css('td').paddingTop).toBe(8 + step + 'px')
+      expect(css('.table-action').blockSize).toBe(28 + step + 'px')
       expect(css('.pager').paddingBlock).toBe('8px')
       expect(css('.pager').flexWrap).toBe('wrap')
       expect(css('.t-dialog__body').paddingTop).toBe(16 + step + 'px')
@@ -73,6 +77,43 @@ it('scales card, form, table, pager and dialog spacing together without widening
     style.remove()
     content.remove()
   }
+})
+
+it.each(['light','dark'])('uses one TDesign stripe per row including fixed operations in %s mode', async mode => {
+  const stripe = ref(false)
+  const style = document.createElement('style')
+  const panel = mode === 'light' ? '#ffffff' : '#242424'
+  const alternate = mode === 'light' ? '#f4f4f4' : '#2e2e2e'
+  // jsdom 不解析 color-mix。替换颜色值后验证真实 TDesign 行、固定列和业务单元格的级联。
+  style.textContent = ':root { --panel:'+panel+'; --sub:'+alternate+'; }' + tableCss +
+    recordsCss.replace('color-mix(in srgb,var(--ink) 5%,var(--panel))',alternate)
+  document.head.append(style)
+  const table = mount(AdaptiveTable, {
+    attachTo:document.body, props:{data:[{id:'1'},{id:'2'},{id:'3'}],rowKey:'id'},
+    global:{provide:{[tableStripeKey]:stripe}},
+    slots:{default:()=>[
+      h(RecordColumn,{title:'Name',colKey:'id'}),
+      h(RecordColumn,{title:'Manage',colKey:'manage',fixed:'right',className:'operation-column'}),
+    ]},
+  })
+  try {
+    await flushPromises()
+    const colors = () => table.findAll('tbody tr').map(row => {
+      const cells = row.findAll('td').map(cell=>getComputedStyle(cell.element).backgroundColor)
+      expect(cells).toHaveLength(2)
+      expect(cells[0]).toBe(cells[1])
+      return getComputedStyle(row.element).backgroundColor
+    })
+    expect(new Set(colors()).size).toBe(1)
+    stripe.value = true
+    await nextTick()
+    const [first,second,third] = colors()
+    expect(first).toBe(third)
+    expect(first).not.toBe(second)
+    stripe.value = false
+    await nextTick()
+    expect(new Set(colors()).size).toBe(1)
+  } finally { table.unmount(); style.remove() }
 })
 
 it('keeps TDesign leading icons and progress indicators four pixels from the label', async () => {
@@ -1274,6 +1315,31 @@ it('把文档内的校验提示和 TDesign 表单错误排进单元格，长消�
       expect(rule.paddingBottom).toBe('8px')
     }
   } finally { view.unmount(); style.remove() }
+})
+
+it('打印设计器的独立文档同步关闭延迟过渡、动画和滚动动效，并允许恢复', () => {
+  const style = document.createElement('style')
+  style.textContent = '.print-tool { transition: color 1s 1s; animation: panel-in 1s; scroll-behavior: smooth }' + printFrameCss
+  const studio = document.createElement('main')
+  studio.id = 'studio'
+  const tool = document.createElement('button')
+  tool.className = 'print-tool'
+  studio.append(tool)
+  document.head.append(style)
+  document.body.append(studio)
+  try {
+    document.body.classList.add('motion-off')
+    expect(getComputedStyle(tool).transition).toBe('none')
+    expect(getComputedStyle(tool).animation).toBe('none')
+    expect(getComputedStyle(tool).scrollBehavior).toBe('auto')
+    document.body.classList.remove('motion-off')
+    expect(getComputedStyle(tool).animationName).toBe('panel-in')
+    expect(getComputedStyle(tool).transitionDelay).toBe('1s')
+  } finally {
+    document.body.classList.remove('motion-off')
+    studio.remove()
+    style.remove()
+  }
 })
 
 it('设计态的原生表格把柄移至表头左侧，预览时间优先在空格换行', () => {

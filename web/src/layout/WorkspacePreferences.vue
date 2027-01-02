@@ -72,6 +72,7 @@ const motionFields = computed(() => (Object.keys(motionOptions) as (keyof typeof
   flex:1 1 0; min-width:0; height:auto; min-height:28px; padding:4px; justify-content:center;
   text-align:center; white-space:normal; overflow-wrap:anywhere; line-height:20px; border-radius:8px;
 }
+.preference-section :deep(.t-radio-group--filled .t-radio-button.t-is-checked) { color:var(--accent); font-weight:600; }
 .preference-section :deep(.t-radio-group__bg-block) { border-radius:8px; box-shadow:0 1px 4px var(--border) }
 .preference-toggle { display:flex; align-items:center; justify-content:space-between; margin-top:var(--gap); font-size:14px }
 .motion-preferences .preference-toggle { margin:0 }

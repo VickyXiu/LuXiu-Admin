@@ -6,7 +6,7 @@ import { nextTick } from 'vue'
 import FilterToolbar from '../src/components/FilterToolbar.vue'
 import AppearanceControls from '../src/components/AppearanceControls.vue'
 import { appearance, changeAppearance } from '../src/appearance/useAppearance'
-import { stopThemeTransition, transitionTheme } from '../src/appearance/motion'
+import { finishThemeTransition, stopThemeTransition, transitionTheme } from '../src/appearance/motion'
 import { DEFAULT_LOGIN_APPEARANCE, readLoginAppearance } from '../src/appearance/preferences'
 
 const root = document.documentElement
@@ -38,6 +38,8 @@ afterEach(() => {
 })
 
 it('reveals the new mode from the header click, covers the far corner and removes transient styles', async () => {
+  vi.stubGlobal('innerWidth', 1920)
+  vi.stubGlobal('innerHeight', 911)
   const { jobs, start } = installTransition()
   const view = mount(AppearanceControls)
   try {
@@ -131,53 +133,127 @@ it('restores focus after the real palette leave transition completes', async () 
   } finally { view.unmount() }
 })
 
-it('keeps the native, scale, spring and disabled dialog modes on TDesign overlays', () => {
+it('finishes a pending reveal on motion-off without discarding the requested mode', async () => {
+  const { jobs } = installTransition()
+  const view = mount(AppearanceControls)
+  try {
+    await view.get('.mode-trigger').trigger('click')
+    root.classList.add('motion-off')
+    finishThemeTransition()
+    await flushPromises()
+    expect(jobs[0].skipTransition).toHaveBeenCalledOnce()
+    expect(appearance.mode).toBe('dark')
+    expect(root.dataset.themeReveal).toBeUndefined()
+    expect(root.style.getPropertyValue('--reveal-radius')).toBe('')
+  } finally { view.unmount() }
+})
+
+it('puts the 480ms circular mask above the static snapshot and crossfades separately in 260ms', () => {
+  expect(motionCss).toContain('--motion-reveal: 480ms;')
+  expect(motionCss).toContain('--motion-crossfade: 260ms;')
+  expect(motionCss).toMatch(/\[data-theme-reveal=circle\]::view-transition-old\(root\)\s*\{\s*z-index: 1;\s*animation: none;/)
+  expect(motionCss).toMatch(/\[data-theme-reveal=circle\]::view-transition-new\(root\)\s*\{\s*z-index: 2;\s*animation: reveal-theme var\(--motion-reveal\) var\(--ease-standard\) both;/)
+  expect(motionCss).toContain('circle(var(--reveal-radius) at var(--reveal-at))')
+  expect(motionCss).toMatch(/\[data-theme-reveal=fade\]::view-transition-old\(root\),\s*:root\[data-theme-reveal=fade\]::view-transition-new\(root\) \{ animation-duration: var\(--motion-crossfade\)/)
+  const reduced = motionCss.split('@media (prefers-reduced-motion: reduce)')[1]
+  expect(reduced).toContain('::view-transition-new(root)')
+  expect(reduced).toMatch(/\*, \*::before, \*::after \{\s*transition: none !important;\s*animation: none !important;/)
+})
+
+it.each([
+  ['fade-slide','0','translate3d(20px, 0, 0)','0.24s'],
+  ['fade','0','','0.24s'],
+  ['fade-up','0','translate3d(0, 16px, 0)','0.24s'],
+  ['fade-scale','0','scale(.96)','0.24s'],
+  ['slide-left','.2','translate3d(36px, 0, 0)','0.26s'],
+  ['none','','',''],
+])('runs %s only when a fresh or pre-mounted page becomes visible', (name,opacity,transform,duration) => {
+  const style = document.createElement('style')
+  style.textContent = motionCss
+  document.head.append(style)
+  const host = document.createElement('main')
+  host.className = 'content'
+  host.dataset.pageTransition = name
+  host.innerHTML = '<div class="workspace-page" hidden></div>'
+  document.body.append(host)
+  const page = host.firstElementChild as HTMLElement
+  const computed = () => getComputedStyle(page)
+  try {
+    expect(computed().animationName).not.toContain('page-')
+    page.hidden = false
+    if (name === 'none') {
+      expect(computed().animationName).not.toContain('page-')
+      return
+    }
+    const frame = motionCss.split('@keyframes page-' + name + ' {')[1].split('}')[0]
+    expect(frame).toContain('opacity: ' + opacity + ';')
+    if (transform) expect(frame).toContain('transform: ' + transform + ';')
+    else expect(frame).not.toContain('transform')
+    expect(computed().animationName).toBe('page-' + name)
+    expect(computed().animationDuration).toBe(duration)
+    expect(computed().animationFillMode).toBe('backwards')
+    root.classList.add('motion-off')
+    expect(computed().animation).toBe('none')
+    root.classList.remove('motion-off')
+    expect(computed().animationName).toBe('page-' + name)
+    page.innerHTML = '<div class="table-maximized"></div>'
+    expect(computed().animation).toBe('none')
+  } finally { host.remove(); style.remove() }
+})
+
+it('keeps the native drop, scale and spring keyframes distinct and overrides the inline mouse origin', () => {
+  expect(motionCss).not.toContain('tDialogZoom')
+  expect(motionCss).toContain('transform-origin: center !important')
+  expect(motionCss).toMatch(/@keyframes dialog-drop-in \{\s*from \{ transform: translateY\(-18px\); opacity: 0;/)
+  expect(motionCss).toMatch(/@keyframes dialog-scale-in \{\s*from \{ transform: scale\(\.92\); opacity: 0;/)
+  expect(motionCss).toContain('translateY(14px) scale(.92)')
+  expect(motionCss).toContain('68% { transform: translateY(-2px) scale(1.018); opacity: 1; }')
+})
+
+it.each([
+  ['native','dialog-drop-in','dialog-drop-out','0.22s'],
+  ['scale','dialog-scale-in','dialog-scale-out','0.22s'],
+  ['spring','dialog-spring-in','dialog-scale-out','0.3s'],
+  ['none','none','none',''],
+])('applies %s to direct mounts, managed entry and exit on TDesign overlays', (mode,enter,leave,duration) => {
   const style = document.createElement('style')
   style.textContent = dialogCss + '\n' + motionCss
   const overlay = document.createElement('div')
-  overlay.className = 't-dialog-zoom__vue-enter-active'
   overlay.innerHTML = '<div class="t-dialog__mask"></div><div class="t-dialog"></div>'
   document.head.append(style)
   document.body.append(overlay)
   const panel = () => getComputedStyle(overlay.querySelector('.t-dialog')!)
+  const mask = () => getComputedStyle(overlay.querySelector('.t-dialog__mask')!)
   try {
-    root.dataset.dialogTransition = 'native'
-    expect(panel().animationName).toBe('tDialogZoomIn')
-    root.dataset.dialogTransition = 'scale'
-    expect(panel().animationName).toBe('dialog-scale-in')
-    expect(panel().animationPlayState).toBe('paused')
-    expect(panel().animationFillMode).toBe('both')
-    overlay.classList.add('t-dialog-zoom__vue-enter-to')
-    expect(panel().animationPlayState).toBe('running')
-    root.dataset.dialogTransition = 'spring'
-    expect(panel().animationName).toBe('dialog-spring-in')
-    expect(panel().animationPlayState).toBe('running')
-    overlay.className = 't-dialog-zoom__vue-leave-active t-dialog-zoom__vue-leave-to'
-    expect(panel().animationName).toBe('dialog-scale-in')
-    expect(panel().animationDirection).toBe('reverse')
-    expect(panel().animationPlayState).toBe('running')
-    root.dataset.dialogTransition = 'none'
-    expect(panel().animation).toBe('none')
-    expect(getComputedStyle(overlay.querySelector('.t-dialog__mask')!).animation).toBe('none')
-    expect(getComputedStyle(overlay.querySelector('.t-dialog__mask')!).transition).toBe('none')
-    expect(panel().transition).toBe('none')
-    root.dataset.dialogTransition = 'spring'
+    root.dataset.dialogTransition = mode
+    for (const managed of [false,true]) {
+      overlay.className = 't-dialog__ctx' + (managed ? ' t-dialog-zoom__vue-enter-active' : '')
+      expect(panel().transformOrigin).toBe('center')
+      if (mode === 'none') {
+        expect(panel().animation).toBe('none')
+        expect(panel().transition).toBe('none')
+        expect(mask().animation).toBe('none')
+        expect(mask().transition).toBe('none')
+        continue
+      }
+      expect(panel().animationName).toBe(enter)
+      expect(panel().animationDuration).toBe(duration)
+      expect(panel().animationFillMode).toBe('backwards')
+      expect(mask().animationName).toBe('dialog-mask-in')
+      if (managed) {
+        expect(panel().animationPlayState).toBe('paused')
+        overlay.classList.add('t-dialog-zoom__vue-enter-to')
+        expect(panel().animationPlayState).toBe('running')
+      }
+      overlay.className = 't-dialog__ctx t-dialog-zoom__vue-leave-active t-dialog-zoom__vue-leave-to'
+      expect(panel().animationName).toBe(leave)
+      expect(panel().animationPlayState).toBe('running')
+      expect(mask().animationName).not.toBe('dialog-mask-in')
+    }
+    overlay.className = 't-dialog__ctx'
     root.classList.add('motion-off')
     expect(panel().animation).toBe('none')
-    root.classList.remove('motion-off')
-    // v-if 条件直挂弹窗无 enter-active 类时，仍按用户所选动效触发入场与遮罩淡入。
-    overlay.className = 't-dialog__ctx'
-    root.dataset.dialogTransition = 'native'
-    expect(panel().animationName).toBe('tDialogZoomIn')
-    expect(getComputedStyle(overlay.querySelector('.t-dialog__mask')!).animationName).toBe('dialog-mask-in')
-    root.dataset.dialogTransition = 'scale'
-    expect(panel().animationName).toBe('dialog-scale-in')
-    expect(panel().transformOrigin).toBe('center')
-    root.dataset.dialogTransition = 'spring'
-    expect(panel().animationName).toBe('dialog-spring-in')
-    expect(panel().transformOrigin).toBe('center')
-    root.dataset.dialogTransition = 'none'
-    expect(panel().animation).toBe('none')
+    expect(mask().animation).toBe('none')
   } finally {
     delete root.dataset.dialogTransition
     overlay.remove()
@@ -259,6 +335,6 @@ it('anchors popups, reverses flyouts in RTL and keeps field, drawer and row feed
     expect(getComputedStyle(host.querySelector('td')!).transitionDuration).toBe('0.16s')
     expect(getComputedStyle(host.querySelector('.t-drawer__content-wrapper')!).transitionDuration).toBe('0.2s')
     root.classList.add('motion-off')
-    expect(getComputedStyle(field).transitionDuration).toBe('0s')
+    expect(getComputedStyle(field).transition).toBe('none')
   } finally { host.remove(); style.remove() }
 })

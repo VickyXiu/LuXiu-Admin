@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Button as TButton, Checkbox as TCheckbox, Switch as TSwitch, EnhancedTable as TEnhancedTable } from 'tdesign-vue-next'
-import { computed, h, ref, watch } from 'vue'
+import { computed, h, inject, ref, watch } from 'vue'
 import { ChevronRightIcon as ArrowRight, CheckCircleIcon as CircleCheck, MinusCircleIcon as Remove, SearchIcon as Search } from 'tdesign-icons-vue-next'
 import ClearableInput from '../../../components/ClearableInput.vue'
 import TreeExpansionActions from '../../../components/TreeExpansionActions.vue'
@@ -8,7 +8,10 @@ import { branchKeys, filterBranches, useTreeExpansion } from '../../../component
 import type { Menu } from '../../tenancy/composables/sessionStore'
 import { t } from '../composables/messageStore'
 import { menuTitle } from '../../../layout/contextMenu'
+import { tableStripeKey } from '../../../hooks/workspaceState'
 import MenuTypeBadge from './MenuTypeBadge.vue'
+
+const stripe = inject(tableStripeKey, null)
 
 const props = defineProps<{ menus: Menu[]; disabled?: boolean }>()
 const selected = defineModel<string[]>({ required:true })
@@ -107,7 +110,7 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
       </div>
     </Transition>
     <div class="choices" :aria-label="t('space.menuIds')">
-      <t-enhanced-table row-key="id" :data="tree" :columns="columns" :tree="{ indent:12 }"
+      <t-enhanced-table row-key="id" :stripe="stripe ?? false" :data="tree" :columns="columns" :tree="{ indent:12 }"
         :expanded-tree-nodes="expandedKeys" @expanded-tree-nodes-change="active = new Set($event.map(String))"
         :rowspan-and-colspan="({ row, colIndex }) => !colIndex && row.item.menuType === 'GROUP' ? { colspan:2 } : {}"
         :row-class-name="({ row }) => row.item.menuType === 'GROUP' ? 'menu-group' : ''">
@@ -164,9 +167,7 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
   color: var(--ink);
   font-size: 13px;
   font-weight: 400;
-  --sky-text: color-mix(in srgb, var(--menu-button-sky) 74%, var(--ink));
 }
-:root[data-mode="dark"] .menu-choices { --sky-text: color-mix(in srgb, var(--menu-button-sky) 48%, white); }
 .choice-toolbar strong { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .code-toggle { margin-inline-start: auto; color: var(--text); }
 .choice-search.t-input__wrap { flex: 0 1 290px; min-width: 0; }
@@ -182,7 +183,7 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
 .page-dialog .choices { max-height: none; overflow: visible; }
 .choices :deep(.t-table__content) { overflow:visible; }
 .choices :deep(thead) { position:sticky; top:0; z-index:2; background:var(--sub); }
-.choices :deep(th) { padding:8px 12px; font-weight:600; color:var(--text); }
+.choices :deep(th) { padding:calc(8px + var(--density-step)) 12px; font-weight:600; color:var(--text); }
 .choices :deep(td) { padding:calc(12px + var(--density-step)) 12px; border-color:var(--hair); }
 .choices :deep(td + td), .choices :deep(th + th) { border-inline-start:1px solid var(--hair); }
 .choices :deep(.menu-group td) { background:color-mix(in srgb,var(--accent) 4%,var(--panel)); }
@@ -228,20 +229,15 @@ button.branch:hover { background: var(--hover); color: var(--accent); }
   border: 1px solid var(--border);
   border-radius: 24px;
   background: var(--panel);
-  --action: var(--menu-button-sky);
-  --lx-accent-border: var(--menu-button-sky);
-  --lx-accent-ink: var(--menu-button-ink);
-  --td-brand-color: var(--menu-button-sky);
-  --td-brand-color-hover: var(--menu-button-sky);
 }
-.action-pill:not(.t-is-disabled):hover, .action-pill:focus-within { border-color: var(--menu-button-sky); }
+.action-pill:not(.t-is-disabled):hover, .action-pill:focus-within { border-color: var(--action); }
 .action-pill.t-is-checked {
-  background: color-mix(in srgb, var(--menu-button-sky) 8%, var(--panel));
-  border-color: color-mix(in srgb, var(--menu-button-sky) 74%, var(--panel));
+  background: color-mix(in srgb, var(--action) 8%, var(--panel));
+  border-color: color-mix(in srgb, var(--action) 74%, var(--panel));
 }
-.action-pill.t-is-checked .choice-text { color: var(--sky-text); font-weight: 600; }
+.action-pill.t-is-checked .choice-text { color: var(--accent); font-weight: 600; }
 .action-cell .row-batch { margin: 0; padding-inline: 4px; min-height: 32px; }
-.row-batch:not(:disabled) { color: var(--sky-text); }
+.row-batch:not(:disabled) { color: var(--accent); }
 .access-only, .empty { color: var(--muted); }
 .empty { padding: 32px 12px; text-align: center; }
 @container (max-width: 850px) {

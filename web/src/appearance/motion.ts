@@ -18,6 +18,11 @@ export function stopThemeTransition() {
   root.style.removeProperty('--reveal-radius')
 }
 
+/** 关闭动效时只跳过当前快照，保留本次切换的 update 和 finished 回调。 */
+export function finishThemeTransition() {
+  active?.skipTransition()
+}
+
 export function transitionTheme(event: MouseEvent | undefined, commit: () => void) {
   stopThemeTransition()
   const root = document.documentElement

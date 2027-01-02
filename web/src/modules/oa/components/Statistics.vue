@@ -46,7 +46,7 @@ const outcomes=computed(()=>{
   if (!approved && !rejected) return
   const slices=[{name:t('oa.state.APPROVED'),value:approved},{name:t('oa.state.REJECTED'),value:rejected}]
   return (palette:ChartPalette):ChartOption=>({
-    color:[palette.accent,'#e99358'],
+    color:[palette.good,palette.bad],
     tooltip:{trigger:'item',confine:true,renderMode:'richText'},
     legend:{bottom:0,textStyle:{color:palette.muted}},
     series:[{type:'pie',radius:['55%','78%'],center:['50%','43%'],label:{show:false},

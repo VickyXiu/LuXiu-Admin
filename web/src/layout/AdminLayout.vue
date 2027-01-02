@@ -155,7 +155,7 @@ const accountMenu = computed(() => [
   <div v-if="who" :key="session.epoch" class="workspace" :class="{ 'workspace-rail': sidebar && preferences.sidebarCollapsed && !mobile, 'workspace-plain': restricted, 'no-sidebar': !sidebar, 'is-maximized':maximized }"
     :data-layout="preferences.layoutMode" :data-tab-style="preferences.tabStyle" :data-width="preferences.contentWidth">
     <header v-show="!maximized" class="workspace-header flex min-w-0 items-center bg-surface">
-      <BrandLogo v-if="restricted || top" v-bind="session.brand" />
+      <BrandLogo v-if="restricted || top" v-bind="session.brand" :wrap="top" />
       <template v-if="!restricted">
         <t-button variant="text" v-if="mobile" class="icon-button open-navigation" :aria-label="t('workspace.open')"
           :aria-expanded="menuOpen" @click="menuOpen = true"><template #icon><component :is="MenuIcon" /></template></t-button>
@@ -219,14 +219,13 @@ const accountMenu = computed(() => [
         </div>
         <PendingBar v-if="!restricted" v-show="!maximized" />
       </div>
-      <main id="workspace-content" class="content" tabindex="-1">
+      <main id="workspace-content" class="content" tabindex="-1"
+        :data-page-transition="animatePage ? preferences.pageTransition : undefined">
         <template v-for="tab in tabs" :key="tab.serial">
-          <Transition :name="preferences.pageTransition" mode="out-in" :css="animatePage" :appear="tab === current">
-            <KeepAlive v-if="cachePage(tab)">
-              <WorkspacePage v-if="tab === current || tab.mounting" :hidden="tab !== current" :tab="tab" />
-            </KeepAlive>
-            <WorkspacePage v-else-if="tab === current" :tab="tab" />
-          </Transition>
+          <KeepAlive v-if="cachePage(tab)">
+            <WorkspacePage v-if="tab === current || tab.mounting" :hidden="tab !== current" :tab="tab" />
+          </KeepAlive>
+          <WorkspacePage v-else-if="tab === current" :tab="tab" />
         </template>
       </main>
     </div>

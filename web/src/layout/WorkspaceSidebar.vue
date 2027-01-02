@@ -47,7 +47,7 @@ function showCurrent() {
   })
 }
 
-watch([trail, narrow], showCurrent, { immediate: true })
+watch([trail, narrow, () => props.rail], showCurrent, { immediate: true })
 watch(() => props.mobile, () => { showing.value = false })
 
 // 互斥切换时连同已收起分组的后代一起移出，重新打开只显示当前层。

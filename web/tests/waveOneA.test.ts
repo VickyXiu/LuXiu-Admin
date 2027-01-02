@@ -17,6 +17,8 @@ import DirectoryPage from '../src/modules/organization/pages/DirectoryPage.vue'
 import MenuIconPicker from '../src/components/icons/MenuIconPicker.vue'
 import { customIcons } from '../src/components/icons/customIcons'
 import { iconNames } from '../src/components/icons/iconRegistry'
+import { ref } from 'vue'
+import { tableStripeKey } from '../src/hooks/workspaceState'
 import MenuChoices from '../src/modules/configuration/components/MenuChoices.vue'
 import MenuTypeBadge from '../src/modules/configuration/components/MenuTypeBadge.vue'
 import OfflineIcon from '../src/components/icons/OfflineIcon.vue'
@@ -470,6 +472,22 @@ it('does not let a filtered department root issue a delete, but permits an ordin
   await flushPromises()
   expect(send).toHaveBeenCalledWith('/orgs/8',{method:'DELETE'})
   expect(send).not.toHaveBeenCalledWith('/orgs/7',expect.anything())
+})
+
+it('applies and removes the workspace stripe on the menu grant tree without losing selected actions', async () => {
+  const stripe = ref(false)
+  const view = mount(MenuChoices, {props:{ menus:[group], modelValue:['1','2','3'] },
+    global:{provide:{ [tableStripeKey]:stripe }},
+  })
+  await flushPromises()
+  await click(view,'facet.expand')
+  for (const active of [false,true,false]) {
+    stripe.value = active
+    await flushPromises()
+    expect(view.get('.t-table').classes().includes('t-table--striped')).toBe(active)
+    expect(view.get('[data-menu-id="3"]').classes()).toContain('t-is-checked')
+  }
+  expect(view.emitted('update:modelValue')).toBeUndefined()
 })
 
 it('marks mixed groups, selects ancestors, and clears hidden actions when their page is removed', async () => {

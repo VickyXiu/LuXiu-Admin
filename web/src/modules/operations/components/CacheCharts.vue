@@ -106,7 +106,7 @@ const active = computed(() => commands.value.find(item => item.name === (hover.v
             <button v-for="item in commands" :key="item.name" type="button"
               :aria-label="item.detail" :title="item.detail" :class="{ current: item === active }"
               @mouseenter="hover = item.name" @focus="focused = item.name" @blur="focused = ''" @click="focused = item.name">
-              <i :style="{ background: item.color ?? 'var(--accent)' }"></i><bdi>{{ item.name }}</bdi><span>{{ item.share }}</span>
+              <i :style="{ background: item.color ?? 'var(--action)' }"></i><bdi>{{ item.name }}</bdi><span>{{ item.share }}</span>
             </button>
           </div>
           <p class="command-detail">{{ active.detail }}</p>

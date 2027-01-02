@@ -215,6 +215,30 @@ it('skips detached hosts even when the observer reports positive sizes and recov
   }
 })
 
+it('repaints the same chart from the solid brand palette for all themes and restores animation', async () => {
+  const previous = { ...appearance }
+  const disabled = ref(false)
+  const view = mount(EChart, {
+    attachTo:document.body, global:{provide:{[motionDisabledKey]:disabled}},
+    props:{option:({accent}) => ({ color:[accent] })},
+  })
+  try {
+    await vi.dynamicImportSettled()
+    const chart = init.mock.results[0].value
+    for (const theme of Object.keys(palette) as Array<keyof typeof palette>) {
+      for (const mode of ['light','dark'] as const) {
+        disabled.value = mode === 'dark'
+        changeAppearance({theme,mode})
+        await nextTick()
+        expect(chart.setOption).toHaveBeenLastCalledWith(expect.objectContaining({
+          color:[palette[theme][mode][0]],darkMode:mode==='dark',animation:!disabled.value,
+        }),{notMerge:true})
+      }
+    }
+    expect(init).toHaveBeenCalledOnce()
+  } finally { view.unmount(); changeAppearance(previous) }
+})
+
 it('initializes the canvas when visible, resizes, follows theme changes and releases the instance', async () => {
   const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(0)
   const view = mount(EChart, { attachTo:document.body, props: { option: { series: [{ type: 'bar', data: [1] }] } } })

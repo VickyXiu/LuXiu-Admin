@@ -15,7 +15,7 @@
   --danger: var(--lx-danger-bg);
   --good: #096e57;
   --warning: #89530c;
-  --thumb: color-mix(in srgb, var(--accent) 34%, transparent);
+  --thumb: color-mix(in srgb, var(--accent) 40%, transparent);
   --float: 0 16px 48px rgb(11 13 18 / 10%), 0 3px 10px rgb(11 13 18 / 5%);
   --bar: 0px;
   --radius: 8px;

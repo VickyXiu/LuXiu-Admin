@@ -49,16 +49,16 @@ function sync(resize = false) {
 
   // 主题样式尚未生效时，图表沿用当前色板。
   const style = getComputedStyle(document.documentElement)
-  const color = (key: keyof ChartPalette) => style.getPropertyValue('--' + key).trim()
+  const color = (key: keyof ChartPalette | 'action') => style.getPropertyValue('--' + key).trim()
   const darkMode = appearance.mode === 'dark'
   const palette: ChartPalette = {
-    accent: color('accent') || themeColors[appearance.theme][appearance.mode][4],
+    accent: color('action') || themeColors[appearance.theme][appearance.mode][0],
     good: color('good') || (darkMode ? '#72daba' : '#096e57'),
     bad: color('bad') || (darkMode ? '#ffa6a8' : '#ac1b34'),
-    ink: color('ink') || (darkMode ? '#f3f4f6' : '#111827'),
-    muted: color('muted') || (darkMode ? '#9aa3b2' : '#525b6a'),
-    panel: color('panel') || (darkMode ? '#151820' : '#ffffff'),
-    border: color('border') || (darkMode ? '#272c38' : '#e4e7ee'),
+    ink: color('ink') || (darkMode ? '#f3f4f6' : '#1d2129'),
+    muted: color('muted') || (darkMode ? '#b3b3b3' : '#606671'),
+    panel: color('panel') || (darkMode ? '#242424' : '#ffffff'),
+    border: color('border') || (darkMode ? '#393939' : '#e4e7ee'),
   }
   chart.setOption({
     darkMode,

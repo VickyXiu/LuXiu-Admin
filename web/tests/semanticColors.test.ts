@@ -3,6 +3,10 @@ import { palette } from '../src/appearance/palette'
 import { LOGIN_THEMES } from '../src/appearance/preferences'
 import source from '../src/assets/styles/palettes.css?raw'
 import tokensCss from '../src/assets/styles/tokens.css?raw'
+import menuChoices from '../src/modules/configuration/components/MenuChoices.vue?raw'
+import menuBadge from '../src/modules/configuration/components/MenuTypeBadge.vue?raw'
+import progress from '../src/router/progress.css?raw'
+import workspaceCss from '../src/layout/workspace.css?raw'
 import workbench from '../src/modules/collaboration/pages/HomePage.vue?raw'
 import { describe, expect, it } from 'vitest'
 
@@ -48,7 +52,7 @@ describe('平台概览和企业工作台共用欢迎条', () => {
         for (const text of [tokens.ink, tokens['ink-secondary']]) {
           expect(contrast(text, bg)).toBeGreaterThanOrEqual(4.5)
         }
-        expect(contrast(accent, bg)).toBeGreaterThanOrEqual(mode === 'dark' ? 4.5 : 2.1)
+        expect(contrast(accent, bg)).toBeGreaterThanOrEqual(4.5)
       }
     })
   }
@@ -58,19 +62,23 @@ describe('三种导航、折叠菜单和工作区页签', () => {
   for (const {theme, mode} of palettes) {
     it(theme + ' ' + mode + ' 的导航与页签采用同色系清亮主色并保持清晰可读', () => {
       const tokens = surfaces(mode)
-      const [normal, hover, , , accentText, accentTextHover] = palette[theme][mode]
+      const [normal, , , , accentText, hoverText] = palette[theme][mode]
       if (mode === 'light') {
-        expect([accentText, accentTextHover]).toEqual([normal, hover])
+        // 同色系文字保留主色的通道顺序，同时在浅底菜单和选中态保持足够对比。
+        const order = (hex:string) => rgb(hex).map((_, i) => i).sort((a,b) => rgb(hex)[b]-rgb(hex)[a])
+        expect(order(accentText)).toEqual(order(normal))
       }
       const accent = rgb(accentText)
       const rail = mode === 'light' ? rgb('#f8fafc') : tokens.surface
-      const minAccent = mode === 'dark' ? 4.5 : 2.0
+      const minAccent = 4.5
       expect(contrast(tokens['ink-secondary'], rail)).toBeGreaterThanOrEqual(4.5)
       expect(contrast(tokens.ink, mix(rail,tokens.ink,.05))).toBeGreaterThanOrEqual(4.5)
       expect(contrast(accent, mix(rail,accent,.12))).toBeGreaterThanOrEqual(minAccent)
       expect(contrast(mix(tokens['ink-secondary'],tokens.ink,.78), tokens.surface)).toBeGreaterThanOrEqual(4.5)
       expect(contrast(accent, mix(tokens.surface,accent,.05))).toBeGreaterThanOrEqual(minAccent)
-      expect(contrast(accent, mix(tokens.surface,accent,.10))).toBeGreaterThanOrEqual(minAccent)
+      const selectedTab = mix(tokens.surface,accent,.10)
+      expect(contrast(accent, selectedTab)).toBeGreaterThanOrEqual(minAccent)
+      expect(contrast(rgb(hoverText),mix(selectedTab,rgb(normal),.12))).toBeGreaterThanOrEqual(minAccent)
     })
   }
 })
@@ -135,8 +143,9 @@ describe('全站共用中性表面和交互强调色', () => {
           expect(contrast(hoverInk, hover)).toBeGreaterThanOrEqual(4.5)
           expect(contrast(pressedInk, pressed)).toBeGreaterThanOrEqual(4.5)
         }
+        expect(contrast(tokens['input-disabled-ink'],tokens['input-disabled-bg'])).toBeGreaterThanOrEqual(4.5)
         const canvas = rgb(mode === 'dark' ? '#181818' : '#f4f7fb')
-        const minAccent = mode === 'dark' ? 4.5 : 2.0
+        const minAccent = 4.5
         for (const bg of [canvas, tokens.surface, tokens['surface-subtle'], tokens['input-bg']]) {
           for (const fg of [tokens.ink, tokens['ink-secondary']]) {
             expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5)
@@ -150,6 +159,39 @@ describe('全站共用中性表面和交互强调色', () => {
       })
     }
   }
+})
+
+describe('侧栏局部深色与 TDesign 控件', () => {
+  it('keeps the rail, foot and teleported flyout readable in every light palette', () => {
+    const local = workspaceCss.split('[data-mode=light]:has(.workspace-sidebar.dark-sidebar.is-rail) .group-fly {')[1].split('}')[0]
+    const token = (name:string) => rgb(local.match(new RegExp('--'+name+':\\s*(#[0-9a-f]{6})'))![1])
+    expect(local).toContain('--accent:color-mix(in srgb,var(--lx-accent) 40%,white)')
+    for (const theme of LOGIN_THEMES) {
+      const active = mix(rgb('#ffffff'),rgb(palette[theme].light[0]),.4)
+      for (const bg of [token('td-bg-color-container'),token('panel'),token('hover')]) {
+        for (const fg of ['ink','text','muted','quiet']) expect(contrast(token(fg),bg)).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(active,mix(bg,active,.12))).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+  it('scopes foregrounds to solid brand controls, and shares form focus, floating layers and progress tokens', () => {
+    for (const name of ['t-switch.t-is-checked','t-pagination__number','t-checkbox__input','t-radio-group--primary-filled','t-tag--primary.t-tag--dark','t-progress--over-ten']) {
+      expect(tokensCss).toContain('.'+name)
+    }
+    expect(tokensCss).toContain('--td-text-color-anti: var(--lx-accent-ink)')
+    expect(tokensCss).toContain('--td-brand-color-focus: var(--lx-accent-ring)')
+    expect(source).toContain('--lx-accent-focus: var(--lx-accent-text)')
+    expect(tokensCss).toMatch(/\.t-input--focused,.t-input:focus,.t-textarea__inner:focus\) \{\s*--td-brand-color: var\(--lx-accent-focus\)/)
+    expect(tokensCss).toMatch(/\.t-button--theme-primary\.t-is-disabled:not\(\.t-button--ghost\) \{\s*color: var\(--lx-input-disabled-ink\)/)
+    expect(workspaceCss).toMatch(/\.sheet :is\(\.sheet-refresh,\.sheet-x\):is\(:hover,:focus-visible\) \{[^}]*color: var\(--lx-accent-text-hover\)/)
+    expect(tokensCss).toContain('--td-bg-color-container: var(--panel)')
+    expect(tokensCss).toContain('--td-bg-color-specialcomponent: var(--lx-input-bg)')
+    expect(tokensCss).toContain('--td-scroll-track-color: var(--panel)')
+    expect(tokensCss).toContain('--td-scrollbar-color: var(--thumb)')
+    expect(progress).toContain('background: var(--td-brand-color)')
+    expect(menuChoices).not.toMatch(/--menu-button-sky|--td-brand-color:/)
+    expect(menuBadge).toContain('background: var(--action); color: var(--lx-accent-ink)')
+  })
 })
 
 it('全局样式、组件与打印框架仅使用四像素间距和标准字重', () => {

@@ -39,7 +39,12 @@
 .workspace-rail { --side: 64px; }
 .workspace-plain { grid-template-columns: minmax(0,1fr); }
 .workspace-main, .workspace-page { min-width: 0; }
-.workspace .content { width: 100%; margin-inline: auto; padding: var(--gap) var(--gutter); }
+.workspace-main > .content {
+  inline-size: 100%; min-inline-size: 0; margin-inline: auto; padding: var(--gap) var(--gutter);
+}
+.workspace[data-width=FIXED]:not(.workspace-plain,.is-maximized) > .workspace-main > .content {
+  max-inline-size: min(100%, 90rem);
+}
 .workspace-plain .content { max-width: 780px; }
 .workspace .content:focus { outline: none; }
 aside.workspace-sidebar {
@@ -203,6 +208,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 .is-rail .sidebar-foot { padding-inline: 12px; position: relative; }
 .is-rail .sidebar-frame .nav-row { justify-content: center; padding-inline: 0; }
 .is-rail .workspace-menu li + li { margin-block-start: 8px; }
+.is-rail .sidebar-foot .nav-row { position: relative; }
 .is-rail .nav-row > .rail-hint {
   display: none;
   position: absolute;
@@ -217,7 +223,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 }
 .is-rail .nav-row:is(:hover,:focus-visible) .rail-hint { display: inline-block; animation:content-in var(--motion-fast) var(--ease-standard); }
 .group-fly.t-menu__popup.t-is-vertical {
-  width:min(212px, calc(100dvw - 16px));
+  inline-size: min(32ch, calc(100dvw - var(--gutter) * 2));
   min-width:0;
   padding:0;
   background: var(--panel);
@@ -229,7 +235,11 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   max-height:calc(100dvh - 16px); height:auto; padding:8px; overflow:auto;
   overscroll-behavior:contain; scroll-padding:8px;
 }
-.group-fly .fly-heading { display: block; padding: 8px 12px 12px; font-size: 12px; color: var(--quiet); }
+.group-fly .fly-heading {
+  display: block; padding: 8px 12px 12px; font-size: 12px; color: var(--quiet);
+  white-space: normal; overflow-wrap: anywhere;
+}
+.group-fly .nav-row > span, .t-is-head-menu .t-menu__content > span { min-inline-size: 0; overflow-wrap: anywhere; }
 :is(.workspace-menu.t-default-menu, .group-fly) .t-menu__item .nav-row > .t-icon.nav-chevron { margin-inline-start:auto; width:12px; height:12px; }
 [dir='rtl'] :is(.sidebar-toggle svg,.group-fly .nav-chevron,.search-results .nav-chevron) { transform: scaleX(-1); }
 .workspace-top { position: sticky; top: 0; z-index: 25; background:var(--page); }
@@ -241,7 +251,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   padding-inline: var(--gutter);
   gap: 16px;
 }
-.workspace .workspace-header > .brand { max-width:min(220px,22vw); font-size:18px }
+.workspace .workspace-header > .brand { flex: none; max-inline-size: min(24vw, 18rem); font-size: 18px; }
 .workspace-breadcrumb, .crumb { display: flex; align-items: center; min-width: 0; gap: 12px; }
 .workspace-breadcrumb { flex: 1; color: var(--muted); overflow: hidden; }
 .crumb { gap: 4px; font-size: 13px; }
@@ -324,7 +334,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 [dir='rtl'] .sheet-strip { --fade-direction: to left; }
 .sheet-strip.fade-start { --fade-start: 12px; }
 .sheet-strip.fade-end { --fade-end: 12px; }
-.sheet.clipped :is(.sheet-x,.sheet-refresh) { visibility: hidden; }
+.sheet.clipped :is(.sheet-x,.sheet-refresh,.sheet-pin) { visibility: hidden; }
 .t-button.tab-control {
   min-block-size: 0;
   padding: 0;
@@ -363,13 +373,31 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 .tab-batch { display: grid; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--hair); }
 .tab-batch button:disabled { opacity: .5; }
 .sheet-strip::-webkit-scrollbar { height: 0; }
-.sheet { flex: none; max-inline-size: calc(100cqi - 24px); height: 32px; border: 1px solid var(--border); border-radius: 8px; gap: 4px; padding-inline-end: 4px; color: var(--muted); }
-.sheet:hover { background: var(--sub); }
+/* 三种外形保留相同盒模型，切换时标题、固定图标和操作按钮不随边框位移。 */
+.sheet {
+  flex: none; position: relative; max-inline-size: calc(100cqi - 24px);
+  min-block-size: var(--td-size-10); border: 1px solid transparent; gap: 4px;
+  padding-inline-end: 4px; color: var(--muted);
+}
+.sheet:is(:hover,:focus-within) { background: var(--hover); color: var(--accent); }
+.sheet :is(.sheet-name,.sheet-refresh,.sheet-x,.sheet-pin) { color: inherit; }
+.sheet-pin { flex: none; inline-size: 1rem; block-size: 1rem; margin-inline: 4px; }
+[data-tab-style=PLAIN] .sheet { border-radius: 0; }
+[data-tab-style=PLAIN] .sheet.chosen::after {
+  content: ''; position: absolute; inset-inline: 4px; inset-block-end: 0;
+  block-size: .15em; border-radius: 999px; background: currentColor; pointer-events: none;
+}
+[data-tab-style=CHROME] .sheet { border-radius: 12px 12px 0 0; background: var(--panel); }
+[data-tab-style=CHROME] .sheet:is(:hover,:focus-within) { background: var(--hover); }
+[data-tab-style=CHROME] .sheet.chosen {
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  border-color: var(--td-brand-color-3); border-block-end-color: transparent;
+}
 [data-tab-style=CARD] .sheet {
   border-color: var(--hair); border-radius: 999px; background: var(--panel);
   box-shadow: 0 1px 4px rgb(18 40 72 / 4%);
 }
-[data-tab-style=CARD] .sheet:hover { border-color: var(--td-brand-color-3); color: var(--accent); }
+[data-tab-style=CARD] .sheet:is(:hover,:focus-within) { border-color: var(--td-brand-color-3); background: var(--hover); }
 [data-tab-style=CARD] .sheet.chosen {
   background: color-mix(in srgb, var(--accent) 10%, var(--panel));
   border-color: color-mix(in srgb, var(--accent) 24%, var(--panel));
@@ -377,18 +405,17 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 }
 [data-tab-style=CARD] .sheet :is(.sheet-name,.sheet-refresh,.sheet-x) { border-radius: 999px; }
 [data-tab-style=CARD] .sheet-name { padding-inline-start: 12px; }
-[data-tab-style=CARD] .sheet.chosen :is(.sheet-refresh,.sheet-x):hover {
-  background: color-mix(in srgb, currentColor 16%, transparent);
-}
 .sheet.chosen { font-weight: 600; color: var(--accent); }
-.sheet-name { height: 100%; padding-inline: 8px 4px; max-width: 220px; gap: 4px; font-size: 13px; white-space: nowrap; border-radius: 8px; user-select: none; -webkit-touch-callout: none; }
+.sheet-name { align-self: stretch; padding-inline: 8px 4px; max-width: 220px; gap: 4px; font-size: 13px; white-space: nowrap; border-radius: 8px; user-select: none; -webkit-touch-callout: none; }
 .sheet-name span { overflow: hidden; text-overflow: ellipsis; }
 .sheet-name svg { width: 16px; height: 16px; flex: none; }
 .sheet-refresh, .sheet-x { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 8px; }
 .sheet-refresh svg { width: 16px; height: 16px; }
 .sheet-x svg { width: 12px; height: 12px; }
 .sheet button:focus-visible { outline-offset: -4px; }
-.sheet :is(.sheet-refresh,.sheet-x):hover { background: color-mix(in srgb,var(--ink) 9%,transparent); }
+.sheet :is(.sheet-refresh,.sheet-x):is(:hover,:focus-visible) {
+  background: color-mix(in srgb, var(--action) 12%, transparent); color: var(--lx-accent-text-hover);
+}
 .sheet.chosen .edit-flag { background: currentColor; }
 .edit-flag { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .workspace-context-menu {
@@ -479,7 +506,6 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 }
 
 .workspace.no-sidebar { grid-template-columns:minmax(0,1fr) }
-.workspace[data-width=FIXED]:not(.workspace-plain,.is-maximized) .content { max-width:1280px }
 .workspace.is-maximized { grid-template-rows:minmax(0,1fr) }
 .workspace.is-maximized .content { --bar:var(--tabs-height) }
 .workspace .top-navigation {
@@ -501,23 +527,36 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 .rail-root .menu-count { position:absolute; top:0; inset-inline-end:0 }
 [data-mode=light] .workspace-sidebar.dark-sidebar,
 [data-mode=light]:has(.workspace-sidebar.dark-sidebar.is-rail) .group-fly {
-  --ink:#f1f5f9; --text:#cbd5e1; --muted:#a6b2c4; --panel:#283549;
+  color-scheme: dark;
+  --ink:#f1f5f9; --text:#cbd5e1; --muted:#a6b2c4; --quiet:#b7c4d5; --panel:#283549;
   --accent:color-mix(in srgb,var(--lx-accent) 40%,white);
   --border:#344156; --hair:#334155;
   --sub:#1e2c42; --hover:#24344d;
   --tint:color-mix(in srgb, var(--lx-accent) 26%, #152033);
   --td-bg-color-container:#152033;
+  --td-bg-color-container-hover:var(--hover);
+  --td-bg-color-container-active:var(--tint);
+  --td-bg-color-secondarycontainer:var(--sub);
+  --td-text-color-primary:var(--ink);
+  --td-text-color-secondary:var(--text);
+  --td-text-color-placeholder:var(--quiet);
+  --td-brand-color:var(--accent);
+  --td-brand-color-light:var(--tint);
+  --td-component-border:var(--border);
+  --lx-accent-focus:var(--accent);
+  --thumb:color-mix(in srgb,var(--muted) 52%,transparent);
+  --td-scrollbar-color:var(--thumb);
+  --td-scrollbar-hover-color:var(--accent);
+  --td-scroll-track-color:var(--td-bg-color-container);
+  color:var(--ink);
 }
 [data-mode=light] aside.workspace-sidebar.dark-sidebar,
+[data-mode=light] .workspace-sidebar.dark-sidebar .sidebar-frame,
 [data-mode=light] .workspace-sidebar.dark-sidebar .t-drawer__content-wrapper {
-  background:#152033;
+  background:var(--td-bg-color-container);
 }
-[data-mode=light] .dark-sidebar .sidebar-frame .sidebar-toggle.t-button { color:var(--text) }
-.sheet-pin { flex:none; width:16px; height:16px; margin-inline:4px }
-[data-tab-style=PLAIN] .sheet { border-color:transparent; border-radius:0 }
-[data-tab-style=PLAIN] .sheet.chosen { background:transparent; border-bottom:4px solid var(--accent); color:var(--accent) }
-[data-tab-style=CHROME] .sheet { border:0; border-radius:12px 12px 0 0; height:32px; align-self:end; padding-inline:4px }
-[data-tab-style=CHROME] .sheet.chosen { background:var(--tint); color:var(--accent) }
+.workspace-sidebar .sidebar-toggle.t-button:is(:hover,:focus-visible) { background:var(--hover); color:var(--accent); }
+.workspace-sidebar .sidebar-toggle.t-button > .t-icon, .domain-link.t-button > .domain-symbol { color:inherit; }
 .workspace-page:has(.table-maximized) {
   position:fixed; inset:0; z-index:35; overflow:auto; overscroll-behavior:contain;
   background:var(--page); padding:12px var(--gutter); --bar:0px;

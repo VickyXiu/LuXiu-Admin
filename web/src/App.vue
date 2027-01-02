@@ -2,9 +2,9 @@
 <script setup lang="ts">
 import { ConfigProvider as TConfigProvider, Alert as TAlert, Button as TButton, type AnimationType } from 'tdesign-vue-next'
 import { RefreshIcon as RefreshRight } from 'tdesign-icons-vue-next'
-import { computed, provide, watchEffect } from 'vue'
+import { computed, onUnmounted, provide, watchEffect } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
-import { motionDisabledKey } from './appearance/motion'
+import { finishThemeTransition, motionDisabledKey } from './appearance/motion'
 import en from 'tdesign-vue-next/es/locale/en_US'
 import { useOverlayKeys } from './hooks/useOverlayKeys'
 import { tableStripeKey } from './hooks/workspaceState'
@@ -23,18 +23,19 @@ const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
 const motionDisabled = computed(() => reduced.value || !workspace.preferences.motionEnabled)
 provide(motionDisabledKey, motionDisabled)
 // 弹窗和下拉菜单可挂载到 body，间距变量必须从文档根节点继承。
-watchEffect(onCleanup => {
-  const root = document.documentElement
+const root = document.documentElement
+watchEffect(() => {
   root.dataset.density = workspace.preferences.tableDensity
   root.classList.toggle('motion-off', motionDisabled.value)
   root.dataset.dialogTransition = workspace.preferences.dialogTransition
   root.dataset.themeTransition = workspace.preferences.themeTransition
-  onCleanup(() => {
-    delete root.dataset.density
-    delete root.dataset.dialogTransition
-    delete root.dataset.themeTransition
-    root.classList.remove('motion-off')
-  })
+  if (motionDisabled.value) finishThemeTransition()
+})
+onUnmounted(() => {
+  delete root.dataset.density
+  delete root.dataset.dialogTransition
+  delete root.dataset.themeTransition
+  root.classList.remove('motion-off')
 })
 useBrandFavicon(() => session.brand.logoUrl)
 useOverlayKeys()

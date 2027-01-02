@@ -15,6 +15,7 @@ import AdminLayout from '../src/layout/AdminLayout.vue'
 import { tabLabel, type WorkspaceTab } from '../src/layout/useWorkspaceTabs'
 import WorkspaceTabs from '../src/layout/WorkspaceTabs.vue'
 import { compileStyle } from 'vue/compiler-sfc'
+import motionCss from '../src/assets/styles/motion.css?raw'
 import workspaceCss from '../src/layout/workspace.css?raw'
 import AdaptiveSelect from '../src/components/AdaptiveSelect'
 import { selectOptions } from './controlQueries'
@@ -493,6 +494,9 @@ it('loads pinned links on demand, caches only enabled menus and switches navigat
   })
   session.menus=[menu('home',true),{...menu('group',false),menuType:'GROUP',children:[menu('roles',false)]}]
   const counts:Record<string,number>={}
+  const style = document.createElement('style')
+  style.textContent = motionCss
+  document.head.append(style)
   const routes=['home','roles'].map(path=>({ path,component:defineComponent({
     setup(){counts[path]=(counts[path]??0)+1;return ()=>h('input',{name:path})}
   }) }))
@@ -533,13 +537,16 @@ it('loads pinned links on demand, caches only enabled menus and switches navigat
     drawer.vm.$emit('change', { pageTransition: 'fade-up' })
     await router.push('/roles')
     await nextTick()
-    expect(host.find('.fade-up-enter-active input[name="roles"]').exists()).toBe(true)
+    const visible = () => host.get('.content > .workspace-page:not([hidden])').element
+    expect(visible().querySelector('input[name="roles"]')).toBeTruthy()
+    expect(getComputedStyle(visible()).animationName).toBe('page-fade-up')
     expect(main.scrollTop).toBe(0)
     await vi.waitFor(() => expect(host.findAll('.workspace-page')).toHaveLength(1))
     main.scrollTop = 42
     await router.push('/home')
     await nextTick()
     expect(host.get('input[name="home"]').element).toBe(draft.element)
+    expect(getComputedStyle(visible()).animationName).toBe('page-fade-up')
     expect((draft.element as HTMLInputElement).value).toBe('draft')
     expect(main.scrollTop).toBe(135)
     expect(counts).toEqual({home:1,roles:2})
@@ -547,7 +554,8 @@ it('loads pinned links on demand, caches only enabled menus and switches navigat
     await nextTick()
     await router.push('/roles')
     await flushPromises()
-    expect(host.find('[class*="-enter-active"] input[name="roles"]').exists()).toBe(false)
+    expect(host.get('.content').attributes('data-page-transition')).toBeUndefined()
+    expect(getComputedStyle(visible()).animationName).not.toContain('page-')
     expect(main.scrollTop).toBe(42)
     await router.push('/home')
     await flushPromises()
@@ -575,6 +583,7 @@ it('loads pinned links on demand, caches only enabled menus and switches navigat
     expect(counts.roles).toBe(visits + 1)
   } finally {
     host.unmount()
+    style.remove()
     localStorage.removeItem('luxiu:workspace:' + JSON.stringify(['7','9']))
   }
 })
@@ -622,6 +631,123 @@ it.each([false,true])('keeps the dark sidebar surface inside the visible panel i
     if (initial == null) root.removeAttribute('data-mode')
     else root.setAttribute('data-mode', initial)
   }
+})
+
+it('keeps light content separate from the dark split, collapsed classic flyout and footer', async () => {
+  const root = document.documentElement
+  const before = root.dataset.mode
+  root.dataset.mode = 'light'
+  const style = document.createElement('style')
+  style.textContent = [
+    ':root { --accent:#125cbb; --panel:#fff; --muted:#606671; --ink:#1d2129; --quiet:#616973; --td-comp-size-l:36px; }',
+    menuCss,workspaceCss,
+  ].join('\n').replaceAll('color-mix(in srgb,var(--lx-accent) 40%,white)', '#a6ccff')
+    .replaceAll('color-mix(in srgb, var(--ink) 78%, var(--muted))','var(--text)')
+    .replaceAll('color-mix(in srgb, var(--accent) 12%, transparent)','rgba(166,204,255,.12)')
+    .replaceAll('color-mix(in srgb, var(--accent) 10%, transparent)','rgba(166,204,255,.1)')
+  document.head.append(style)
+  const view=mount(WorkspaceSidebar,{attachTo:document.body,props:{
+    nodes:navigationItems,path:'/users',mobile:false,rail:false,dark:true,split:true,
+  }})
+  try {
+    await flushPromises()
+    const css = (selector:string) => getComputedStyle(document.querySelector(selector)!)
+    expect(css('.domain-rail').backgroundColor).toBe('rgb(21, 32, 51)')
+    expect(css('.domain-link[aria-pressed=true]').color).toBe('rgb(166, 204, 255)')
+    expect(css('.sidebar-frame').backgroundColor).toBe('rgb(21, 32, 51)')
+    expect(css('.domain-title').color).toBe('rgb(241, 245, 249)')
+    expect(css('.sidebar-foot .nav-row').color).toBe('rgb(203, 213, 225)')
+    expect(css('.collapse-domain').color).toBe('rgb(166, 178, 196)')
+    await view.setProps({rail:true})
+    expect(view.find('.sidebar-frame').exists()).toBe(false)
+    expect(css('.domain-rail .sidebar-toggle').color).toBe('rgb(166, 178, 196)')
+    await view.setProps({split:false})
+    await view.get('.t-submenu').trigger('mouseenter')
+    await vi.waitFor(()=>expect(document.querySelector('.group-fly.t-is-opened [aria-current=page]')).toBeTruthy())
+    expect(css('.group-fly .fly-heading').color).toBe('rgb(183, 196, 213)')
+    expect(css('.group-fly [aria-current=page]').color).toBe('rgb(166, 204, 255)')
+    expect(css('.group-fly .fly-heading').whiteSpace).toBe('normal')
+    await view.setProps({dark:false})
+    expect(css('.group-fly [aria-current=page]').color).toBe('rgb(18, 92, 187)')
+    expect(css('.workspace-sidebar').backgroundColor).toBe('rgb(255, 255, 255)')
+    await view.setProps({rail:false})
+    await vi.waitFor(()=>expect(document.querySelector('.group-fly.t-is-opened')).toBeNull())
+    expect(view.get('.sidebar-scroll [aria-current=page]').attributes('data-key')).toBe('users')
+  } finally {
+    view.unmount()
+    style.remove()
+    if (before == null) delete root.dataset.mode
+    else root.dataset.mode = before
+  }
+})
+
+it('keeps pin, close, refresh and active text in the same box across CARD, CHROME and PLAIN', async () => {
+  const router = createRouter({history:createMemoryHistory(), routes:[{path:'/:page',component:{}}]})
+  const tabs:WorkspaceTab[] = []
+  for (const path of ['/home','/roles']) {
+    await router.push(path)
+    tabs.push({route:router.currentRoute.value, serial:tabs.length+1, scroll:0, stale:false, mounting:false,
+      state:{guards:new Set(),searches:{},invalidate:vi.fn(),finish:async()=>{}},
+    })
+  }
+  const container = document.createElement('div')
+  const style = document.createElement('style')
+  style.textContent = ':root{--td-size-10:32px;--accent:#125cbb;--muted:#606671;--panel:#fff;--hover:#f5f9ff;--hair:#eee;--td-brand-color-3:#d0e0ff;}' +
+    workspaceCss.replaceAll('color-mix(in srgb, var(--accent) 10%, var(--panel))','#eaf4ff')
+      .replaceAll('color-mix(in srgb, var(--accent) 24%, var(--panel))','#c6dcff')
+      .replace(/:hover\b/g,'[data-hover]')
+  document.head.append(style)
+  document.body.append(container)
+  const view = mount(WorkspaceTabs,{attachTo:container,props:{tabs,active:tabs[1]}})
+  try {
+    const css = (selector:string) => getComputedStyle(view.get(selector).element)
+    for (const mode of ['CARD','CHROME','PLAIN','CARD']) {
+      container.dataset.tabStyle = mode
+      for (const selector of ['.sheet.chosen','.sheet-name[aria-current=page]','.sheet-refresh','.sheet.chosen .sheet-x']) {
+        expect(css(selector).color).toBe('rgb(18, 92, 187)')
+      }
+      expect(css('.sheet-pin').color).toBe('rgb(96, 102, 113)')
+      expect(css('.sheet.chosen').borderBottomWidth).toBe('1px')
+      expect(css('.sheet.chosen').minBlockSize).toBe('32px')
+      expect(css('.sheet.chosen').backgroundColor).toBe(mode==='PLAIN' ? 'rgba(0, 0, 0, 0)' : 'rgb(234, 244, 255)')
+      const idle=view.get('.sheet:not(.chosen)').element
+      idle.setAttribute('data-hover','')
+      expect(css('.sheet-pin').color).toBe('rgb(18, 92, 187)')
+      idle.removeAttribute('data-hover')
+    }
+    expect(workspaceCss).toMatch(/\[data-tab-style=PLAIN\] \.sheet\.chosen::after\s*\{[^}]*position: absolute;[^}]*background: currentColor/)
+    await view.get('.sheet-refresh').trigger('click')
+    await view.get('.sheet.chosen .sheet-x').trigger('click')
+    expect(view.emitted('act')?.map(event=>event[0])).toEqual(['refresh','single'])
+  } finally { view.unmount(); style.remove(); container.remove() }
+})
+
+it.each(['workbench','paged-records','facet-layout'])('centers only the %s page wrapper, preserving the list and nested content', page => {
+  const style = document.createElement('style')
+  style.textContent = workspaceCss
+  const frame = document.createElement('div')
+  frame.className = 'workspace'
+  frame.innerHTML = `<div class="workspace-main"><main class="content"><div class="workspace-page">
+    <section class="${page}"><div class="content"></div></section>
+  </div></main></div>`
+  document.head.append(style)
+  document.body.append(frame)
+  try {
+    const main = frame.querySelector('main')!
+    const size = () => getComputedStyle(main).maxInlineSize
+    frame.dataset.width = 'FLUID'
+    const fluid = size()
+    frame.dataset.width = 'FIXED'
+    expect(workspaceCss).toContain('max-inline-size: min(100%, 90rem)')
+    expect(size()).toMatch(/^min\(100%, \d+px\)$/)
+    expect(getComputedStyle(main).marginInline).toBe('auto')
+    expect(getComputedStyle(main.querySelector('.content')!).maxInlineSize).toBe(fluid)
+    frame.classList.add('is-maximized')
+    expect(size()).toBe(fluid)
+    frame.classList.remove('is-maximized')
+    frame.dataset.width = 'FLUID'
+    expect(size()).toBe(fluid)
+  } finally { frame.remove(); style.remove() }
 })
 
 it('keeps the desktop split tracks, dark rail, and selected pill bound to the current palette', () => {

@@ -32,10 +32,10 @@ const icons: Record<Menu['menuType'], string> = {
 [data-type="ROUTE"] { --type-color: var(--accent); }
 [data-type="REPORT"] { --type-color: #7c3aed; }
 [data-type="EXTERNAL"] { --type-color: #0d9488; }
-[data-type="BUTTON"] { --type-color: var(--menu-button-sky); }
+[data-type="BUTTON"] { --type-color: var(--action); }
 :root[data-mode="dark"] .menu-type-badge:not(.solid) {
   color: color-mix(in srgb, var(--type-color) 52%, white);
   background: color-mix(in srgb, var(--type-color) 19%, var(--panel));
 }
-.menu-type-badge.solid { background: var(--menu-button-sky); color: var(--menu-button-ink); }
+.menu-type-badge.solid { background: var(--action); color: var(--lx-accent-ink); }
 </style>

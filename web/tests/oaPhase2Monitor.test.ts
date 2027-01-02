@@ -134,7 +134,13 @@ it('charts outcomes and timeouts and exports exactly the selected historical pro
   expect(view.get('dl').findAll('dd').map(item=>item.text())).toEqual(['19','8','2','80%','0'])
   const charts=view.findAllComponents(EChart)
   expect(charts).toHaveLength(2)
+  const outcomes=charts[0].props('option') as Function
   const bars=charts[1].props('option') as Function
+  for (const accent of ['#e53945','#eda265']) {
+    const palette={accent,good:'success',bad:'failure'}
+    expect(outcomes(palette).color).toEqual([palette.good,palette.bad])
+    expect(bars(palette).series[0].itemStyle.color).toBe(accent)
+  }
   expect(bars({}).series[0].data).toEqual([13])
   expect(bars({}).yAxis.data).toEqual(['Review\nFinance'])
   view.getComponent(OaPicker).vm.$emit('update:modelValue','6')
