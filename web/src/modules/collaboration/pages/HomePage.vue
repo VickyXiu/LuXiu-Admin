@@ -301,7 +301,7 @@ function moveTab(event: KeyboardEvent) {
 
 <style scoped>
 .workbench {
-  --work-link:color-mix(in srgb,var(--accent) 76%,var(--ink));
+  --work-link:var(--accent);
   container:workbench / inline-size;
   grid-template-columns:minmax(0,1fr); gap:var(--gap);
   overflow-wrap:anywhere; font-variant-numeric:tabular-nums;

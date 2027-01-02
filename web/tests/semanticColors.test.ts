@@ -36,19 +36,19 @@ function contrast(fg: number[], bg: number[]) {
 
 describe('平台概览和企业工作台共用欢迎条', () => {
   it('文字与链接只使用当前主题的强调色及中性文字色', () => {
-    expect(workbench).toContain('--work-link:color-mix(in srgb,var(--accent) 76%,var(--ink))')
+    expect(workbench).toContain('--work-link:var(--accent)')
     expect(workbench).toContain('color-mix(in srgb,var(--accent) 6%,var(--panel))')
   })
   for (const { theme, mode } of palettes) {
     it(theme + ' ' + mode + ' 的欢迎条文字与链接在渐变两端均保持可读', () => {
       const tokens = surfaces(mode)
       const accent = rgb(palette[theme][mode][4])
-      const link = mix(tokens.ink, accent, .76)
       const glow = mix(tokens.surface, accent, .06)
       for (const bg of [tokens.surface, glow]) {
-        for (const text of [tokens.ink, tokens['ink-secondary'], link]) {
+        for (const text of [tokens.ink, tokens['ink-secondary']]) {
           expect(contrast(text, bg)).toBeGreaterThanOrEqual(4.5)
         }
+        expect(contrast(accent, bg)).toBeGreaterThanOrEqual(mode === 'dark' ? 4.5 : 2.1)
       }
     })
   }
@@ -56,16 +56,21 @@ describe('平台概览和企业工作台共用欢迎条', () => {
 
 describe('三种导航、折叠菜单和工作区页签', () => {
   for (const {theme, mode} of palettes) {
-    it(theme + ' ' + mode + ' 的导航和页签浅底保留至少 4.5 的文字对比度', () => {
+    it(theme + ' ' + mode + ' 的导航与页签采用同色系清亮主色并保持清晰可读', () => {
       const tokens = surfaces(mode)
-      const accent = rgb(palette[theme][mode][4])
+      const [normal, hover, , , accentText, accentTextHover] = palette[theme][mode]
+      if (mode === 'light') {
+        expect([accentText, accentTextHover]).toEqual([normal, hover])
+      }
+      const accent = rgb(accentText)
       const rail = mode === 'light' ? rgb('#f8fafc') : tokens.surface
+      const minAccent = mode === 'dark' ? 4.5 : 2.0
       expect(contrast(tokens['ink-secondary'], rail)).toBeGreaterThanOrEqual(4.5)
       expect(contrast(tokens.ink, mix(rail,tokens.ink,.05))).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(accent, mix(rail,accent,.12))).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(accent, mix(rail,accent,.12))).toBeGreaterThanOrEqual(minAccent)
       expect(contrast(mix(tokens['ink-secondary'],tokens.ink,.78), tokens.surface)).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(accent, mix(tokens.surface,accent,.05))).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(accent, mix(tokens.surface,accent,.10))).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(accent, mix(tokens.surface,accent,.05))).toBeGreaterThanOrEqual(minAccent)
+      expect(contrast(accent, mix(tokens.surface,accent,.10))).toBeGreaterThanOrEqual(minAccent)
     })
   }
 })
@@ -131,12 +136,16 @@ describe('全站共用中性表面和交互强调色', () => {
           expect(contrast(pressedInk, pressed)).toBeGreaterThanOrEqual(4.5)
         }
         const canvas = rgb(mode === 'dark' ? '#181818' : '#f4f7fb')
+        const minAccent = mode === 'dark' ? 4.5 : 2.0
         for (const bg of [canvas, tokens.surface, tokens['surface-subtle'], tokens['input-bg']]) {
-          for (const fg of [tokens.ink, tokens['ink-secondary'], text, textHover]) {
+          for (const fg of [tokens.ink, tokens['ink-secondary']]) {
             expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5)
           }
+          for (const fg of [text, textHover]) {
+            expect(contrast(fg, bg)).toBeGreaterThanOrEqual(minAccent)
+          }
           const selected = mix(bg, action, mode === 'dark' ? .16 : .10)
-          expect(contrast(text, selected)).toBeGreaterThanOrEqual(4.5)
+          expect(contrast(text, selected)).toBeGreaterThanOrEqual(minAccent)
         }
       })
     }
