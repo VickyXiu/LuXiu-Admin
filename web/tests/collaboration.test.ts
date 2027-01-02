@@ -4,7 +4,8 @@ import AdaptiveSelect from '../src/components/AdaptiveSelect'
 import { actionName, clickAction } from './rowActions'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
-import { defineComponent, h, KeepAlive } from 'vue'
+import { defineComponent, h, KeepAlive, ref } from 'vue'
+import motionCss from '../src/assets/styles/motion.css?raw'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { useWorkspaceTabs } from '../src/layout/useWorkspaceTabs'
 import WorkspacePage from '../src/layout/WorkspacePage.vue'
@@ -271,6 +272,39 @@ it('preserves individual expiry filter links on the standalone expiry card', asy
   await view.setProps({expiry:{ ...expiry, expiredCount:0, expiring7DaysCount:0, expiring30DaysCount:0, updatedTodayCount:0 }})
   expect(weights()).toEqual(['0','0','0','0'])
   view.unmount()
+})
+
+it('shows all workbench content immediately on first and cached entry with page motion off, but animates local feed changes', async () => {
+  api.mockResolvedValue({ ...summary, alerts: [], recentNotices: [record] })
+  const style = document.createElement('style')
+  style.textContent = motionCss
+  document.head.append(style)
+  const current = ref(true)
+  const view = mount({
+    render: () => h('main', { class:'content' }, [
+      h(KeepAlive, {}, { default: () => current.value ? h(HomePage) : null }),
+    ]),
+  }, { attachTo:document.body, global:{ stubs:{ ...global.stubs, transition:false, EChart:true } } })
+  try {
+    await flushPromises()
+    const initial = () => {
+      const parts = view.findAll('.overview-grid, .metrics, [role=tabpanel]').filter(el => el.isVisible())
+      expect(parts).toHaveLength(3)
+      for (const part of parts) expect(getComputedStyle(part.element).animationName).not.toContain('content-in')
+    }
+    initial()
+    const pending = view.get('.overview-grid').element
+    await view.get('[data-metric=alerts]').trigger('click')
+    expect(getComputedStyle(view.get('.alerts').element).animationName).toBe('content-in')
+    expect(view.findAll('[role=tabpanel]').filter(el=>el.isVisible())).toHaveLength(1)
+    current.value = false
+    await flushPromises()
+    current.value = true
+    await flushPromises()
+    expect(view.get('.overview-grid').element).toBe(pending)
+    expect(view.get('.alerts').isVisible()).toBe(true)
+    initial()
+  } finally { view.unmount(); style.remove() }
 })
 
 it('switches feeds by click and keyboard without fetching again and retains notice and alert state', async () => {
@@ -763,6 +797,20 @@ it('uses scoped attachment delivery without file permissions on the recipient ro
   expect(api).toHaveBeenCalledTimes(2)
   view.unmount()
 })
+it('opens the notice editor directly at full form size after loading its defaults', async () => {
+  let finish!: (value: unknown) => void
+  api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const view = mount(NoticeDraft,{attachTo:document.body, global:{stubs:{NoticeFiles:true, RichTextEditor:true}}})
+  try {
+    await flushPromises()
+    expect(document.querySelector('.page-dialog')).toBeNull()
+    finish({publishMode:'DIRECT',receiptMode:'AUTO',contentFormat:'PLAIN',attachmentSource:'LIBRARY'})
+    await flushPromises()
+    expect(document.querySelectorAll('.page-dialog')).toHaveLength(1)
+    expect(document.querySelector('.page-dialog form.notice-form')).toBeTruthy()
+  } finally { view.unmount() }
+})
+
 it('空草稿按屏幕顺序逐项校验，聚焦首个错误并为正文标明必填', async () => {
   Object.assign(useSessionStore().dicts, {
     notice_type:[{value:'TEAM',label:'团队'}], notice_priority:[{value:'HIGH',label:'高'}],

@@ -21,7 +21,7 @@ const props = defineProps<{ definitionId: string; previous?: OaInstanceDetail }>
 const emit = defineEmits<{ close: []; saved: [] }>()
 const session = useSessionStore()
 const activity = useActivity()
-const { data, load, loading, error } = useSnapshot<OaStartForm>('/oa/definitions/' + props.definitionId + '/start-form')
+const { data, load, error } = useSnapshot<OaStartForm>('/oa/definitions/' + props.definitionId + '/start-form')
 const form = shallowRef<OaStartForm>()
 const title = ref('')
 const businessKey = ref('')
@@ -29,6 +29,7 @@ const custom = computed(()=>form.value?.version?.bindingMode==='CUSTOM_ROUTE')
 const values = ref<Values>({})
 const selections = ref<Selections>({})
 const pending = ref(false)
+const preparing = ref(false)
 const issue = ref('')
 const submitted = ref(false)
 const editor = ref<InstanceType<typeof ApprovalFields>>()
@@ -49,10 +50,14 @@ async function close() {
 async function open() {
   if (!session.inOriginTenant) return
   issue.value = ''
-  if (!await load() || !data.value) return
+  preparing.value = true
   try {
+    if (!await load()) {
+      if (!error.value) issue.value = t('client.failed')
+      return
+    }
     const draft = data.value
-    if (draft.version?.definitionId !== props.definitionId || !draft.version.versionNo) throw new Error(t('error.OA_DEFINITION_UNAVAILABLE'))
+    if (draft?.version?.definitionId !== props.definitionId || !draft.version.versionNo) throw new Error(t('error.OA_DEFINITION_UNAVAILABLE'))
     if (!bindingModes.some(mode=>mode===draft.version?.bindingMode)) throw new Error(t('error.OA_BINDING_INVALID'))
     values.value = copyForStart(draft, props.previous?.data ?? {})
     if (draft.version.bindingMode==='CUSTOM_ROUTE' && props.previous?.instance?.businessType===draft.version.businessType)
@@ -60,7 +65,8 @@ async function open() {
     title.value = props.previous?.instance?.title ?? ''
     form.value = draft
     original.value = snapshot.value
-  } catch (e) { issue.value = displayError(e as Error) }
+  } catch (e) { issue.value = displayError(e as Error) || t('client.failed') }
+  finally { preparing.value = false }
 }
 async function send() {
   const version = form.value?.version
@@ -83,10 +89,9 @@ async function send() {
 void open()
 </script>
 <template>
-  <PageDialog :model-value="true" :title="readableOaName(form?.version?.id,form?.version?.name) || t('oa.start')" width="min(760px, 95vw)"
+  <PageDialog :preparing="preparing" :model-value="true" :title="readableOaName(form?.version?.id,form?.version?.name) || t('oa.start')" width="min(760px, 95vw)"
     :before-close="close">
     <t-alert v-if="!session.inOriginTenant" theme="warning" :title="t('oa.localAccountRequired')" />
-    <p v-else-if="loading">{{ t('common.loading') }}</p>
     <ListQueryError v-else-if="!form" :error="error || issue" retryable @retry="open" />
     <ApprovalFields v-else ref="editor" :form="form" :values="values" :selections="selections"
       :disabled="pending" :custom="custom" @submit="send">

@@ -1,4 +1,5 @@
 import motionCss from '../src/assets/styles/motion.css?raw'
+import workspaceCss from '../src/layout/workspace.css?raw'
 import dialogCss from 'tdesign-vue-next/es/dialog/style/index.css?raw'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -57,6 +58,58 @@ it('reveals the new mode from the header click, covers the far corner and remove
     expect(root.dataset.themeReveal).toBeUndefined()
     expect(root.style.getPropertyValue('--reveal-at')).toBe('')
   } finally { view.unmount() }
+})
+
+it.each(['circle','fade'])('captures the desktop body and its portals without a root scrollbar for %s', async kind => {
+  const { jobs } = installTransition()
+  const host = document.createElement('div')
+  host.className = 'workspace'
+  host.innerHTML = '<main class="workspace-main"></main>'
+  const style = document.createElement('style')
+  // jsdom 不计算 @media 宽度，直接在桌面断点下验证两次捕获和清理。
+  style.textContent = ':root{--page:#f4f7fb} :root[data-mode=dark]{--page:#181818}' +
+    (workspaceCss + motionCss).replaceAll('@media screen and (width > 900px)', '@media all')
+  document.head.append(style)
+  document.body.append(host)
+  root.dataset.themeTransition = kind
+  try {
+    transitionTheme(undefined, () => { root.dataset.mode = 'dark' })
+    const check = () => {
+      expect(getComputedStyle(root).getPropertyValue('view-transition-name')).toBe('none')
+      expect(getComputedStyle(root).overflow).toBe('clip')
+      expect(getComputedStyle(root).getPropertyValue('scrollbar-gutter')).toBe('auto')
+      expect(getComputedStyle(document.body).getPropertyValue('view-transition-name')).toBe('root')
+      expect(getComputedStyle(document.body).backgroundColor).toBe(root.dataset.mode === 'dark' ? 'rgb(24, 24, 24)' : 'rgb(244, 247, 251)')
+      expect(getComputedStyle(host.firstElementChild!).overflow).toBe('auto')
+    }
+    check()
+    await jobs[0].apply()
+    check()
+    jobs[0].finish()
+    await flushPromises()
+    expect(root.dataset.themeReveal).toBeUndefined()
+    expect(getComputedStyle(root).overflow).not.toBe('clip')
+    expect(getComputedStyle(document.body).getPropertyValue('view-transition-name')).not.toBe('root')
+  } finally { host.remove(); style.remove() }
+})
+
+it.each([['login-screen', 'all'], ['workspace', 'not all']])('keeps the document scrollable outside desktop capture (%s)', async (surface, media) => {
+  const { jobs } = installTransition()
+  const host = document.createElement('div')
+  host.className = surface
+  const style = document.createElement('style')
+  style.textContent = motionCss.replace('@media screen and (width > 900px)', '@media ' + media)
+  document.head.append(style)
+  document.body.append(host)
+  try {
+    transitionTheme(undefined, () => { root.dataset.mode = 'dark' })
+    expect(root.dataset.themeReveal).toBeTruthy()
+    expect(getComputedStyle(root).overflow).not.toBe('clip')
+    expect(getComputedStyle(document.body).getPropertyValue('view-transition-name')).not.toBe('root')
+    await jobs[0].apply()
+    jobs[0].finish()
+    await flushPromises()
+  } finally { host.remove(); style.remove() }
 })
 
 it('uses the keyboard trigger center and lets the latest click win over an earlier snapshot', async () => {

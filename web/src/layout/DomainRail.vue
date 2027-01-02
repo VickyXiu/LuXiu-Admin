@@ -1,22 +1,30 @@
 <script setup lang="ts">
 import { ref, watchPostEffect } from 'vue'
-import { Button as TButton } from 'tdesign-vue-next'
+import { createReusableTemplate } from '@vueuse/core'
+import { Button as TButton, Menu as TMenu } from 'tdesign-vue-next'
 import { MenuUnfoldIcon } from 'tdesign-icons-vue-next'
 import BrandLogo from '../components/BrandLogo.vue'
 import { useListFocus } from '../hooks/useListFocus'
 import { isChineseLocale, isEnglish, localeState, t } from '../modules/configuration/composables/messageStore'
 import MenuBadge from './MenuBadge.vue'
-import type { MenuNode } from './navigation'
+import MenuTree from './MenuTree.vue'
+import { activeTrail, type MenuNode } from './navigation'
 
 const props = defineProps<{
   brand?: { title: string; logoUrl: string }
   nodes: MenuNode[]
   active?: string
+  path: string
   collapsed: boolean
 }>()
-const emit = defineEmits<{ choose: [node: MenuNode]; home: []; expand: [] }>()
+const emit = defineEmits<{ choose: [node: MenuNode]; navigate: [node: MenuNode]; home: []; expand: [] }>()
 const list = ref<HTMLElement>()
 const focusRow = useListFocus()
+const expanded = ref<string[]>([])
+const [DefineLink, DomainLink] = createReusableTemplate<{
+  node: MenuNode
+  keyboard?: (event: KeyboardEvent, node: MenuNode) => void
+}>()
 
 // 只缩写内置域标题。菜单顺序、可见范围、用户自定义标题和图标统一来自当前会话。
 const captions: Record<string, [string, string]> = {
@@ -42,11 +50,26 @@ watchPostEffect(() => {
       <template #icon><BrandLogo compact v-bind="brand" /></template>
     </t-button>
     <nav ref="list" class="domain-list" :aria-label="t('workspace.navigation')" @keydown="focusRow($event, list, '.domain-link')">
-      <t-button v-for="node in nodes" :key="node.key" class="domain-link button-stack" variant="text" theme="default"
-        :aria-pressed="active === node.key" :aria-label="node.label" :title="node.label" @click="emit('choose', node)">
-        <template #icon><component :is="node.icon" class="domain-symbol" aria-hidden="true" /></template>
-        <span dir="auto">{{ caption(node) }}</span><MenuBadge :node="node" />
-      </t-button>
+      <DefineLink v-slot="{ node, keyboard }">
+        <t-button class="domain-link button-stack" variant="text" theme="default" :data-key="node.key"
+          :aria-pressed="active === node.key" :aria-label="node.label" :title="collapsed && node.children ? undefined : node.label"
+          :aria-haspopup="collapsed && node.children ? 'true' : undefined"
+          :aria-expanded="collapsed && node.children ? expanded.includes(node.key) : undefined"
+          @keydown="keyboard?.($event, node)" @click.stop="emit('choose', node)">
+          <template #icon><component :is="node.icon" class="domain-symbol" aria-hidden="true" /></template>
+          <span dir="auto">{{ caption(node) }}</span><MenuBadge :node="node" />
+        </t-button>
+      </DefineLink>
+      <t-menu v-if="collapsed" class="workspace-menu domain-menu" :width="['100%', '100%']"
+        collapsed expand-mutex :value="activeTrail(nodes, path).at(-1)?.key ?? ''"
+        :expanded="expanded" @expand="keys => expanded = keys.map(String)" @vue:unmounted="expanded = []">
+        <MenuTree :nodes="nodes" :path="path" rail :expanded="expanded" @choose="emit('navigate', $event)">
+          <template #trigger="{ node, keyboard }"><DomainLink :node="node" :keyboard="keyboard" /></template>
+        </MenuTree>
+      </t-menu>
+      <template v-else>
+        <DomainLink v-for="node in nodes" :key="node.key" :node="node" />
+      </template>
     </nav>
     <t-button v-if="collapsed" variant="text" class="icon-button sidebar-toggle" :title="t('workspace.expand')"
       :aria-label="t('workspace.expand')" @click="emit('expand')"><template #icon><MenuUnfoldIcon /></template></t-button>

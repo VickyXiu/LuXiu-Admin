@@ -85,7 +85,8 @@ it.each(['light','dark'])('uses one TDesign stripe per row including fixed opera
   const panel = mode === 'light' ? '#ffffff' : '#242424'
   const alternate = mode === 'light' ? '#f4f4f4' : '#2e2e2e'
   // jsdom 不解析 color-mix。替换颜色值后验证真实 TDesign 行、固定列和业务单元格的级联。
-  style.textContent = ':root { --panel:'+panel+'; --sub:'+alternate+'; }' + tableCss +
+  const header = mode === 'light' ? '#f7f8fa' : '#2c2c2c'
+  style.textContent = ':root { --panel:'+panel+'; --sub:'+header+'; --td-bg-color-secondarycontainer:var(--sub); }' + tableCss +
     recordsCss.replace('color-mix(in srgb,var(--ink) 5%,var(--panel))',alternate)
   document.head.append(style)
   const table = mount(AdaptiveTable, {
@@ -98,6 +99,11 @@ it.each(['light','dark'])('uses one TDesign stripe per row including fixed opera
   })
   try {
     await flushPromises()
+    // 表格获得可滚动高度时，TDesign 会给 thead 添加粘性表头类。
+    table.get('thead').element.classList.add('t-table__header--fixed')
+    const headers = () => table.findAll('thead th').map(cell => getComputedStyle(cell.element).backgroundColor)
+    const initial = headers()
+    expect(initial).toEqual(Array(2).fill(mode === 'light' ? 'rgb(247, 248, 250)' : 'rgb(44, 44, 44)'))
     const colors = () => table.findAll('tbody tr').map(row => {
       const cells = row.findAll('td').map(cell=>getComputedStyle(cell.element).backgroundColor)
       expect(cells).toHaveLength(2)
@@ -107,11 +113,13 @@ it.each(['light','dark'])('uses one TDesign stripe per row including fixed opera
     expect(new Set(colors()).size).toBe(1)
     stripe.value = true
     await nextTick()
+    expect(headers()).toEqual(initial)
     const [first,second,third] = colors()
     expect(first).toBe(third)
     expect(first).not.toBe(second)
     stripe.value = false
     await nextTick()
+    expect(headers()).toEqual(initial)
     expect(new Set(colors()).size).toBe(1)
   } finally { table.unmount(); style.remove() }
 })

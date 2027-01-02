@@ -639,7 +639,7 @@ it('keeps light content separate from the dark split, collapsed classic flyout a
   root.dataset.mode = 'light'
   const style = document.createElement('style')
   style.textContent = [
-    ':root { --accent:#125cbb; --panel:#fff; --muted:#606671; --ink:#1d2129; --quiet:#616973; --td-comp-size-l:36px; }',
+    ':root { --accent:#125cbb; --td-brand-color:#1677ff; --td-text-color-primary:#1d2129; --panel:#fff; --muted:#606671; --ink:#1d2129; --quiet:#616973; --td-comp-size-l:36px; }',
     menuCss,workspaceCss,
   ].join('\n').replaceAll('color-mix(in srgb,var(--lx-accent) 40%,white)', '#a6ccff')
     .replaceAll('color-mix(in srgb, var(--ink) 78%, var(--muted))','var(--text)')
@@ -661,7 +661,26 @@ it('keeps light content separate from the dark split, collapsed classic flyout a
     await view.setProps({rail:true})
     expect(view.find('.sidebar-frame').exists()).toBe(false)
     expect(css('.domain-rail .sidebar-toggle').color).toBe('rgb(166, 178, 196)')
-    await view.setProps({split:false})
+    const domain = view.get('.domain-link[aria-label="组织"]')
+    expect(domain.attributes('aria-haspopup')).toBe('true')
+    expect(css('.domain-menu .domain-link[aria-pressed=false]').color).toBe('rgb(166, 178, 196)')
+    await view.get('.domain-rail .t-submenu').trigger('mouseenter')
+    await vi.waitFor(()=>expect(document.querySelector('.group-fly.t-is-opened [aria-current=page]')).toBeTruthy())
+    expect(css('.domain-menu .domain-link[aria-pressed=true] .domain-symbol').color).toBe('rgb(166, 204, 255)')
+    expect(css('.group-fly .fly-heading').color).toBe('rgb(183, 196, 213)')
+    expect(css('.group-fly [aria-current=page]').color).toBe('rgb(166, 204, 255)')
+    await view.setProps({dark:false})
+    expect(css('.group-fly [aria-current=page]').color).toBe('rgb(18, 92, 187)')
+    document.querySelector<HTMLButtonElement>('.group-fly.t-is-opened [data-key=roles]')!.click()
+    await flushPromises()
+    expect(view.emitted('navigate')).toEqual([['/roles']])
+    expect(view.emitted('toggle')).toBeUndefined()
+    await domain.trigger('click')
+    expect(view.emitted('toggle')).toHaveLength(1)
+    await view.setProps({rail:false})
+    await vi.waitFor(()=>expect(document.querySelector('.group-fly.t-is-opened')).toBeNull())
+    expect(view.get('.sidebar-scroll [aria-current=page]').attributes('data-key')).toBe('users')
+    await view.setProps({split:false,rail:true,dark:true})
     await view.get('.t-submenu').trigger('mouseenter')
     await vi.waitFor(()=>expect(document.querySelector('.group-fly.t-is-opened [aria-current=page]')).toBeTruthy())
     expect(css('.group-fly .fly-heading').color).toBe('rgb(183, 196, 213)')

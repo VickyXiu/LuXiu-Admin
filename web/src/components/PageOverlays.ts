@@ -1,5 +1,5 @@
 import { defineComponent, h, inject, normalizeClass, onActivated, onDeactivated, ref, useId, type PropType } from 'vue'
-import { Button, Dialog } from 'tdesign-vue-next'
+import { Button, Dialog, Loading } from 'tdesign-vue-next'
 import { CloseIcon } from 'tdesign-icons-vue-next'
 import { pageStateKey } from '../hooks/workspaceState'
 import { t } from '../modules/configuration/composables/localeStore'
@@ -16,6 +16,7 @@ export const PageDialog = defineComponent({
   inheritAttrs: false,
   props: {
     modelValue: Boolean,
+    preparing: Boolean,
     title: String,
     width: [String, Number],
     showClose: { type: Boolean, default: true },
@@ -45,6 +46,10 @@ export const PageDialog = defineComponent({
     }
     return () => {
       if (!active.value) return null
+      // 异步表单先准备数据，避免居中弹窗按加载文字和完整表单先后定位两次。
+      if (props.preparing) return props.modelValue
+        ? h(Loading, { fullscreen: true, delay: 200, preventScrollThrough: false, text: t('common.loading') })
+        : null
       const { class: dialogClass, ...rest } = attrs
       return h(Dialog, {
         ...rest,

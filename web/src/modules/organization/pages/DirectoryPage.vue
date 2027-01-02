@@ -93,7 +93,7 @@ const fixedWidths: Record<string, number> = {
   sortNo: 60, orderNo: 60, isDefault: compactLabels ? 68 : 86, menuIds: 114,
 }
 const flexibleWidths: Record<string, number> = {
-  name: 136, title: 208, code: resource === 'menus' ? 150 : 110, email: 112, phone: 100, orgType: 74, leaderName: 112,
+  name: resource === 'tenants' ? 192 : 136, title: 208, code: resource === 'menus' ? 150 : 110, email: 112, phone: 100, orgType: 74, leaderName: 112,
   realName: 142, jobNum: compactLabels ? 100 : 120, posNames: 100, permissionCode: 210, routePath: 150,
 }
 const columns = computed(() => [cols[0], ...tools.visibleIds])
@@ -148,6 +148,7 @@ const hasDetails = ['tenants','tenant-packages','roles'].includes(resource)
 const importing = ref(false)
 const credential = ref<Row | null>(null)
 const pending = ref(false)
+const editorBusy = computed(() => pending.value || !!editor.value || !!grantTenant.value)
 const { canReset, restore } = useOverrides(pending)
 const canWrite = (row?: Row) => writable(session, resource, row, props.dictionary)
 const changed = () => !!renewal.value && expiry.value !== renewal.value.expireTime
@@ -299,7 +300,7 @@ onMounted(async () => {
   <header class="page-heading" :class="{'accounts-heading':resource==='users'}">
     <h1>{{ title }}<span v-if="isEnumDictionary(dictionary)" class="token enum-badge">{{ t('dictionary.enumReadOnly') }}</span></h1>
     <div class="heading-actions">
-      <t-button theme="primary" v-if="canWrite()" :disabled="pending" @click="editor = {}"><template #icon><Plus /></template>
+      <t-button theme="primary" v-if="canWrite()" :disabled="editorBusy" @click="editor = {}"><template #icon><Plus /></template>
         {{ t(dictionary ? 'dictionary.addItem' : 'common.add') }}
       </t-button>
       <t-button theme="default" variant="outline" v-if="userAction('unlock')" @click="locksOpen=true"><template #icon><Lock /></template>{{ t('wave.lockHistory') }}</t-button>
@@ -345,7 +346,8 @@ onMounted(async () => {
         <AdaptiveTable :loading="loading" :data="visible" @selection-change="selected = $event" row-key="id" :empty-text="emptyText" data-card-below="780">
           <RecordColumn v-if="resource === 'users' && canWrite()" type="multiple" :selectable="(row:Row) => !protectedRow(row)" width="44" />
           <RecordColumn v-for="key in columns" :key="key" :col-key="key" :title="columnLabel(key)"
-            :ellipsis="!['status','isDefault','orgName'].includes(key) && !(tree && (key === 'name' || key === 'title'))" :align="key === 'isDefault' ? 'center' : undefined"
+            :ellipsis="!['status','isDefault','orgName'].includes(key) && !(resource === 'tenants' && key === 'name')
+              && !(tree && (key === 'name' || key === 'title'))" :align="key === 'isDefault' ? 'center' : undefined"
             :width="fixedWidths[key]" :min-width="flexibleWidths[key] ?? 96"
             :class-name="['code','routePath','permissionCode','email','host'].includes(key) ? 'mono' : ''">
             <template #header><span :title="columnLabel(key)">{{ columnLabel(key) }}</span></template>
@@ -370,6 +372,7 @@ onMounted(async () => {
                   <small v-if="locked(row)" class="status" data-state="DISABLED">{{ t('entry.lockedUntil', { time:dateTime(row.lockedUntil) }) }}</small>
                 </div>
               </div>
+              <span v-else-if="resource === 'tenants' && key === 'name'" class="whitespace-normal wrap-anywhere">{{ row.name || '—' }}</span>
               <template v-else-if="secondary[key]">
                 <span class="whitespace-normal wrap-anywhere">{{ row[key] || '—' }}</span>
                 <small class="secondary">{{ row[secondary[key]] || '—' }}</small>
@@ -391,13 +394,13 @@ onMounted(async () => {
             <template #default="{ row }">
               <RowActions>
                 <template v-if="row.id && canWrite(row)">
-                  <TableActionIcon action="edit" :label="t('common.edit')" :disabled="pending || (resource === 'users' && protectedRow(row))" @click="editor = { target: row }" />
-                  <TableActionIcon action="add" :label="t('menus.addChild')" v-if="resource === 'menus' && ['ROUTE','GROUP'].includes(row.menuType)" :disabled="pending" @click="editor = { parentId: row.id }" />
-                  <TableActionIcon action="add" :label="t('departments.addChild')" v-if="resource === 'orgs'" :disabled="pending" @click="editor = { parentId: row.id }" />
+                  <TableActionIcon action="edit" :label="t('common.edit')" :disabled="editorBusy || (resource === 'users' && protectedRow(row))" @click="editor = { target: row }" />
+                  <TableActionIcon action="add" :label="t('menus.addChild')" v-if="resource === 'menus' && ['ROUTE','GROUP'].includes(row.menuType)" :disabled="editorBusy" @click="editor = { parentId: row.id }" />
+                  <TableActionIcon action="add" :label="t('departments.addChild')" v-if="resource === 'orgs'" :disabled="editorBusy" @click="editor = { parentId: row.id }" />
                 </template>
                 <TableActionIcon v-if="resource === 'dict-items' && !session.isSystem" action="restore" :label="t('workspace.reset')"
                   :disabled="loading || !canWrite(row) || !canReset('dict-items',row)" @click="restore('dict-items',row,refresh)" />
-                <TableActionIcon action="grant" :label="t('platform.featureGrants.title')" v-if="resource === 'tenants'" @click="grantTenant = row" />
+                <TableActionIcon action="grant" :label="t('platform.featureGrants.title')" v-if="resource === 'tenants'" :disabled="editorBusy" @click="grantTenant = row" />
                 <TableActionIcon :action="resource === 'roles' ? 'grant' : 'detail'" :label="t(resource === 'roles' ? 'roles.permissions' : 'common.detail')" v-if="hasDetails || userDetails" @click="detailId = row.id" />
                 <TableActionIcon action="history" :label="t('space.changes')" @click="history = row" />
                 <TableActionIcon action="assign" :label="t('roles.users.assign')" v-if="resource === 'roles' && session.allowed('role.view')" @click="members = row" />

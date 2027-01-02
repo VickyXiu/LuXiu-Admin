@@ -159,7 +159,7 @@ async function remove(row: Row) {
     <aside class="panel directory" :aria-label="t('facet.types')">
       <header>
         <h1>{{ t('facet.types') }}</h1>
-        <t-button theme="primary" v-if="canWrite()" :disabled="busy" @click="editor = {}"><template #icon><Plus /></template>{{ t('common.add') }}</t-button>
+        <t-button theme="primary" v-if="canWrite()" :disabled="busy || !!editor" @click="editor = {}"><template #icon><Plus /></template>{{ t('common.add') }}</t-button>
         <t-button theme="default" variant="outline" :loading="loading" :disabled="busy" :aria-label="t('common.refresh')" @click="readTypes(page, selectedId)"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>
       </header>
       <form class="facet-search" @submit.prevent="readTypes(1)">
@@ -187,7 +187,7 @@ async function remove(row: Row) {
           </span>
           <div class="type-actions" @click.stop>
             <TableActionIcon action="history" :label="t('space.changes')" @click="history = row" />
-            <TableActionIcon v-if="canWrite(row)" action="edit" :label="t('common.edit')" :disabled="busy" @click="editor = { target: row }" />
+            <TableActionIcon v-if="canWrite(row)" action="edit" :label="t('common.edit')" :disabled="busy || !!editor" @click="editor = { target: row }" />
             <TableActionIcon v-if="canWrite(row)" action="delete" :label="t('common.delete')" :disabled="busy || builtin(row)" @click="remove(row)" />
           </div>
         </div>

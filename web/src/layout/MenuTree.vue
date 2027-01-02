@@ -16,7 +16,7 @@ const focusRow = useListFocus()
 const focusBranch = ref<string>()
 
 function button(key: string, scope: ParentNode = document) {
-  return Array.from(scope.querySelectorAll<HTMLElement>('.sidebar-scroll .nav-row, .group-fly .nav-row'))
+  return Array.from(scope.querySelectorAll<HTMLElement>('.sidebar-scroll .nav-row, .domain-rail .domain-link, .group-fly .nav-row'))
     .find(el => el.dataset.key === key && !el.closest('[style*="display: none"]'))
 }
 
@@ -70,18 +70,20 @@ function keyboard(event: KeyboardEvent, node: MenuNode) {
     v-bind="node.children ? { popupProps: { overlayInnerClassName: 'group-fly', destroyOnClose: true } }
       : { onClick: () => emit('choose', node) }">
     <template #icon>
-      <button type="button" class="nav-row" :data-key="node.key" :style="{ '--depth': depth }"
-        :class="{ active: currentItem(node, path), 'rail-root': compact }"
-        :aria-label="compact ? node.label : undefined"
-        :aria-current="node.path && currentItem(node, path) ? 'page' : undefined"
-        :aria-haspopup="rail && node.children ? 'true' : undefined"
-        :aria-expanded="node.children ? expanded.includes(node.key) : undefined"
-        @keydown="keyboard($event, node)" @click="enterBranch($event, node)">
-        <component :is="node.icon" class="nav-symbol" aria-hidden="true" />
-        <span v-if="!compact" :title="node.label">{{ node.label }}</span><MenuBadge :node="node" />
-        <span v-if="node.newTabUrl" class="visually-hidden">{{ t('menus.newTab') }}</span>
-        <component :is="rail ? ChevronRightIcon : ChevronDownIcon" v-if="!compact && node.children" class="nav-chevron" aria-hidden="true" />
-      </button>
+      <slot name="trigger" :node="node" :keyboard="keyboard">
+        <button type="button" class="nav-row" :data-key="node.key" :style="{ '--depth': depth }"
+          :class="{ active: currentItem(node, path), 'rail-root': compact }"
+          :aria-label="compact ? node.label : undefined"
+          :aria-current="node.path && currentItem(node, path) ? 'page' : undefined"
+          :aria-haspopup="rail && node.children ? 'true' : undefined"
+          :aria-expanded="node.children ? expanded.includes(node.key) : undefined"
+          @keydown="keyboard($event, node)" @click="enterBranch($event, node)">
+          <component :is="node.icon" class="nav-symbol" aria-hidden="true" />
+          <span v-if="!compact" :title="node.label">{{ node.label }}</span><MenuBadge :node="node" />
+          <span v-if="node.newTabUrl" class="visually-hidden">{{ t('menus.newTab') }}</span>
+          <component :is="rail ? ChevronRightIcon : ChevronDownIcon" v-if="!compact && node.children" class="nav-chevron" aria-hidden="true" />
+        </button>
+      </slot>
     </template>
     <template v-if="node.children">
       <li v-if="rail" class="fly-heading" @vue:mounted="focusChild(node)">{{ node.label }}</li>

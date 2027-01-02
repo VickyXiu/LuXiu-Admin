@@ -91,7 +91,7 @@ watch(groups, () => { if (list.value) list.value.scrollTop = 0 })
       <section v-for="[code, group] in groups" :key="code" class="workflow-group">
         <h2>{{ group.label }} <span class="count">{{ group.items.length }}</span></h2>
         <div class="workflow-grid">
-          <t-button theme="default" variant="outline" v-for="(item,index) in group.items" :key="item.id" class="workflow" :disabled="!session.inOriginTenant || !item.definitionId"
+          <t-button theme="default" variant="outline" v-for="(item,index) in group.items" :key="item.id" class="workflow" :disabled="!!selected || !session.inOriginTenant || !item.definitionId"
             @click="selected = item.definitionId">
             <span class="workflow-icon inline-flex size-10 shrink-0 items-center justify-center rounded-lg"><OfflineIcon :name="icons[index % icons.length]" /></span>
             <span class="workflow-label">

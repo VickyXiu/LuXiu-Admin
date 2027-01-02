@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Button as TButton, Progress as TProgress } from 'tdesign-vue-next'
-import { ref, computed, useId } from 'vue'
+import { ref, computed, onDeactivated, useId, watch } from 'vue'
 import NoticeDetail from '../components/NoticeDetail.vue'
 import HistoryDialog from '../components/HistoryDialog.vue'
 import { NotificationIcon as Bell, CalendarIcon as Calendar, CheckCircleIcon as CircleCheck, ViewListIcon as List, MailIcon as Message, RefreshIcon as Refresh, CheckIcon as Check, SendIcon as Promotion, SealIcon as Stamp, TaskIcon as Tickets, UserIcon as User, BrowseIcon as View, ErrorCircleIcon as Warning } from 'tdesign-icons-vue-next'
@@ -63,6 +63,10 @@ const identityLine = computed(() => {
 type FocusTab = 'pending' | 'notices' | 'alerts'
 const tabs = computed<FocusTab[]>(() => session.isSystem ? ['pending','alerts'] : ['pending','notices','alerts'])
 const selected = ref<FocusTab>('pending')
+// 只在本次激活期间切换工作流时播放局部反馈，缓存恢复不重播上次选择。
+const feedSwitched = ref(false)
+watch(selected, () => { feedSwitched.value = true })
+onDeactivated(() => { feedSwitched.value = false })
 const feedLabels = { pending:'dashboard.pending', notices:'dashboard.notice', alerts:'workbench.alerts' }
 const feedCounts = computed(() => ({
   pending: data.value?.todos.total ?? 0,
@@ -186,7 +190,7 @@ function moveTab(event: KeyboardEvent) {
     </nav>
 
     <div v-if="data" class="overview-grid">
-      <section class="panel activity-card min-w-0">
+      <section class="panel activity-card min-w-0" :class="{ 'feed-switched': feedSwitched }">
         <header class="workflow-header">
           <div role="tablist" :aria-label="t('workbench.home.title')" @keydown="moveTab">
             <t-button variant="text" v-for="tab in tabs" :id="tabId + '-' + tab" :key="tab" role="tab"

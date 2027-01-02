@@ -44,7 +44,12 @@ const draft = reactive<Draft>({
   audienceType: original?.audienceType ?? '', audienceIds: [...(original?.audienceIds ?? [])], remark: original?.remark ?? '',
 })
 const snapshot = ref(JSON.stringify(draft))
-const prepare = () => defaults.load()
+const preparing = ref(true)
+async function prepare() {
+  preparing.value = true
+  try { await defaults.load() }
+  finally { preparing.value = false }
+}
 onMounted(prepare)
 const dirty = () => snapshot.value !== JSON.stringify(draft)
 const saving = ref(false)
@@ -119,10 +124,9 @@ async function save(previewOnly=false) {
 </script>
 
 <template>
-  <PageDialog :model-value="true" :title="t(original ? 'notice.editTitle' : 'notice.create.title')"
+  <PageDialog :preparing="preparing" :model-value="true" :title="t(original ? 'notice.editTitle' : 'notice.create.title')"
     width="min(840px,94vw)" :before-close="cancel">
-    <ListQueryError :error="defaults.error.value" retryable @retry="prepare" />
-    <p v-if="defaults.loading.value">{{ t('common.loading') }}</p>
+    <ListQueryError v-if="!defaults.data.value" :error="defaults.error.value || t('common.noRecords')" retryable @retry="prepare" />
     <form v-if="defaults.data.value" ref="draftForm" novalidate :id="form" class="form-grid notice-form" @submit.prevent="save()">
       <Transition name="form-feedback">
         <t-alert v-if="original && original.publishMode === 'APPROVAL'" theme="warning" :message="t('notice.reapproval')" />

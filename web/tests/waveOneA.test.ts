@@ -1094,3 +1094,18 @@ it('clears the current translation without emptying the original required field'
     entityName:'SysDictType',entityId:'99',fieldName:'name',translations:[{langCode:code,content:''}],
   }})
 })
+
+it('lets the full company name wrap inside the fixed-width tenant list', async () => {
+  identity(['system.tenants.view'],true)
+  const name='杭州云栖会展服务有限公司'
+  send.mockImplementation(async url=>url.endsWith('/options') ? [] : page({...role,name}))
+  const view=mount(DirectoryPage,{global,props:{resource:'tenants'}})
+  try {
+    await flushPromises()
+    const column = tableColumn(view,'name')
+    expect(column.ellipsis).toBe(false)
+    const label = view.get('tbody td:first-child .record-cell')
+    expect(label.text()).toContain(name)
+    expect(label.find('.whitespace-normal.wrap-anywhere').exists()).toBe(true)
+  } finally { view.unmount() }
+})

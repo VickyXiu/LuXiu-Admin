@@ -75,8 +75,8 @@ function choose(node: MenuNode) {
       header: false, destroyOnClose: true,
       'onUpdate:visible': (open: boolean) => showing = open, onOpened: showCurrent,
     } : {}">
-    <DomainRail v-if="split" :brand="brand" :nodes="nodes" :active="primary?.key" :collapsed="rail"
-      @home="homePage" @choose="selectDomain" @expand="emit('toggle')" />
+    <DomainRail v-if="split" :brand="brand" :nodes="nodes" :active="primary?.key" :path="highlighted" :collapsed="rail"
+      @home="homePage" @choose="selectDomain" @navigate="choose" @expand="emit('toggle')" />
     <div v-if="!split || !rail" ref="side" class="sidebar-frame">
       <div v-if="split" class="sidebar-brand domain-title">
         <strong dir="auto">{{ primary?.label || t('workspace.navigation') }}</strong>

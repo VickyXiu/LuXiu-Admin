@@ -165,13 +165,15 @@
   from { opacity: 0; translate: 0 4px; }
   to { opacity: 1; translate: 0 0; }
 }
-[role=tabpanel], .t-tab-panel:not(.t-is-hidden), .t-table__expanded-cell > *,
+/* 页面入场由工作区偏好控制。工作流内部的显隐反馈与页签缓存恢复分开。 */
+.content[data-page-transition]:not([data-page-transition=none]) .workbench :is(.overview-grid,.metrics),
+.workbench .feed-switched [role=tabpanel], .t-tab-panel:not(.t-is-hidden), .t-table__expanded-cell > *,
 .t-table tbody tr:has(.tree-title,.region),
 .page-heading:has(.page-section-tabs) ~ :is(.panel,.toolbar,.bundle-panel),
 .code-preview pre, .library .icon-grid, .request-grid, .workflow-group,
 .step-editor > :is(.t-form,section), .step-editor .rule, .builder .inspector, .designer-workspace .properties,
 .slide-challenge .puzzle, .slide-track .slide-label,
-.workbench :is(.overview-grid,.metrics), .jump-dialog .search-results {
+.jump-dialog .search-results {
   animation: content-in var(--motion-base) var(--ease-standard);
 }
 .workbench .panel, .workbench .activity-line, .action-pill, .step-editor .insert .t-button,
@@ -208,6 +210,19 @@
 
 /* 点击时的原点和最远角距离仅对这一次明暗切换有效。 */
 :root[data-theme-reveal]::view-transition { pointer-events: none; }
+/* 桌面滚动由工作区负责。用含传送浮层的 body 捕获整个画布，避开浏览器根快照的滚动槽。
+   仅在过渡期间切换捕获边界，移动端与自然滚动的登录页继续使用文档快照。 */
+@media screen and (width > 900px) {
+  :root[data-theme-reveal]:has(.workspace) {
+    view-transition-name: none;
+    overflow: clip;
+    scrollbar-gutter: auto;
+  }
+  :root[data-theme-reveal]:has(.workspace) body {
+    view-transition-name: root;
+    background-color: var(--page);
+  }
+}
 /* 快照捕获最终色值，避免按钮、表格等控件自己的颜色过渡叠加到扩散中。 */
 :root[data-theme-reveal] *, :root[data-theme-reveal] *::before, :root[data-theme-reveal] *::after { transition: none !important; }
 :root[data-theme-reveal=circle]::view-transition-old(root) {

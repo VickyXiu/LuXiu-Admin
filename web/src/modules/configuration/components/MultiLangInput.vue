@@ -69,14 +69,13 @@ function input(value:string) {
     <t-input v-native-field class="flex-[1_1_160px] min-w-[140px]" v-bind="$attrs" :model-value="model ?? undefined" :disabled="disabled || !!editor.saved"
       clearable @update:model-value="input" />
     <t-button v-if="editor.allowed" theme="default" variant="outline" class="language-trigger" :class="{ filled }"
-      :disabled="disabled || editor.loading" :aria-label="t('translation.settings')" aria-haspopup="dialog" :aria-expanded="open" @click="show">
+      :disabled="disabled || editor.loading" :aria-label="t('translation.settings')" aria-haspopup="dialog" :aria-expanded="open && !editor.loading" @click="show">
       <template #icon><Globe /></template>{{ t('translation.settings') }}
     </t-button>
   </div>
-  <PageDialog v-if="editor.allowed && open" :model-value="true" width="min(560px,94vw)"
+  <PageDialog v-if="editor.allowed && open" :preparing="editor.loading" :model-value="true" width="min(560px,94vw)"
     :title="t('translation.settings')" :close-on-click-modal="false" :before-close="() => open=false">
-    <p v-if="editor.loading">{{ t('common.loading') }}</p>
-    <ListQueryError v-else-if="editor.failure" :error="editor.failure" retryable @retry="show" />
+    <ListQueryError v-if="editor.failure" :error="editor.failure" retryable @retry="show" />
     <p v-else-if="!editor.languages.length">{{ t('bundle.empty') }}</p>
     <div v-else class="translation-fields grid min-w-0 gap-3" @keydown.enter.stop="confirmOnEnter">
       <label v-for="lang in editor.languages" :key="lang.code">

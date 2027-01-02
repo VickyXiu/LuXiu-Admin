@@ -64,7 +64,7 @@ async function init() {
     menus.value = tree
     packages.value = list
     reset(grant)
-  } catch (e) { failure.value = displayError(e as Error) }
+  } catch (e) { failure.value = displayError(e as Error) || t('client.failed') }
 }
 function apply(id?:string) {
   if (!draft.value || !manage) return
@@ -112,7 +112,7 @@ function save() {
 onMounted(() => { void init(); void load() })
 </script>
 <template>
-  <PageDialog :model-value="true" :title="[t('platform.featureGrants.title'), name?.trim() || '—'].join(' · ')"
+  <PageDialog :preparing="!draft && !failure" :model-value="true" :title="[t('platform.featureGrants.title'), name?.trim() || '—'].join(' · ')"
     width="min(1040px, 94vw)" align-center :before-close="close">
     <t-tabs v-model="tab" class="grant-tabs">
       <t-tab-panel value="grants" :label="t('space.menuIds')" :destroy-on-hide="false">

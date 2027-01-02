@@ -146,9 +146,12 @@ async function init() {
     if (value.orgType != null) value.orgType = String(value.orgType)
     const choices: Record<string, Row[]> = {}
     if (resource === 'tenants' && !existing) {
-      const packages = await collectPaginatedItems<Row>((page,pageSize)=>request('/tenant-packages',{query:{page,pageSize,status:1}}),undefined,session.pagination.maxSize)
+      const [packages, menus] = await Promise.all([
+        collectPaginatedItems<Row>((page,pageSize)=>request('/tenant-packages',{query:{page,pageSize,status:1}}),undefined,session.pagination.maxSize),
+        request<Menu[]>('/tenant-packages/grantable-menus'),
+      ])
       choices.packageId = named(packages)
-      menuTree.value = await request<Menu[]>('/tenant-packages/grantable-menus')
+      menuTree.value = menus
     }
     if (['users','roles','orgs'].includes(resource)) {
       const orgs = await request<Row[]>('/orgs/tree')
@@ -235,7 +238,7 @@ async function init() {
     conflict.value = false
     latest.value = undefined
     preview.value = undefined
-  } catch (e) { error.value = displayError(e as Error) }
+  } catch (e) { error.value = displayError(e as Error) || t('client.failed') }
   finally { pending.value = false }
 }
 const detail = ref<Row>()
@@ -486,7 +489,7 @@ async function commit(body:Row) {
 </script>
 
 <template>
-  <PageDialog :model-value="true" :title="editorTitle" :before-close="cancel"
+  <PageDialog :preparing="!ready && !error" :model-value="true" :title="editorTitle" :before-close="cancel"
     :width="fields.includes('menuIds') || (resource === 'tenants' && !existing) ? 'min(1040px,94vw)' : 'min(780px,94vw)'">
     <form v-if="ready" v-show="!preview && !latest" ref="form" :id="formId" novalidate class="form-grid directory-fields" @submit.prevent="save">
       <RecordEditorGroups v-model="activeTab" :users="resource === 'users'" :fields="fields" v-slot="{keys}">
@@ -565,7 +568,6 @@ async function commit(body:Row) {
       <p v-if="resource === 'positions' && existing && model.status===2" class="full-line">{{ t('wave.positionHint') }}</p>
       <ChangeRecord v-if="existing && detail" class="full-line" :row="detail" />
     </form>
-    <p v-else-if="!error">{{ t('common.loading') }}</p>
     <Transition name="form-feedback">
       <t-alert v-if="translations.saved && error" theme="warning" :title="t('translation.partial')" />
     </Transition>

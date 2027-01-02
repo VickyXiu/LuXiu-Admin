@@ -1,5 +1,15 @@
 import { compileStyle, parse } from 'vue/compiler-sfc'
-import { palette } from '../src/appearance/palette'
+import { accentProperties, palette } from '../src/appearance/palette'
+import { h } from 'vue'
+import { createPinia } from 'pinia'
+import { mount } from '@vue/test-utils'
+import { Button } from 'tdesign-vue-next'
+import ListPagination from '../src/components/ListPagination.vue'
+import baseCss from '../src/assets/styles/base.css?raw'
+import recordsCss from '../src/assets/styles/records.css?raw'
+import { AddIcon } from 'tdesign-icons-vue-next'
+import buttonCss from 'tdesign-vue-next/es/button/style/index.css?raw'
+import paginationCss from 'tdesign-vue-next/es/pagination/style/index.css?raw'
 import { LOGIN_THEMES } from '../src/appearance/preferences'
 import source from '../src/assets/styles/palettes.css?raw'
 import tokensCss from '../src/assets/styles/tokens.css?raw'
@@ -139,6 +149,7 @@ describe('全站共用中性表面和交互强调色', () => {
           palette[theme][mode].map(color => rgb(color!))
         const tokens = surfaces(mode)
         if (mode === 'dark') {
+          expect([ink,hoverInk,pressedInk]).toEqual(Array(3).fill(rgb('#ffffff')))
           expect(contrast(ink, action)).toBeGreaterThanOrEqual(4.5)
           expect(contrast(hoverInk, hover)).toBeGreaterThanOrEqual(4.5)
           expect(contrast(pressedInk, pressed)).toBeGreaterThanOrEqual(4.5)
@@ -172,6 +183,41 @@ describe('侧栏局部深色与 TDesign 控件', () => {
         for (const fg of ['ink','text','muted','quiet']) expect(contrast(token(fg),bg)).toBeGreaterThanOrEqual(4.5)
         expect(contrast(active,mix(bg,active,.12))).toBeGreaterThanOrEqual(4.5)
       }
+    }
+  })
+  it('keeps TDesign primary labels, icons and selected page numbers white across dark palette changes', () => {
+    const root = document.documentElement
+    const previous = root.getAttribute('theme-mode')
+    root.setAttribute('theme-mode','dark')
+    const style = document.createElement('style')
+    const variables = document.createElement('style')
+    style.textContent = [buttonCss, paginationCss, tokensCss, baseCss.replace(/@import [^;]*;/g,''), recordsCss].join('\n')
+    document.head.append(style,variables)
+    const view = mount({
+      render: () => h('section', [
+        h(Button,{theme:'primary'},{icon:()=>h(AddIcon),default:()=>'Add'}),
+        h(ListPagination,{total:80,size:10,page:2,fixedSize:true,jumper:false,pagination:{defaultSize:10,maxSize:100,sizes:[10,20]}}),
+      ]),
+    }, { attachTo: document.body, global: { plugins: [createPinia()] } })
+    try {
+      const button = view.get('.t-button--theme-primary.t-button--variant-base')
+      const current = view.get('.t-pagination__number.t-is-current')
+      for (const theme of LOGIN_THEMES) {
+        const values = palette[theme].dark
+        variables.textContent = ':root{' + accentProperties.map((key,i)=>'--lx-'+key+':'+(values[i] ?? values[3])).join(';') + '}'
+        for (const el of [button, current]) {
+          const computed = getComputedStyle(el.element)
+          expect(computed.color, theme + ' ' + el.classes()[0]).toBe('rgb(255, 255, 255)')
+          expect(computed.backgroundColor, theme).toBe('rgb(' + rgb(values[0]).join(', ') + ')')
+        }
+        expect(getComputedStyle(button.get('.t-icon').element).color,theme).toBe('rgb(255, 255, 255)')
+      }
+    } finally {
+      view.unmount()
+      variables.remove()
+      style.remove()
+      if (previous == null) root.removeAttribute('theme-mode')
+      else root.setAttribute('theme-mode',previous)
     }
   })
   it('scopes foregrounds to solid brand controls, and shares form focus, floating layers and progress tokens', () => {

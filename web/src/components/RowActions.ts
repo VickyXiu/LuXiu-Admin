@@ -1,4 +1,4 @@
-import { defineComponent, h, inject, type VNode } from 'vue'
+import { defineComponent, h, inject, ref, type VNode } from 'vue'
 import { routerKey } from 'vue-router'
 import { Button, Dropdown, Tooltip, type DropdownOption } from 'tdesign-vue-next'
 import { EllipsisIcon } from 'tdesign-icons-vue-next'
@@ -10,6 +10,7 @@ export default defineComponent({
   name: 'RowActions',
   setup(_, { slots }) {
     const router = inject(routerKey, null)
+    const menuOpen = ref(false)
     const { visible, overlayInnerClassName, onVisibleChange, triggerEvents } = useTableActionTooltip()
     return () => {
       const items = slotEntries(slots.default?.())
@@ -24,13 +25,24 @@ export default defineComponent({
           prefixIcon: () => h(tableIcons[action as TableAction]),
           theme: danger(node) ? 'error' : 'default',
           divider: !danger(node) && !!remaining[index + 1] && danger(remaining[index + 1]),
-          onClick: (_, { e }) => to ? router?.push(to) : onClick?.(e),
+          onClick: (_, { e }) => {
+            // TDesign 默认延迟关闭。回调可能立即打开弹窗，先撤下该行的 Teleport，再交给 Vue 卸载。
+            const menu = e.target instanceof Element ? e.target.closest<HTMLElement>('.record-menu') : null
+            if (menu?.hidden) return
+            if (menu) menu.hidden = true
+            menuOpen.value = false
+            return to ? router?.push(to) : onClick?.(e)
+          },
         }
       })
       const label = t('table.more')
       const dropdown = h(Dropdown, {
         trigger: 'click', placement: 'bottom-right', maxColumnWidth: 'var(--lx-dropdown-width)', options,
-        popupProps: { overlayClassName: 'record-menu', popperOptions: { strategy: 'fixed' } },
+        hideAfterItemClick: false,
+        popupProps: {
+          visible: menuOpen.value, onVisibleChange: (open: boolean) => { menuOpen.value = open },
+          overlayClassName: 'record-menu', destroyOnClose: true, popperOptions: { strategy: 'fixed' },
+        },
       }, {
         default: () => h(Button, {
           theme: 'default', variant: 'text', class: 'table-action row-more', 'aria-label': label,

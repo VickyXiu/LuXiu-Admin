@@ -419,8 +419,8 @@ async function action(row: Row, kind: 'probe' | 'delete') {
                 <TableActionIcon action="preview" :label="t('common.preview')" v-if="row.canPreview" :disabled="access.busy" @click="access.preview" />
                 <TableActionIcon action="download" :label="t('common.download')" :disabled="access.busy" :hint="row.canPreview ? undefined : t('wave.downloadInstead')" @click="access.download" />
               </template>
-              <TableActionIcon action="detail" :label="t('common.detail')" @click="details={id:row.id,transfer:false}" />
-              <TableActionIcon action="transfer" :label="t('files.transfer')" v-if="fileAction('transfer')" @click="details={id:row.id,transfer:true}" />
+              <TableActionIcon action="detail" :label="t('common.detail')" :disabled="!!details" @click="details={id:row.id,transfer:false}" />
+              <TableActionIcon action="transfer" :label="t('files.transfer')" v-if="fileAction('transfer')" :disabled="!!details" @click="details={id:row.id,transfer:true}" />
               <TableActionIcon action="delete" :label="t('files.trash')" v-if="fileAction('delete')" :disabled="pending" @click="action(row,'delete')" />
             </RowActions>
           </FileAccess>

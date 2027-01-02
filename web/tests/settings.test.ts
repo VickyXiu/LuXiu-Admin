@@ -776,6 +776,39 @@ it('honors tenant byte limits and blocked extensions before multipart upload and
   expect(policy.progress.value).toBeUndefined()
 })
 const fileRow = {id,originalName:'one.txt',sizeBytes:9,ownerUserId:'15',orgId:'3',version:12,tags:['old'],visibility:'PRIVATE'}
+it.each([true, false])('waits for the complete file editor before opening the panel (transfer %s)', async transfer => {
+  let release!: () => void
+  const loading = new Promise<void>(resolve => { release = resolve })
+  api.mockImplementation(async url => {
+    if (url === '/files/transfer-options') {
+      await loading
+      return { users: [], orgs: [] }
+    }
+    if (!transfer) await loading
+    return fileRow
+  })
+  const view = mount(FileDetails, { props: { id, transfer }, global: { stubs: { teleport: true } } })
+  try {
+    await flushPromises()
+    expect(view.find('.page-dialog').exists()).toBe(false)
+    release()
+    await flushPromises()
+    expect(view.findAll('.page-dialog')).toHaveLength(1)
+    expect(view.get('.details').text()).toContain(fileRow.originalName)
+    if (transfer) expect(view.findAllComponents(AdaptiveSelect)).toHaveLength(2)
+    else expect(view.find('textarea').exists()).toBe(true)
+  } finally { release(); view.unmount() }
+})
+it('can reload file metadata from a failed first read without showing a blank editor', async () => {
+  api.mockRejectedValueOnce(new Error('File unavailable')).mockResolvedValueOnce(fileRow)
+  const view = mount(FileDetails, { props: { id, transfer: false }, global: { stubs: { teleport: true } } })
+  await flushPromises()
+  expect(view.get('.t-alert').text()).toContain('File unavailable')
+  await button(view, 'common.refresh').trigger('click')
+  await flushPromises()
+  expect(view.find('.t-alert').exists()).toBe(false)
+  expect(view.get('.details').text()).toContain(fileRow.originalName)
+})
 it('updates metadata with the read version, keeping ownership outside the edit request',async()=>{
   api.mockResolvedValueOnce(fileRow).mockResolvedValueOnce({})
   const view = mount(FileDetails,{global,props:{id,transfer:false}})

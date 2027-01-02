@@ -135,8 +135,8 @@
   background-color:inherit; border-inline-start:1px solid var(--hair); padding-inline:8px;
 }
 .t-table.responsive-table:not(.record-list) th.operation-column { background:var(--sub) }
-/* 固定表头和普通表格的起始条纹不同，交给 TDesign 对 tr 着色，固定列也继承同一行。 */
-.t-table.t-table--striped { --td-bg-color-secondarycontainer: color-mix(in srgb,var(--ink) 5%,var(--panel)); }
+/* 条纹变量只在数据行生效，不能改写 TDesign 粘性表头使用的同名变量。 */
+.t-table.t-table--striped > .t-table__content > table > tbody { --td-bg-color-secondarycontainer: color-mix(in srgb,var(--ink) 5%,var(--panel)); }
 .t-table.responsive-table tbody tr:has(.selection-column .t-is-checked) > td { background:color-mix(in srgb,var(--action) 10%,var(--panel)) }
 .t-table.responsive-table tbody tr:hover > td,
 .t-table.responsive-table tbody tr:has(.selection-column .t-is-checked):hover > td { background:var(--hover) }
@@ -175,8 +175,9 @@
   color:color-mix(in srgb,var(--good) 74%,var(--ink));
 }
 .t-popup.table-action-hint { pointer-events:none; overflow-wrap:anywhere }
-.t-popup.table-action-hint:is([hidden],.t-popup--animation-leave-active) {
-  display:none !important; animation:none !important; transition:none !important;
+.t-popup.table-action-hint:is([hidden],.t-popup--animation-leave-active),
+.t-popup.record-menu:is([hidden],.t-popup--animation-leave-active) {
+  display:none !important; pointer-events:none !important; animation:none !important; transition:none !important;
 }
 .t-popup.table-action-hint, .t-popup.record-menu {
   position: fixed !important;

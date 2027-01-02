@@ -90,6 +90,35 @@ it('edits a versioned feature package with no capacity fields', async () => {
     code:'pkg',name:'Group',status:1,version:2,remark:null,menuIds:['11','12'],
   }})
 })
+it('waits for the grant tree before mounting the panel and supports retry after a failed read', async () => {
+  let release!: () => void
+  const loading = new Promise<void>(resolve => { release = resolve })
+  let failed = true
+  api.mockImplementation(async url => {
+    if (url.endsWith('grantable-menus')) {
+      await loading
+      if (failed) throw new Error('Menu unavailable')
+      return tree
+    }
+    if (url.endsWith('/history') || url === '/tenant-packages') return page()
+    return { version: 2, grantedMenuIds: [] }
+  })
+  const view = mount(FeatureGrants, {
+    props: { id, name: 'Group' },
+    global: { stubs: { ...global.stubs, PageDialog: false, teleport: true } },
+  })
+  try {
+    await flushPromises()
+    expect(view.find('.page-dialog').exists()).toBe(false)
+    release()
+    await flushPromises()
+    expect(view.get('.t-alert').text()).toContain('Menu unavailable')
+    failed = false
+    await click(view, 'common.retry')
+    expect(view.findAll('.page-dialog')).toHaveLength(1)
+    expect(view.find('.grants').exists()).toBe(true)
+  } finally { release(); view.unmount() }
+})
 it.each([null,undefined])('leaves grants unchecked for %s menu IDs', async grantedMenuIds => {
   api.mockImplementation(async url => {
     if (url.endsWith('grantable-menus')) return tree
@@ -225,7 +254,8 @@ it('searches documentation by HTTP method, path and permission', async () => {
   await flushPromises()
   const summary = tableColumn(view, 'summary')
   expect(Number(summary.minWidth)).toBeGreaterThanOrEqual(320)
-  expect(summary.ellipsis).toBeTruthy()
+  expect(summary.ellipsis).toBe(false)
+  expect(tableColumn(view, 'permissions').ellipsis).toBe(false)
   expect(view.get('.panel > .toolbar .t-tag').text()).toContain('1')
   expect(view.get('.panel > .toolbar input').attributes('aria-label')).toBe(t('apiDocumentation.search'))
   expect(view.text()).toContain('/sample')

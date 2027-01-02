@@ -79,7 +79,7 @@ h1,h2,h3 { letter-spacing:normal; font-weight:600 }
   }
 }
 /* 反色仅限品牌实心区域，避免把其他语义状态、浮层和浅底文字一起反色。 */
-:root[theme-mode] :is(.t-switch.t-is-checked, .t-pagination__number, .t-checkbox__input,
+:root[theme-mode] :is(.t-button--theme-primary.t-button--variant-base, .t-switch.t-is-checked, .t-pagination__number, .t-checkbox__input,
   .t-radio-group--primary-filled, .t-tag--primary.t-tag--dark, .t-progress--over-ten) {
   --td-text-color-anti: var(--lx-accent-ink);
 }
@@ -93,8 +93,8 @@ h1,h2,h3 { letter-spacing:normal; font-weight:600 }
   .t-tabs__nav-item.t-is-active, .t-radio-group__outline .t-radio-button.t-is-checked,
   .t-tag--primary:not(.t-tag--dark)):not(.t-is-disabled) { color: var(--accent); }
 :root[theme-mode] .t-link--theme-primary:not(.t-is-disabled):hover { color: var(--lx-accent-text-hover); }
-/* 浅色实心主按钮的普通、悬停、按下状态均保留白色前景。 */
-:root[theme-mode=light] .t-button--theme-primary:where(:not(.t-is-disabled,.t-is-loading,.t-button--ghost)) {
+/* 明暗模式的实心主按钮在普通、悬停、按下状态均保留白色前景。 */
+:root[theme-mode] .t-button--theme-primary:where(:not(.t-is-disabled,.t-is-loading,.t-button--ghost)) {
   &.t-button--variant-base:is(:hover,:focus-visible) { color: var(--lx-accent-ink-hover); }
   &.t-button--variant-base:active {
     color: var(--lx-accent-ink-active);

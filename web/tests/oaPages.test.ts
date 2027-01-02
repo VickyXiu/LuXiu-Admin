@@ -167,6 +167,31 @@ it('groups all authorized launch cards across API pages and searches by readable
   expect(view.findAll('button.workflow')).toHaveLength(12)
 })
 
+it('mounts the approval dialog only after the published form is ready', async () => {
+  let finish!: (value: typeof start) => void
+  api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const view = mount(StartDialog,{props:{definitionId:'11'},attachTo:document.body,
+    global:{stubs:{ApprovalFields:true}}})
+  try {
+    await flushPromises()
+    expect(document.querySelector('.page-dialog')).toBeNull()
+    finish(start)
+    await flushPromises()
+    expect(document.querySelectorAll('.page-dialog')).toHaveLength(1)
+    expect(document.querySelector('.page-dialog approval-fields-stub')).toBeTruthy()
+  } finally { view.unmount() }
+})
+
+it('releases the loading overlay when the approval request ends without an error message', async () => {
+  api.mockRejectedValueOnce(new Error('')).mockResolvedValueOnce(start)
+  const view = mount(StartDialog, { props: { definitionId: '11' }, global: { stubs: { ApprovalFields: true, teleport: true } } })
+  await flushPromises()
+  expect(view.get('.page-dialog .t-alert').text()).toContain(t('client.failed'))
+  await button(view, 'common.retry').trigger('click')
+  await flushPromises()
+  expect(view.find('.page-dialog approval-fields-stub').exists()).toBe(true)
+})
+
 it('launches the displayed published version with explicit input, required fields and a scoped payload',async()=>{
   api.mockResolvedValueOnce(start).mockResolvedValueOnce({id:'123'})
   const view = mount(StartDialog,{props:{definitionId:'11'},global})

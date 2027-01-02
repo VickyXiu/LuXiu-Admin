@@ -1620,6 +1620,25 @@ it('loads SUB choices from compatible imported tables only and ignores late chil
     templateCategory:'SUB',version:12,subTableName:'second',subTableFkName:'second_ref',treeCodeColumn:null,
   })})
 })
+it('fits the fixed-width API panel and wraps descriptions and permission names without losing text', async () => {
+  const summary = '在当前用户授权范围内查询企业操作审计记录并返回关联的执行信息与完整上下文'
+  const permissions = ['notification-templates.manage','system.packages.manage']
+  api.mockResolvedValueOnce([{group:'Audit',items:[{method:'GET',path:'/api/v1/history',summary,permissions}]}])
+  const view = mount(InterfaceDocs, {global,attachTo:document.body})
+  await flushPromises()
+  for (const width of [922,1330,358]) {
+    await setRecordWidth(view,width)
+    const columns = view.getComponent(TTable).props('columns')!
+    expect(columns.reduce((w,c)=>w+Number(c.width ?? c.minWidth ?? 0),0)).toBeLessThanOrEqual(width)
+    expect(columns.slice(-2).map(c=>c.ellipsis)).toEqual([false,false])
+    const [detail, grants] = view.findAll('tbody td').slice(-2)
+    expect(detail.text()).toBe(summary)
+    expect(grants.text()).toBe(permissions.join(', '))
+    expect(detail.find('.whitespace-normal.wrap-anywhere').exists()).toBe(true)
+    expect(grants.find('wbr').exists()).toBe(true)
+  }
+})
+
 it('keeps API parameters together at mobile path breaks and preserves the exact copyable route', async () => {
   const path = '/api/v1/audit/correlations/{traceId}'
   const longPath = '/api/v1/' + 'x'.repeat(80) + '/{tenantId}'

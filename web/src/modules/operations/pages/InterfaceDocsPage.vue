@@ -63,9 +63,11 @@ watch([group, keyword], () => table.value?.setScrollTop(0))
           <RecordColumn col-key="path" :title="t('monitor.path')" min-width="290" ellipsis>
             <template #default="{ row }"><CodeSegments :value="row.path" path-segments /></template>
           </RecordColumn>
-          <RecordColumn col-key="summary" :title="t('apiDocumentation.detail')" min-width="352" ellipsis />
-          <RecordColumn :title="t('menus.permission')" min-width="185" ellipsis>
-            <template #default="{ row }">{{ row.permissions?.join(', ') || '—' }}</template>
+          <RecordColumn col-key="summary" :title="t('apiDocumentation.detail')" min-width="320" :ellipsis="false">
+            <template #default="{ row }"><span class="whitespace-normal wrap-anywhere">{{ row.summary || '—' }}</span></template>
+          </RecordColumn>
+          <RecordColumn col-key="permissions" :title="t('menus.permission')" min-width="184" :ellipsis="false">
+            <template #default="{ row }"><CodeSegments :value="row.permissions?.join(', ')" /></template>
           </RecordColumn>
         </AdaptiveTable>
         <ListPagination jumper v-bind="pagination" />

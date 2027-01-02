@@ -2,6 +2,7 @@
 import { Button as TButton, Option as TOption, Textarea as TTextarea, MessagePlugin } from 'tdesign-vue-next'
 import { vNativeField } from '../../../components/nativeField'
 import AdaptiveSelect from '../../../components/AdaptiveSelect'
+import ListQueryError from '../../../components/ListQueryError.vue'
 import SysDict from '../../../components/SysDict.vue'
 import { CheckIcon as Check, CloseIcon as Close, RefreshIcon as Refresh, SwapIcon as Switch } from 'tdesign-icons-vue-next'
 import { onMounted, ref } from 'vue'
@@ -9,7 +10,7 @@ import { PageDialog } from '../../../components/PageOverlays'
 import { usePageGuard } from '../../../hooks/workspaceState'
 import { confirmFormClose } from '../../../hooks/useUnsavedForm'
 import { useRequestError } from '../../../hooks/useRequestError'
-import { ApiError, request } from '../../../utils/apiClient'
+import { ApiError, displayError, request } from '../../../utils/apiClient'
 import { dateTime, fileSize, relationName } from '../../../utils/displayFormatters'
 import { useSessionStore } from '../../tenancy/composables/sessionStore'
 import { t } from '../../configuration/composables/messageStore'
@@ -23,6 +24,7 @@ const canWrite = session.directlyAllowed('file.manage') || (props.transfer && se
 const downloadable = session.directlyAllowed('file.view','file.download','file.manage')
 const path = '/files/'+props.id
 const record = ref<FileObject>()
+const loadError = ref('')
 const form = ref({description:'',tags:[] as string[],visibility:''})
 const target = ref<{ownerUserId?:string;orgId?:string}>({})
 const options = ref<TransferOptions>()
@@ -38,6 +40,7 @@ async function close() {
 async function load() {
   if (busy.value) return
   busy.value = true
+  loadError.value = ''
   try {
     const row = await request<FileObject>(path)
     if (row.id !== props.id) throw new Error(t('client.failed'))
@@ -52,8 +55,10 @@ async function load() {
     snapshot = JSON.stringify(form.value)
     record.value = row
     stale.value = false
-  } catch (e) { showError(e) }
-  finally { busy.value=false }
+  } catch (e) {
+    if (record.value) showError(e)
+    else loadError.value = displayError(e as Error) || t('client.failed')
+  } finally { busy.value=false }
 }
 onMounted(load)
 async function save() {
@@ -78,7 +83,7 @@ async function save() {
 }
 </script>
 <template>
-  <PageDialog :model-value="true" :title="t(transfer?'files.transferTitle':'common.detail')" width="min(700px,94vw)" :before-close="close">
+  <PageDialog :preparing="!record && !loadError" :model-value="true" :title="t(transfer?'files.transferTitle':'common.detail')" width="min(700px,94vw)" :before-close="close">
     <div v-if="record" class="details">
       <strong>{{ record.originalName }} · {{ fileSize(record.sizeBytes!) }}</strong>
       <template v-if="transfer">
@@ -116,7 +121,7 @@ async function save() {
         </div>
       </template>
     </div>
-    <p v-else-if="busy">{{ t('common.loading') }}</p>
+    <ListQueryError v-else :error="loadError" />
     <template #footer>
       <t-button theme="default" variant="outline" :disabled="busy" @click="close"><template #icon><Close /></template>{{ t('common.close') }}</t-button>
       <t-button theme="default" variant="outline" v-if="stale || !record" :loading="busy" @click="load"><template #icon><Refresh /></template>{{ t('common.refresh') }}</t-button>

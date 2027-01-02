@@ -2,7 +2,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { MessagePlugin, Tooltip } from 'tdesign-vue-next'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
-import { h } from 'vue'
+import { h, ref } from 'vue'
+import { PageDialog } from '../src/components/PageOverlays'
 import TableActionIcon from '../src/components/TableActionIcon.vue'
 import recordsCss from '../src/assets/styles/records.css?raw'
 import RowActions from '../src/components/RowActions'
@@ -237,4 +238,41 @@ it('honors explicit per-user columns and restores the initial hidden set on rese
   expect(restored.visibleIds).toEqual(['visibility','sha256'])
   restored.reset()
   expect(restored.visibleIds).toEqual(['visibility'])
+})
+
+it('withdraws the row menu before the dialog callback, including while the popup leaves', async () => {
+  const style = document.createElement('style')
+  style.textContent = recordsCss
+  document.head.append(style)
+  const opened = ref(false)
+  const snapshots: boolean[] = []
+  const show = (event: MouseEvent) => {
+    const popup = (event.target as Element).closest<HTMLElement>('.record-menu')!
+    snapshots.push(!popup.isConnected || getComputedStyle(popup).display === 'none')
+    opened.value = true
+  }
+  const view = mount({
+    render: () => h('div', [
+      h(RowActions, {}, { default: () => (['edit','add','history','delete'] as const).map(action =>
+        h(TableActionIcon, { action, label:action, onClick:show })) }),
+      h(PageDialog, { modelValue:opened.value, title:'History' }, () => 'History'),
+    ]),
+  }, { attachTo:document.body, global:{ stubs:{ transition:false } } })
+  try {
+    const history = await moreItem(view,'history')
+    const popup = history.element.closest('.record-menu')!
+    expect(getComputedStyle(popup).display).not.toBe('none')
+    await history.trigger('click')
+    expect(snapshots).toEqual([true])
+    await flushPromises()
+    expect(document.querySelector('.t-dialog__mask:not(.t-is-hidden)')).toBeTruthy()
+    if (popup.isConnected) {
+      expect(getComputedStyle(popup).display).toBe('none')
+      expect(getComputedStyle(popup).pointerEvents).toBe('none')
+    }
+    opened.value = false
+    await vi.waitFor(() => expect(popup.isConnected).toBe(false))
+    const next = await moreItem(view,'history')
+    expect(getComputedStyle(next.element.closest('.record-menu')!).display).not.toBe('none')
+  } finally { view.unmount(); style.remove() }
 })

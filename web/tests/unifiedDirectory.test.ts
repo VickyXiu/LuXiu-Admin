@@ -200,6 +200,37 @@ it('审计主体名称与本地化类型相同时仅展示一份', async () => {
   view.unmount()
 })
 
+it.each([true,false])('waits for tenant reference data before the first dialog mount (success=%s)', async success => {
+  useSessionStore().current={...base,tenantId:'0',isSuperAdmin:true,tenant:{...local,id:'0'}} as unknown as Identity
+  let release!: () => void
+  const loading = new Promise<void>(resolve => { release=resolve })
+  api.mockImplementation(async path => {
+    if (path==='/tenant-packages') return {items:[],total:0,page:1,pageSize:10}
+    await loading
+    if (!success) throw new Error('Menu unavailable')
+    return []
+  })
+  const view = mount(RecordEditor,{props:{resource:'tenants'},attachTo:document.body,
+    global:{stubs:{transition:false}}})
+  try {
+    await flushPromises()
+    expect(api).toHaveBeenCalledWith('/tenant-packages/grantable-menus')
+    expect(document.querySelector('.page-dialog')).toBeNull()
+    if (success) {
+      await vi.waitFor(()=>expect(document.querySelector('.t-loading__fullscreen')).toBeTruthy())
+      expect(document.querySelector('.t-dialog__ctx')).toBeNull()
+    }
+    release()
+    await flushPromises()
+    expect(document.querySelector('.t-loading__fullscreen')).toBeNull()
+    const dialog = document.querySelector('.page-dialog')!
+    expect(document.querySelectorAll('.page-dialog')).toHaveLength(1)
+    expect(dialog.textContent).not.toContain(t('common.loading'))
+    expect(!!dialog.querySelector('form.directory-fields')).toBe(success)
+    if (!success) expect(dialog.querySelector('.t-alert')).toBeTruthy()
+  } finally { release(); view.unmount() }
+})
+
 async function tenantValidationForm(width:number) {
   useSessionStore().current={...base,tenantId:'0',isSuperAdmin:true,tenant:{...local,id:'0'}} as unknown as Identity
   api.mockImplementation(async path=>path==='/tenant-packages' ? {items:[],total:0,page:1,pageSize:10} : [])

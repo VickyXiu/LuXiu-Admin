@@ -108,9 +108,11 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
   overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; scroll-padding-block: 8px;
 }
 .domain-list::-webkit-scrollbar { display: none; }
+.domain-list .domain-menu.t-default-menu { flex: none; color: inherit; }
+.domain-menu.t-default-menu .t-menu__item .domain-link.t-button > .t-icon.domain-symbol { color: inherit; margin: 0; }
 .domain-rail .domain-link.t-button {
   position: relative; flex: none; inline-size: 56px; height: auto; min-block-size: 56px;
-  padding: 8px 4px; border: 0; border-radius: 12px; color: inherit; background: transparent;
+  padding: 8px 4px; border: 0; border-radius: 12px; color: var(--muted); background: transparent;
   font-size: 13px; font-weight: 500; line-height: 18px; white-space: normal; overflow-wrap: anywhere;
   transition: color var(--motion-fast), background-color var(--motion-fast), box-shadow var(--motion-fast);
 }
@@ -526,6 +528,7 @@ aside.split-sidebar .sidebar-frame { min-inline-size: 0; border-inline-end: 1px 
 .rail-root { position:relative }
 .rail-root .menu-count { position:absolute; top:0; inset-inline-end:0 }
 [data-mode=light] .workspace-sidebar.dark-sidebar,
+[data-mode=light]:has(.workspace-sidebar.dark-sidebar .domain-menu) .group-fly,
 [data-mode=light]:has(.workspace-sidebar.dark-sidebar.is-rail) .group-fly {
   color-scheme: dark;
   --ink:#f1f5f9; --text:#cbd5e1; --muted:#a6b2c4; --quiet:#b7c4d5; --panel:#283549;
