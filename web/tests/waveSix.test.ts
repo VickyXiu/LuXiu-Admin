@@ -267,7 +267,8 @@ it('issues a parallel key, rotates with grace and revokes only the confirmed key
 })
 it('opens redacted batch details, follows an original attempt and traces it in the tenant audit log',async () => {
   login(false,'openapi.view','audit.view')
-  const first = {id:'11',attempt:1,requestId:id,traceId:'trace-1',statusCode:200,requestSummary:'masked'}
+  useSessionStore().dicts.yes_no = [{value:'1',label:'Used again'},{value:'0',label:'Not reused'}]
+  const first = {id:'11',attempt:1,reused:false,requestId:id,traceId:'trace-1',statusCode:200,requestSummary:'masked'}
   const retry = {...first,id:'12',attempt:2,reused:true,batchCount:1,traceId:'trace-2',requestSummary:'<img src=x>'}
   const base = '/open-api/calls/'
   api.mockImplementation(async (path) => {
@@ -282,6 +283,7 @@ it('opens redacted batch details, follows an original attempt and traces it in t
   await flushPromises()
   expect(view.get('form.toolbar .filter-actions').findAll('button').map(button=>button.text()))
     .toEqual([t('common.search'),t('common.reset')])
+  expect(view.get('tbody .boolean-tag.t-tag--primary.t-tag--light.t-size-s').text()).toBe('Used again')
   const trace = tableColumn(view, 'traceId')
   expect(Number(trace.minWidth)).toBeGreaterThanOrEqual(400)
   expect(trace.ellipsis).toBeTruthy()
@@ -299,6 +301,8 @@ it('opens redacted batch details, follows an original attempt and traces it in t
   expect(view.text()).not.toContain('resource-7')
   await view.get('.modal').findAll('.t-tabs__nav-item').find(tab=>tab.text()===t('wave.attemptHistory'))!.trigger('click')
   await flushPromises()
+  expect(view.get('.modal tbody .boolean-tag.t-tag--default.t-tag--light.t-size-s').text()).toBe(t('common.no'))
+  expect(view.get('.modal tbody .boolean-tag.t-tag--primary.t-tag--light.t-size-s').text()).toBe(t('common.yes'))
   await click(view,t('openapi.original'))
   expect(view.text()).toContain('masked')
   expect(view.text()).not.toContain('resource-7')

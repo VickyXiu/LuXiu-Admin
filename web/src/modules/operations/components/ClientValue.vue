@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Tag as TTag } from 'tdesign-vue-next'
+import BooleanTag from '../../../components/BooleanTag.vue'
 import { computed } from 'vue'
 import type { OnlineUser } from '../../../types/v1.generated'
 import type { clientLabels } from '../model/logPresentation'
@@ -16,9 +16,7 @@ const value = computed(() => {
 </script>
 
 <template>
-  <t-tag v-if="typeof value === 'boolean'" :theme="value ? 'default' : 'success'" size="small" variant="light" shape="round">
-    {{ t(value ? 'common.yes' : 'common.no') }}
-  </t-tag>
+  <BooleanTag v-if="typeof value === 'boolean'" :value="value" />
   <span v-else class="client-value" dir="auto">{{ value?.trim() || '—' }}</span>
 </template>
 

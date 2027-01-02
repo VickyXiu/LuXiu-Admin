@@ -163,11 +163,13 @@ function toggle(item:Menu, value:boolean, actions?:Menu[]) {
 
 <style scoped>
 .menu-choices {
+  --sky-text: var(--menu-button-sky);
   container-type: inline-size;
   color: var(--ink);
   font-size: 13px;
   font-weight: 400;
 }
+:root[data-mode="dark"] .menu-choices { --sky-text: color-mix(in srgb, var(--menu-button-sky) 44%, white); }
 .choice-toolbar strong { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .code-toggle { margin-inline-start: auto; color: var(--text); }
 .choice-search.t-input__wrap { flex: 0 1 290px; min-width: 0; }
@@ -225,19 +227,26 @@ button.branch:hover { background: var(--hover); color: var(--accent); }
 .choice-text code { text-align: start; color: var(--muted); font: 12px/1.35 ui-monospace, Consolas, monospace; }
 .action-cell { gap: 8px; }
 .choices .action-pill {
+  --td-brand-color: var(--menu-button-sky);
   padding: 4px 12px;
   border: 1px solid var(--border);
   border-radius: 24px;
   background: var(--panel);
 }
-.action-pill:not(.t-is-disabled):hover, .action-pill:focus-within { border-color: var(--action); }
 .action-pill.t-is-checked {
-  background: color-mix(in srgb, var(--action) 8%, var(--panel));
-  border-color: color-mix(in srgb, var(--action) 74%, var(--panel));
+  background: color-mix(in srgb, var(--menu-button-sky) 10%, var(--panel));
+  border-color: color-mix(in srgb, var(--sky-text) 64%, var(--panel));
 }
-.action-pill.t-is-checked .choice-text { color: var(--accent); font-weight: 600; }
+.action-pill:not(.t-is-disabled):hover, .action-pill:focus-within {
+  border-color: var(--sky-text);
+  background: color-mix(in srgb, var(--menu-button-sky) 14%, var(--panel));
+}
+.action-pill.t-is-checked .choice-text { color: var(--sky-text); font-weight: 600; }
 .action-cell .row-batch { margin: 0; padding-inline: 4px; min-height: 32px; }
-.row-batch:not(:disabled) { color: var(--accent); }
+.row-batch:not(:disabled) { color: var(--sky-text); }
+.row-batch:not(:disabled):is(:hover,:focus-visible) {
+  background: color-mix(in srgb, var(--menu-button-sky) 10%, var(--panel));
+}
 .access-only, .empty { color: var(--muted); }
 .empty { padding: 32px 12px; text-align: center; }
 @container (max-width: 850px) {

@@ -362,6 +362,28 @@ it('folds the filter row alone and leaves persistent actions accessible', async 
   } finally { view.unmount() }
 })
 
+it('removes departing menu flyouts and their panels from hit testing without disabling unrelated popups', () => {
+  const style = document.createElement('style')
+  style.textContent = motionCss
+  const outer = document.createElement('div')
+  outer.className = 't-popup t-popup--animation-leave-active'
+  outer.innerHTML = '<div class="group-fly"><ul class="t-menu__popup-wrapper" style="pointer-events:auto"><li><button>Item</button></li></ul></div>'
+  document.head.append(style)
+  document.body.append(outer)
+  try {
+    const panel = outer.firstElementChild!
+    expect(getComputedStyle(outer).display).not.toBe('none')
+    for (const element of [outer, panel, panel.querySelector('button')!]) {
+      expect(getComputedStyle(element).pointerEvents).toBe('none')
+    }
+    outer.classList.remove('t-popup--animation-leave-active')
+    expect(getComputedStyle(panel).pointerEvents).not.toBe('none')
+    outer.classList.add('t-popup--animation-leave-active')
+    panel.className = 'workspace-popover'
+    expect(getComputedStyle(outer).pointerEvents).not.toBe('none')
+  } finally { outer.remove(); style.remove() }
+})
+
 it('anchors popups, reverses flyouts in RTL and keeps field, drawer and row feedback on the common timing scale', () => {
   const style = document.createElement('style')
   style.textContent = motionCss

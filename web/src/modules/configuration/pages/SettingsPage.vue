@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BooleanTag from '../../../components/BooleanTag.vue'
 import CodeSegments from '../../../components/CodeSegments.vue'
 import { Alert as TAlert, Button as TButton, Option as TOption } from 'tdesign-vue-next'
 import { confirmAction } from '../../../components/confirmAction'
@@ -196,7 +197,7 @@ function display(key: string, row: Row) {
   if (key === 'provider') return storageLabel(value)
   if (key === 'direction' || key === 'valueType') return filterOptions(key)?.find(item => item.value === value)?.label ?? '—'
   if (key === 'active') return filterOptions(key)?.find(item => item.value === value)?.label ?? t(value ? 'status.ENABLED' : 'status.DISABLED')
-  if (key === 'hasCredentials') return t(value ? 'parameters.configured' : 'parameters.unconfigured')
+  if (key === 'hasCredentials') return value == null ? '—' : t(value ? 'parameters.configured' : 'parameters.unconfigured')
   if (key === 'entityName') return translationLabel(value)
   if (key === 'fieldName' && row.entityName === 'SysErrorCode') return t('error.' + value, {}, '—')
   if (key === 'langCode') return filterOptions(key)?.find(item => item.value === value)?.label ?? '—'
@@ -404,8 +405,8 @@ async function action(row: Row, kind: 'probe' | 'delete') {
           <template v-else-if="!session.isSystem && ((languages && key === 'name') || (texts && key === 'content'))">
             {{ display(key, row) }}<small class="block muted">{{ settingSource(row) }}</small>
           </template>
-          <span v-else-if="typeof row[key] === 'boolean' || key === 'valueType'" class="table-badge"
-            :data-tone="row[key] === true ? 'yes' : undefined">{{ display(key, row) }}</span>
+          <BooleanTag v-else-if="typeof row[key] === 'boolean'" :value="row[key]">{{ display(key, row) }}</BooleanTag>
+          <span v-else-if="key === 'valueType'" class="table-badge">{{ display(key, row) }}</span>
           <CodeSegments v-else-if="resource === 'parameters' && key === 'code'" class="setting-value" :value="row.code" />
           <span v-else class="setting-value" :class="{ 'whitespace-normal wrap-anywhere [word-break:normal]': resource === 'parameters' && (key === 'name' || key === 'defaultValue') }">{{ display(key, row) }}</span>
         </template>

@@ -155,14 +155,25 @@
   background:color-mix(in srgb,var(--accent) 7%,var(--sub)); color:color-mix(in srgb,var(--accent) 32%,var(--muted));
 }
 .table-empty-icon svg { width:24px; height:24px }
+/* 菜单列表与授权树共用按钮标识色，蓝青主题下改用琥珀色避开页面标识。 */
+.menu-choices, .menu-type-badge { --menu-button-sky: #0369a1; }
+:root[data-mode="dark"] :is(.menu-choices,.menu-type-badge) { --menu-button-sky: #0579b3; }
+:root:is([data-theme="sky"],[data-theme="celadon"]) :is(.menu-choices,.menu-type-badge) {
+  --menu-button-sky: #a64b09;
+}
+:root[data-mode="dark"]:is([data-theme="sky"],[data-theme="celadon"]) :is(.menu-choices,.menu-type-badge) {
+  --menu-button-sky: #b9560e;
+}
 .t-table.responsive-table .table-badge {
   display:inline-flex;
   align-items:center;
-  font-size:12px;
-  font-weight:500;
-  line-height:21px;
-  padding-inline:8px;
-  border-radius:6px;
+  vertical-align:middle;
+  box-sizing:border-box;
+  block-size:var(--td-comp-size-xxs);
+  padding-inline:var(--td-comp-paddingLR-xs);
+  border:1px solid transparent;
+  border-radius:var(--td-radius-default);
+  font:var(--td-font-body-small);
   background:var(--sub);
   color:var(--muted);
 }
@@ -170,7 +181,7 @@
   background:var(--tint);
   color:var(--accent);
 }
-.t-table.responsive-table .table-badge:is([data-tone=TENANT],[data-tone=yes]) {
+.t-table.responsive-table .table-badge[data-tone=TENANT] {
   background:color-mix(in srgb,var(--good) 9%,var(--panel));
   color:color-mix(in srgb,var(--good) 74%,var(--ink));
 }

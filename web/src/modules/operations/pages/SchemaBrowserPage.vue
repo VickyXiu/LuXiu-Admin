@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BooleanTag from '../../../components/BooleanTag.vue'
 import { Button as TButton, Tag as TTag } from 'tdesign-vue-next'
 import { LinkIcon as Link, RefreshIcon as Refresh } from 'tdesign-icons-vue-next'
 import TableEmpty from '../../../components/TableEmpty.vue'
@@ -47,8 +48,8 @@ const { visible, pagination } = useLocalPagination(() => active.value?.columns, 
         <AdaptiveTable :data="visible" row-key="columnName">
           <RecordColumn col-key="columnName" :title="t('devtools.codegen.column')" min-width="160" />
           <RecordColumn col-key="dataType" :title="t('operations.cache.dataType')" />
-          <RecordColumn :title="t('schemas.pk')"><template #default="{row}">{{ t(row.isPrimaryKey ? 'common.yes' : 'common.no') }}</template></RecordColumn>
-          <RecordColumn :title="t('schemas.nullable')"><template #default="{row}">{{ t(row.isNullable ? 'common.yes' : 'common.no') }}</template></RecordColumn>
+          <RecordColumn :title="t('schemas.pk')"><template #default="{row}"><BooleanTag :value="row.isPrimaryKey" warning /></template></RecordColumn>
+          <RecordColumn :title="t('schemas.nullable')"><template #default="{row}"><BooleanTag :value="row.isNullable" /></template></RecordColumn>
           <RecordColumn col-key="columnComment" :title="t('devtools.codegen.columnComment')" min-width="150" :ellipsis="false" />
         </AdaptiveTable>
         <ListPagination jumper v-bind="pagination" />

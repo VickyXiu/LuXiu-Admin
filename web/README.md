@@ -167,7 +167,7 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 
 | 布局 | 本地值 | 桌面导航 |
 | --- | --- | --- |
-| 双栏分列（默认） | `split` | 68px 一级域栏与 184px 二级菜单。浅色使用云雾灰底，暗色跟随侧栏表面，当前业务域和卡片式活动页签以浅主题底和强调色标识。收起二级栏后，悬停或用方向键可打开浮层，点击业务域仍可展开二级栏。 |
+| 双栏分列（默认） | `split` | 68px 一级域栏与 184px 二级菜单。浅色使用云雾灰底，暗色跟随侧栏表面，当前业务域和卡片式活动页签以浅主题底和强调色标识。收起二级栏后，悬停或用方向键可打开浮层。切换相邻域时只显示当前分组，旧浮层立即停止接收点击。点击业务域仍可展开二级栏。 |
 | 经典单栏 | `classic` | 左侧完整菜单树，展开时长品牌名可换行，支持折叠为图标栏。 |
 | 顶部通栏 | `top` | 横向菜单，空间不足时由 TDesign 收纳溢出项。 |
 
@@ -196,6 +196,7 @@ if ($LASTEXITCODE -ne 0) { throw '生成类型与输入不一致' }
 - 结构浏览沿用运维监控的可见导航路径，切换页签后保留所属业务域。接口文档在手机上只滚动表格内容，分组、搜索和分页常显。长请求路径由 [CodeSegments](src/components/CodeSegments.vue) 优先在斜杠后换行，复制时保留完整原文。
 
 - [MenuTree](src/layout/MenuTree.vue) 与 [TopMenuItems](src/layout/TopMenuItems.vue) 使用 TDesign 菜单项和子菜单。[FacetNavigation](src/components/FacetNavigation.vue) 使用 Tree，窄屏改用选择弹窗。权限过滤和页签激活归壳层，树展开状态与页面筛选分开维护。
+- [BooleanTag](src/components/BooleanTag.vue) 统一显示表格中的“是／否”轻标签，空值显示“—”。菜单授权树的页面标识跟随主题，按钮徽标、操作胶囊和行级全选使用独立配色，蓝青主题下切换为琥珀色。
 - [RowActions](src/components/RowActions.ts) 组合 Button、Dropdown 和 Tooltip。上下文菜单由 [useContextMenu](src/hooks/useContextMenu.ts) 结合 Floating UI 定位。下拉框浮层与控件等宽对齐，要验证缩放、边界翻转和长选项。
 - 列表用 [ListPagination](src/components/ListPagination.vue)，占满剩余高度，表格内部滚动，分页贴底。历史和明细弹窗使用限高的紧凑 TDesign 表格。分组卡片入口可直接展示全部匹配结果。关闭弹窗后恢复工作区滚动。
 - 业务按钮采用 `<t-button>`，语义图标与文字相隔 4px。未满足条件的默认按钮常显禁用。标题右侧紧跟子页签，公共操作在页头右侧，专属操作在对应工具栏右侧。核对 390 × 844 与桌面视口，按钮不裁切、整页不横向滚动。

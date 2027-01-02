@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { MenuItem as TMenuItem, Submenu as TSubmenu } from 'tdesign-vue-next'
 import { ChevronDownIcon, ChevronRightIcon } from 'tdesign-icons-vue-next'
-import { computed, ref } from 'vue'
+import { computed, nextTick, watch } from 'vue'
 import { useListFocus } from '../hooks/useListFocus'
 import { localeState, t } from '../modules/configuration/composables/localeStore'
 import { currentItem, type MenuNode } from './navigation'
@@ -13,29 +13,35 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ choose: [node: MenuNode] }>()
 const compact = computed(() => props.rail && !props.depth)
 const focusRow = useListFocus()
-const focusBranch = ref<string>()
+// 离开后复用 TDesign 浮层，避免快速返回时上一次退场回调卸载刚打开的菜单。
+const flyout = { overlayInnerClassName: 'group-fly', destroyOnClose: false }
+let focusBranch: MenuNode | undefined
 
 function button(key: string, scope: ParentNode = document) {
   return Array.from(scope.querySelectorAll<HTMLElement>('.sidebar-scroll .nav-row, .domain-rail .domain-link, .group-fly .nav-row'))
-    .find(el => el.dataset.key === key && !el.closest('[style*="display: none"]'))
+    .find(el => el.dataset.key === key && !el.closest('.t-popup--animation-leave-active, [style*="display: none"]'))
 }
 
 // 折叠栏由 TDesign 接管浮层与跨层悬停。键盘和触屏复用其打开、关闭路径。
 function enterBranch(event: MouseEvent | KeyboardEvent, node: MenuNode) {
-  if (!props.rail || !node.children) return
+  const first = node.children?.[0]
+  if (!props.rail || !first) return
   const row = event.currentTarget as HTMLElement
   if (event.detail === 0) {
-    if (props.expanded.includes(node.key)) button(node.children[0].key)?.focus()
-    else focusBranch.value = node.key
+    if (props.expanded.includes(node.key)) button(first.key)?.focus()
+    else focusBranch = node
   }
   row.closest('li')?.dispatchEvent(new MouseEvent('mouseenter'))
 }
 
-function focusChild(node: MenuNode) {
-  if (focusBranch.value !== node.key) return
-  focusBranch.value = undefined
-  if (node.children?.length) button(node.children[0].key)?.focus()
-}
+// 复用浮层时，等 v-show 清除 display:none 后再聚焦首个子项。
+watch(() => props.expanded, keys => {
+  const node = focusBranch
+  focusBranch = undefined
+  if (!node || !keys.includes(node.key)) return
+  const first = node.children?.[0]
+  if (first) void nextTick(() => button(first.key)?.focus())
+})
 
 function keyboard(event: KeyboardEvent, node: MenuNode) {
   const row = event.currentTarget as HTMLButtonElement
@@ -67,7 +73,7 @@ function keyboard(event: KeyboardEvent, node: MenuNode) {
 
 <template>
   <component :is="node.children ? TSubmenu : TMenuItem" v-for="node in nodes" :key="node.key" :value="node.key"
-    v-bind="node.children ? { popupProps: { overlayInnerClassName: 'group-fly', destroyOnClose: true } }
+    v-bind="node.children ? { popupProps: flyout }
       : { onClick: () => emit('choose', node) }">
     <template #icon>
       <slot name="trigger" :node="node" :keyboard="keyboard">
@@ -86,7 +92,7 @@ function keyboard(event: KeyboardEvent, node: MenuNode) {
       </slot>
     </template>
     <template v-if="node.children">
-      <li v-if="rail" class="fly-heading" @vue:mounted="focusChild(node)">{{ node.label }}</li>
+      <li v-if="rail" class="fly-heading">{{ node.label }}</li>
       <MenuTree :nodes="node.children" :expanded="expanded" :parent-key="node.key"
         :depth="depth + 1" :path="path" :rail="rail" @choose="emit('choose', $event)" />
     </template>

@@ -48,6 +48,18 @@
 :is(.t-popup--animation-enter-from, .t-popup--animation-leave-to) > .group-fly { transform: translateX(-4px) scale(.98); }
 [dir=rtl] :is(.t-popup--animation-enter-active, .t-popup--animation-leave-active) > .group-fly { transform-origin: right top; }
 [dir=rtl] :is(.t-popup--animation-enter-from, .t-popup--animation-leave-to) > .group-fly { transform: translateX(4px) scale(.98); }
+/* TDesign 在退场期间保留弹层，列表还有内联 pointer-events:auto。外层和子项一并退出命中。 */
+.t-popup--animation-leave-active:has(> .group-fly),
+.t-popup--animation-leave-active > .group-fly,
+.t-popup--animation-leave-active > .group-fly * {
+  pointer-events: none !important;
+  interactivity: inert;
+}
+/* 切换分组时同一帧撤下旧层。直接移出整个菜单时仍保留淡出。 */
+:root:has(.workspace-menu.t-is-collapsed .t-submenu.t-is-opened) .t-popup--animation-leave-active:has(> .group-fly) {
+  display: none !important;
+  transition: none !important;
+}
 .sheet:is(.workspace-tab-enter-active,.workspace-tab-leave-active,.workspace-tab-move) {
   transition: transform var(--motion-base) var(--ease-standard), opacity var(--motion-fast);
 }

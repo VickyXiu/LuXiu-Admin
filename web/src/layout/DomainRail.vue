@@ -60,9 +60,10 @@ watchPostEffect(() => {
           <span dir="auto">{{ caption(node) }}</span><MenuBadge :node="node" />
         </t-button>
       </DefineLink>
+      <!-- 同级浮层由 TMenu 互斥切换。只同步展开路径供键盘与 aria 使用，不把上一帧的路径写回。 -->
       <t-menu v-if="collapsed" class="workspace-menu domain-menu" :width="['100%', '100%']"
         collapsed expand-mutex :value="activeTrail(nodes, path).at(-1)?.key ?? ''"
-        :expanded="expanded" @expand="keys => expanded = keys.map(String)" @vue:unmounted="expanded = []">
+        @expand="keys => expanded = keys.map(String)" @vue:unmounted="expanded = []">
         <MenuTree :nodes="nodes" :path="path" rail :expanded="expanded" @choose="emit('navigate', $event)">
           <template #trigger="{ node, keyboard }"><DomainLink :node="node" :keyboard="keyboard" /></template>
         </MenuTree>

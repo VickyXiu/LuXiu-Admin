@@ -28,14 +28,16 @@ const icons: Record<Menu['menuType'], string> = {
 }
 .menu-type-badge :deep(svg) { flex: none; width: 16px; height: 16px; }
 :root[data-mode="light"] .menu-type-badge:not(.solid) :deep(svg) { color: var(--type-color); }
-[data-type="GROUP"] { --type-color: #536b85; }
+[data-type="GROUP"] { --type-color: #59616e; }
 [data-type="ROUTE"] { --type-color: var(--accent); }
 [data-type="REPORT"] { --type-color: #7c3aed; }
-[data-type="EXTERNAL"] { --type-color: #0d9488; }
-[data-type="BUTTON"] { --type-color: var(--action); }
+[data-type="EXTERNAL"] { --type-color: #087863; }
+[data-type="BUTTON"] { --type-color: var(--menu-button-sky); }
+:root[data-theme="purple"] [data-type="REPORT"] { --type-color: #a64b09; }
+:root:is([data-theme="green"],[data-theme="celadon"]) [data-type="EXTERNAL"] { --type-color: #b62359; }
 :root[data-mode="dark"] .menu-type-badge:not(.solid) {
   color: color-mix(in srgb, var(--type-color) 52%, white);
   background: color-mix(in srgb, var(--type-color) 19%, var(--panel));
 }
-.menu-type-badge.solid { background: var(--action); color: var(--lx-accent-ink); }
+.menu-type-badge.solid { background: var(--type-color); color: var(--lx-accent-ink); }
 </style>

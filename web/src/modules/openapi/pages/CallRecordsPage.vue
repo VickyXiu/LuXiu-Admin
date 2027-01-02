@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BooleanTag from '../../../components/BooleanTag.vue'
 import { Button as TButton, Option as TOption, Tabs as TTabs, TabPanel as TTabPanel } from 'tdesign-vue-next'
 import SysDict from '../../../components/SysDict.vue'
 import { FileCopyIcon as Files, LinkIcon as Link, ViewListIcon as List } from 'tdesign-icons-vue-next'
@@ -68,7 +69,7 @@ function inspect(id:string) {
     </template>
     <template #endpoint="{row}">{{ logPath(row.endpoint) || '—' }}</template>
     <template #source="{row}">{{ sourceLabel(row.source) }}</template>
-    <template #reused="{row}">{{ yesNo(row.reused) }}</template>
+    <template #reused="{row}"><BooleanTag :value="row.reused">{{ yesNo(row.reused) }}</BooleanTag></template>
     <template #actions="{ row }">
       <TableActionIcon action="detail" :label="t('common.detail')" :disabled="busy" @click="inspect(row.id)" />
       <TableActionIcon v-if="row.traceId && canTrace" action="trace" :label="t('logs.correlate')"

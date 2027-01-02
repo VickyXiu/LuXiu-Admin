@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BooleanTag from '../../../components/BooleanTag.vue'
 import TableActionIcon from '../../../components/TableActionIcon.vue'
 import { onMounted } from 'vue'
 import AdaptiveTable, { RecordColumn } from '../../../components/AdaptiveTable'
@@ -31,7 +32,7 @@ onMounted(() => load())
         <template #default="{row}">{{ dateTime(row.calledAt) }}</template>
       </RecordColumn>
       <RecordColumn col-key="reused" :title="t('wave.reused')" width="90">
-        <template #default="{row}">{{ row.reused == null ? '—' : t(row.reused ? 'common.yes' : 'common.no') }}</template>
+        <template #default="{row}"><BooleanTag :value="row.reused" /></template>
       </RecordColumn>
     </template>
     <RecordColumn col-key="statusCode" :title="t('monitor.statusCode')" width="105" />

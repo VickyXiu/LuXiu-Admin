@@ -511,6 +511,7 @@ it.each([true,false])('fits the entire IP region before the fixed audit actions 
   expect(region).toBeGreaterThan(0)
   expect(columns.at(-1)?.fixed).toBe('right')
   expect(columns[region+1].colKey).toBe('isIntranet')
+  expect(view.get('tbody .boolean-tag.t-tag--default.t-tag--light.t-size-s').text()).toBe(t('common.no'))
   // TDesign uses a 100px fallback when the overflowing table has a column with no explicit width.
   const width = (col:typeof columns[number])=>Math.max(Number(col.width ?? 100),Number(col.minWidth ?? 0))
   const leading = columns.slice(0,region+1).reduce((sum,col)=>sum+width(col),0)
@@ -1501,17 +1502,24 @@ it.each(['interfaces','schema'] as const)('filters the %s tree by real metadata,
 
 it('shows entity differences and distinguishes inferred table associations',async () => {
   const columnComment = '数据库类型 · MySQL, SQL Server, PostgreSQL, Oracle, SQLite, MariaDB, OceanBase, Kingbase and other supported engines'
-  api.mockResolvedValue([{tableName:'dept',exists:true,entity:'Department',columns:[{columnName:'org_id',columnComment}],
+  api.mockResolvedValue([{tableName:'dept',exists:true,entity:'Department',columns:[{columnName:'org_id',columnComment,isPrimaryKey:true,isNullable:false},
+      {columnName:'owner',isPrimaryKey:false,isNullable:true},{columnName:'external'}],
     relations:[{column:'org_id',relatedTable:'parentTable'}], missingColumns:['missing_one'],extraColumns:['extra_one']}])
   const view = mount(SchemaBrowser,{global,attachTo:document.body})
   await flushPromises()
   expect(api).toHaveBeenCalledWith('/operations/schema/tables',expect.objectContaining({signal:expect.any(AbortSignal)}))
+  const flags = () => view.findAll('.facet-content tbody tr').map(row=>
+    row.findAll('.boolean-tag.t-tag--light.t-size-s').map(tag=>[tag.text(),tag.classes().find(c=>/^t-tag--(warning|primary|default)$/.test(c))]))
+  const no = [t('common.no'),'t-tag--default']
+  const expected = [[[t('common.yes'),'t-tag--warning'],no],[no,[t('common.yes'),'t-tag--primary']],[]]
+  expect(flags()).toEqual(expected)
   const comment = view.get('.facet-layout .facet-content tbody td:last-child')
   expect(tableColumn(view,'columnComment').ellipsis).toBe(false)
   expect(comment.find('.t-table__ellipsis').exists()).toBe(false)
   expect(comment.text()).toBe(columnComment)
   await setRecordWidth(view,358)
   expect(view.get('.facet-content tbody td:last-child').text()).toBe(columnComment)
+  expect(flags()).toEqual(expected)
   await setRecordWidth(view,1346)
   expect(tableColumn(view,'columnComment').ellipsis).toBe(false)
   const metadata = view.get('.panel > header.panel-body')
@@ -1760,6 +1768,7 @@ it('localizes the intranet region in the account and online session tables witho
     expect(view.get('tbody').text()).toContain('Hangzhou')
     expect(view.get('tbody').text()).not.toContain('内网')
   }
+  expect(online.get('tbody .boolean-tag.t-tag--primary.t-tag--light.t-size-s').text()).toBe(t('common.yes'))
   await click(online,'common.detail')
   const details = online.get('.client-details')
   expect(details.findAll('dt').map(item => item.text()).slice(2, 4)).toEqual([t('operations.onlineUsers.ip'), t('monitor.ipRegion')])
@@ -1972,8 +1981,9 @@ it('queries session detail separately and applies tenant and user limits to the 
   expect(api).toHaveBeenCalledWith('/ops/online-users',{signal:expect.any(AbortSignal),query:{page:1,userId:'32',tenantId:id}})
   await click(view,'common.detail')
   expect(api).toHaveBeenLastCalledWith('/ops/online-users/session-test')
-  expect(view.get('.modal .client-details .t-tag').classes()).toContain('t-tag--success')
-  expect(view.get('.t-table .t-tag--success').text()).toBe(t('common.no'))
+  for (const scope of ['.modal .client-details','.t-table']) {
+    expect(view.get(`${scope} .boolean-tag.t-tag--default.t-tag--light.t-size-s`).text()).toBe(t('common.no'))
+  }
   for (const value of ['Northwind','Firefox','Windows','QA Region',t('common.no')]) {
     expect(view.get('.modal').text()).toContain(value)
     expect(view.get('.t-table').text()).toContain(value)
@@ -2135,7 +2145,7 @@ it.each([
   expect(view.get('.log-level').text()).toBe(info)
   const details = view.get('.client-details')
   expect(details.findAll('dd').map(node => node.text())).toEqual(['Edge','Linux',t('monitor.intranet'),t('common.yes')])
-  expect(details.get('.t-tag').classes()).toContain('t-tag--default')
+  expect(details.get('.boolean-tag.t-tag--primary.t-tag--light.t-size-s').text()).toBe(t('common.yes'))
   await view.setProps({log:{...log,isIntranet:null}})
   expect(details.find('.t-tag').exists()).toBe(false)
   expect(details.findAll('dd').at(-1)?.text()).toBe('—')

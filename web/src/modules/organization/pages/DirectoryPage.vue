@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BooleanTag from '../../../components/BooleanTag.vue'
 import { Button as TButton, DatePicker as TDatePicker, Option as TOption, MessagePlugin } from 'tdesign-vue-next'
 import { confirmAction } from '../../../components/confirmAction'
 import { vNativeField } from '../../../components/nativeField'
@@ -356,9 +357,8 @@ onMounted(async () => {
                 :title="(resource === 'menus' ? menuTitle(row) : row.name)?.trim() || '—'" :kind="resource === 'orgs' ? 'ORG' : row.menuType"
                 :icon="row.icon" :root="isRoot(row)" :branch="row.branch" :expanded="active.has(row.id)"
                 @toggle="toggleBranch(active, row.id)" />
-              <template v-else-if="key === 'sysFlag' || key === 'isTenant'">
-                {{ row[key] === 'Y' ? t('common.yes') : row[key] === 'N' ? t('common.no') : '—' }}
-              </template>
+              <BooleanTag v-else-if="key === 'superAdminOnly' || key === 'sysFlag' || key === 'isTenant'"
+                :value="row[key]" :warning="key !== 'isTenant'" />
               <template v-else-if="key === 'menuIds'">{{ row.menuIds?.length ?? 0 }}</template>
               <RowDefaultRadio v-else-if="key === 'isDefault'" :selected="row.isDefault === true" :name="label(row)"
                 :disabled="!canSetDefault(row)" @select="act(row, 'default')" />
@@ -382,7 +382,6 @@ onMounted(async () => {
               </template>
               <template v-else-if="['updatedAt','expireTime'].includes(key)">{{ dateTime(row[key]) }}</template>
               <MenuTypeBadge v-else-if="key === 'menuType' && row.menuType" :type="row.menuType" />
-              <span v-else-if="key === 'superAdminOnly'" :class="{ 'table-badge': row.superAdminOnly }">{{ t(row.superAdminOnly ? 'common.yes' : 'common.no') }}</span>
               <span v-else-if="key === 'ownerScope' && resource === 'dict-items'" class="table-badge">{{ settingSource(row) }}</span>
               <template v-else-if="key === 'ownerScope'"><span v-if="row[key]" class="table-badge" :data-tone="row[key]">{{ t('space.' + row[key], {}, '—') }}</span><template v-else>—</template></template>
               <template v-else-if="key === 'posNames'">{{ row.posNames?.join(' / ') || row.posName || '—' }}</template>

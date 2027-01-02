@@ -386,6 +386,8 @@ it.each([
   const view = mount(SettingsPage, { global, props:{ resource:'parameters' } })
   await flushPromises()
   const table = view.get('tbody')
+  expect(table.findAll('.boolean-tag.t-tag--primary.t-tag--light.t-size-s').map(tag=>tag.text())).toEqual([t('common.yes'),t('common.yes')])
+  expect(table.get('.boolean-tag.t-tag--default.t-tag--light.t-size-s').text()).toBe(t('common.no'))
   expect(table.text()).toContain(optionLabels.NEXT_LOGIN)
   expect(table.text()).toContain(optionLabels.IMMEDIATE)
   expect(table.text()).not.toMatch(/NEXT_LOGIN|IMMEDIATE/)

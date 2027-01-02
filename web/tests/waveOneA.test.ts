@@ -303,6 +303,27 @@ it('switches only a writable dictionary item, keeping its type and raw label',as
   })})
   expect(reload).toHaveBeenCalledOnce()
 })
+it('uses matching small light tags for super-admin restrictions and both dictionary flags, preserving missing values',async()=>{
+  identity(['menus.manage','dict.manage'],true)
+  send.mockResolvedValueOnce(page(item('1','GROUP'),{...item('2','GROUP'), superAdminOnly:true}))
+  const menus = mount(DirectoryPage,{global,props:{resource:'menus'}})
+  await flushPromises()
+  const flags = (view:VueWrapper) => view.findAll('tbody .boolean-tag.t-tag--light.t-size-s').map(tag=>[
+    tag.classes().find(c=>['t-tag--primary','t-tag--warning','t-tag--default'].includes(c)),tag.text(),
+  ])
+  const no = ['t-tag--default',t('common.no')]
+  const warning = ['t-tag--warning',t('common.yes')]
+  expect(flags(menus)).toEqual([no,warning])
+  send.mockResolvedValueOnce(page(
+    {id:'1',name:'Type A',sysFlag:'Y',isTenant:'N'},
+    {id:'2',name:'Type B',sysFlag:'N',isTenant:'Y'},
+    {id:'3',name:'Type C',sysFlag:null,isTenant:''},
+  ))
+  const types = mount(DirectoryPage,{global,props:{resource:'dict-types'}})
+  await flushPromises()
+  expect(flags(types)).toEqual([warning,no,no,['t-tag--primary',t('common.yes')]])
+  expect(types.findAll('tbody tr').at(-1)!.findAll('td').slice(2,4).map(td=>td.text())).toEqual(['—','—'])
+})
 it('requests global menus with both super-admin filter values and clears the filter',async()=>{
   identity(['menus.manage'],true)
   send.mockResolvedValue(page(item('1','GROUP')))
